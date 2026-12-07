@@ -1,0 +1,44 @@
+{
+  "name": "Studio B",
+  "tree": "shots/{shot}/{dept}",
+  "version_name": "{shot}_{dept}_v{ver}",
+  "version_depth": 1,
+  "departments": [
+    {
+      "name": "comp",
+      "folder": "comp",
+      "layout": "standard"
+    },
+    {
+      "name": "plates",
+      "folder": "plates",
+      "code": "plate",
+      "layout": "grouped",
+      "role": "plate"
+    },
+    {
+      "name": "roto",
+      "folder": "roto",
+      "layout": "standard",
+      "role": "roto",
+      "input": "Raw"
+    }
+  ],
+  "plate_groups": [
+    ""
+  ],
+  "image_ext": [
+    "exr",
+    "jpg",
+    "png",
+    "tif"
+  ],
+  "movie_ext": [
+    "mov",
+    "mp4"
+  ],
+  "format_order": [
+    "exr",
+    "jpg"
+  ]
+}

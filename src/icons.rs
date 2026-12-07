@@ -1,0 +1,246 @@
+//! Icônes vectorielles dessinées (outils d'annotation, modes de comparaison, filtre…).
+
+use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
+
+pub const FG: Color32 = Color32::from_rgb(235, 235, 240);
+
+fn map(r: Rect, x: f32, y: f32) -> Pos2 {
+    // grille 64×64 -> rectangle
+    let s = r.width().min(r.height()) / 64.0;
+    let o = r.center() - vec2(32.0 * s, 32.0 * s);
+    pos2(o.x + x * s, o.y + y * s)
+}
+
+fn cubic(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), out: &mut Vec<(f32, f32)>) {
+    for i in 0..=16 {
+        let t = i as f32 / 16.0;
+        let u = 1.0 - t;
+        let x = u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
+        let y = u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
+        out.push((x, y));
+    }
+}
+
+fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
+    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
+    TEX.get_or_init(|| {
+        let img = image::load_from_memory(include_bytes!("../assets/ic_export.png")).map(|i| i.to_rgba8()).unwrap_or_default();
+        let (w, h) = img.dimensions();
+        let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw());
+        let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        ctx.load_texture("ic_export", ci, opt)
+    })
+    .clone()
+}
+
+pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
+    let s = r.width().min(r.height()) / 64.0;
+    let st = Stroke::new(5.5 * s, fg);
+    let line = |pts: &[(f32, f32)], w: f32| {
+        p.add(Shape::line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(w * s, fg)));
+    };
+    let poly = |pts: &[(f32, f32)]| {
+        p.add(Shape::convex_polygon(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), fg, Stroke::NONE));
+    };
+    match kind {
+        "hand" => {
+            // contour seul, dans le style des boutons carré / rond
+            let mut pts: Vec<(f32, f32)> = vec![(24.0, 58.0), (17.0, 47.0)];
+            let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rr: f32, a0: f32, a1: f32| {
+                for i in 0..=10 {
+                    let a = (a0 + (a1 - a0) * i as f32 / 10.0).to_radians();
+                    pts.push((cx + rr * a.cos(), cy + rr * a.sin()));
+                }
+            };
+            // pouce
+            pts.push((8.0, 36.0));
+            arc(&mut pts, 10.8, 32.4, 4.4, 145.0, 325.0);
+            pts.push((19.0, 37.0));
+            // index, majeur, annulaire, auriculaire : côté gauche, bout arrondi, côté droit
+            for (cx, top, rr, base) in [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)] {
+                pts.push((cx - rr, base));
+                arc(&mut pts, cx, top, rr, 180.0, 360.0);
+                pts.push((cx + rr, base));
+            }
+            pts.push((52.6, 46.0));
+            pts.push((46.0, 58.0));
+            p.add(Shape::closed_line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(4.0 * s, fg)));
+        }
+        "free" => {
+            let mut pts = vec![];
+            cubic((8.0, 44.0), (18.0, 30.0), (26.0, 16.0), (32.0, 24.0), &mut pts);
+            cubic((32.0, 24.0), (36.0, 30.0), (30.0, 44.0), (38.0, 42.0), &mut pts);
+            cubic((38.0, 42.0), (44.0, 40.0), (50.0, 32.0), (56.0, 28.0), &mut pts);
+            line(&pts, 5.5);
+        }
+        "text" => {
+            line(&[(16.0, 12.0), (48.0, 12.0)], 5.5);
+            line(&[(32.0, 12.0), (32.0, 54.0)], 5.5);
+        }
+        "ellipse" => {
+            p.circle_stroke(map(r, 32.0, 32.0), 20.0 * s, st);
+        }
+        "rect" => {
+            p.rect_stroke(Rect::from_min_max(map(r, 14.0, 14.0), map(r, 50.0, 50.0)), 0.0, st, egui::StrokeKind::Middle);
+        }
+        "arrow" => {
+            line(&[(12.0, 52.0), (50.0, 14.0)], 5.5);
+            line(&[(30.0, 14.0), (50.0, 14.0), (50.0, 34.0)], 5.5);
+        }
+        "undo" => {
+            let mut pts = vec![(18.0, 24.0), (38.0, 24.0)];
+            cubic((38.0, 24.0), (56.0, 24.0), (56.0, 50.0), (38.0, 50.0), &mut pts);
+            pts.push((28.0, 50.0));
+            line(&pts, 5.5);
+            poly(&[(8.0, 24.0), (22.0, 12.0), (22.0, 36.0)]);
+        }
+        "trash" => {
+            line(&[(12.0, 16.0), (52.0, 16.0)], 5.5);
+            line(&[(26.0, 16.0), (27.0, 9.0), (37.0, 9.0), (38.0, 16.0)], 5.5);
+            line(&[(17.0, 16.0), (20.0, 55.0), (44.0, 55.0), (47.0, 16.0)], 5.5);
+            line(&[(28.0, 26.0), (28.0, 46.0)], 5.5);
+            line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
+        }
+        "play" => poly(&[(20.0, 12.0), (52.0, 32.0), (20.0, 52.0)]),
+        "pause" => {
+            p.rect_filled(Rect::from_min_max(map(r, 16.0, 12.0), map(r, 27.0, 52.0)), 2.0 * s, fg);
+            p.rect_filled(Rect::from_min_max(map(r, 37.0, 12.0), map(r, 48.0, 52.0)), 2.0 * s, fg);
+        }
+        "stepf" => {
+            poly(&[(14.0, 14.0), (40.0, 32.0), (14.0, 50.0)]);
+            p.rect_filled(Rect::from_min_max(map(r, 42.0, 14.0), map(r, 50.0, 50.0)), 1.0, fg);
+        }
+        "stepb" => {
+            poly(&[(50.0, 14.0), (24.0, 32.0), (50.0, 50.0)]);
+            p.rect_filled(Rect::from_min_max(map(r, 14.0, 14.0), map(r, 22.0, 50.0)), 1.0, fg);
+        }
+        "last" => {
+            poly(&[(8.0, 14.0), (30.0, 32.0), (8.0, 50.0)]);
+            poly(&[(30.0, 14.0), (52.0, 32.0), (30.0, 50.0)]);
+            p.rect_filled(Rect::from_min_max(map(r, 52.0, 14.0), map(r, 58.0, 50.0)), 1.0, fg);
+        }
+        "first" => {
+            poly(&[(56.0, 14.0), (34.0, 32.0), (56.0, 50.0)]);
+            poly(&[(34.0, 14.0), (12.0, 32.0), (34.0, 50.0)]);
+            p.rect_filled(Rect::from_min_max(map(r, 6.0, 14.0), map(r, 12.0, 50.0)), 1.0, fg);
+        }
+        "prev" => poly(&[(20.0, 32.0), (42.0, 16.0), (42.0, 48.0)]),
+        "next" => poly(&[(44.0, 32.0), (22.0, 16.0), (22.0, 48.0)]),
+        "funnel" => {
+            line(&[(10.0, 14.0), (54.0, 14.0), (37.0, 34.0), (37.0, 50.0), (27.0, 56.0), (27.0, 34.0), (10.0, 14.0)], 4.5);
+        }
+        "probe" => {
+            // pipette inclinée
+            let a = std::f32::consts::FRAC_PI_4;
+            let rot = |x: f32, y: f32| -> (f32, f32) { (32.0 + x * a.cos() - y * a.sin(), 32.0 + x * a.sin() + y * a.cos()) };
+            let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [rot(x0, y0), rot(x1, y0), rot(x1, y1), rot(x0, y1)];
+            poly(&quad(-6.0, -26.0, 6.0, -12.0));
+            poly(&quad(-9.0, -13.0, 9.0, -9.0));
+            let t = quad(-4.0, -9.0, 4.0, 13.0);
+            line(&[t[0], t[1], t[2], t[3], t[0]], 4.5);
+            line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
+        }
+        "info" => {
+            p.circle_stroke(map(r, 32.0, 32.0), 24.0 * s, Stroke::new(4.0 * s, fg));
+            p.circle_filled(map(r, 32.0, 19.0), 3.8 * s, fg);
+            line(&[(27.0, 28.0), (33.0, 28.0), (33.0, 46.0)], 5.0);
+            line(&[(27.0, 46.0), (39.0, 46.0)], 4.5);
+        }
+        "speaker" | "speaker_off" => {
+            // haut-parleur façon Windows : corps + pavillon, ondes ou croix
+            poly(&[(2.0, 22.0), (14.0, 22.0), (14.0, 42.0), (2.0, 42.0)]);
+            poly(&[(14.0, 22.0), (31.0, 5.0), (31.0, 59.0), (14.0, 42.0)]);
+            let arc = |rad: f32| {
+                let pts: Vec<(f32, f32)> = (0..=12)
+                    .map(|i| {
+                        let a = (-50.0 + 100.0 * i as f32 / 12.0f32).to_radians();
+                        (31.0 + rad * a.cos(), 32.0 + rad * a.sin())
+                    })
+                    .collect();
+                line(&pts, 5.5);
+            };
+            arc(14.0);
+            arc(27.0);
+            if kind == "speaker_off" {
+                // barré : trait en diagonale sur tout l'icône
+                line(&[(2.0, 62.0), (62.0, 2.0)], 6.0);
+            }
+        }
+        "eye" => {
+            let mut pts = vec![];
+            cubic((6.0, 32.0), (18.0, 12.0), (46.0, 12.0), (58.0, 32.0), &mut pts);
+            cubic((58.0, 32.0), (46.0, 52.0), (18.0, 52.0), (6.0, 32.0), &mut pts);
+            line(&pts, 5.0);
+            p.circle_filled(map(r, 32.0, 32.0), 8.0 * s, fg);
+        }
+        "center" => {
+            p.circle_stroke(map(r, 32.0, 30.0), 18.0 * s, Stroke::new(4.0 * s, fg));
+            line(&[(32.0, 4.0), (32.0, 58.0)], 4.0);
+            line(&[(8.0, 30.0), (56.0, 30.0)], 4.0);
+        }
+        "side" => {
+            let st = Stroke::new(4.5 * s, fg);
+            p.rect_stroke(Rect::from_min_max(map(r, 4.0, 14.0), map(r, 29.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
+            p.rect_stroke(Rect::from_min_max(map(r, 35.0, 14.0), map(r, 60.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
+        }
+        "wipe" => {
+            let st = Stroke::new(4.5 * s, fg);
+            p.rect_stroke(Rect::from_min_max(map(r, 6.0, 14.0), map(r, 58.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
+            line(&[(32.0, 6.0), (32.0, 58.0)], 5.0);
+        }
+        "diff" => {
+            p.text(r.center(), egui::Align2::CENTER_CENTER, "Δ", egui::FontId::proportional(r.height() * 0.75), fg);
+        }
+        "overlay" => {
+            p.circle_stroke(map(r, 24.0, 32.0), 16.0 * s, Stroke::new(4.0 * s, fg));
+            p.circle_filled(map(r, 40.0, 32.0), 16.0 * s, fg.gamma_multiply(0.4));
+            p.circle_stroke(map(r, 40.0, 32.0), 16.0 * s, Stroke::new(4.0 * s, fg));
+        }
+        "meta" => {
+            // liste : puces + lignes
+            for y in [16.0, 32.0, 48.0] {
+                p.circle_filled(map(r, 12.0, y), 3.5 * s, fg);
+                line(&[(22.0, y), (56.0, y)], 4.5);
+            }
+        }
+        "copy" => {
+            // deux feuilles décalées
+            p.rect_stroke(Rect::from_min_max(map(r, 22.0, 8.0), map(r, 54.0, 44.0)), 4.0 * s, Stroke::new(4.5 * s, fg), egui::StrokeKind::Middle);
+            p.rect_filled(Rect::from_min_max(map(r, 10.0, 20.0), map(r, 42.0, 56.0)), 4.0 * s, fg);
+        }
+        "export" => {
+            // icône fournie (assets/ic_exportFile.svg, rendue en PNG blanc) teintée comme les autres
+            let tex = export_tex(p.ctx());
+            let side = r.width().min(r.height());
+            let sq = Rect::from_center_size(r.center(), vec2(side, side));
+            p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
+        }
+        "tc" => {
+            p.text(r.center(), egui::Align2::CENTER_CENTER, "TC", egui::FontId::proportional(r.height() * 0.62), fg);
+        }
+        "A" | "B" => {
+            // même couleur que les autres icônes de la barre (pas le vert / bleu des slots)
+            p.text(r.center(), egui::Align2::CENTER_CENTER, kind, egui::FontId::proportional(r.height() * 0.8), fg);
+        }
+        _ => {}
+    }
+}
+
+/// Bouton carré avec icône dessinée ; `selected` = fond bleu.
+pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    if ui.is_rect_visible(rect) {
+        let bg = if selected {
+            Color32::from_rgb(30, 123, 242)
+        } else if resp.hovered() {
+            Color32::from_rgb(47, 48, 56)
+        } else {
+            Color32::from_rgb(36, 37, 43)
+        };
+        ui.painter().rect(rect, 6.0, bg, Stroke::new(1.0, if selected { Color32::from_rgb(30, 123, 242) } else { Color32::from_rgb(52, 53, 61) }), egui::StrokeKind::Inside);
+        let pad = (rect.height() * 0.18).max(3.0);
+        draw(ui.painter(), rect.shrink(pad), kind, if ui.is_enabled() { FG } else { Color32::from_gray(110) });
+    }
+    resp
+}

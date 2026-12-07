@@ -1,0 +1,1007 @@
+//! Décodage des images : EXR (rusty_exr, toutes compressions), JPG / PNG / TIFF (image), métadonnées.
+
+use crate::color::Meta;
+use half::f16;
+use rusty_exr::{AttributeValue, ChannelSink, Decoder, Header, SampleType, Threads};
+use std::io::Read;
+use std::path::Path;
+use std::sync::Arc;
+use rayon::prelude::*;
+
+/// Pixels RGBA entrelacés.
+pub enum Pixels {
+    /// demi-flottants (bits f16)
+    F16(Vec<u16>),
+    /// demi-flottants RGB sans alpha (EXR sans canal A) : 25 % de mémoire en moins, alpha = 1
+    Rgb16(Vec<u16>),
+    /// 8 bits
+    U8(Vec<u8>),
+    /// vidéo gardée telle que décodée (YUV 8 bits planaire, sous-échantillonnage d'origine) :
+    /// 2 à 4 fois moins de mémoire que le RGBA ; convertie à l'affichage
+    Yuv(Arc<Yuv>),
+}
+
+/// Image YUV planaire 8 bits (4:2:0, 4:2:2 ou 4:4:4).
+pub struct Yuv {
+    pub y: Vec<u8>,
+    pub u: Vec<u8>,
+    pub v: Vec<u8>,
+    /// taille des plans de chrominance
+    pub cw: u32,
+    pub ch: u32,
+    /// coefficients de luminance (Kr, Kb) de la matrice (Rec.709, Rec.601…)
+    pub kr: f32,
+    pub kb: f32,
+    /// plage pleine (0-255) ou réduite (16-235)
+    pub full: bool,
+}
+
+impl Yuv {
+    /// Taille en octets des trois plans pour une image w×h et un format ffmpeg (yuv420p, yuv422p, yuv444p…).
+    pub fn plane_sizes(w: u32, h: u32, pix_fmt: &str) -> (u32, u32) {
+        let cw = if pix_fmt.contains("444") { w } else { w.div_ceil(2) };
+        let ch = if pix_fmt.contains("420") { h.div_ceil(2) } else { h };
+        (cw, ch)
+    }
+
+    #[inline]
+    fn chroma(&self, plane: &[u8], cx: f32, cy: f32) -> f32 {
+        // interpolation bilinéaire entre échantillons de chrominance
+        let x0 = cx.floor().clamp(0.0, (self.cw - 1) as f32);
+        let y0 = cy.floor().clamp(0.0, (self.ch - 1) as f32);
+        let fx = (cx - x0).clamp(0.0, 1.0);
+        let fy = (cy - y0).clamp(0.0, 1.0);
+        let (x0, y0) = (x0 as usize, y0 as usize);
+        let x1 = (x0 + 1).min(self.cw as usize - 1);
+        let y1 = (y0 + 1).min(self.ch as usize - 1);
+        let w = self.cw as usize;
+        let a = plane[y0 * w + x0] as f32;
+        let b = plane[y0 * w + x1] as f32;
+        let c = plane[y1 * w + x0] as f32;
+        let d = plane[y1 * w + x1] as f32;
+        (a + (b - a) * fx) * (1.0 - fy) + (c + (d - c) * fx) * fy
+    }
+
+    /// RGB 0..1 d'un pixel (x, y) de l'image w×h.
+    pub fn rgb(&self, w: u32, h: u32, x: u32, y: u32) -> [f32; 3] {
+        let yy = self.y[(y * w + x) as usize] as f32;
+        // chrominance : alignée à gauche horizontalement, centrée verticalement (MPEG-2 / H.264)
+        let sx = self.cw as f32 / w as f32;
+        let sy = self.ch as f32 / h as f32;
+        let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
+        let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
+        let u = self.chroma(&self.u, cx, cy);
+        let v = self.chroma(&self.v, cx, cy);
+        let (yn, un, vn) = if self.full { (yy / 255.0, (u - 128.0) / 255.0, (v - 128.0) / 255.0) } else { ((yy - 16.0) / 219.0, (u - 128.0) / 224.0, (v - 128.0) / 224.0) };
+        let (kr, kb) = (self.kr, self.kb);
+        let kg = 1.0 - kr - kb;
+        let r = yn + 2.0 * (1.0 - kr) * vn;
+        let b = yn + 2.0 * (1.0 - kb) * un;
+        let g = (yn - kr * r - kb * b) / kg;
+        [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
+    }
+
+    /// Conversion complète en RGBA 8 bits (pour la carte graphique), même calcul que `rgb` mais
+    /// avec les poids d'interpolation précalculés par colonne et par ligne.
+    pub fn to_rgba(&self, w: u32, h: u32) -> Vec<u8> {
+        use rayon::prelude::*;
+        let (cw, ch) = (self.cw as usize, self.ch as usize);
+        let sx = self.cw as f32 / w as f32;
+        let sy = self.ch as f32 / h as f32;
+        // colonnes : (x0, x1, fx)
+        let cols: Vec<(usize, usize, f32)> = (0..w)
+            .map(|x| {
+                let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
+                let x0 = cx.floor().clamp(0.0, (cw - 1) as f32);
+                ((x0 as usize), (x0 as usize + 1).min(cw - 1), (cx - x0).clamp(0.0, 1.0))
+            })
+            .collect();
+        let (ys, yo, cs) = if self.full { (1.0 / 255.0, 0.0, 1.0 / 255.0) } else { (1.0 / 219.0, 16.0, 1.0 / 224.0) };
+        let (kr, kb) = (self.kr, self.kb);
+        let kg = 1.0 - kr - kb;
+        let (rv, bu) = (2.0 * (1.0 - kr) * cs, 2.0 * (1.0 - kb) * cs);
+        let (gu, gv) = (-kb * bu / kg, -kr * rv / kg);
+        let ylut: Vec<f32> = (0..256).map(|v| ((v as f32 - yo) * ys) * 255.0).collect();
+        let mut out = vec![255u8; (w * h * 4) as usize];
+        out.par_chunks_mut((w * 4) as usize).enumerate().for_each(|(y, row)| {
+            let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
+            let y0 = cy.floor().clamp(0.0, (ch - 1) as f32);
+            let fy = (cy - y0).clamp(0.0, 1.0);
+            let (y0, y1) = (y0 as usize, (y0 as usize + 1).min(ch - 1));
+            // ligne de chrominance interpolée verticalement, centrée sur 128
+            let mut u = vec![0f32; cw];
+            let mut v = vec![0f32; cw];
+            let (u0, u1) = (&self.u[y0 * cw..y0 * cw + cw], &self.u[y1 * cw..y1 * cw + cw]);
+            let (v0, v1) = (&self.v[y0 * cw..y0 * cw + cw], &self.v[y1 * cw..y1 * cw + cw]);
+            for i in 0..cw {
+                u[i] = (u0[i] as f32 + (u1[i] as f32 - u0[i] as f32) * fy - 128.0) * 255.0;
+                v[i] = (v0[i] as f32 + (v1[i] as f32 - v0[i] as f32) * fy - 128.0) * 255.0;
+            }
+            let yrow = &self.y[y * w as usize..(y + 1) * w as usize];
+            for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                let (a, b, f) = cols[x];
+                let uu = u[a] + (u[b] - u[a]) * f;
+                let vv = v[a] + (v[b] - v[a]) * f;
+                let l = ylut[yrow[x] as usize];
+                px[0] = (l + rv * vv + 0.5).clamp(0.0, 255.0) as u8;
+                px[1] = (l + gu * uu + gv * vv + 0.5).clamp(0.0, 255.0) as u8;
+                px[2] = (l + bu * uu + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        });
+        out
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.y.len() + self.u.len() + self.v.len()
+    }
+}
+
+pub struct Frame {
+    pub w: u32,
+    pub h: u32,
+    pub pixels: Pixels,
+    /// l'alpha n'est pas uniformément opaque (matte roto : alpha utilisable)
+    pub alpha_varies: bool,
+    /// cache 8 bits : couleur déjà convertie pour l'écran (le GPU ne convertit plus)
+    pub baked: bool,
+}
+
+impl Frame {
+    pub fn bytes(&self) -> usize {
+        match &self.pixels {
+            Pixels::F16(v) | Pixels::Rgb16(v) => v.len() * 2,
+            Pixels::U8(v) => v.len(),
+            Pixels::Yuv(y) => y.bytes(),
+        }
+    }
+    /// Valeur source (flottante) d'un pixel.
+    pub fn pixel(&self, x: u32, y: u32) -> [f32; 4] {
+        let i = ((y.min(self.h - 1) * self.w + x.min(self.w - 1)) * 4) as usize;
+        match &self.pixels {
+            Pixels::F16(v) => [0, 1, 2, 3].map(|k| f16::from_bits(v[i + k]).to_f32()),
+            Pixels::Rgb16(v) => {
+                let j = i / 4 * 3;
+                [f16::from_bits(v[j]).to_f32(), f16::from_bits(v[j + 1]).to_f32(), f16::from_bits(v[j + 2]).to_f32(), 1.0]
+            }
+            Pixels::U8(v) => [0, 1, 2, 3].map(|k| v[i + k] as f32 / 255.0),
+            Pixels::Yuv(yuv) => {
+                let c = yuv.rgb(self.w, self.h, x.min(self.w - 1), y.min(self.h - 1));
+                [c[0], c[1], c[2], 1.0]
+            }
+        }
+    }
+}
+
+pub type ReadResult<T> = Result<T, String>;
+
+/// Plus grand côté accepté (pixels).
+pub const MAX_SIDE: i64 = 32_768;
+/// Plus grande surface acceptée : 2^27 pixels (16K × 8K), soit 1 Go en RGBA demi-flottant.
+pub const MAX_PIXELS: i64 = 1 << 27;
+
+/// Refuse une taille aberrante lue dans un fichier (abîmé ou piégé) avant toute allocation :
+/// sans ce contrôle, l'allocation échoue et l'application s'arrête net (impossible à rattraper).
+pub fn check_size(w: i64, h: i64) -> ReadResult<()> {
+    if w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS {
+        return Err(crate::tf!("taille d'image refusée : {w} × {h} (fichier abîmé ?)", "image size refused: {w} × {h} (damaged file?)"));
+    }
+    Ok(())
+}
+
+fn ext_lower(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+pub fn read_file(path: &Path) -> ReadResult<Vec<u8>> {
+    let mut f = std::fs::File::open(path).map_err(|e| crate::tf!("lecture impossible : {e}", "cannot read: {e}"))?;
+    let mut buf = Vec::with_capacity(f.metadata().map(|m| m.len() as usize).unwrap_or(0));
+    f.read_to_end(&mut buf).map_err(|e| crate::tf!("lecture impossible : {e}", "cannot read: {e}"))?;
+    if buf.is_empty() {
+        return Err(crate::i18n::tr("fichier vide (0 octet)").into());
+    }
+    Ok(buf)
+}
+
+/// Lit une image entière (frame du cache). `layer` = AOV EXR (None = calque principal).
+pub fn read_image(path: &Path, layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
+    let bytes = read_file(path)?;
+    decode_image(&bytes, path, layer, threads)
+}
+
+pub fn decode_image(bytes: &[u8], path: &Path, layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
+    let ext = ext_lower(path);
+    if ext == "exr" {
+        decode_exr(bytes, layer, threads)
+    } else if ext == "tif" || ext == "tiff" {
+        decode_tiff(bytes).or_else(|e| decode_ldr(bytes).map_err(|_| e))
+    } else {
+        decode_ldr(bytes)
+    }
+}
+
+// ------------------------------------------------------------------ EXR
+
+fn split_name(n: &str) -> (String, String) {
+    match n.rfind('.') {
+        Some(i) => (n[..i].to_string(), n[i + 1..].to_string()),
+        None => (String::new(), n.to_string()),
+    }
+}
+
+fn part_name(h: &Header) -> Option<String> {
+    h.get("name").and_then(|v| v.as_text()).map(|s| s.to_string())
+}
+
+fn layer_id(i: usize, pname: Option<&str>, prefix: &str, multipart: bool) -> String {
+    if !multipart {
+        return prefix.to_string();
+    }
+    let base = pname.filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| format!("part{i}"));
+    if prefix.is_empty() { base } else { format!("{base}/{prefix}") }
+}
+
+/// Liste des calques (AOV) : "" = calque principal ; "diffuse", "N"… ; multipart : "<part>" ou "<part>/<calque>".
+pub fn layers_from_headers(headers: &[Header]) -> Vec<String> {
+    let multi = headers.len() > 1;
+    let mut out = vec![];
+    for (i, h) in headers.iter().enumerate() {
+        let mut prefixes: Vec<String> = vec![];
+        for c in h.channels() {
+            let (pre, _) = split_name(&c.name);
+            if !prefixes.contains(&pre) {
+                prefixes.push(pre);
+            }
+        }
+        prefixes.sort_by_key(|p| (!p.is_empty(), p.to_lowercase()));
+        let pn = part_name(h);
+        for p in prefixes {
+            out.push(layer_id(i, pn.as_deref(), &p, multi));
+        }
+    }
+    out
+}
+
+/// En-têtes d'un EXR en ne lisant que le début du fichier si possible.
+pub fn exr_headers(path: &Path) -> ReadResult<Vec<Header>> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 512 * 1024];
+    let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+    buf.truncate(n);
+    if let Ok(h) = rusty_exr::read_headers(&buf) {
+        return Ok(h);
+    }
+    let all = read_file(path)?;
+    rusty_exr::read_headers(&all).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))
+}
+
+pub fn exr_layers(path: &Path) -> Vec<String> {
+    exr_headers(path).map(|h| layers_from_headers(&h)).unwrap_or_default()
+}
+
+pub fn meta_from_headers(headers: &[Header]) -> Meta {
+    let mut m = Meta::default();
+    if let Some(h) = headers.first() {
+        for a in &h.attributes {
+            match &a.value {
+                AttributeValue::Text(_) => {
+                    if let Some(t) = a.value.as_text() {
+                        m.text.push((a.name.clone(), t.to_string()));
+                    }
+                }
+                AttributeValue::Chromaticities(c) => {
+                    m.chromaticities = Some([c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]]);
+                }
+                AttributeValue::Int(v) if a.name == "acesImageContainerFlag" => m.aces_container = *v != 0,
+                AttributeValue::TimeCode(t) => {
+                    // SMPTE 12M en BCD
+                    let v = t.time_and_flags;
+                    let bcd = |sh: u32, tens_mask: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & tens_mask) * 10;
+                    m.timecode = Some([bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3)]);
+                }
+                AttributeValue::Float(v) if a.name == "pixelAspectRatio" => {
+                    if v.is_finite() && *v > 0.05 && *v < 20.0 {
+                        m.pixel_aspect = Some(*v);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    m
+}
+
+/// Toutes les métadonnées d'un EXR (attributs de chaque partie), en texte.
+pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
+    let Ok(headers) = exr_headers(path) else { return vec![] };
+    let multi = headers.len() > 1;
+    let mut out = vec![];
+    let txt = |b: &[u8]| String::from_utf8_lossy(b).trim_end_matches('\0').to_string();
+    for (i, h) in headers.iter().enumerate() {
+        let pre = if multi { format!("[{}] ", part_name(h).unwrap_or_else(|| format!("part{i}"))) } else { String::new() };
+        for a in &h.attributes {
+            use AttributeValue as V;
+            let val = match &a.value {
+                V::Text(t) => txt(t),
+                V::TextVector(v) => v.iter().map(|t| txt(t)).collect::<Vec<_>>().join(" | "),
+                V::Int(v) => v.to_string(),
+                V::Float(v) => format!("{v}"),
+                V::Double(v) => format!("{v}"),
+                V::Rational(a, b) => format!("{a}/{b}"),
+                V::Box2i(b) => format!("({}, {}) – ({}, {})  ·  {} × {}", b.x_min, b.y_min, b.x_max, b.y_max, b.x_max - b.x_min + 1, b.y_max - b.y_min + 1),
+                V::V2i(v) => format!("{} {}", v[0], v[1]),
+                V::V2f(v) => format!("{} {}", v[0], v[1]),
+                V::V3f(v) => format!("{} {} {}", v[0], v[1], v[2]),
+                V::Channels(_) => {
+                    let n: Vec<String> = h.channels().iter().map(|c| c.name.clone()).collect();
+                    let mut s = format!("{} : {}", n.len(), n.iter().take(40).cloned().collect::<Vec<_>>().join(", "));
+                    if n.len() > 40 {
+                        s += ", …";
+                    }
+                    s
+                }
+                V::TimeCode(t) => {
+                    let v = t.time_and_flags;
+                    let bcd = |sh: u32, m: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & m) * 10;
+                    format!("{:02}:{:02}:{:02}:{:02}", bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3))
+                }
+                V::Chromaticities(c) => format!("R {:.4} {:.4}  G {:.4} {:.4}  B {:.4} {:.4}  W {:.4} {:.4}", c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]),
+                V::Compression(c) => format!("{c:?}"),
+                V::LineOrder(l) => format!("{l:?}"),
+                V::Preview(p) => format!("{} × {}", p.width, p.height),
+                V::Custom { type_name, data } => format!("({type_name}, {} octets)", data.len()),
+                other => {
+                    let s = format!("{other:?}");
+                    if s.len() > 300 { format!("{}…", &s[..300]) } else { s }
+                }
+            };
+            out.push((format!("{pre}{}", a.name), val));
+        }
+    }
+    out
+}
+
+pub fn read_metadata(path: &Path) -> Meta {
+    if ext_lower(path) == "exr" {
+        exr_headers(path).map(|h| meta_from_headers(&h)).unwrap_or_default()
+    } else {
+        Meta::default()
+    }
+}
+
+/// Canaux à lire pour R, G, B, A (indices dans la liste des canaux de la partie).
+struct Selection {
+    part: usize,
+    src: [Option<usize>; 4],
+    alpha_from_grey: bool,
+}
+
+fn select(headers: &[Header], layer: Option<&str>) -> ReadResult<Selection> {
+    let multi = headers.len() > 1;
+    let pick = |part: usize, prefix: &str| -> Option<Selection> {
+        let h = &headers[part];
+        let mut comps: Vec<(String, usize)> = vec![];
+        for (ci, c) in h.channels().iter().enumerate() {
+            let (pre, comp) = split_name(&c.name);
+            if pre == prefix {
+                comps.push((comp.to_uppercase(), ci));
+            }
+        }
+        if comps.is_empty() {
+            return None;
+        }
+        let get = |k: &str| comps.iter().find(|(n, _)| n == k).map(|(_, i)| *i);
+        for order in [&["R", "G", "B", "A"][..], &["R", "G", "B"], &["X", "Y", "Z"], &["U", "V"]] {
+            if order.iter().all(|k| get(k).is_some()) {
+                let mut src = [None; 4];
+                for (j, k) in order.iter().enumerate() {
+                    src[j] = get(k);
+                }
+                return Some(Selection { part, src, alpha_from_grey: false });
+            }
+        }
+        // canal unique (Z, depth, matte…)
+        comps.sort();
+        let c = comps[0].1;
+        Some(Selection { part, src: [Some(c), Some(c), Some(c), None], alpha_from_grey: false })
+    };
+    if let Some(layer) = layer {
+        for (i, h) in headers.iter().enumerate() {
+            let pn = part_name(h);
+            let mut prefixes: Vec<String> = h.channels().iter().map(|c| split_name(&c.name).0).collect();
+            prefixes.dedup();
+            for p in prefixes {
+                if layer_id(i, pn.as_deref(), &p, multi) == layer {
+                    if let Some(s) = pick(i, &p) {
+                        return Ok(s);
+                    }
+                }
+            }
+        }
+        return Err(crate::tf!("calque « {layer} » absent", "layer “{layer}” missing"));
+    }
+    // calque principal : RGBA / RGB / plus court calque RGB / canal unique
+    let h = &headers[0];
+    let names: Vec<String> = h.channels().iter().map(|c| c.name.clone()).collect();
+    let find = |n: &str| names.iter().position(|x| x == n);
+    if let (Some(r), Some(g), Some(b)) = (find("R"), find("G"), find("B")) {
+        return Ok(Selection { part: 0, src: [Some(r), Some(g), Some(b), find("A")], alpha_from_grey: false });
+    }
+    let mut prefixes: Vec<String> = names.iter().map(|n| split_name(n).0).filter(|p| !p.is_empty()).collect();
+    prefixes.sort_by_key(|p| p.len());
+    prefixes.dedup();
+    for p in &prefixes {
+        let f = |c: &str| find(&format!("{p}.{c}"));
+        if let (Some(r), Some(g), Some(b)) = (f("R"), f("G"), f("B")) {
+            return Ok(Selection { part: 0, src: [Some(r), Some(g), Some(b), f("A")], alpha_from_grey: false });
+        }
+    }
+    for k in ["A", "Y", "R", "G", "B"] {
+        if let Some(i) = names.iter().position(|n| split_name(n).1.to_uppercase() == k) {
+            return Ok(Selection { part: 0, src: [Some(i), Some(i), Some(i), None], alpha_from_grey: k == "A" });
+        }
+    }
+    if !names.is_empty() {
+        return Ok(Selection { part: 0, src: [Some(0), Some(0), Some(0), None], alpha_from_grey: false });
+    }
+    Err(crate::i18n::tr("aucun canal lisible").into())
+}
+
+/// Décode les plans voulus (f32 ou f16) et les replace dans la display window.
+fn decode_planes(bytes: &[u8], layer: Option<&str>, threads: bool, as_f32: bool) -> ReadResult<(u32, u32, Vec<Vec<f32>>, Vec<Vec<u16>>, Selection, Vec<(usize, usize)>, (i64, i64, i64, i64, i64, i64))> {
+    let dec = Decoder::new(bytes).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?.threads(if threads { Threads::Auto } else { Threads::Single });
+    let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
+    let sel = select(&headers, layer)?;
+    let h = &headers[sel.part];
+    let chans = h.channels().to_vec();
+    let sizes = dec.plane_sizes(sel.part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+    let dw = h.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
+    let sw = h.display_window().unwrap_or(dw);
+    check_size(dw.x_max as i64 - dw.x_min as i64 + 1, dw.y_max as i64 - dw.y_min as i64 + 1)?;
+    check_size(sw.x_max as i64 - sw.x_min as i64 + 1, sw.y_max as i64 - sw.y_min as i64 + 1)?;
+    let need: Vec<usize> = {
+        let mut v: Vec<usize> = sel.src.iter().flatten().copied().collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let mut p32: Vec<Vec<f32>> = vec![vec![]; chans.len()];
+    let mut p16: Vec<Vec<u16>> = vec![vec![]; chans.len()];
+    for &c in &need {
+        let n = sizes[c].0 * sizes[c].1;
+        let uint = chans[c].sample_type == SampleType::U32;
+        if as_f32 || uint {
+            p32[c] = vec![0.0; n];
+        } else {
+            p16[c] = vec![0; n];
+        }
+    }
+    {
+        let mut sinks: Vec<ChannelSink> = vec![];
+        let mut it32 = p32.iter_mut();
+        let mut it16 = p16.iter_mut();
+        for _ in 0..chans.len() {
+            let a = it32.next().unwrap();
+            let b = it16.next().unwrap();
+            if !a.is_empty() {
+                sinks.push(ChannelSink::f32(a));
+            } else if !b.is_empty() {
+                sinks.push(ChannelSink::f16(b));
+            } else {
+                sinks.push(ChannelSink::skip());
+            }
+        }
+        dec.decode_part_into(sel.part, &mut sinks).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+    }
+    let (sx0, sy0, sx1, sy1) = (sw.x_min as i64, sw.y_min as i64, sw.x_max as i64, sw.y_max as i64);
+    let (dx0, dy0, dx1, dy1) = (dw.x_min as i64, dw.y_min as i64, dw.x_max as i64, dw.y_max as i64);
+    let (w, hh) = ((sx1 - sx0 + 1).max(1) as u32, (sy1 - sy0 + 1).max(1) as u32);
+    let geo = (sx0, sy0, dx0, dy0, dx1 - dx0 + 1, dy1 - dy0 + 1);
+    Ok((w, hh, p32, p16, sel, sizes, geo))
+}
+
+/// Remplit un tampon RGBA (taille display window) depuis les plans décodés.
+fn interleave<T: Copy + Send + Sync>(
+    w: u32,
+    h: u32,
+    geo: (i64, i64, i64, i64, i64, i64),
+    sel: &Selection,
+    sizes: &[(usize, usize)],
+    get: &(dyn Fn(usize, usize) -> T + Sync),
+    zero: T,
+    one: T,
+) -> Vec<T> {
+    use rayon::prelude::*;
+    let (sx0, sy0, dx0, dy0, dw, dh) = geo;
+    let mut out = vec![zero; (w as usize) * (h as usize) * 4];
+    let src = sel.src;
+    let alpha_grey = sel.alpha_from_grey;
+    out.par_chunks_mut(w as usize * 4).enumerate().for_each(|(y, row)| {
+        let py = y as i64 + sy0 - dy0;
+        if py < 0 || py >= dh {
+            if src[3].is_none() && !alpha_grey {
+                for x in 0..w as usize {
+                    row[x * 4 + 3] = one;
+                }
+            }
+            return;
+        }
+        for x in 0..w as usize {
+            let px = x as i64 + sx0 - dx0;
+            let o = x * 4;
+            if px < 0 || px >= dw {
+                if src[3].is_none() && !alpha_grey {
+                    row[o + 3] = one;
+                }
+                continue;
+            }
+            for k in 0..4 {
+                row[o + k] = match src[k] {
+                    Some(c) => {
+                        let (pw, ph) = sizes[c];
+                        let (xx, yy) = if pw as i64 == dw && ph as i64 == dh {
+                            (px as usize, py as usize)
+                        } else {
+                            ((px as usize * pw / dw as usize).min(pw - 1), (py as usize * ph / dh as usize).min(ph - 1))
+                        };
+                        get(c, yy * pw + xx)
+                    }
+                    None => {
+                        if k == 3 && alpha_grey {
+                            row[o]
+                        } else if k == 3 {
+                            one
+                        } else {
+                            zero
+                        }
+                    }
+                };
+            }
+        }
+    });
+    out
+}
+
+/// Identifiant interne de l'AOV « ContactSheet » (mosaïque de tous les calques).
+pub const CONTACT: &str = "#ContactSheet";
+
+/// Nom affiché d'un calque.
+pub fn layer_label(l: &str) -> &str {
+    if l == CONTACT { "ContactSheet" } else if l.is_empty() { "RGBA" } else { l }
+}
+
+/// Grille de la mosaïque pour n calques : (colonnes, lignes).
+pub fn contact_grid(n: usize) -> (usize, usize) {
+    let n = n.max(1);
+    let cols = (n as f64).sqrt().ceil() as usize;
+    (cols, n.div_ceil(cols))
+}
+
+/// Mosaïque de tous les calques à la taille de l'image (comme LayerContactSheet de Nuke),
+/// dans l'ordre de `layers_from_headers`, de gauche à droite puis de haut en bas.
+/// Les canaux sont décodés par lots pour limiter la mémoire.
+fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
+    use rayon::prelude::*;
+    let dec = Decoder::new(bytes).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?.threads(if threads { Threads::Auto } else { Threads::Single });
+    let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
+    let layers = layers_from_headers(&headers);
+    let sels: Vec<Selection> = layers.iter().filter_map(|l| select(&headers, Some(l)).ok()).collect();
+    let h0 = headers.first().ok_or(crate::i18n::tr("aucun canal lisible"))?;
+    let dw0 = h0.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
+    let sw0 = h0.display_window().unwrap_or(dw0);
+    check_size(sw0.x_max as i64 - sw0.x_min as i64 + 1, sw0.y_max as i64 - sw0.y_min as i64 + 1)?;
+    let (w, h) = ((sw0.x_max as i64 - sw0.x_min as i64 + 1).max(1) as usize, (sw0.y_max as i64 - sw0.y_min as i64 + 1).max(1) as usize);
+    let (cols, rows) = contact_grid(sels.len());
+    let (tw, th) = ((w / cols).max(1), (h / rows).max(1));
+    let mut out = vec![0f32; w * h * 4];
+    for px in out.chunks_exact_mut(4) {
+        px[3] = 1.0;
+    }
+    for part in 0..headers.len() {
+        let idx: Vec<usize> = (0..sels.len()).filter(|&k| sels[k].part == part).collect();
+        if idx.is_empty() {
+            continue;
+        }
+        let hd = &headers[part];
+        let chans = hd.channels().to_vec();
+        let sizes = dec.plane_sizes(part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+        let Some(dw) = hd.data_window() else { continue };
+        let sw = hd.display_window().unwrap_or(dw);
+        check_size(dw.x_max as i64 - dw.x_min as i64 + 1, dw.y_max as i64 - dw.y_min as i64 + 1)?;
+        let (sx0, sy0) = (sw.x_min as i64, sw.y_min as i64);
+        let (dx0, dy0, dww, dwh) = (dw.x_min as i64, dw.y_min as i64, (dw.x_max as i64 - dw.x_min as i64 + 1), (dw.y_max as i64 - dw.y_min as i64 + 1));
+        let (pw_all, ph_all) = ((sw.x_max as i64 - sx0 + 1).max(1) as f64, (sw.y_max as i64 - sy0 + 1).max(1) as f64);
+        // lots d'au plus 8 canaux
+        let mut batches: Vec<Vec<usize>> = vec![];
+        let mut cur: Vec<usize> = vec![];
+        let mut nch = 0;
+        for &k in &idx {
+            let c: Vec<usize> = sels[k].src.iter().flatten().copied().collect();
+            if nch + c.len() > 8 && !cur.is_empty() {
+                batches.push(std::mem::take(&mut cur));
+                nch = 0;
+            }
+            nch += c.len();
+            cur.push(k);
+        }
+        batches.push(cur);
+        for batch in batches {
+            let mut need: Vec<usize> = batch.iter().flat_map(|&k| sels[k].src.iter().flatten().copied()).collect();
+            need.sort_unstable();
+            need.dedup();
+            let mut p32: Vec<Vec<f32>> = vec![vec![]; chans.len()];
+            let mut p16: Vec<Vec<u16>> = vec![vec![]; chans.len()];
+            for &c in &need {
+                let n = sizes[c].0 * sizes[c].1;
+                if chans[c].sample_type == SampleType::U32 {
+                    p32[c] = vec![0.0; n];
+                } else {
+                    p16[c] = vec![0; n];
+                }
+            }
+            {
+                let mut sinks: Vec<ChannelSink> = vec![];
+                for (a, b) in p32.iter_mut().zip(p16.iter_mut()) {
+                    if !a.is_empty() {
+                        sinks.push(ChannelSink::f32(a));
+                    } else if !b.is_empty() {
+                        sinks.push(ChannelSink::f16(b));
+                    } else {
+                        sinks.push(ChannelSink::skip());
+                    }
+                }
+                dec.decode_part_into(part, &mut sinks).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+            }
+            let get = |c: usize, i: usize| -> f32 { if !p16[c].is_empty() { f16::from_bits(p16[c][i]).to_f32() } else { p32[c][i] } };
+            for &k in &batch {
+                let sel = &sels[k];
+                let (col, row) = (k % cols, k / cols);
+                let (ox, oy) = (col * tw, row * th);
+                out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
+                    let ty = y - oy;
+                    let py = ((ty as f64 + 0.5) * ph_all / th as f64) as i64 + sy0 - dy0;
+                    for tx in 0..tw.min(w - ox) {
+                        let o = (ox + tx) * 4;
+                        let px = ((tx as f64 + 0.5) * pw_all / tw as f64) as i64 + sx0 - dx0;
+                        if px < 0 || py < 0 || px >= dww || py >= dwh {
+                            line[o..o + 4].copy_from_slice(&[0.0, 0.0, 0.0, 1.0]);
+                            continue;
+                        }
+                        for j in 0..4 {
+                            line[o + j] = match sel.src[j] {
+                                Some(c) => {
+                                    let (pw, ph) = sizes[c];
+                                    let (xx, yy) = if pw as i64 == dww && ph as i64 == dwh {
+                                        (px as usize, py as usize)
+                                    } else {
+                                        ((px as usize * pw / dww as usize).min(pw - 1), (py as usize * ph / dwh as usize).min(ph - 1))
+                                    };
+                                    get(c, yy * pw + xx)
+                                }
+                                None => if j == 3 { 1.0 } else { 0.0 },
+                            };
+                        }
+                    }
+                });
+            }
+        }
+    }
+    Ok((w as u32, h as u32, out))
+}
+
+pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
+    if layer == Some(CONTACT) {
+        let (w, h, f) = contact_f32(bytes, threads)?;
+        let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
+        return Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies: false, baked: false });
+    }
+    let (w, h, p32, p16, sel, sizes, geo) = decode_planes(bytes, layer, threads, false)?;
+    let get = |c: usize, i: usize| -> u16 {
+        if !p16[c].is_empty() {
+            p16[c][i]
+        } else {
+            f16::from_f32(p32[c][i]).to_bits()
+        }
+    };
+    // pas de canal alpha : RGB seulement dans le cache (alpha = 1 partout)
+    let no_alpha = sel.src[3].is_none() && !sel.alpha_from_grey;
+    if no_alpha {
+        if let Some(px) = rgb_f16_direct(w, h, geo, &sel, &sizes, &p16) {
+            return Ok(Frame { w, h, pixels: Pixels::Rgb16(px), alpha_varies: false, baked: false });
+        }
+    } else if let Some((px, alpha_varies)) = interleave_f16_direct(w, h, geo, &sel, &sizes, &p16) {
+        return Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false });
+    }
+    let px = interleave(w, h, geo, &sel, &sizes, &get, 0u16, f16::ONE.to_bits());
+    if no_alpha {
+        let rgb: Vec<u16> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        return Ok(Frame { w, h, pixels: Pixels::Rgb16(rgb), alpha_varies: false, baked: false });
+    }
+    let alpha_varies = px.par_chunks(4 * 4096).any(|b| b.chunks_exact(4).any(|p| alpha_low(p[3])));
+    Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
+}
+
+/// Plus petit motif f16 positif dont la valeur atteint 0,98 (seuil de « l'alpha n'est pas opaque »).
+const ALPHA_OPAQUE_BITS: u16 = 0x3BD8;
+
+/// Alpha f16 < 0,98, testé sur les bits (sans conversion en flottant) ; NaN = faux, comme la comparaison flottante.
+#[inline]
+fn alpha_low(a: u16) -> bool {
+    let mag = a & 0x7FFF;
+    if mag > 0x7C00 {
+        return false;
+    }
+    (a & 0x8000) != 0 || a < ALPHA_OPAQUE_BITS
+}
+
+/// Comme `interleave_f16_direct`, pour une image sans alpha : RGB seulement.
+fn rgb_f16_direct(w: u32, h: u32, geo: (i64, i64, i64, i64, i64, i64), sel: &Selection, sizes: &[(usize, usize)], p16: &[Vec<u16>]) -> Option<Vec<u16>> {
+    let (sx0, sy0, dx0, dy0, dw, dh) = geo;
+    let (wu, hu) = (w as usize, h as usize);
+    if sx0 != dx0 || sy0 != dy0 || dw != w as i64 || dh != h as i64 {
+        return None;
+    }
+    let mut src: [&[u16]; 3] = [&[]; 3];
+    for k in 0..3 {
+        let c = sel.src[k]?;
+        if sizes[c] != (wu, hu) || p16[c].len() != wu * hu {
+            return None;
+        }
+        src[k] = p16[c].as_slice();
+    }
+    let mut out = vec![0u16; wu * hu * 3];
+    const ROWS: usize = 16;
+    out.par_chunks_mut(wu * 3 * ROWS).enumerate().for_each(|(bi, blk)| {
+        let base = bi * wu * ROWS;
+        for (i, o) in blk.chunks_exact_mut(3).enumerate() {
+            o[0] = src[0][base + i];
+            o[1] = src[1][base + i];
+            o[2] = src[2][base + i];
+        }
+    });
+    Some(out)
+}
+
+/// Cas courant (fenêtres data = display, plans pleine résolution en f16) : copie directe des plans
+/// dans le tampon RGBA, alpha testé au passage. 3 à 4 fois plus rapide que le chemin général.
+fn interleave_f16_direct(w: u32, h: u32, geo: (i64, i64, i64, i64, i64, i64), sel: &Selection, sizes: &[(usize, usize)], p16: &[Vec<u16>]) -> Option<(Vec<u16>, bool)> {
+    let (sx0, sy0, dx0, dy0, dw, dh) = geo;
+    let (wu, hu) = (w as usize, h as usize);
+    if sx0 != dx0 || sy0 != dy0 || dw != w as i64 || dh != h as i64 {
+        return None;
+    }
+    let mut src: [Option<&[u16]>; 4] = [None; 4];
+    for k in 0..4 {
+        if let Some(c) = sel.src[k] {
+            if sizes[c] != (wu, hu) || p16[c].len() != wu * hu {
+                return None;
+            }
+            src[k] = Some(p16[c].as_slice());
+        }
+    }
+    let one = f16::ONE.to_bits();
+    let alpha_grey = sel.alpha_from_grey;
+    let mut out = vec![0u16; wu * hu * 4];
+    const ROWS: usize = 16;
+    let low = out
+        .par_chunks_mut(wu * 4 * ROWS)
+        .enumerate()
+        .map(|(bi, blk)| {
+            let base = bi * wu * ROWS;
+            for k in 0..3 {
+                if let Some(pl) = src[k] {
+                    for (i, o) in blk.chunks_exact_mut(4).enumerate() {
+                        o[k] = pl[base + i];
+                    }
+                }
+            }
+            match (src[3], alpha_grey) {
+                (Some(pl), _) => {
+                    for (i, o) in blk.chunks_exact_mut(4).enumerate() {
+                        o[3] = pl[base + i];
+                    }
+                }
+                (None, true) => {
+                    for o in blk.chunks_exact_mut(4) {
+                        o[3] = o[0];
+                    }
+                }
+                (None, false) => {
+                    for o in blk.chunks_exact_mut(4) {
+                        o[3] = one;
+                    }
+                }
+            }
+            blk.chunks_exact(4).any(|p| alpha_low(p[3]))
+        })
+        .reduce(|| false, |a, b| a || b);
+    Some((out, low))
+}
+
+/// Valeurs source en f32 (pipette).
+pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>)> {
+    let bytes = read_file(path)?;
+    if layer == Some(CONTACT) {
+        return contact_f32(&bytes, true);
+    }
+    let (w, h, p32, _p16, sel, sizes, geo) = decode_planes(&bytes, layer, true, true)?;
+    let get = |c: usize, i: usize| -> f32 { p32[c][i] };
+    let px = interleave(w, h, geo, &sel, &sizes, &get, 0f32, 1f32);
+    Ok((w, h, px))
+}
+
+// ------------------------------------------------------------------ JPG / PNG / TIFF
+
+pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
+    let img = image::load_from_memory(bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
+    let (w, h) = (img.width(), img.height());
+    use image::DynamicImage as D;
+    match img {
+        D::ImageRgb8(_) | D::ImageRgba8(_) | D::ImageLuma8(_) | D::ImageLumaA8(_) => {
+            let has_alpha = img.color().has_alpha();
+            let px = img.into_rgba8().into_raw();
+            let alpha_varies = has_alpha && px.chunks_exact(4).any(|p| p[3] < 250);
+            Ok(Frame { w, h, pixels: Pixels::U8(px), alpha_varies, baked: false })
+        }
+        _ => {
+            let has_alpha = img.color().has_alpha();
+            let f = img.into_rgba32f().into_raw();
+            let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
+            let alpha_varies = has_alpha && f.chunks_exact(4).any(|p| p[3] < 0.98);
+            Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
+        }
+    }
+}
+
+/// TIFF par le décodeur `tiff` : 8/16/32 bits entiers, 16/32/64 bits flottants, gris / RGB / RGBA / CMYK.
+/// Retourne (w, h, RGBA f32, flottant ?, alpha ?).
+pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
+    use tiff::decoder::{Decoder, DecodingResult as R, Limits};
+    use tiff::ColorType as C;
+    let mut dec = Decoder::new(std::io::Cursor::new(bytes)).map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?.with_limits(Limits::unlimited());
+    let (w, h) = dec.dimensions().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
+    check_size(w as i64, h as i64)?;
+    let ct = dec.colortype().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
+    let (nc, kind) = match ct {
+        C::Gray(_) => (1, 0),
+        C::GrayA(_) => (2, 1),
+        C::RGB(_) => (3, 2),
+        C::RGBA(_) => (4, 3),
+        C::CMYK(_) => (4, 4),
+        C::CMYKA(_) => (5, 5),
+        other => return Err(crate::tf!("TIFF : type de couleur non géré ({other:?})", "TIFF: unsupported colour type ({other:?})")),
+    };
+    let img = dec.read_image().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
+    let (v, is_float): (Vec<f32>, bool) = match img {
+        R::U8(v) => (v.iter().map(|x| *x as f32 / 255.0).collect(), false),
+        R::U16(v) => (v.iter().map(|x| *x as f32 / 65535.0).collect(), false),
+        R::U32(v) => (v.iter().map(|x| (*x as f64 / u32::MAX as f64) as f32).collect(), false),
+        R::U64(v) => (v.iter().map(|x| (*x as f64 / u64::MAX as f64) as f32).collect(), false),
+        R::I8(v) => (v.iter().map(|x| (*x as f32 / 127.0).max(0.0)).collect(), false),
+        R::I16(v) => (v.iter().map(|x| (*x as f32 / 32767.0).max(0.0)).collect(), false),
+        R::I32(v) => (v.iter().map(|x| (*x as f64 / i32::MAX as f64).max(0.0) as f32).collect(), false),
+        R::F16(v) => (v.iter().map(|x| x.to_f32()).collect(), true),
+        R::F32(v) => (v, true),
+        R::F64(v) => (v.iter().map(|x| *x as f32).collect(), true),
+        #[allow(unreachable_patterns)]
+        _ => return Err(crate::i18n::tr("TIFF : format d'échantillons non géré").into()),
+    };
+    let n = (w as usize) * (h as usize);
+    // le décodeur peut renvoyer plus d'échantillons par pixel (canaux en plus) : on se cale sur la taille
+    let spp = if n > 0 { (v.len() / n).max(nc) } else { nc };
+    if v.len() < n * nc {
+        return Err(crate::i18n::tr("TIFF : données incomplètes").into());
+    }
+    let mut out = vec![0f32; n * 4];
+    for i in 0..n {
+        let p = &v[i * spp..i * spp + nc];
+        let o = &mut out[i * 4..i * 4 + 4];
+        match kind {
+            0 => {}
+            1 => o.copy_from_slice(&[p[0], p[0], p[0], p[1]]),
+            2 => o.copy_from_slice(&[p[0], p[1], p[2], 1.0]),
+            3 => o.copy_from_slice(&[p[0], p[1], p[2], p[3]]),
+            _ => {
+                let k = 1.0 - p[3];
+                let a = if kind == 5 { p[4] } else { 1.0 };
+                o.copy_from_slice(&[(1.0 - p[0]) * k, (1.0 - p[1]) * k, (1.0 - p[2]) * k, a]);
+            }
+        }
+        if kind == 0 {
+            o.copy_from_slice(&[p[0], p[0], p[0], 1.0]);
+        }
+    }
+    Ok((w, h, out, is_float, kind == 1 || kind == 3 || kind == 5))
+}
+
+/// Bits par échantillon d'un TIFF (en-tête seulement).
+fn tiff_bits(bytes: &[u8]) -> u32 {
+    let Ok(mut d) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)) else { return 16 };
+    d.get_tag_u32_vec(tiff::tags::Tag::BitsPerSample).ok().and_then(|v| v.into_iter().max()).unwrap_or(8)
+}
+
+/// TIFF en flottant (16/32/64 bits) ? Lit seulement l'en-tête.
+pub fn tiff_is_float(path: &Path) -> bool {
+    let Ok(f) = std::fs::File::open(path) else { return false };
+    let Ok(mut d) = tiff::decoder::Decoder::new(std::io::BufReader::new(f)) else { return false };
+    d.get_tag_u32_vec(tiff::tags::Tag::SampleFormat).map(|v| v.first() == Some(&3)).unwrap_or(false)
+}
+
+/// (bits par échantillon, flottant ?) d'un TIFF, en-tête seulement.
+fn tiff_format(bytes: &[u8]) -> (u32, bool) {
+    let Ok(mut d) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)) else { return (16, false) };
+    let bits = d.get_tag_u32_vec(tiff::tags::Tag::BitsPerSample).ok().and_then(|v| v.into_iter().max()).unwrap_or(8);
+    let float = d.get_tag_u32_vec(tiff::tags::Tag::SampleFormat).map(|v| v.first() == Some(&3)).unwrap_or(false);
+    (bits, float)
+}
+
+pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
+    // TIFF 8 bits : décodage direct en 8 bits, 5 fois plus rapide que le passage par le flottant
+    let (bits, float) = tiff_format(bytes);
+    if bits <= 8 && !float {
+        if let Ok((w, h)) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)).and_then(|mut d| d.dimensions()) {
+            check_size(w as i64, h as i64)?;
+        }
+        if let Ok(f) = decode_ldr(bytes) {
+            if matches!(f.pixels, Pixels::U8(_)) {
+                return Ok(f);
+            }
+        }
+    }
+    let (w, h, f, is_float, has_alpha) = tiff_rgba_f32(bytes)?;
+    let alpha_varies = has_alpha && f.chunks_exact(4).any(|p| p[3] < 0.98);
+    // jamais plus profond que la source : un TIFF 8 bits reste en 8 bits (2 fois moins de mémoire)
+    if !is_float && tiff_bits(bytes) <= 8 {
+        let px: Vec<u8> = f.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect();
+        return Ok(Frame { w, h, pixels: Pixels::U8(px), alpha_varies, baked: false });
+    }
+    let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
+    Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
+}
+
+/// Valeurs source en f32 d'une image quelconque (pipette).
+pub fn read_source_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>, bool)> {
+    if ext_lower(path) == "exr" {
+        let (w, h, px) = read_exr_f32(path, layer)?;
+        return Ok((w, h, px, true));
+    }
+    let bytes = read_file(path)?;
+    let e = ext_lower(path);
+    if e == "tif" || e == "tiff" {
+        if let Ok((w, h, px, fl, _)) = tiff_rgba_f32(&bytes) {
+            return Ok((w, h, px, fl));
+        }
+    }
+    let img = image::load_from_memory(&bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
+    let is_float = !matches!(img, image::DynamicImage::ImageRgb8(_) | image::DynamicImage::ImageRgba8(_) | image::DynamicImage::ImageLuma8(_) | image::DynamicImage::ImageLumaA8(_));
+    let (w, h) = (img.width(), img.height());
+    let px = img.into_rgba32f().into_raw();
+    Ok((w, h, px, is_float))
+}
+
+#[cfg(test)]
+mod tiff_tests {
+    #[test]
+    fn tiffs() {
+        let Ok(rd) = std::fs::read_dir("/tmp/cmtest/tif") else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let b = std::fs::read(&p).unwrap();
+            match super::decode_image(&b, &p, None, false) {
+                Ok(f) => println!("{} OK {}x{} px(240,100)={:?} alpha_varies={} bytes/px={}", p.display(), f.w, f.h, f.pixel(240, 100), f.alpha_varies, f.bytes() / (f.w * f.h) as usize),
+                Err(e) => println!("{} ERR {e}", p.display()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod alpha_tests {
+    #[test]
+    fn alpha_bits_match_float() {
+        for b in 0..=u16::MAX {
+            let f = half::f16::from_bits(b).to_f32();
+            assert_eq!(super::alpha_low(b), f < 0.98, "bits {b:#06x} = {f}");
+        }
+    }
+}
+
