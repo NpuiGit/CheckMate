@@ -1,7 +1,7 @@
 # Intégration continue : sur chaque PR et chaque push sur main.
 # - changements : ne compile rien si seuls la doc ou les fichiers hors code changent
 # - linux   : tests (bloquant)
-# - windows : compilation de CheckMate.exe (bloquant), exe joint en artefact
+# - windows : compilation de CheckMate.exe (bloquant), exe joint en artefact ; l'installateur doit compiler
 # - rustfmt, clippy : bloquants (clippy sans aucun avertissement)
 # - changelog : rappel si le code change sans ligne dans CHANGELOG.md (informatif)
 # Vitesse : voir « Durée de la CI » dans docs/ci-cd.md.
@@ -62,7 +62,7 @@ jobs:
             *) echo "code=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(src/|assets/|build\.rs$|Cargo\.(toml|lock)$|rustfmt\.toml$|\.cargo/|\.github/workflows/)'; then
+          if echo "$CHANGED" | grep -qE '^(src/|assets/|build\.rs$|Cargo\.(toml|lock)$|rustfmt\.toml$|\.cargo/|\.github/workflows/|packaging/)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -99,7 +99,7 @@ jobs:
           sudo apt-get update -q
           # seulement la chaîne x86_64 (gcc + binutils, dont windres) : le paquet mingw-w64 complet ajoute
           # i686 et g++, bien plus lourds (jusqu'à 11 min d'apt-get selon les miroirs)
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
@@ -117,6 +117,11 @@ jobs:
           name: CheckMate-exe-${{ github.sha }}
           path: target/x86_64-pc-windows-gnu/ci/checkmate.exe
           retention-days: 7
+      # vérifie seulement que le script NSIS compile (ffmpeg factice : l'installateur produit n'est pas joint)
+      - name: Installateur (compilation du script)
+        run: |
+          mkdir -p ffmpeg_factice && touch ffmpeg_factice/ffmpeg.exe ffmpeg_factice/ffprobe.exe ffmpeg_factice/LICENSE.txt
+          packaging/assembler.sh 0.0.0 target/x86_64-pc-windows-gnu/ci/checkmate.exe ffmpeg_factice
 
   rustfmt:
     name: rustfmt
