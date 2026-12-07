@@ -89,4 +89,5 @@ EOF
 
 Avec un seul mainteneur, GitHub ne permet pas d'approuver sa propre PR : tant que c'est le cas, mettez
 `required_approving_review_count` à 0 (la PR et la CI restent obligatoires ; une relecture par un agent peut se
-faire en commentaire) et repassez à 1 quand d'autres personnes contribuent.
+faire en commentaire) et repassez à 1 quand d'autres personnes contribuent. Un agent piloté en direct par le
+mainteneur peut alors fusionner à sa demande ; la protection s'applique à lui comme à un humain.

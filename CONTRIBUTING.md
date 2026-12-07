@@ -31,11 +31,13 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 - La CI doit être verte : compilation et tests Linux, compilation de `CheckMate.exe` (voir [docs/ci-cd.md](docs/ci-cd.md)).
   L'exe de la PR est téléchargeable dans les artefacts de la CI pour la tester.
 - Fusion en **squash** : le titre de la PR devient le message du commit, soignez-le.
+- La fusion est faite par le mainteneur, ou par un agent qu'il pilote en direct et à qui il le demande
+  explicitement (voir [AGENTS.md](AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct)).
 
 ## Ce qu'on ne fait pas dans une PR
 
-- Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur qui publie
-  (voir [docs/publication.md](docs/publication.md)).
+- Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur qui publie, lui-même
+  ou par un agent sous son contrôle direct (voir [docs/publication.md](docs/publication.md)).
 - Mélanger plusieurs sujets, ou changer les règles de formatage (`rustfmt.toml`) dans une PR fonctionnelle.
 - Committer des binaires (`*.exe`, `*.dll`, `*.zip`, dossier `ffmpeg/`) ou des médias de projet.
 
