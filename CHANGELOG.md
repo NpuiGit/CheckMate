@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Ctrl+C** copie l'image affichée dans le presse-papiers (comme le bouton Copier), sauf quand on écrit dans un champ texte.
+
 ## [0.4.11]
 
 - **Mode de comparaison conservé** : charger un média en B (Ctrl + double-clic, menu B, flèches ↑ ↓, dépôt sur le cadre B, bouton B) garde le mode en cours, par exemple Différence. Si B avait été retiré ou n'avait pas pu se charger, le mode de comparaison précédent revient au lieu de passer en Split.
