@@ -19,12 +19,6 @@ pub struct SlotDraw {
     pub rect: [f32; 4],
 }
 
-impl SlotDraw {
-    pub fn empty() -> Self {
-        SlotDraw { frame: None, missing: false, color: Arc::new(ColorTransform::passthrough()), rect: [0.0, 0.0, 1.0, 1.0] }
-    }
-}
-
 #[derive(Clone)]
 pub struct DrawParams {
     pub mode: u32,
@@ -89,7 +83,15 @@ pub struct GpuResources {
     unpack: Option<crate::unpack::Unpacker>,
 }
 
-fn make_texture(device: &wgpu::Device, label: &str, w: u32, h: u32, d: u32, format: wgpu::TextureFormat, dim: wgpu::TextureDimension) -> wgpu::Texture {
+fn make_texture(
+    device: &wgpu::Device,
+    label: &str,
+    w: u32,
+    h: u32,
+    d: u32,
+    format: wgpu::TextureFormat,
+    dim: wgpu::TextureDimension,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: d },
@@ -104,7 +106,12 @@ fn make_texture(device: &wgpu::Device, label: &str, w: u32, h: u32, d: u32, form
 
 fn write_tex(queue: &wgpu::Queue, tex: &wgpu::Texture, data: &[u8], bpr: u32, w: u32, h: u32, d: u32) {
     queue.write_texture(
-        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyTextureInfo {
+            texture: tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
         data,
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: d },
@@ -117,11 +124,18 @@ impl GpuResources {
         rs.device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::error!("erreur GPU : {e}")));
         let device = &rs.device;
         let queue = &rs.queue;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("viewer"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewer"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
         let tex_entry = |binding: u32, filterable: bool, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: dim, multisampled: false },
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable },
+                view_dimension: dim,
+                multisampled: false,
+            },
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -130,26 +144,48 @@ impl GpuResources {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 tex_entry(1, true, wgpu::TextureViewDimension::D2),
                 tex_entry(2, true, wgpu::TextureViewDimension::D2),
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 tex_entry(4, false, wgpu::TextureViewDimension::D2),
                 tex_entry(5, false, wgpu::TextureViewDimension::D3),
                 tex_entry(6, false, wgpu::TextureViewDimension::D3),
             ],
         });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("viewer"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewer"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewer"),
             layout: Some(&pl),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState { format: rs.target_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: rs.target_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
@@ -179,14 +215,23 @@ impl GpuResources {
         if cfg.curves.is_empty() {
             data.resize((n * 4) as usize, 0);
         }
-        let curves = make_texture(device, "curves", n, rows, 1, wgpu::TextureFormat::R32Float, wgpu::TextureDimension::D2);
+        let curves =
+            make_texture(device, "curves", n, rows, 1, wgpu::TextureFormat::R32Float, wgpu::TextureDimension::D2);
         write_tex(queue, &curves, &data, n * 4, n, rows, 1);
         let dummy = make_texture(device, "dummy", 1, 1, 1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureDimension::D2);
         write_tex(queue, &dummy, &[0, 0, 0, 255], 4, 1, 1, 1);
-        let dl = make_texture(device, "dummy_lut", 2, 2, 2, wgpu::TextureFormat::Rgba16Float, wgpu::TextureDimension::D3);
+        let dl =
+            make_texture(device, "dummy_lut", 2, 2, 2, wgpu::TextureFormat::Rgba16Float, wgpu::TextureDimension::D3);
         write_tex(queue, &dl, &[0u8; 64], 16, 2, 2, 2);
         let params = (0..2)
-            .map(|_| device.create_buffer(&wgpu::BufferDescriptor { label: Some("params"), size: PARAMS_SIZE as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }))
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("params"),
+                    size: PARAMS_SIZE as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
             .collect();
         let res = GpuResources {
             pipeline,
@@ -194,7 +239,10 @@ impl GpuResources {
             sampler,
             curves_view: curves.create_view(&Default::default()),
             dummy_tex: dummy.create_view(&Default::default()),
-            dummy_lut: dl.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D3), ..Default::default() }),
+            dummy_lut: dl.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D3),
+                ..Default::default()
+            }),
             luts: (0..cfg.luts.len()).map(|_| None).collect(),
             slots: [None, None],
             params,
@@ -203,7 +251,10 @@ impl GpuResources {
             generation: 1,
             unpack: crate::unpack::Unpacker::new(device, &rs.adapter),
         };
-        log::info!("conversion des images sur la carte graphique : {}", if res.unpack.is_some() { "oui" } else { "non (processeur)" });
+        log::info!(
+            "conversion des images sur la carte graphique : {}",
+            if res.unpack.is_some() { "oui" } else { "non (processeur)" }
+        );
         rs.renderer.write().callback_resources.insert(res);
     }
 
@@ -214,17 +265,27 @@ impl GpuResources {
         let l = &config().luts[idx];
         let n = l.n as u32;
         let mut data: Vec<u16> = Vec::with_capacity(l.data.len() / 3 * 4);
-        for px in l.data.chunks_exact(3) {
+        for px in l.data.as_chunks::<3>().0.iter() {
             data.extend_from_slice(&[px[0], px[1], px[2], f16::ONE.to_bits()]);
         }
         let tex = make_texture(device, "lut", n, n, n, wgpu::TextureFormat::Rgba16Float, wgpu::TextureDimension::D3);
         write_tex(queue, &tex, bytemuck::cast_slice(&data), n * 8, n, n, n);
-        let view = tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D3), ..Default::default() });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D3),
+            ..Default::default()
+        });
         self.luts[idx] = Some(Lut { view, n });
         self.generation += 1;
     }
 
-    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, slot: usize, frame: &Option<Arc<Frame>>) {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        slot: usize,
+        frame: &Option<Arc<Frame>>,
+    ) {
         let Some(f) = frame else { return };
         let ptr = Arc::as_ptr(f) as usize;
         let is16 = matches!(f.pixels, Pixels::F16(_) | Pixels::Rgb16(_));
@@ -260,11 +321,20 @@ impl GpuResources {
         }
         let s = self.slots[slot].as_mut().unwrap();
         // YUV et RGB : convertis par la carte graphique si possible, sinon par le processeur
-        let on_gpu = crate::unpack::Unpacker::handles(f) && self.unpack.as_mut().map(|u| u.run(device, queue, enc, slot, f, &s.tex)).unwrap_or(false);
+        let on_gpu = crate::unpack::Unpacker::handles(f)
+            && self.unpack.as_mut().map(|u| u.run(device, queue, enc, slot, f, &s.tex)).unwrap_or(false);
         if !on_gpu {
             match &f.pixels {
                 Pixels::F16(v) => write_tex(queue, &s.tex, bytemuck::cast_slice(v), f.w * 8, f.w, f.h, 1),
-                Pixels::Rgb16(v) => write_tex(queue, &s.tex, bytemuck::cast_slice(&crate::unpack::rgb16_to_rgba(v)), f.w * 8, f.w, f.h, 1),
+                Pixels::Rgb16(v) => write_tex(
+                    queue,
+                    &s.tex,
+                    bytemuck::cast_slice(&crate::unpack::rgb16_to_rgba(v)),
+                    f.w * 8,
+                    f.w,
+                    f.h,
+                    1,
+                ),
                 Pixels::U8(v) => write_tex(queue, &s.tex, v, f.w * 4, f.w, f.h, 1),
                 Pixels::Yuv(y) => write_tex(queue, &s.tex, &y.to_rgba(f.w, f.h), f.w * 4, f.w, f.h, 1),
             }
@@ -297,7 +367,17 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     put_u32(b, o, t.mode);
     put_i32(b, o + 4, t.in_curve);
     put_i32(b, o + 8, t.disp_curve);
-    put_u32(b, o + 12, if s.missing { 2 } else if s.frame.is_some() { 1 } else { 0 });
+    put_u32(
+        b,
+        o + 12,
+        if s.missing {
+            2
+        } else if s.frame.is_some() {
+            1
+        } else {
+            0
+        },
+    );
     put_f32(b, o + 16, t.in_lo);
     put_f32(b, o + 20, t.in_hi);
     put_f32(b, o + 24, t.disp_xmax);
@@ -330,7 +410,9 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
                 r.ensure_lut(device, queue, l);
             }
         }
-        let lut_of = |r: &GpuResources, s: &SlotDraw| s.color.lut.and_then(|l| r.luts[l].as_ref().map(|x| x.n as f32)).unwrap_or(2.0);
+        let lut_of = |r: &GpuResources, s: &SlotDraw| {
+            s.color.lut.and_then(|l| r.luts[l].as_ref().map(|x| x.n as f32)).unwrap_or(2.0)
+        };
         let mut b = vec![0u8; PARAMS_SIZE];
         let an = lut_of(r, &self.a);
         let bn = lut_of(r, &self.b);
@@ -391,7 +473,12 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         vec![]
     }
 
-    fn paint(&self, _info: egui::PaintCallbackInfo, rp: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        rp: &mut wgpu::RenderPass<'static>,
+        res: &egui_wgpu::CallbackResources,
+    ) {
         let Some(r) = res.get::<GpuResources>() else { return };
         let Some(bg) = &r.bind_groups[self.index.min(1)] else { return };
         rp.set_pipeline(&r.pipeline);

@@ -3,7 +3,8 @@
 ## Prérequis
 
 - Rust stable (`rustup`), édition 2021.
-- Pour compiler l'exe Windows depuis Linux : `rustup target add x86_64-pc-windows-gnu` et le paquet `mingw-w64`.
+- Pour compiler l'exe Windows depuis Linux : `rustup target add x86_64-pc-windows-gnu` et les paquets
+  `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64` (ou tout `mingw-w64`).
 - Pour lancer depuis les sources : `ffmpeg` et `ffprobe` dans le `PATH` (ou dans un dossier `ffmpeg/` à côté de
   l'exécutable) pour les QuickTime et l'export vidéo.
 
@@ -24,15 +25,15 @@ WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-wind
 `WINDRES` permet d'intégrer l'icône `assets/checkmate.ico` ; le linker MinGW est réglé dans `.cargo/config.toml`.
 `build.rs` passe aussi la pile du fil principal à 16 Mo sous Windows.
 
-Qualité du code (signalée par la CI, pas encore bloquante, voir [ci-cd.md](ci-cd.md)) :
+Qualité du code (bloquante dans la CI, voir [ci-cd.md](ci-cd.md)) :
 
 ```bash
 cargo fmt --check
-cargo clippy --all-targets
+cargo clippy --all-targets -- -D warnings
 ```
 
-Ne reformatez pas tout le dépôt dans une PR fonctionnelle : un `cargo fmt` global se fait dans une PR à part
-(`chore/fmt`), pour garder les diffs lisibles.
+Le style est fixé par `rustfmt.toml` (lignes de 120 colonnes) et tout le code y est conforme : lancez `cargo fmt`
+avant de committer.
 
 ## Organisation du dépôt
 

@@ -7,10 +7,10 @@
 //!   écrans non séparables (HLG) : LUT 3D complète ACEScct -> code écran.
 
 use half::f16;
+use rayon::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use rayon::prelude::*;
 
 static BAKE_BYTES: &[u8] = include_bytes!("../assets/ocio_bake.bin");
 
@@ -39,6 +39,8 @@ pub struct ViewInfo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct DisplayInfo {
     pub name: String,
+    /// présent dans le bake OCIO, pas encore utilisé
+    #[allow(dead_code)]
     pub hdr: bool,
     pub xmax: f64,
     pub matrix: [[f64; 3]; 3],
@@ -132,15 +134,32 @@ fn mv(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
 const IDENT: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 const CS_KEYS: [&str; 9] = [
-    "colorspace", "oiio:ColorSpace", "ColorSpace", "nuke/colorspace", "exr/colorspace",
-    "nuke/input/colorspace", "interim.color.space", "ocio:colorspace", "colorSpace",
+    "colorspace",
+    "oiio:ColorSpace",
+    "ColorSpace",
+    "nuke/colorspace",
+    "exr/colorspace",
+    "nuke/input/colorspace",
+    "interim.color.space",
+    "ocio:colorspace",
+    "colorSpace",
 ];
 const SYNONYMS: [(&str, &str); 15] = [
-    ("linear", "Linear Rec.709 (sRGB)"), ("lin_srgb", "Linear Rec.709 (sRGB)"), ("scene_linear", "ACEScg"),
-    ("lin_rec709", "Linear Rec.709 (sRGB)"), ("srgb", "sRGB Encoded Rec.709 (sRGB)"),
-    ("srgb_texture", "sRGB Encoded Rec.709 (sRGB)"), ("rec709", "Gamma 2.4 Encoded Rec.709"),
-    ("acescg", "ACEScg"), ("lin_ap1", "ACEScg"), ("aces", "ACES2065-1"), ("lin_ap0", "ACES2065-1"),
-    ("acescct", "ACEScct"), ("raw", "Raw"), ("data", "Raw"), ("none", "Raw"),
+    ("linear", "Linear Rec.709 (sRGB)"),
+    ("lin_srgb", "Linear Rec.709 (sRGB)"),
+    ("scene_linear", "ACEScg"),
+    ("lin_rec709", "Linear Rec.709 (sRGB)"),
+    ("srgb", "sRGB Encoded Rec.709 (sRGB)"),
+    ("srgb_texture", "sRGB Encoded Rec.709 (sRGB)"),
+    ("rec709", "Gamma 2.4 Encoded Rec.709"),
+    ("acescg", "ACEScg"),
+    ("lin_ap1", "ACEScg"),
+    ("aces", "ACES2065-1"),
+    ("lin_ap0", "ACES2065-1"),
+    ("acescct", "ACEScct"),
+    ("raw", "Raw"),
+    ("data", "Raw"),
+    ("none", "Raw"),
 ];
 const KNOWN_CHROMA: [(&str, [f32; 8]); 5] = [
     ("ACEScg", [0.713, 0.293, 0.165, 0.830, 0.128, 0.044, 0.32168, 0.33767]),
@@ -150,11 +169,16 @@ const KNOWN_CHROMA: [(&str, [f32; 8]); 5] = [
     ("Linear Rec.2020", [0.708, 0.292, 0.170, 0.797, 0.131, 0.046, 0.3127, 0.3290]),
 ];
 const MOVIE_TRC: [(&str, &str); 10] = [
-    ("IEC61966_2_1", "sRGB Encoded Rec.709 (sRGB)"), ("IEC61966-2-1", "sRGB Encoded Rec.709 (sRGB)"),
-    ("BT709", "Gamma 2.4 Encoded Rec.709"), ("SMPTE170M", "Gamma 2.4 Encoded Rec.709"),
-    ("GAMMA22", "Gamma 2.2 Encoded Rec.709"), ("LINEAR", "Linear Rec.709 (sRGB)"),
-    ("BT470M", "Gamma 2.2 Encoded Rec.709"), ("SMPTE240M", "Gamma 2.4 Encoded Rec.709"),
-    ("BT2020_10", "Gamma 2.4 Encoded Rec.709"), ("BT2020_12", "Gamma 2.4 Encoded Rec.709"),
+    ("IEC61966_2_1", "sRGB Encoded Rec.709 (sRGB)"),
+    ("IEC61966-2-1", "sRGB Encoded Rec.709 (sRGB)"),
+    ("BT709", "Gamma 2.4 Encoded Rec.709"),
+    ("SMPTE170M", "Gamma 2.4 Encoded Rec.709"),
+    ("GAMMA22", "Gamma 2.2 Encoded Rec.709"),
+    ("LINEAR", "Linear Rec.709 (sRGB)"),
+    ("BT470M", "Gamma 2.2 Encoded Rec.709"),
+    ("SMPTE240M", "Gamma 2.4 Encoded Rec.709"),
+    ("BT2020_10", "Gamma 2.4 Encoded Rec.709"),
+    ("BT2020_12", "Gamma 2.4 Encoded Rec.709"),
 ];
 
 /// Métadonnées utiles à la détection du color space.
@@ -186,7 +210,8 @@ impl ColorConfig {
         let rd = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as usize;
         let (hl, raw_len, comp_len) = (rd(8), rd(12), rd(16));
         let hdr: Header = serde_json::from_slice(&bytes[20..20 + hl]).map_err(|e| e.to_string())?;
-        let blob = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[20 + hl..20 + hl + comp_len]).map_err(|e| format!("{e:?}"))?;
+        let blob = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[20 + hl..20 + hl + comp_len])
+            .map_err(|e| format!("{e:?}"))?;
         if blob.len() != raw_len {
             return Err("taille".into());
         }
@@ -196,7 +221,12 @@ impl ColorConfig {
             .map(|c| Curve {
                 lo: c.lo as f32,
                 hi: c.hi as f32,
-                data: blob[c.offset..c.offset + hdr.curve_n * 4].chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect(),
+                data: blob[c.offset..c.offset + hdr.curve_n * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
+                    .collect(),
             })
             .collect();
         let luts = hdr
@@ -204,7 +234,15 @@ impl ColorConfig {
             .iter()
             .map(|l| {
                 let n = l.n * l.n * l.n * 3;
-                Lut3d { n: l.n, data: blob[l.offset..l.offset + n * 2].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect() }
+                Lut3d {
+                    n: l.n,
+                    data: blob[l.offset..l.offset + n * 2]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_le_bytes(*b))
+                        .collect(),
+                }
             })
             .collect();
         let mut lookup = HashMap::new();
@@ -270,7 +308,13 @@ impl ColorConfig {
         let low = name.to_lowercase();
         let after = name.splitn(2, " - ").last().unwrap_or(name).to_string();
         let syn = |k: &str| SYNONYMS.iter().find(|(a, _)| *a == k).map(|(_, b)| b.to_string()).unwrap_or_default();
-        for cand in [after.clone(), name.replace("Utility - ", ""), syn(&low), syn(&low.replace(' ', "_")), syn(&after.to_lowercase())] {
+        for cand in [
+            after.clone(),
+            name.replace("Utility - ", ""),
+            syn(&low),
+            syn(&low.replace(' ', "_")),
+            syn(&after.to_lowercase()),
+        ] {
             if !cand.is_empty() {
                 if let Some(cs) = self.cs(&cand) {
                     return Some(cs.name.clone());
@@ -287,7 +331,8 @@ impl ColorConfig {
             "scene-linear" | "log" | "data" => false,
             _ => {
                 let l = name.to_lowercase();
-                ["srgb encoded", "gamma", "rec.709", "rec709", "video"].iter().any(|t| l.contains(t)) && !l.contains("linear")
+                ["srgb encoded", "gamma", "rec.709", "rec709", "video"].iter().any(|t| l.contains(t))
+                    && !l.contains("linear")
             }
         }
     }
@@ -334,7 +379,10 @@ impl ColorConfig {
             FileKind::Ldr => ("sRGB Encoded Rec.709 (sRGB)", "LDR"),
             FileKind::Movie => ("sRGB Encoded Rec.709 (sRGB)", "MOVIE"),
         };
-        (self.resolve(def).unwrap_or_else(|| self.colorspaces[0].name.clone()), crate::tf!("défaut {tag} (aucune métadonnée)", "{tag} default (no metadata)"))
+        (
+            self.resolve(def).unwrap_or_else(|| self.colorspaces[0].name.clone()),
+            crate::tf!("défaut {tag} (aucune métadonnée)", "{tag} default (no metadata)"),
+        )
     }
 
     fn is_identity(&self, cs: &str, display: &str, view: &str) -> bool {
@@ -398,7 +446,11 @@ impl ColorConfig {
         let n = l.n;
         let g = |r: usize, gg: usize, b: usize| -> [f32; 3] {
             let o = ((b * n + gg) * n + r) * 3;
-            [f16::from_bits(l.data[o]).to_f32(), f16::from_bits(l.data[o + 1]).to_f32(), f16::from_bits(l.data[o + 2]).to_f32()]
+            [
+                f16::from_bits(l.data[o]).to_f32(),
+                f16::from_bits(l.data[o + 1]).to_f32(),
+                f16::from_bits(l.data[o + 2]).to_f32(),
+            ]
         };
         let s = (n - 1) as f32;
         let p = [x[0].clamp(0.0, 1.0) * s, x[1].clamp(0.0, 1.0) * s, x[2].clamp(0.0, 1.0) * s];
@@ -459,7 +511,11 @@ impl ColorConfig {
             2 => {
                 let ap1 = mv(&t.m1, lin);
                 let y = self.lut_eval(t.lut.unwrap(), [acescct(ap1[0]), acescct(ap1[1]), acescct(ap1[2])]);
-                let xyz = [y[0].abs().powf(2.4).copysign(y[0]), y[1].abs().powf(2.4).copysign(y[1]), y[2].abs().powf(2.4).copysign(y[2])];
+                let xyz = [
+                    y[0].abs().powf(2.4).copysign(y[0]),
+                    y[1].abs().powf(2.4).copysign(y[1]),
+                    y[2].abs().powf(2.4).copysign(y[2]),
+                ];
                 disp(mv(&t.m2, xyz))
             }
             _ => {
@@ -496,15 +552,41 @@ pub struct ColorTransform {
 
 impl ColorTransform {
     pub fn passthrough() -> Self {
-        ColorTransform { mode: 0, in_curve: -1, in_lo: 0.0, in_hi: 1.0, disp_curve: -1, disp_xmax: 1.0, m1: IDENT, m2: IDENT, lut: None }
+        ColorTransform {
+            mode: 0,
+            in_curve: -1,
+            in_lo: 0.0,
+            in_hi: 1.0,
+            disp_curve: -1,
+            disp_xmax: 1.0,
+            m1: IDENT,
+            m2: IDENT,
+            lut: None,
+        }
     }
 }
 
 /// AOV de données (normales, position, profondeur, vecteurs, crypto…) : lus en Raw.
 pub fn is_data_aov(layer: &str) -> bool {
     const DATA: [&str; 18] = [
-        "n", "p", "pref", "z", "depth", "normal", "normals", "position", "uv", "st", "mv", "motion", "vector", "velocity",
-        "id", "objectid", "materialid", "ao_raw",
+        "n",
+        "p",
+        "pref",
+        "z",
+        "depth",
+        "normal",
+        "normals",
+        "position",
+        "uv",
+        "st",
+        "mv",
+        "motion",
+        "vector",
+        "velocity",
+        "id",
+        "objectid",
+        "materialid",
+        "ao_raw",
     ];
     let name = layer.rsplit('/').next().unwrap_or("").to_lowercase();
     DATA.contains(&name.as_str())
@@ -572,26 +654,58 @@ impl Baker {
     fn build(t: &ColorTransform, id: u64) -> Baker {
         let cfg = config();
         let f16s = || (0..=u16::MAX).map(|b| f16::from_bits(b).to_f32());
-        let lin: Vec<f32> = f16s().map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x }).collect();
+        let lin: Vec<f32> = f16s()
+            .map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x })
+            .collect();
         // ACEScct indexé par les 16 bits de poids fort du f32 (milieu de l'intervalle) : rapide et précis à ~0,2 %
         let cct: Vec<f32> = if t.mode >= 2 {
-            (0..=u16::MAX).map(|b| f32::from_bits(((b as u32) << 16) | 0x8000)).map(|x| if x.is_nan() { 0.0 } else { acescct(x) }).collect()
+            (0..=u16::MAX)
+                .map(|b| f32::from_bits(((b as u32) << 16) | 0x8000))
+                .map(|x| if x.is_nan() { 0.0 } else { acescct(x) })
+                .collect()
         } else {
             vec![]
         };
         let (lut, lut_n) = match t.lut {
             Some(i) if t.mode >= 2 => {
                 let l = &cfg.luts[i];
-                (l.data.chunks_exact(3).map(|p| [f16::from_bits(p[0]).to_f32(), f16::from_bits(p[1]).to_f32(), f16::from_bits(p[2]).to_f32()]).collect(), l.n)
+                (
+                    l.data
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|p| {
+                            [
+                                f16::from_bits(p[0]).to_f32(),
+                                f16::from_bits(p[1]).to_f32(),
+                                f16::from_bits(p[2]).to_f32(),
+                            ]
+                        })
+                        .collect(),
+                    l.n,
+                )
             }
             _ => (vec![], 0),
         };
         let mut lut: Vec<[f32; 3]> = lut;
-        let disp = if t.disp_curve >= 0 { (0..=TAB).map(|i| cfg.curve_eval(t.disp_curve, 0.0, 1.0, i as f32 / TAB as f32)).collect() } else { vec![] };
+        let disp = if t.disp_curve >= 0 {
+            (0..=TAB).map(|i| cfg.curve_eval(t.disp_curve, 0.0, 1.0, i as f32 / TAB as f32)).collect()
+        } else {
+            vec![]
+        };
         // mode 2 : la suite (puissance 2.4, matrice, courbe d'écran) est intégrée à la LUT -> sortie écran directe
         let fold = t.mode == 2;
         if fold {
-            let tmp = Baker { id, t: t.clone(), lin: vec![], cct: vec![], lut: vec![], lut_n: 0, disp: disp.clone(), alpha: vec![] };
+            let tmp = Baker {
+                id,
+                t: t.clone(),
+                lin: vec![],
+                cct: vec![],
+                lut: vec![],
+                lut_n: 0,
+                disp: disp.clone(),
+                alpha: vec![],
+            };
             for y in lut.iter_mut() {
                 let xyz = y.map(|v| v.abs().powf(2.4).copysign(v));
                 *y = tmp.disp_eval(mv(&t.m2, xyz)).map(|v| v.clamp(-0.5, 1.5));
@@ -673,7 +787,7 @@ impl Baker {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let one = half::f16::ONE.to_bits();
         let run = |(o, s): (&mut [u8], &[u16])| {
-            for (o, p) in o.chunks_exact_mut(4).zip(s.chunks_exact(3)) {
+            for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<3>().0.iter()) {
                 let d = self.eval(&[p[0], p[1], p[2], one]);
                 o[0] = q(d[0]);
                 o[1] = q(d[1]);
@@ -695,7 +809,7 @@ impl Baker {
         let mut out = vec![0u8; src.len()];
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let run = |(o, s): (&mut [u8], &[u16])| {
-            for (o, p) in o.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
+            for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<4>().0.iter()) {
                 let d = self.eval(p);
                 o[0] = q(d[0]);
                 o[1] = q(d[1]);
@@ -740,14 +854,22 @@ mod bake_tests {
             let mut sum = 0i64;
             for i in (0..n).step_by(97) {
                 let p = &src[i * 4..i * 4 + 4];
-                let d = c.apply(&t, [f16::from_bits(p[0]).to_f32(), f16::from_bits(p[1]).to_f32(), f16::from_bits(p[2]).to_f32()]);
+                let d = c.apply(
+                    &t,
+                    [f16::from_bits(p[0]).to_f32(), f16::from_bits(p[1]).to_f32(), f16::from_bits(p[2]).to_f32()],
+                );
                 for k in 0..3 {
                     let e = ((d[k].clamp(0.0, 1.0) * 255.0).round() as i32 - out[i * 4 + k] as i32).abs();
                     maxe = maxe.max(e);
                     sum += e as i64;
                 }
             }
-            eprintln!("{view}: LUT {:.0} ms, bake 4K {:.0} ms, erreur max {maxe}/255, moyenne {:.3}", tb.as_secs_f64() * 1000.0, tk.as_secs_f64() * 1000.0, sum as f64 / (n / 97 * 3) as f64);
+            eprintln!(
+                "{view}: LUT {:.0} ms, bake 4K {:.0} ms, erreur max {maxe}/255, moyenne {:.3}",
+                tb.as_secs_f64() * 1000.0,
+                tk.as_secs_f64() * 1000.0,
+                sum as f64 / (n / 97 * 3) as f64
+            );
         }
     }
 }

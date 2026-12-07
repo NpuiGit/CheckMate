@@ -3,10 +3,10 @@
 
 use crate::color::Meta;
 use crate::readers::{Pixels, Yuv};
-use std::sync::Arc;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 pub fn tool_path(name: &str) -> PathBuf {
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
@@ -25,8 +25,18 @@ pub fn tool_path(name: &str) -> PathBuf {
 /// L'outil est-il disponible (à côté de l'exe ou dans le PATH) ?
 pub fn tool(name: &str) -> Option<PathBuf> {
     let p = tool_path(name);
-    let ok = command(name).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
-    if ok { Some(p) } else { None }
+    let ok = command(name)
+        .arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        Some(p)
+    } else {
+        None
+    }
 }
 
 pub fn command_pub(name: &str) -> Command {
@@ -66,18 +76,29 @@ fn parse_rate(s: &str) -> f64 {
     let mut it = s.split('/');
     let a: f64 = it.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0.0);
     let b: f64 = it.next().and_then(|x| x.trim().parse().ok()).unwrap_or(1.0);
-    if b > 0.0 { a / b } else { 0.0 }
+    if b > 0.0 {
+        a / b
+    } else {
+        0.0
+    }
 }
 
 /// "01:00:10:05" ou "01:00:10;05" (drop frame) -> [h, m, s, f]
 pub fn parse_tc(s: &str) -> Option<[u32; 4]> {
-    let v: Vec<u32> = s.split(|c| c == ':' || c == ';' || c == '.').filter_map(|x| x.trim().parse().ok()).collect();
+    let v: Vec<u32> = s.split([':', ';', '.']).filter_map(|x| x.trim().parse().ok()).collect();
     (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
 }
 
 /// Métadonnées complètes d'un film (ffprobe : conteneur, pistes et leurs tags), en texte.
 pub fn metadata(path: &Path) -> Vec<(String, String)> {
-    let Ok(out) = command("ffprobe").args(["-v", "error", "-show_format", "-show_streams", "-of", "json"]).arg(path).stdin(Stdio::null()).output() else { return vec![] };
+    let Ok(out) = command("ffprobe")
+        .args(["-v", "error", "-show_format", "-show_streams", "-of", "json"])
+        .arg(path)
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return vec![];
+    };
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { return vec![] };
     let mut res = vec![];
     fn flat(prefix: &str, v: &serde_json::Value, res: &mut Vec<(String, String)>) {
@@ -113,11 +134,18 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
         .output()
         .map_err(|e| crate::tf!("ffprobe introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe", "ffprobe not found ({e}): the ffmpeg folder must be next to CheckMate.exe"))?;
     if !out.status.success() {
-        return Err(crate::tf!("QuickTime illisible : {}", "Unreadable QuickTime: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(crate::tf!(
+            "QuickTime illisible : {}",
+            "Unreadable QuickTime: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
     let streams = v["streams"].as_array().cloned().unwrap_or_default();
-    let s = streams.iter().find(|s| s["codec_type"].as_str() == Some("video")).ok_or(crate::i18n::tr("aucune piste vidéo"))?;
+    let s = streams
+        .iter()
+        .find(|s| s["codec_type"].as_str() == Some("video"))
+        .ok_or(crate::i18n::tr("aucune piste vidéo"))?;
     let gs = |k: &str| s[k].as_str().unwrap_or("").to_string();
     let mut info = MovieInfo {
         width: s["width"].as_u64().unwrap_or(0) as u32,
@@ -130,19 +158,27 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
         ..Default::default()
     };
     info.fps = parse_rate(&gs("avg_frame_rate"));
-    if !(info.fps > 0.0) {
+    if info.fps.is_nan() || info.fps <= 0.0 {
         info.fps = parse_rate(&gs("r_frame_rate"));
     }
-    if !(info.fps > 0.0) {
+    if info.fps.is_nan() || info.fps <= 0.0 {
         info.fps = 25.0;
     }
-    let dur: f64 = gs("duration").parse().ok().or_else(|| v["format"]["duration"].as_str().and_then(|d| d.parse().ok())).unwrap_or(0.0);
+    let dur: f64 = gs("duration")
+        .parse()
+        .ok()
+        .or_else(|| v["format"]["duration"].as_str().and_then(|d| d.parse().ok()))
+        .unwrap_or(0.0);
     info.count = gs("nb_frames").parse().unwrap_or(0);
     if info.count == 0 {
         info.count = (dur * info.fps).round() as usize;
     }
     info.duration = dur;
-    info.bit_rate = gs("bit_rate").parse().ok().or_else(|| v["format"]["bit_rate"].as_str().and_then(|b| b.parse().ok())).unwrap_or(0);
+    info.bit_rate = gs("bit_rate")
+        .parse()
+        .ok()
+        .or_else(|| v["format"]["bit_rate"].as_str().and_then(|b| b.parse().ok()))
+        .unwrap_or(0);
     info.file_size = v["format"]["size"].as_str().and_then(|b| b.parse().ok()).unwrap_or(0);
     info.audio = streams.iter().find(|s| s["codec_type"].as_str() == Some("audio")).and_then(crate::audio::from_stream);
     info.meta.color_trc = gs("color_trc");
@@ -196,7 +232,12 @@ pub fn decode(path: &Path, info: &MovieInfo, on_frame: impl FnMut(usize, Pixels)
 
 /// Comme `decode`, en commençant à l'image `start` (index 0) : ffmpeg se place juste avant
 /// (recherche précise) ; `on_frame` reçoit les index absolus. Renvoie l'index qui suit la dernière image lue.
-pub fn decode_from(path: &Path, info: &MovieInfo, start: usize, mut on_frame: impl FnMut(usize, Pixels) -> bool) -> Result<usize, String> {
+pub fn decode_from(
+    path: &Path,
+    info: &MovieInfo,
+    start: usize,
+    mut on_frame: impl FnMut(usize, Pixels) -> bool,
+) -> Result<usize, String> {
     let (w, h) = (info.width as usize, info.height as usize);
     if w == 0 || h == 0 {
         return Err(crate::i18n::tr("taille vidéo inconnue").into());
@@ -211,7 +252,11 @@ pub fn decode_from(path: &Path, info: &MovieInfo, start: usize, mut on_frame: im
         "fcc" => ("fcc", 0.30, 0.11),
         "smpte240m" => ("smpte240m", 0.212, 0.087),
         _ => {
-            if h >= 720 { ("bt709", 0.2126, 0.0722) } else { ("bt601", 0.299, 0.114) }
+            if h >= 720 {
+                ("bt709", 0.2126, 0.0722)
+            } else {
+                ("bt601", 0.299, 0.114)
+            }
         }
     };
     let yuv = yuv_target(&info.pix_fmt);
@@ -230,18 +275,19 @@ pub fn decode_from(path: &Path, info: &MovieInfo, start: usize, mut on_frame: im
             (w * h + 2 * (cw * ch) as usize, cw, ch)
         }
         None => {
-            let vf = format!("scale=in_color_matrix={matrix}:out_range=full:flags=bicubic+accurate_rnd+full_chroma_int");
+            let vf =
+                format!("scale=in_color_matrix={matrix}:out_range=full:flags=bicubic+accurate_rnd+full_chroma_int");
             cmd.args(["-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
             (w * h * 4, 0, 0)
         }
     };
     let full = info.pix_fmt.starts_with("yuvj") || info.color_range == "pc";
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| crate::tf!("ffmpeg introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe", "ffmpeg not found ({e}): the ffmpeg folder must be next to CheckMate.exe"))?;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| {
+        crate::tf!(
+            "ffmpeg introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe",
+            "ffmpeg not found ({e}): the ffmpeg folder must be next to CheckMate.exe"
+        )
+    })?;
     let mut out = child.stdout.take().unwrap();
     let mut i = start;
     loop {

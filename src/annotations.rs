@@ -31,7 +31,9 @@ fn default_width() -> f32 {
 pub fn parse_color(s: &str) -> egui::Color32 {
     let h = s.trim_start_matches('#');
     if h.len() >= 6 {
-        if let (Ok(r), Ok(g), Ok(b)) = (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16)) {
+        if let (Ok(r), Ok(g), Ok(b)) =
+            (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16))
+        {
             return egui::Color32::from_rgb(r, g, b);
         }
     }
@@ -66,10 +68,20 @@ pub struct VersionNotes {
 
 impl VersionNotes {
     fn load(path: &str, file: PathBuf) -> Self {
-        let mut n = VersionNotes { path: path.into(), file, frames: BTreeMap::new(), note: String::new(), status: String::new() };
+        let mut n = VersionNotes {
+            path: path.into(),
+            file,
+            frames: BTreeMap::new(),
+            note: String::new(),
+            status: String::new(),
+        };
         if let Ok(s) = std::fs::read_to_string(&n.file) {
             if let Ok(d) = serde_json::from_str::<FileData>(&s) {
-                n.frames = d.frames.into_iter().filter_map(|(k, v)| k.parse().ok().filter(|_| !v.is_empty()).map(|f| (f, v))).collect();
+                n.frames = d
+                    .frames
+                    .into_iter()
+                    .filter_map(|(k, v)| k.parse().ok().filter(|_| !v.is_empty()).map(|f| (f, v)))
+                    .collect();
                 n.note = d.note;
                 n.status = d.status;
             }

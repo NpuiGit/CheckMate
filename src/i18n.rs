@@ -14,7 +14,11 @@ pub fn set_lang(code: &str) {
     EN.store(code == "en", Ordering::Relaxed);
 }
 pub fn lang() -> &'static str {
-    if en() { "en" } else { "fr" }
+    if en() {
+        "en"
+    } else {
+        "fr"
+    }
 }
 #[inline]
 pub fn en() -> bool {

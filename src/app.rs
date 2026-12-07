@@ -4,8 +4,8 @@ use crate::annotations::{AnnotationStore, Shape};
 use crate::cache::{CacheEvent, ClipShared, FrameCache, Request, Variant};
 use crate::color::{self, config, ColorTransform, FileKind, Meta};
 use crate::movie;
-use crate::readers::{self, Frame};
 use crate::pipeline::{self, Role};
+use crate::readers::{self, Frame};
 use crate::scanner::{self, SeqKind, Sequence, Shot, Version, VersionScan};
 use crate::settings::Settings;
 use crate::timeline::Timeline;
@@ -45,7 +45,8 @@ impl Mode {
         MODES.iter().find(|m| m.0 == self).map(|m| crate::i18n::tr(m.2)).unwrap_or("")
     }
 }
-pub const OVERLAY_STYLES: [&str; 6] = ["Matte coloré", "Matte coloré + contour", "Contour seul", "Découpe (plate × alpha)", "Alpha seul", "Fondu A/B"];
+pub const OVERLAY_STYLES: [&str; 6] =
+    ["Matte coloré", "Matte coloré + contour", "Contour seul", "Découpe (plate × alpha)", "Alpha seul", "Fondu A/B"];
 
 /// Une source lisible (séquence d'images ou QuickTime) + son réglage couleur.
 pub struct ClipState {
@@ -116,7 +117,11 @@ const OFF_BY_DEFAULT: [&str; 1] = ["flame"];
 /// « flame » arrive décoché (une seule fois : ensuite c'est le choix de l'utilisateur qui compte).
 fn filter_from_settings(settings: &mut Settings, depts: &[String]) -> (HashSet<String>, bool) {
     let saved = settings.get_str("filter/depts", "__all__");
-    let mut set: HashSet<String> = if saved == "__all__" { depts.iter().cloned().collect() } else { saved.split(',').filter(|s| depts.iter().any(|d| d == s)).map(String::from).collect() };
+    let mut set: HashSet<String> = if saved == "__all__" {
+        depts.iter().cloned().collect()
+    } else {
+        saved.split(',').filter(|s| depts.iter().any(|d| d == s)).map(String::from).collect()
+    };
     let mut active = settings.get_bool("filter/active", false);
     for d in OFF_BY_DEFAULT {
         let key = format!("filter/default_off/{d}");
@@ -140,7 +145,8 @@ pub struct DragOut {
     /// médias de la version (séquences d'images, films)
     pub items: Vec<Arc<Sequence>>,
     pub sel: usize,
-    /// ligne d'où part le glisser (pour placer le choix du média)
+    /// ligne d'où part le glisser (pour placer le choix du média) ; pas encore lue
+    #[allow(dead_code)]
     pub origin: egui::Rect,
 }
 
@@ -160,7 +166,12 @@ pub enum BgMsg {
     /// piste son décodée d'un clip (uid), None si illisible
     Audio(u64, Option<Arc<crate::audio::Track>>),
     /// préparation d'une ouverture faite en tâche de fond (scans, en-têtes, ffprobe, médias isolés)
-    Prepared(u64, Vec<(String, String, VersionScan)>, Vec<(String, PrepResult)>, Vec<(PathBuf, Option<(Version, Arc<Sequence>)>)>),
+    Prepared(
+        u64,
+        Vec<(String, String, VersionScan)>,
+        Vec<(String, PrepResult)>,
+        Vec<(PathBuf, Option<(Version, Arc<Sequence>)>)>,
+    ),
     /// liste des shots (scan de la racine), numéro de scan
     ShotList(u64, Vec<Shot>),
     /// métadonnées complètes d'un fichier
@@ -190,7 +201,14 @@ pub fn seq_key(seq: &Sequence) -> String {
 pub fn prepare_seq(seq: &Sequence) -> PrepResult {
     if seq.kind == SeqKind::Movie {
         return match movie::probe(&seq.movie_path) {
-            Ok(info) => Ok(Arc::new(Prep { meta: info.meta.clone(), kind: FileKind::Movie, size: Some((info.width, info.height)), movie: Some(info), layers: vec![], exr_half: false })),
+            Ok(info) => Ok(Arc::new(Prep {
+                meta: info.meta.clone(),
+                kind: FileKind::Movie,
+                size: Some((info.width, info.height)),
+                movie: Some(info),
+                layers: vec![],
+                exr_half: false,
+            })),
             Err(e) => Err(crate::tf!("Impossible d'ouvrir {} :\n{e}", "Cannot open {}:\n{e}", seq.label())),
         };
     }
@@ -244,7 +262,10 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
     let seq = v
         .sequences
         .iter()
-        .find(|s| (s.kind == SeqKind::Images && s.frames.values().any(|p| same(p))) || (s.kind == SeqKind::Movie && same(&s.movie_path)))
+        .find(|s| {
+            (s.kind == SeqKind::Images && s.frames.values().any(|p| same(p)))
+                || (s.kind == SeqKind::Movie && same(&s.movie_path))
+        })
         .cloned()?;
     v.name = seq.label();
     Some((v, seq))
@@ -495,8 +516,20 @@ impl App {
         let l_show_notes = settings.get_bool("layout/notes", true);
         let l_browser_w = settings.get_f64("layout/browser_w", 380.0) as f32;
         let l_notes_w = settings.get_f64("layout/notes_w", 260.0) as f32;
-        let l_expanded = settings.get_value("layout/expanded").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().filter_map(|x| x.as_str().map(String::from)).collect();
-        let l_collapsed_depts = settings.get_value("layout/collapsed_depts").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().filter_map(|x| x.as_str().and_then(|t| t.split_once('|')).map(|(a, b)| (a.to_string(), b.to_string()))).collect();
+        let l_expanded = settings
+            .get_value("layout/expanded")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect();
+        let l_collapsed_depts = settings
+            .get_value("layout/collapsed_depts")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|x| x.as_str().and_then(|t| t.split_once('|')).map(|(a, b)| (a.to_string(), b.to_string())))
+            .collect();
         let l_hud = settings.get_bool("layout/hud", true);
         let l_hud_info = settings.get_bool("layout/hud_info", true);
         let l_show_tc = settings.get_bool("view/tc", false);
@@ -677,7 +710,14 @@ impl App {
                 log::warn!("{} : {e}", f.display());
                 let p = named();
                 let n = p.name.clone();
-                (p, crate::tf!("« {n} » — le fichier du projet {} est illisible : {e}", "“{n}” — the project file {} is unreadable: {e}", f.display()))
+                (
+                    p,
+                    crate::tf!(
+                        "« {n} » — le fichier du projet {} est illisible : {e}",
+                        "“{n}” — the project file {} is unreadable: {e}",
+                        f.display()
+                    ),
+                )
             }
             None => {
                 let p = named();
@@ -783,7 +823,8 @@ impl App {
                 }
             }
         }
-        let keys: Vec<String> = slot.departments.iter().flat_map(|d| d.versions.iter().filter(|v| v.scanned).map(|v| v.key())).collect();
+        let keys: Vec<String> =
+            slot.departments.iter().flat_map(|d| d.versions.iter().filter(|v| v.scanned).map(|v| v.key())).collect();
         for k in keys {
             self.after_version_scanned(&name, &k);
         }
@@ -811,7 +852,11 @@ impl App {
         if v.is_loose_movie {
             return (None, None);
         }
-        let same: Vec<&Version> = d.versions.iter().filter(|x| x.group == v.group && x.branch.to_lowercase() == v.branch.to_lowercase() && !x.is_loose_movie).collect();
+        let same: Vec<&Version> = d
+            .versions
+            .iter()
+            .filter(|x| x.group == v.group && x.branch.to_lowercase() == v.branch.to_lowercase() && !x.is_loose_movie)
+            .collect();
         let older = same.iter().filter(|x| x.number < v.number).max_by_key(|x| x.number).map(|x| (*x).clone());
         let newer = same.iter().filter(|x| x.number > v.number).min_by_key(|x| x.number).map(|x| (*x).clone());
         (older, newer)
@@ -823,7 +868,13 @@ impl App {
 
     // ============================================================ validation manuelle
     fn validated_list(&self) -> Vec<String> {
-        self.settings.get_value("validated_versions").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().filter_map(|x| x.as_str().map(String::from)).collect()
+        self.settings
+            .get_value("validated_versions")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
     }
     pub fn is_validated(&self, path: &std::path::Path) -> bool {
         let k = path.to_string_lossy().to_string();
@@ -838,7 +889,10 @@ impl App {
         if on {
             list.push(k);
         }
-        self.settings.set("validated_versions", serde_json::Value::Array(list.into_iter().map(serde_json::Value::String).collect()));
+        self.settings.set(
+            "validated_versions",
+            serde_json::Value::Array(list.into_iter().map(serde_json::Value::String).collect()),
+        );
         self.settings.save();
         if let Some(v) = self.shot_mut(shot).and_then(|s| s.find_version_mut(key)) {
             v.validated = on;
@@ -860,7 +914,15 @@ impl App {
             if v.scanned && p.scanned {
                 if let (Some(r), Some(pr)) = (v.image_range(), p.image_range()) {
                     if r != pr {
-                        warn = crate::tf!("{}-{} au lieu de {}-{} ({})", "{}-{} instead of {}-{} ({})", r.0, r.1, pr.0, pr.1, p.short());
+                        warn = crate::tf!(
+                            "{}-{} au lieu de {}-{} ({})",
+                            "{}-{} instead of {}-{} ({})",
+                            r.0,
+                            r.1,
+                            pr.0,
+                            pr.1,
+                            p.short()
+                        );
                     }
                 }
             }
@@ -963,7 +1025,12 @@ impl App {
                     self.run_deferred();
                 }
                 BgMsg::Diag(r) => match r {
-                    Ok(t) => self.dialog = Some(Dialog { title: crate::tf!("{APP_NAME} — diagnostic de vitesse", "{APP_NAME} — speed diagnostic"), body: t }),
+                    Ok(t) => {
+                        self.dialog = Some(Dialog {
+                            title: crate::tf!("{APP_NAME} — diagnostic de vitesse", "{APP_NAME} — speed diagnostic"),
+                            body: t,
+                        })
+                    }
                     Err(e) => self.warn(crate::tf!("Diagnostic impossible :\n{e}", "Diagnostic failed:\n{e}")),
                 },
             }
@@ -1023,7 +1090,8 @@ impl App {
                 return None;
             }
         };
-        let (meta, kind, movie_info, layers, size, exr_half) = (prep.meta.clone(), prep.kind, prep.movie.clone(), prep.layers.clone(), prep.size, prep.exr_half);
+        let (meta, kind, movie_info, layers, size, exr_half) =
+            (prep.meta.clone(), prep.kind, prep.movie.clone(), prep.layers.clone(), prep.size, prep.exr_half);
         let par_auto = meta.pixel_aspect.filter(|p| (p - 1.0).abs() > 1e-3).unwrap_or(1.0);
         let shared = ClipShared::new(seq.clone(), movie_info);
         if size.is_some() && shared.size.lock().is_none() {
@@ -1125,7 +1193,11 @@ impl App {
     }
     fn restore_par(&self, c: &mut ClipState) {
         let key = c.media_key();
-        c.par_over = self.settings.get_value("par_overrides").and_then(|v| v.get(&key).and_then(|x| x.as_f64())).map(|x| x as f32);
+        c.par_over = self
+            .settings
+            .get_value("par_overrides")
+            .and_then(|v| v.get(&key).and_then(|x| x.as_f64()))
+            .map(|x| x as f32);
     }
 
     fn setup_color(&mut self, c: &mut ClipState) {
@@ -1138,7 +1210,11 @@ impl App {
             if let Some(x) = cfg.resolve(&dept_input) {
                 cs = x;
                 why = if cfg.cs(&cs).map(|i| i.raw).unwrap_or(false) {
-                    crate::tf!("département {} : matte = données ({dept_input})", "department {}: matte = data ({dept_input})", c.version.dept)
+                    crate::tf!(
+                        "département {} : matte = données ({dept_input})",
+                        "department {}: matte = data ({dept_input})",
+                        c.version.dept
+                    )
                 } else {
                     crate::tf!("département {} : entrée par défaut", "department {}: default input", c.version.dept)
                 };
@@ -1221,12 +1297,16 @@ impl App {
     fn default_b(&self, v: &Version) -> Option<Version> {
         let shot = self.shot(&v.shot)?;
         let plate = shot.plate(Some(v)).cloned();
-        if matches!(role(&v.dept), Role::Roto | Role::Paint) && plate.as_ref().map(|p| p.key() != v.key()).unwrap_or(false) {
+        if matches!(role(&v.dept), Role::Roto | Role::Paint)
+            && plate.as_ref().map(|p| p.key() != v.key()).unwrap_or(false)
+        {
             return plate;
         }
         let d = shot.dept(&v.dept);
-        let vs: Vec<&Version> = d.map(|d| d.versions.iter().filter(|x| x.key() != v.key()).collect()).unwrap_or_default();
-        let mut older: Vec<&Version> = vs.iter().filter(|x| x.number < v.number && x.branch == v.branch).copied().collect();
+        let vs: Vec<&Version> =
+            d.map(|d| d.versions.iter().filter(|x| x.key() != v.key()).collect()).unwrap_or_default();
+        let mut older: Vec<&Version> =
+            vs.iter().filter(|x| x.number < v.number && x.branch == v.branch).copied().collect();
         if older.is_empty() {
             older = vs.iter().filter(|x| x.number < v.number).copied().collect();
         }
@@ -1265,7 +1345,10 @@ impl App {
             if let Some(mut clip) = self.make_clip(v, seq) {
                 self.setup_color(&mut clip);
                 let still = clip.shared.is_still() || self.a.as_ref().map(|a| a.shared.is_still()).unwrap_or(false);
-                if still || clip.kind == FileKind::Movie || self.a.as_ref().map(|a| a.kind == FileKind::Movie).unwrap_or(false) {
+                if still
+                    || clip.kind == FileKind::Movie
+                    || self.a.as_ref().map(|a| a.kind == FileKind::Movie).unwrap_or(false)
+                {
                     self.align_starts = true;
                 }
                 self.b = Some(clip);
@@ -1273,7 +1356,8 @@ impl App {
         }
         self.fit_range();
         let off = self.b_offset();
-        self.timeline.missing_b = self.b.as_ref().map(|b| b.shared.bad_frames().into_iter().map(|f| f - off).collect()).unwrap_or_default();
+        self.timeline.missing_b =
+            self.b.as_ref().map(|b| b.shared.bad_frames().into_iter().map(|f| f - off).collect()).unwrap_or_default();
         self.b_enabled = self.b.is_some() || (v.is_some() && self.b_enabled);
         if self.b.is_none() {
             self.b_enabled = v.is_some() && self.b_enabled;
@@ -1353,7 +1437,8 @@ impl App {
             return false;
         }
         let plate = pipeline::current().plate_dept();
-        vb.map(|vb| role(&vb.dept) == Role::Roto || (va.map(|v| v.dept == plate).unwrap_or(false) && vb.dept != plate)).unwrap_or(false)
+        vb.map(|vb| role(&vb.dept) == Role::Roto || (va.map(|v| v.dept == plate).unwrap_or(false) && vb.dept != plate))
+            .unwrap_or(false)
     }
 
     /// Versions du shot de A (département de A, puis labo, puis les autres) : (libellé, version).
@@ -1395,7 +1480,13 @@ impl App {
         let n = items.len() as i64;
         let i = match cur {
             Some(i) => (i as i64 + d).rem_euclid(n),
-            None => if d > 0 { 0 } else { n - 1 },
+            None => {
+                if d > 0 {
+                    0
+                } else {
+                    n - 1
+                }
+            }
         };
         let v = items[i as usize].clone();
         self.defer(Deferred::BChanged(Some(v)));
@@ -1467,7 +1558,9 @@ impl App {
             }
         }
         // déjà tout en mémoire : rien à lire
-        let missing = |app: &App, n: &(String, String, PathBuf, bool, Option<Arc<Sequence>>)| !n.3 || n.4.as_ref().map(|s| !app.prep_cache.contains_key(&seq_key(s))).unwrap_or(false);
+        let missing = |app: &App, n: &(String, String, PathBuf, bool, Option<Arc<Sequence>>)| {
+            !n.3 || n.4.as_ref().map(|s| !app.prep_cache.contains_key(&seq_key(s))).unwrap_or(false)
+        };
         let busy = !self.deferred.is_empty();
         if !busy && paths.is_empty() && !needs.iter().any(|n| missing(self, n)) {
             self.do_deferred(d);
@@ -1486,10 +1579,11 @@ impl App {
             let mut scans = vec![];
             let mut preps: Vec<(String, PrepResult)> = vec![];
             let mut medias = vec![];
-            let mut prep = |seq: &Arc<Sequence>, preps: &mut Vec<(String, PrepResult)>| {
+            let prep = |seq: &Arc<Sequence>, preps: &mut Vec<(String, PrepResult)>| {
                 let k = seq_key(seq);
                 if !known.contains(&k) && !preps.iter().any(|(x, _)| *x == k) {
-                    let r = std::panic::catch_unwind(|| prepare_seq(seq)).unwrap_or_else(|_| Err(crate::i18n::tr("erreur de lecture").into()));
+                    let r = std::panic::catch_unwind(|| prepare_seq(seq))
+                        .unwrap_or_else(|_| Err(crate::i18n::tr("erreur de lecture").into()));
                     preps.push((k, r));
                 }
             };
@@ -1500,7 +1594,10 @@ impl App {
                     (None, false) => {
                         let r = scanner::scan_version_path(&path, depth);
                         let mut tv = Version::default();
-                        scanner::apply_scan(&mut tv, VersionScan { sequences: r.sequences.clone(), error: r.error.clone() });
+                        scanner::apply_scan(
+                            &mut tv,
+                            VersionScan { sequences: r.sequences.clone(), error: r.error.clone() },
+                        );
                         scans.push((shot, key, r));
                         tv.best_sequence(&prefer)
                     }
@@ -1597,7 +1694,8 @@ impl App {
                     self.b_enabled = true;
                     self.center_wipe();
                     if matches!(self.mode, Mode::A | Mode::B) {
-                        let m = self.cmp_restore.take().filter(|m| !matches!(m, Mode::A | Mode::B)).unwrap_or(Mode::Side);
+                        let m =
+                            self.cmp_restore.take().filter(|m| !matches!(m, Mode::A | Mode::B)).unwrap_or(Mode::Side);
                         self.set_mode(m);
                     }
                 }
@@ -1656,7 +1754,13 @@ impl App {
         if let Some(cl) = c.as_mut() {
             cl.layer = layer.clone();
             let data = layer.as_deref().map(color::is_data_aov).unwrap_or(false);
-            let cs = if data && raw.is_some() { raw.clone().unwrap() } else if !cl.colorspace_auto.is_empty() { cl.colorspace_auto.clone() } else { cl.colorspace.clone() };
+            let cs = if data && raw.is_some() {
+                raw.clone().unwrap()
+            } else if !cl.colorspace_auto.is_empty() {
+                cl.colorspace_auto.clone()
+            } else {
+                cl.colorspace.clone()
+            };
             if cs != cl.colorspace {
                 cl.view = self.default_view(&cs);
             }
@@ -1666,7 +1770,11 @@ impl App {
             }
             self.apply_color(cl);
         }
-        if which == 0 { self.a = c } else { self.b = c }
+        if which == 0 {
+            self.a = c
+        } else {
+            self.b = c
+        }
         self.shown[which] = None;
         self.after_color();
     }
@@ -1679,7 +1787,11 @@ impl App {
             cl.view = view;
             self.apply_color(cl);
         }
-        if which == 0 { self.a = c } else { self.b = c }
+        if which == 0 {
+            self.a = c
+        } else {
+            self.b = c
+        }
     }
 
     pub fn change_view(&mut self, which: usize, view: String) {
@@ -1691,7 +1803,11 @@ impl App {
             cl.view = view;
             self.apply_color(cl);
         }
-        if which == 0 { self.a = c } else { self.b = c }
+        if which == 0 {
+            self.a = c
+        } else {
+            self.b = c
+        }
     }
 
     pub fn change_display(&mut self, d: String) {
@@ -1706,7 +1822,11 @@ impl App {
                 }
                 self.apply_color(cl);
             }
-            if which == 0 { self.a = c } else { self.b = c }
+            if which == 0 {
+                self.a = c
+            } else {
+                self.b = c
+            }
         }
     }
 
@@ -1830,13 +1950,16 @@ impl App {
         self.meta_last[which].clone()
     }
     fn slot_is_movie(&self, which: usize) -> bool {
-        (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }).map(|c| c.seq.kind == SeqKind::Movie).unwrap_or(false)
+        (if which == 0 { self.a.as_ref() } else { self.b.as_ref() })
+            .map(|c| c.seq.kind == SeqKind::Movie)
+            .unwrap_or(false)
     }
 
     /// Copie le contenu du slot A dans B (même version, même séquence, mêmes réglages de couleur, AOV et pixel ratio).
     pub fn copy_a_to_b(&mut self) {
         let Some(a) = &self.a else { return };
-        let (v, seq, layer, cs, view, par) = (a.version.clone(), a.seq.clone(), a.layer.clone(), a.colorspace.clone(), a.view.clone(), a.par_over);
+        let (v, seq, layer, cs, view, par) =
+            (a.version.clone(), a.seq.clone(), a.layer.clone(), a.colorspace.clone(), a.view.clone(), a.par_over);
         self.b_enabled = true;
         self.set_b(Some(&v), Some(seq));
         let mut b = self.b.take();
@@ -1955,7 +2078,7 @@ impl App {
         self.frame = f;
         self.play_shown = due;
         self.fps_count += 1;
-        if self.fps_count % 12 == 0 || f == lo {
+        if self.fps_count.is_multiple_of(12) || f == lo {
             self.request();
         }
         let el = self.fps_t0.elapsed().as_secs_f64();
@@ -2052,7 +2175,14 @@ impl App {
             if c.seq.kind == SeqKind::Images && c.seq.empty_files.contains(&f) {
                 reason = Some(crate::i18n::tr("fichier vide / tronqué").into());
             }
-            return (None, Some(crate::tf!("FRAME MANQUANTE\n{f}{}", "MISSING FRAME\n{f}{}", reason.map(|r| format!("\n{r}")).unwrap_or_default())));
+            return (
+                None,
+                Some(crate::tf!(
+                    "FRAME MANQUANTE\n{f}{}",
+                    "MISSING FRAME\n{f}{}",
+                    reason.map(|r| format!("\n{r}")).unwrap_or_default()
+                )),
+            );
         }
         (self.cache.get(&c.shared, &c.var(), f), None)
     }
@@ -2067,9 +2197,14 @@ impl App {
             return;
         }
         self.tl_refresh = Instant::now();
-        self.timeline.cached = self.a.as_ref().map(|a| self.cache.cached_frames(&a.shared, &a.var())).unwrap_or_default();
+        self.timeline.cached =
+            self.a.as_ref().map(|a| self.cache.cached_frames(&a.shared, &a.var())).unwrap_or_default();
         let off = self.b_offset();
-        self.timeline.cached_b = self.b.as_ref().map(|b| self.cache.cached_frames(&b.shared, &b.var()).into_iter().map(|f| f - off).collect()).unwrap_or_default();
+        self.timeline.cached_b = self
+            .b
+            .as_ref()
+            .map(|b| self.cache.cached_frames(&b.shared, &b.var()).into_iter().map(|f| f - off).collect())
+            .unwrap_or_default();
         if let Some(a) = &self.a {
             for f in a.shared.bad_frames() {
                 self.timeline.missing.insert(f);
@@ -2140,8 +2275,13 @@ impl App {
         if fr.is_empty() {
             return;
         }
-        let cand: Vec<i64> = fr.iter().copied().filter(|f| if d > 0 { *f > self.frame } else { *f < self.frame }).collect();
-        let t = if d > 0 { cand.first().copied().unwrap_or(fr[0]) } else { cand.last().copied().unwrap_or(*fr.last().unwrap()) };
+        let cand: Vec<i64> =
+            fr.iter().copied().filter(|f| if d > 0 { *f > self.frame } else { *f < self.frame }).collect();
+        let t = if d > 0 {
+            cand.first().copied().unwrap_or(fr[0])
+        } else {
+            cand.last().copied().unwrap_or(*fr.last().unwrap())
+        };
         self.set_frame(t);
     }
     pub fn save_note(&mut self) {
@@ -2160,7 +2300,8 @@ impl App {
     /// Pipette sur un ou deux slots (superposition / différence : A et B au même endroit).
     pub fn update_probes(&mut self, pts: Vec<(f32, f32, usize)>) {
         self.probe_last = pts.clone();
-        let blocks: Vec<String> = pts.iter().map(|(x, y, w)| self.probe_block(*x, *y, *w)).filter(|t| !t.is_empty()).collect();
+        let blocks: Vec<String> =
+            pts.iter().map(|(x, y, w)| self.probe_block(*x, *y, *w)).filter(|t| !t.is_empty()).collect();
         self.probe_text = blocks.join("\n");
     }
 
@@ -2179,22 +2320,37 @@ impl App {
         let px = img.pixel(xi as u32, yi as u32);
         // cache 8 bits : l'image est déjà convertie pour l'écran
         let d = if img.baked { [px[0], px[1], px[2]] } else { config().apply(&c.transform, [px[0], px[1], px[2]]) };
-        let disp = crate::tf!("affiché {:3} {:3} {:3}", "displayed {:3} {:3} {:3}", (d[0].clamp(0.0, 1.0) * 255.0).round() as i32, (d[1].clamp(0.0, 1.0) * 255.0).round() as i32, (d[2].clamp(0.0, 1.0) * 255.0).round() as i32);
+        let disp = crate::tf!(
+            "affiché {:3} {:3} {:3}",
+            "displayed {:3} {:3} {:3}",
+            (d[0].clamp(0.0, 1.0) * 255.0).round() as i32,
+            (d[1].clamp(0.0, 1.0) * 255.0).round() as i32,
+            (d[2].clamp(0.0, 1.0) * 255.0).round() as i32
+        );
         let frame = self.frame + if which == 1 { self.b_offset() } else { 0 };
         let mut src = String::new();
         // valeurs exactes déjà en mémoire : image 8 bits, ou EXR tout en demi-flottant (cache flottant)
-        let exact = !img.baked && match &img.pixels {
-            crate::readers::Pixels::U8(_) => true,
-            crate::readers::Pixels::F16(_) | crate::readers::Pixels::Rgb16(_) => c.kind == FileKind::Exr && c.exr_half,
-            crate::readers::Pixels::Yuv(_) => false,
-        };
+        let exact = !img.baked
+            && match &img.pixels {
+                crate::readers::Pixels::U8(_) => true,
+                crate::readers::Pixels::F16(_) | crate::readers::Pixels::Rgb16(_) => {
+                    c.kind == FileKind::Exr && c.exr_half
+                }
+                crate::readers::Pixels::Yuv(_) => false,
+            };
         if exact && c.seq.kind == SeqKind::Images {
             let fl = matches!(img.pixels, crate::readers::Pixels::F16(_) | crate::readers::Pixels::Rgb16(_));
             let g = if crate::i18n::en() { "G" } else { "V" };
             src = if fl {
                 format!("R {:7.4}  {g} {:7.4}  B {:7.4}  A {:7.4}", px[0], px[1], px[2], px[3])
             } else {
-                format!("R {:5}  {g} {:5}  B {:5}  A {:5}", (px[0] * 255.0).round(), (px[1] * 255.0).round(), (px[2] * 255.0).round(), (px[3] * 255.0).round())
+                format!(
+                    "R {:5}  {g} {:5}  B {:5}  A {:5}",
+                    (px[0] * 255.0).round(),
+                    (px[1] * 255.0).round(),
+                    (px[2] * 255.0).round(),
+                    (px[3] * 255.0).round()
+                )
             };
         } else if c.seq.kind == SeqKind::Images && c.shared.has(frame) {
             let key = (c.shared.uid, c.layer.clone(), frame);
@@ -2210,7 +2366,10 @@ impl App {
                     let tx = self.tx.clone();
                     let ctx = self.ctx.clone();
                     std::thread::spawn(move || {
-                        let r = std::panic::catch_unwind(|| readers::read_source_f32(&path, layer.as_deref())).ok().and_then(|r| r.ok()).map(|(w, h, v, fl)| Arc::new((w, h, v, fl)));
+                        let r = std::panic::catch_unwind(|| readers::read_source_f32(&path, layer.as_deref()))
+                            .ok()
+                            .and_then(|r| r.ok())
+                            .map(|(w, h, v, fl)| Arc::new((w, h, v, fl)));
                         let _ = tx.send(BgMsg::Probe(key, r.or_else(|| Some(Arc::new((0, 0, vec![], false))))));
                         ctx.request_repaint();
                     });
@@ -2224,15 +2383,36 @@ impl App {
                         let i = (sy * *w as usize + sx) * 4;
                         let v = &data[i..i + 4];
                         src = if is_float {
-                            format!("R {:7.4}  {g} {:7.4}  B {:7.4}  A {:7.4}", v[0], v[1], v[2], v[3], g = if crate::i18n::en() { "G" } else { "V" })
+                            format!(
+                                "R {:7.4}  {g} {:7.4}  B {:7.4}  A {:7.4}",
+                                v[0],
+                                v[1],
+                                v[2],
+                                v[3],
+                                g = if crate::i18n::en() { "G" } else { "V" }
+                            )
                         } else {
-                            format!("R {:5}  {g} {:5}  B {:5}  A {:5}", (v[0] * 255.0).round(), (v[1] * 255.0).round(), (v[2] * 255.0).round(), (v[3] * 255.0).round(), g = if crate::i18n::en() { "G" } else { "V" })
+                            format!(
+                                "R {:5}  {g} {:5}  B {:5}  A {:5}",
+                                (v[0] * 255.0).round(),
+                                (v[1] * 255.0).round(),
+                                (v[2] * 255.0).round(),
+                                (v[3] * 255.0).round(),
+                                g = if crate::i18n::en() { "G" } else { "V" }
+                            )
                         };
                     }
                 }
             }
         } else {
-            src = format!("R {:.4}  {g} {:.4}  B {:.4}  A {:.4}", px[0], px[1], px[2], px[3], g = if crate::i18n::en() { "G" } else { "V" });
+            src = format!(
+                "R {:.4}  {g} {:.4}  B {:.4}  A {:.4}",
+                px[0],
+                px[1],
+                px[2],
+                px[3],
+                g = if crate::i18n::en() { "G" } else { "V" }
+            );
         }
         format!("{tag}  x {xi}  y {yi}\n{src}\n{disp}")
     }
@@ -2294,7 +2474,9 @@ impl App {
         let st = &self.settings;
         let root = self.root_text.trim().trim_matches('"').to_string();
         let shot_name = st.get_str("session/shot", "");
-        if shot_name.is_empty() || scanner::norm_key(Path::new(&st.get_str("session/root", ""))) != scanner::norm_key(Path::new(&root)) {
+        if shot_name.is_empty()
+            || scanner::norm_key(Path::new(&st.get_str("session/root", ""))) != scanner::norm_key(Path::new(&root))
+        {
             return;
         }
         let Some(idx) = self.shots.iter().position(|s| s.name == shot_name) else { return };
@@ -2305,14 +2487,29 @@ impl App {
         self.expanded.insert(shot_name.clone());
         let find = |app: &App, dept: &str, name: &str, short: &str| -> Option<Version> {
             let d = app.shot(&shot_name)?.dept(dept)?;
-            d.versions.iter().find(|x| !short.is_empty() && x.short() == short).or_else(|| d.versions.iter().find(|x| x.name == name)).cloned()
+            d.versions
+                .iter()
+                .find(|x| !short.is_empty() && x.short() == short)
+                .or_else(|| d.versions.iter().find(|x| x.name == name))
+                .cloned()
         };
         let st = &self.settings;
-        let (dept, name, short, seqx) = (st.get_str("session/dept", ""), st.get_str("session/version", ""), st.get_str("session/version_short", ""), st.get_str("session/seq", ""));
-        let (bdept, bname, bshort, bseqx) = (st.get_str("session/b_dept", ""), st.get_str("session/b_version", ""), st.get_str("session/b_version_short", ""), st.get_str("session/b_seq", ""));
+        let (dept, name, short, seqx) = (
+            st.get_str("session/dept", ""),
+            st.get_str("session/version", ""),
+            st.get_str("session/version_short", ""),
+            st.get_str("session/seq", ""),
+        );
+        let (bdept, bname, bshort, bseqx) = (
+            st.get_str("session/b_dept", ""),
+            st.get_str("session/b_version", ""),
+            st.get_str("session/b_version_short", ""),
+            st.get_str("session/b_seq", ""),
+        );
         let mode = Mode::from_key(&st.get_str("session/mode", "A"));
         let frame = st.get_i64("session/frame", 0);
-        let v = find(self, &dept, &name, &short).or_else(|| self.shot(&shot_name).and_then(|s| s.dept(&dept)).and_then(|d| d.versions.first().cloned()));
+        let v = find(self, &dept, &name, &short)
+            .or_else(|| self.shot(&shot_name).and_then(|s| s.dept(&dept)).and_then(|d| d.versions.first().cloned()));
         let Some(v) = v else {
             self.selected = Some(Selection::Shot(shot_name));
             return;
@@ -2320,7 +2517,11 @@ impl App {
         let pick = |app: &mut App, v: &Version, ext: &str| -> Option<Arc<Sequence>> {
             app.ensure_scanned(&v.shot, &v.key());
             let v2 = app.version(&v.shot, &v.key())?.clone();
-            if ext.is_empty() { None } else { v2.sequences.iter().find(|s| s.ext_upper() == ext).cloned() }
+            if ext.is_empty() {
+                None
+            } else {
+                v2.sequences.iter().find(|s| s.ext_upper() == ext).cloned()
+            }
         };
         let seq = pick(self, &v, &seqx);
         self.load_version(&v, seq, true);
@@ -2365,7 +2566,15 @@ impl App {
         let workers = self.cache.n_workers;
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
-        self.dialog = Some(Dialog { title: APP_NAME.into(), body: crate::tf!("Diagnostic en cours sur {} images de {}…", "Running diagnostic on {} images of {}…", paths.len(), a.label()) });
+        self.dialog = Some(Dialog {
+            title: APP_NAME.into(),
+            body: crate::tf!(
+                "Diagnostic en cours sur {} images de {}…",
+                "Running diagnostic on {} images of {}…",
+                paths.len(),
+                a.label()
+            ),
+        });
         std::thread::spawn(move || {
             let r = (|| -> Result<String, String> {
                 use std::time::Instant;
@@ -2401,7 +2610,11 @@ impl App {
                 let cpu_ips = workers.min(cores) as f64 * 1000.0 / dec_ms.max(1e-3);
                 let net_ips = par_mbs / size_mb.max(1e-6);
                 let best = cpu_ips.min(net_ips);
-                let neck = if net_ips < cpu_ips { crate::i18n::tr("le RÉSEAU (lecture des fichiers)") } else { crate::i18n::tr("le PROCESSEUR (décodage)") };
+                let neck = if net_ips < cpu_ips {
+                    crate::i18n::tr("le RÉSEAU (lecture des fichiers)")
+                } else {
+                    crate::i18n::tr("le PROCESSEUR (décodage)")
+                };
                 Ok(crate::tf!("Image : {}×{}, {:.1} Mo par fichier\n\nRéseau : {:.0} Mo/s un fichier à la fois ({:.0} ms/image), {:.0} Mo/s en parallèle → {:.1} img/s max\nDécodage (en mémoire) : {:.0} ms/image (sur un cœur)\nConversion couleur : sur la carte graphique (0 ms)\nProcesseur : {} cœurs, {} lecteurs → {:.1} img/s max\n\nDébit attendu ≈ {:.1} img/s. Facteur limitant : {}.\n\nLe réseau est mesuré sur des images pas encore en cache ; si Windows les a déjà lues récemment, la mesure peut être optimiste.", "Image: {}×{}, {:.1} MB per file\n\nNetwork: {:.0} MB/s one file at a time ({:.0} ms/image), {:.0} MB/s in parallel → {:.1} img/s max\nDecoding (in memory): {:.0} ms/image (on one core)\nColour conversion: on the graphics card (0 ms)\nCPU: {} cores, {} readers → {:.1} img/s max\n\nExpected throughput ≈ {:.1} img/s. Limiting factor: {}.\n\nThe network is measured on images not yet cached; if Windows read them recently, the measurement may be optimistic.",
                     fr.w, fr.h, size_mb, seq_mbs, seq_ms, par_mbs, net_ips, dec_ms, cores, workers, cpu_ips, best, neck
                 ))

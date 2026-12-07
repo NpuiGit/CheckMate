@@ -12,4 +12,7 @@ Les règles communes à tous les agents sont dans AGENTS.md :
   Ne poussez rien sur la branche générée. N'ouvrez une PR que si on vous le demande.
 - L'environnement cloud n'a ni écran ni Windows : `cargo build` et `cargo test` y marchent, mais l'interface,
   le son, le glisser-déposer vers l'Explorateur et le rendu GPU ne peuvent pas y être essayés. Dites-le dans la PR.
-- Relecture d'une PR à la demande du mainteneur : commentez (problèmes, suggestions), sans approuver ni fusionner.
+- Relecture d'une PR à la demande du mainteneur : commentez (problèmes, suggestions), sans approuver.
+- Fusion d'une PR, tag, Release : seulement dans les conditions de la section « Fusion et publication » d'AGENTS.md
+  (le mainteneur suit la session et le demande explicitement). Dans le cloud, `gh pr merge` est refusé : passez par
+  `gh api -X PUT repos/NpuiGit/CheckMate/pulls/<n>/merge -f merge_method=squash`.

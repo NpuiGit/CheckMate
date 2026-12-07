@@ -4,11 +4,11 @@
 mod annotations;
 mod app;
 mod audio;
-mod dragout;
-mod export_ui;
 mod cache;
 mod color;
+mod dragout;
 mod export;
+mod export_ui;
 mod gpu;
 mod i18n;
 mod i18n_en;
@@ -37,7 +37,12 @@ impl eframe::App for CheckMate {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // après un glisser-déposer système, le relâchement du bouton n'arrive pas à egui
         if std::mem::take(&mut self.app.fake_release) {
-            raw.events.push(egui::Event::PointerButton { pos: egui::Pos2::ZERO, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+            raw.events.push(egui::Event::PointerButton {
+                pos: egui::Pos2::ZERO,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            });
             raw.events.push(egui::Event::PointerGone);
         }
     }
@@ -110,19 +115,27 @@ fn main() -> eframe::Result<()> {
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     setup.device_descriptor = Arc::new(|adapter: &wgpu::Adapter| {
         let lim = adapter.limits();
-        let base = if adapter.get_info().backend == wgpu::Backend::Gl { wgpu::Limits::downlevel_webgl2_defaults() } else { wgpu::Limits::default() };
+        let base = if adapter.get_info().backend == wgpu::Backend::Gl {
+            wgpu::Limits::downlevel_webgl2_defaults()
+        } else {
+            wgpu::Limits::default()
+        };
         wgpu::DeviceDescriptor {
             label: Some("checkmate"),
             required_limits: wgpu::Limits { max_texture_dimension_2d: lim.max_texture_dimension_2d.min(16384), ..base },
             ..Default::default()
         }
     });
-    let mut wgpu_options = egui_wgpu::WgpuConfiguration::default();
-    wgpu_options.wgpu_setup = egui_wgpu::WgpuSetup::CreateNew(setup);
+    let mut wgpu_options =
+        egui_wgpu::WgpuConfiguration { wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup), ..Default::default() };
     if std::env::var("CHECKMATE_NOVSYNC").is_ok() {
         wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
     }
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1600.0, 950.0]).with_min_inner_size([900.0, 560.0]).with_drag_and_drop(true).with_title(format!("{} {}", app::APP_NAME, app::VERSION));
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1600.0, 950.0])
+        .with_min_inner_size([900.0, 560.0])
+        .with_drag_and_drop(true)
+        .with_title(format!("{} {}", app::APP_NAME, app::VERSION));
     // disposition mémorisée : taille, position, plein écran
     {
         let st = settings::Settings::load();
@@ -141,7 +154,8 @@ fn main() -> eframe::Result<()> {
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, wgpu_options, ..Default::default() };
+    let options =
+        eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, wgpu_options, ..Default::default() };
     eframe::run_native(
         app::APP_NAME,
         options,
@@ -163,7 +177,8 @@ fn main() -> eframe::Result<()> {
 /// Mesure de vitesse hors interface : `checkmate --bench <dossier d'images>`.
 fn bench(dir: String) {
     use rayon::prelude::*;
-    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+    let mut files: Vec<std::path::PathBuf> =
+        std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     files.sort();
     let n = files.len();
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
@@ -177,9 +192,15 @@ fn bench(dir: String) {
     let inner = std::env::var("CM_INNER").is_ok();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
     let t = std::time::Instant::now();
-    let bytes: usize = pool.install(|| files.par_iter().map(|p| readers::read_image(p, None, inner).map(|f| f.bytes()).unwrap_or(0)).sum());
+    let bytes: usize = pool.install(|| {
+        files.par_iter().map(|p| readers::read_image(p, None, inner).map(|f| f.bytes()).unwrap_or(0)).sum()
+    });
     let dt = t.elapsed().as_secs_f64();
-    println!("{n} images, {workers} lecteurs : {:.1} img/s ({:.0} Mo/s décodés)", n as f64 / dt, bytes as f64 / dt / 1048576.0);
+    println!(
+        "{n} images, {workers} lecteurs : {:.1} img/s ({:.0} Mo/s décodés)",
+        n as f64 / dt,
+        bytes as f64 / dt / 1048576.0
+    );
 }
 
 /// Journal : %APPDATA%\\CheckMate\\checkmate.log (avertissements et erreurs, wgpu compris)
@@ -202,7 +223,14 @@ fn setup_logging() {
             .filter_module("wgpu_hal", log::LevelFilter::Error)
             .format(|buf, rec| {
                 use std::io::Write;
-                writeln!(buf, "{} [{}] {}: {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), rec.level(), rec.target(), rec.args())
+                writeln!(
+                    buf,
+                    "{} [{}] {}: {}",
+                    chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                    rec.level(),
+                    rec.target(),
+                    rec.args()
+                )
             })
             .target(env_logger::Target::Pipe(Box::new(f)))
             .try_init();
@@ -211,10 +239,19 @@ fn setup_logging() {
     let crash = dir.join("crash.log");
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current().name().unwrap_or("?").to_string();
-        let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
         let loc = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let bt = std::backtrace::Backtrace::force_capture();
-        let text = format!("{} CheckMate {} — plantage (fil {thread})\n{msg}\n{loc}\n{bt}\n\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), app::VERSION);
+        let text = format!(
+            "{} CheckMate {} — plantage (fil {thread})\n{msg}\n{loc}\n{bt}\n\n",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            app::VERSION
+        );
         log::error!("PLANTAGE fil {thread} : {msg} ({loc})");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&crash) {
             use std::io::Write;
@@ -222,7 +259,11 @@ fn setup_logging() {
         }
         eprintln!("{text}");
         if thread == "main" {
-            show_crash_box(&crate::tf!("CheckMate a rencontré une erreur et va se fermer.\n\n{msg}\n{loc}\n\nDétail enregistré dans :\n{}", "CheckMate hit an error and will close.\n\n{msg}\n{loc}\n\nDetails saved in:\n{}", crash.display()));
+            show_crash_box(&crate::tf!(
+                "CheckMate a rencontré une erreur et va se fermer.\n\n{msg}\n{loc}\n\nDétail enregistré dans :\n{}",
+                "CheckMate hit an error and will close.\n\n{msg}\n{loc}\n\nDetails saved in:\n{}",
+                crash.display()
+            ));
         }
     }));
 }
@@ -238,6 +279,3 @@ fn show_crash_box(text: &str) {
 }
 #[cfg(not(windows))]
 fn show_crash_box(_text: &str) {}
-
-
-

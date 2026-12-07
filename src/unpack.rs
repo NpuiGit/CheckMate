@@ -1,6 +1,8 @@
 //! Mise en forme des images sur la carte graphique, avant affichage :
+//!
 //! - vidéo YUV 8 bits (4:2:0 / 4:2:2 / 4:4:4) -> RGBA 8 bits (même calcul que `Yuv::to_rgba`) ;
 //! - EXR sans alpha gardé en RGB demi-flottant dans le cache -> RGBA demi-flottant.
+//!
 //! Le processeur n'a plus rien à convertir à chaque image affichée. Sans compute shader (OpenGL),
 //! ou pour une image trop grande pour un tampon, l'appelant convertit sur le processeur comme avant.
 
@@ -96,31 +98,50 @@ pub struct Unpacker {
 }
 
 fn make_pass(device: &wgpu::Device, label: &str, code: &str, format: wgpu::TextureFormat, params_size: u64) -> Pass {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(code.into()) });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(code.into()),
+    });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format, view_dimension: wgpu::TextureViewDimension::D2 },
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
                 count: None,
             },
         ],
     });
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(&pl),
@@ -129,13 +150,20 @@ fn make_pass(device: &wgpu::Device, label: &str, code: &str, format: wgpu::Textu
         compilation_options: Default::default(),
         cache: None,
     });
-    let params = [0, 1].map(|_| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: params_size, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
+    let params = [0, 1].map(|_| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: params_size,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    });
     Pass { pipeline, layout, params, src: [None, None] }
 }
 
 /// Octets regroupés par 4 (le tampon de stockage se lit en u32).
 fn padded(mut v: Vec<u8>) -> Vec<u8> {
-    while v.len() % 4 != 0 {
+    while !v.len().is_multiple_of(4) {
         v.push(0);
     }
     v
@@ -154,7 +182,7 @@ impl Unpacker {
         Some(Unpacker {
             yuv: make_pass(device, "unpack_yuv", YUV_WGSL, wgpu::TextureFormat::Rgba8Unorm, 48),
             rgb16: make_pass(device, "unpack_rgb16", RGB16_WGSL, wgpu::TextureFormat::Rgba16Float, 16),
-            max_buffer: (l.max_storage_buffer_binding_size as u64).min(l.max_buffer_size),
+            max_buffer: l.max_storage_buffer_binding_size.min(l.max_buffer_size),
         })
     }
 
@@ -165,7 +193,15 @@ impl Unpacker {
 
     /// Enregistre la conversion de `f` vers `target` (taille f.w × f.h, usage STORAGE_BINDING).
     /// Renvoie false si l'image ne passe pas (trop grande) : convertir sur le processeur.
-    pub fn run(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, slot: usize, f: &Frame, target: &wgpu::Texture) -> bool {
+    pub fn run(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        slot: usize,
+        f: &Frame,
+        target: &wgpu::Texture,
+    ) -> bool {
         let slot = slot.min(1);
         let (bytes, params, is_yuv): (Vec<u8>, Vec<u8>, bool) = match &f.pixels {
             Pixels::Yuv(y) => {
@@ -199,7 +235,12 @@ impl Unpacker {
         let pass = if is_yuv { &mut self.yuv } else { &mut self.rgb16 };
         let need = bytes.len() as u64;
         if pass.src[slot].as_ref().map(|b| b.size() < need).unwrap_or(true) {
-            pass.src[slot] = Some(device.create_buffer(&wgpu::BufferDescriptor { label: Some("unpack_src"), size: need, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
+            pass.src[slot] = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("unpack_src"),
+                size: need,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
         }
         let src = pass.src[slot].as_ref().unwrap();
         queue.write_buffer(src, 0, &bytes);
@@ -210,11 +251,19 @@ impl Unpacker {
             layout: &pass.layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: pass.params[slot].as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: src, offset: 0, size: wgpu::BufferSize::new(need) }) },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: src,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(need),
+                    }),
+                },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
             ],
         });
-        let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("unpack"), timestamp_writes: None });
+        let mut cp =
+            enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("unpack"), timestamp_writes: None });
         cp.set_pipeline(&pass.pipeline);
         cp.set_bind_group(0, &bg, &[]);
         cp.dispatch_workgroups(f.w.div_ceil(16), f.h.div_ceil(16), 1);
@@ -226,7 +275,7 @@ impl Unpacker {
 pub fn rgb16_to_rgba(v: &[u16]) -> Vec<u16> {
     let one = half::f16::ONE.to_bits();
     let mut out = Vec::with_capacity(v.len() / 3 * 4);
-    for p in v.chunks_exact(3) {
+    for p in v.as_chunks::<3>().0.iter() {
         out.extend_from_slice(&[p[0], p[1], p[2], one]);
     }
     out
@@ -241,33 +290,72 @@ mod tests {
     fn block_on<F: std::future::Future>(f: F) -> F::Output {
         use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
         fn noop(_: *const ()) {}
-        fn clone(p: *const ()) -> RawWaker { RawWaker::new(p, &VT) }
+        fn clone(p: *const ()) -> RawWaker {
+            RawWaker::new(p, &VT)
+        }
         static VT: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
         let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VT)) };
         let mut cx = Context::from_waker(&waker);
         let mut f = std::pin::pin!(f);
         loop {
-            if let Poll::Ready(v) = f.as_mut().poll(&mut cx) { return v; }
+            if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                return v;
+            }
             std::thread::yield_now();
         }
     }
 
     fn gpu() -> Option<(wgpu::Device, wgpu::Queue, wgpu::Adapter)> {
-        let inst = wgpu::Instance::new({ let mut d = wgpu::InstanceDescriptor::new_without_display_handle(); d.backends = wgpu::Backends::VULKAN; d });
+        let inst = wgpu::Instance::new({
+            let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
+            d.backends = wgpu::Backends::VULKAN;
+            d
+        });
         let ad = block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
         let (d, q) = block_on(ad.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
         Some((d, q, ad))
     }
 
-    fn run_and_read(d: &wgpu::Device, q: &wgpu::Queue, u: &mut Unpacker, f: &Frame, fmt: wgpu::TextureFormat, bpp: u32) -> Vec<u8> {
-        let tex = d.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: fmt, usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+    fn run_and_read(
+        d: &wgpu::Device,
+        q: &wgpu::Queue,
+        u: &mut Unpacker,
+        f: &Frame,
+        fmt: wgpu::TextureFormat,
+        bpp: u32,
+    ) -> Vec<u8> {
+        let tex = d.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: fmt,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
         let bpr = (f.w * bpp).div_ceil(256) * 256;
-        let buf = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: (bpr * f.h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let buf = d.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (bpr * f.h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
         let mut enc = d.create_command_encoder(&Default::default());
         assert!(u.run(d, q, &mut enc, 0, f, &tex));
         enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(f.h) } },
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(f.h) },
+            },
             wgpu::Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 },
         );
         q.submit([enc.finish()]);
@@ -283,15 +371,30 @@ mod tests {
 
     #[test]
     fn gpu_matches_cpu() {
-        let Some((d, q, ad)) = gpu() else { eprintln!("pas de carte graphique : test ignoré"); return };
+        let Some((d, q, ad)) = gpu() else {
+            eprintln!("pas de carte graphique : test ignoré");
+            return;
+        };
         eprintln!("carte : {:?}", ad.get_info().name);
         let mut u = Unpacker::new(&d, &ad).expect("compute");
         let mut seed = 7u64;
-        let mut rnd = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1); (seed >> 33) as u8 };
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 33) as u8
+        };
         for (w, h, fmt) in [(37u32, 21u32, "yuv420p"), (64, 32, "yuv422p"), (33, 17, "yuv444p")] {
             for full in [false, true] {
                 let (cw, ch) = Yuv::plane_sizes(w, h, fmt);
-                let yuv = Yuv { y: (0..w * h).map(|_| rnd()).collect(), u: (0..cw * ch).map(|_| rnd()).collect(), v: (0..cw * ch).map(|_| rnd()).collect(), cw, ch, kr: 0.2126, kb: 0.0722, full };
+                let yuv = Yuv {
+                    y: (0..w * h).map(|_| rnd()).collect(),
+                    u: (0..cw * ch).map(|_| rnd()).collect(),
+                    v: (0..cw * ch).map(|_| rnd()).collect(),
+                    cw,
+                    ch,
+                    kr: 0.2126,
+                    kb: 0.0722,
+                    full,
+                };
                 let cpu = yuv.to_rgba(w, h);
                 let f = Frame { w, h, pixels: Pixels::Yuv(Arc::new(yuv)), alpha_varies: false, baked: false };
                 let g = run_and_read(&d, &q, &mut u, &f, wgpu::TextureFormat::Rgba8Unorm, 4);
@@ -301,7 +404,8 @@ mod tests {
             }
         }
         let (w, h) = (41u32, 13u32);
-        let rgb: Vec<u16> = (0..w * h * 3).map(|i| half::f16::from_f32((i as f32 * 0.37).sin() * 50.0).to_bits()).collect();
+        let rgb: Vec<u16> =
+            (0..w * h * 3).map(|i| half::f16::from_f32((i as f32 * 0.37).sin() * 50.0).to_bits()).collect();
         let want = rgb16_to_rgba(&rgb);
         let f = Frame { w, h, pixels: Pixels::Rgb16(rgb), alpha_varies: false, baked: false };
         let g = run_and_read(&d, &q, &mut u, &f, wgpu::TextureFormat::Rgba16Float, 8);
