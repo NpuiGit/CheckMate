@@ -23,6 +23,11 @@
 
 Une tâche sautée (PR de documentation seule) compte comme réussie pour les vérifications obligatoires.
 
+rustfmt et clippy utilisent une **version fixe de Rust** (`RUST_LINT` en tête de `ci.yml`), les autres tâches la
+dernière stable : chaque version de Rust ajoute des lints, et une sortie de Rust ne doit pas faire échouer `main`.
+Pour la monter : changer `RUST_LINT`, lancer `cargo +<version> clippy --all-targets -- -D warnings`, corriger, le
+tout dans une PR `chore/`.
+
 clippy ne tourne que pour Linux : le code `#[cfg(windows)]` n'est vérifié que par la compilation Windows. Pour le
 passer à clippy en local (MinGW et la cible installés) :
 

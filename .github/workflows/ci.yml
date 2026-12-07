@@ -24,6 +24,9 @@ env:
   CARGO_TERM_COLOR: always
   # pas d'infos de débogage en CI : compilation plus rapide, cache plus petit
   CARGO_PROFILE_DEV_DEBUG: 0
+  # version fixe pour rustfmt et clippy : une nouvelle version de Rust apporte de nouveaux lints et ne doit pas
+  # faire échouer main du jour au lendemain. À monter à la main (docs/ci-cd.md).
+  RUST_LINT: "1.100.1"
 
 jobs:
   changements:
@@ -105,8 +108,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
-          rustup default stable
+          rustup toolchain install "$RUST_LINT" --profile minimal --component rustfmt
+          rustup default "$RUST_LINT"
       - run: cargo fmt --check
 
   clippy:
@@ -118,8 +121,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
+          rustup toolchain install "$RUST_LINT" --profile minimal --component clippy
+          rustup default "$RUST_LINT"
       - uses: Swatinem/rust-cache@v2
         with:
           key: clippy
