@@ -1550,8 +1550,12 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (t, tip) = status_text(app);
-            ui.add(egui::Label::new(t).truncate()).on_hover_text(tip);
+            // cache + mémoire toujours entiers et tout à droite ; le reste est tronqué si la place manque
+            let (left, right, tip) = status_text(app);
+            ui.add(egui::Label::new(right)).on_hover_text(tip.clone());
+            if !left.is_empty() {
+                ui.add(egui::Label::new(format!("{left}  ·")).truncate()).on_hover_text(if tip.is_empty() { left.clone() } else { format!("{left}\n\n{tip}") });
+            }
         });
     });
 }
@@ -1599,9 +1603,9 @@ fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
     ui.separator();
 }
 
-fn status_text(app: &App) -> (String, String) {
+fn status_text(app: &App) -> (String, String, String) {
     if app.a.is_none() {
-        return (String::new(), String::new());
+        return (String::new(), String::new(), String::new());
     }
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
@@ -1620,8 +1624,8 @@ fn status_text(app: &App) -> (String, String) {
     if !miss.is_empty() {
         parts.push(crate::tf!("⚠ {} manquante(s)", "⚠ {} missing", miss.len()));
     }
-    parts.push(crate::tf!("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB", app.last - app.first + 1));
-    (parts.join("  ·  "), tip)
+    let right = crate::tf!("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB", app.last - app.first + 1);
+    (parts.join("  ·  "), right, tip)
 }
 
 // ====================================================================== barre d'annotation

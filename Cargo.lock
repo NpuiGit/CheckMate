@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate"
-version = "0.4.10"
+version = "0.4.11"
 dependencies = [
  "ab_glyph",
  "bytemuck",
