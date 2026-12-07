@@ -130,6 +130,7 @@ struct Job {
 }
 
 pub enum CacheEvent {
+    #[allow(dead_code)] // (clip, image) : pas encore lus par l'interface
     Ready(u64, i64),
     Failed(u64, i64),
 }
@@ -416,7 +417,7 @@ impl FrameCache {
         .unwrap_or_else(|| movie_frame_bytes(&info));
         let budget = self.inner.store.lock().budget;
         let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
-        let fits = cap >= last - first + 1;
+        let fits = cap > last - first;
         let cached = self.cached_frames(&clip, &Variant::default());
         // première image manquante dans la fenêtre voulue
         let (wlo, whi) = if fits { (first, last) } else { (from, (from + cap - 1).min(last)) };
@@ -555,7 +556,7 @@ fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
 
 fn worker(inner: Arc<Inner>, index: usize, n: usize) {
     lower_thread_priority();
-    let yield_from = ((n + 1) / 2).max(1);
+    let yield_from = n.div_ceil(2).max(1);
     loop {
         if index >= yield_from {
             loop {

@@ -85,7 +85,7 @@ fn parse_rate(s: &str) -> f64 {
 
 /// "01:00:10:05" ou "01:00:10;05" (drop frame) -> [h, m, s, f]
 pub fn parse_tc(s: &str) -> Option<[u32; 4]> {
-    let v: Vec<u32> = s.split(|c| c == ':' || c == ';' || c == '.').filter_map(|x| x.trim().parse().ok()).collect();
+    let v: Vec<u32> = s.split([':', ';', '.']).filter_map(|x| x.trim().parse().ok()).collect();
     (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
 }
 
@@ -158,10 +158,10 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
         ..Default::default()
     };
     info.fps = parse_rate(&gs("avg_frame_rate"));
-    if !(info.fps > 0.0) {
+    if info.fps.is_nan() || info.fps <= 0.0 {
         info.fps = parse_rate(&gs("r_frame_rate"));
     }
-    if !(info.fps > 0.0) {
+    if info.fps.is_nan() || info.fps <= 0.0 {
         info.fps = 25.0;
     }
     let dur: f64 = gs("duration")

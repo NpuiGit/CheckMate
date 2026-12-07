@@ -17,6 +17,8 @@ pub struct AudioInfo {
     pub layout: String,
     pub bit_rate: u64,
     pub duration: f64,
+    /// lu par ffprobe, pas encore affiché
+    #[allow(dead_code)]
     pub sample_fmt: String,
 }
 
@@ -24,33 +26,6 @@ pub struct AudioInfo {
 pub struct Track {
     pub rate: u32,
     pub data: Vec<f32>,
-}
-
-impl Track {
-    pub fn bytes(&self) -> usize {
-        self.data.len() * 4
-    }
-}
-
-/// Première piste son du fichier, s'il y en a une.
-pub fn probe(path: &Path) -> Option<AudioInfo> {
-    let out = movie::command_pub("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "stream=codec_name,sample_rate,channels,channel_layout,bit_rate,duration,sample_fmt",
-            "-of",
-            "json",
-        ])
-        .arg(path)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    from_stream(v["streams"].get(0)?)
 }
 
 /// Infos son d'une piste décrite par ffprobe (JSON).
@@ -103,6 +78,8 @@ pub struct Audio {
     pub rate: u32,
     /// carte son disponible
     pub ok: bool,
+    /// nom de la carte son, pas encore affiché
+    #[allow(dead_code)]
     pub device: String,
 }
 

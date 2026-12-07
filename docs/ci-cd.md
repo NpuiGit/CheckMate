@@ -21,11 +21,10 @@
 
 ### Rendre la qualité bloquante
 
-Le code est formaté par `rustfmt` mais clippy relève une soixantaine d'avertissements (surtout l'API
-`egui::Id::new` dépréciée). Pour durcir la CI :
+Le code est formaté par `rustfmt` et clippy ne relève plus d'avertissement, sous Linux comme sous Windows. Pour durcir la CI :
 
 1. PR `chore/fmt` : `cargo fmt` sur tout le dépôt, seule dans sa PR (fait, avec `rustfmt.toml`) ;
-2. PR(s) `chore/clippy` : corriger les avertissements ;
+2. PR(s) `chore/clippy` : corriger les avertissements (fait ; lints écartés : `[lints.clippy]` de `Cargo.toml`) ;
 3. dans `ci.yml`, retirer `continue-on-error: true` de la tâche `qualite`, passer clippy en `-- -D warnings`
    et l'ajouter aux vérifications obligatoires ci-dessous.
 

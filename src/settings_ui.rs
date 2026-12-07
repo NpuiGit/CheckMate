@@ -60,11 +60,9 @@ impl SettingsWin {
             cache_mb: app.cache.budget_mb(),
         };
         // le profil du projet (fichier à la racine) n'est pas dans la liste : on l'y ajoute pour l'afficher
-        if cur.name != w.profiles[sel].name || *cur != w.profiles[sel] {
-            if !w.profiles.iter().any(|p| *p == *cur) {
-                w.profiles.push((*cur).clone());
-                w.sel = w.profiles.len() - 1;
-            }
+        if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
+            w.profiles.push((*cur).clone());
+            w.sel = w.profiles.len() - 1;
         }
         w.select(w.sel);
         w
@@ -106,7 +104,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let size = egui::vec2(1060.0f32.min(screen.width() - 40.0), 700.0f32.min(screen.height() - 40.0));
     let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Réglages")))
-        .id(egui::Id::new("settings_window"))
+        .id(egui::Id::unique("settings_window"))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)

@@ -39,6 +39,8 @@ pub struct ViewInfo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct DisplayInfo {
     pub name: String,
+    /// présent dans le bake OCIO, pas encore utilisé
+    #[allow(dead_code)]
     pub hdr: bool,
     pub xmax: f64,
     pub matrix: [[f64; 3]; 3],

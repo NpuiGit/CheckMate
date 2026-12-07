@@ -19,17 +19,6 @@ pub struct SlotDraw {
     pub rect: [f32; 4],
 }
 
-impl SlotDraw {
-    pub fn empty() -> Self {
-        SlotDraw {
-            frame: None,
-            missing: false,
-            color: Arc::new(ColorTransform::passthrough()),
-            rect: [0.0, 0.0, 1.0, 1.0],
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct DrawParams {
     pub mode: u32,

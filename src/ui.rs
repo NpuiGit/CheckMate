@@ -57,7 +57,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     let title = if app.last_title.is_empty() { format!("{APP_NAME} {VERSION}") } else { app.last_title.clone() };
     // n'envoyer le titre que s'il change : chaque commande de fenêtre force une nouvelle image
-    let tid = egui::Id::new("win_title");
+    let tid = egui::Id::unique("win_title");
     if ui.data(|d| d.get_temp::<String>(tid)).as_deref() != Some(title.as_str()) {
         ui.data_mut(|d| d.insert_temp(tid, title.clone()));
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title));
@@ -88,7 +88,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
     }
     // disposition enregistrée aussi en cours de route (toutes les 3 s si elle a changé), pas seulement à la fermeture
-    let lid = egui::Id::new("layout_saved_at");
+    let lid = egui::Id::unique("layout_saved_at");
     let now = ui.input(|i| i.time);
     let last: f64 = ui.data(|d| d.get_temp(lid)).unwrap_or(0.0);
     if now - last > 3.0 && !ui.input(|i| i.pointer.any_down()) {
@@ -181,7 +181,7 @@ fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     let n = ui.input(|i| i.raw.hovered_files.len());
     if n > 0 {
         let r = ctx.content_rect();
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop_hint")));
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_hint")));
         let pos = drop_pos(&ctx);
         let over_b = n == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
         let over_a = n == 1 && !over_b && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
@@ -523,13 +523,13 @@ fn browser(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.horizontal(|ui| {
         // même hauteur que les boutons A / B
-        let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
+        let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
         let w = ui.available_width() - h - 14.0;
         ui.add(
             egui::TextEdit::singleline(&mut app.filter_text)
                 .desired_width(w)
                 .min_size(vec2(w, h))
-                .vertical_align(egui::Align::Center)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text(crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")),
         );
         dept_filter_button(app, ui);
@@ -568,7 +568,7 @@ fn browser(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
-    let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
+    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
     let r = icons::button(
         ui,
         "funnel",
@@ -1240,7 +1240,7 @@ fn drag_out(app: &mut App, ctx: &egui::Context) {
     }
     let Some(pos) = pos else { return };
     // étiquette sous la souris
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drag_out_tag")));
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_out_tag")));
     let txt = if d.items.len() > 1 {
         crate::tf!(
             "⇲ {} — {} médias : choix au lâcher",
@@ -1326,7 +1326,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                         egui::StrokeKind::Outside,
                     );
                 }
-                let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drag_a")));
+                let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_a")));
                 let r = Rect::from_center_size(pos, ra.rect.size() * 0.8);
                 p.rect(r, 4.0, A_C.gamma_multiply(0.6), Stroke::new(1.0, A_C), egui::StrokeKind::Inside);
                 p.text(r.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::WHITE);
@@ -1358,7 +1358,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         let a_left = ui.cursor().min.x;
         let r = slot_frame(A_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 0)));
         app.a_drop_rect = Some(r.response.rect);
-        ui.data_mut(|d| d.insert_temp(egui::Id::new("hdrH"), r.response.rect.height()));
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique("hdrH"), r.response.rect.height()));
         remember_width(ui, "hdrA", r.response.rect.width(), av);
         let av = wrap_before_at(ui, "hdrB", 820.0, Some(a_left));
         let r = slot_frame(B_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 1)));
@@ -1383,9 +1383,9 @@ fn fit_menus(app: &App, ui: &mut egui::Ui) {
         }
     }
     // largeurs actuelles des menus et des blocs (image précédente)
-    let get = |k: &str| -> f32 { ui.data(|d| d.get_temp(egui::Id::new(k))).unwrap_or(0.0) };
+    let get = |k: &str| -> f32 { ui.data(|d| d.get_temp(egui::Id::unique(k))).unwrap_or(0.0) };
     let cur: [[f32; 2]; 2] =
-        [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::new(("menu_w", w)))).unwrap_or([100.0, 110.0]));
+        [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", w)))).unwrap_or([100.0, 110.0]));
     let left = ui.cursor().min.x - ui.max_rect().min.x;
     let avail = ui.max_rect().width() - left - 12.0;
     let blocks = [get("hdrA"), if app.b.is_some() { get("hdrB") } else { 0.0 }];
@@ -1409,7 +1409,7 @@ fn fit_menus(app: &App, ui: &mut egui::Ui) {
                 cur[w][k]
             }
         });
-        ui.data_mut(|d| d.insert_temp(egui::Id::new(("menu_w", w)), m));
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(("menu_w", w)), m));
     }
 }
 
@@ -1422,7 +1422,7 @@ fn wrap_before(ui: &mut egui::Ui, key: &str, guess: f32) -> f32 {
 /// Comme `wrap_before`, mais en passant à la ligne le bloc s'aligne sur l'abscisse `indent`
 /// (ex. le bloc B reste sous le bloc A, à droite des boutons A / B).
 fn wrap_before_at(ui: &mut egui::Ui, key: &str, guess: f32, indent: Option<f32>) -> f32 {
-    let w: f32 = ui.data(|d| d.get_temp(egui::Id::new(key))).unwrap_or(guess);
+    let w: f32 = ui.data(|d| d.get_temp(egui::Id::unique(key))).unwrap_or(guess);
     // dans un horizontal_wrapped, available_width() donne la ligne entière : on calcule le reste
     let rest = |ui: &egui::Ui| ui.max_rect().max.x - ui.cursor().min.x;
     if rest(ui) < w + 4.0 && ui.cursor().min.x > ui.max_rect().min.x + 1.0 {
@@ -1440,7 +1440,7 @@ fn wrap_before_at(ui: &mut egui::Ui, key: &str, guess: f32, indent: Option<f32>)
 /// Mémorise la largeur naturelle du bloc : si le bloc a été comprimé (il remplit toute la place),
 /// on ne garde pas cette largeur réduite.
 fn remember_width(ui: &mut egui::Ui, key: &str, w: f32, avail: f32) {
-    let id = egui::Id::new(key);
+    let id = egui::Id::unique(key);
     let old: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let v = if w + 2.0 < avail { w } else { w.max(old) };
     ui.data_mut(|d| d.insert_temp(id, v));
@@ -1468,7 +1468,7 @@ fn slot_frame(col: Color32) -> egui::Frame {
 
 pub(crate) fn ab_button(ui: &mut egui::Ui, t: &str, on: bool, col: Color32, tip: &str) -> egui::Response {
     // même hauteur que les cadres A / B
-    let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
+    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
     let (rect, resp) =
         ui.allocate_exact_size(vec2(h, h), if t == "A" { Sense::click_and_drag() } else { Sense::click() });
     let bg = if on { col.gamma_multiply(0.55) } else { Color32::from_rgb(36, 37, 43) };
@@ -1630,7 +1630,7 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     };
     ui.label(crate::i18n::tr("Entrée :"));
     let mut ncs = None;
-    let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::new(("menu_w", which)))).unwrap_or([100.0, 110.0]);
+    let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", which)))).unwrap_or([100.0, 110.0]);
     narrow(ui, mw[0], |ui| {
         egui::ComboBox::from_id_salt(("cs", which))
             .selected_text(&cs)
@@ -1790,10 +1790,11 @@ fn compare_row(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(crate::i18n::tr("Gain :"));
                 ui.add(egui::DragValue::new(&mut app.diff_gain).range(1.0..=100.0).speed(0.1));
             }
-            Mode::Wipe => {
-                if icons::button(ui, "center", vec2(28.0, 24.0), false, crate::i18n::tr("Remet la ligne de split au centre, verticale")).clicked() {
-                    app.center_wipe();
-                }
+            Mode::Wipe
+                if icons::button(ui, "center", vec2(28.0, 24.0), false, crate::i18n::tr("Remet la ligne de split au centre, verticale"))
+                    .clicked() =>
+            {
+                app.center_wipe();
             }
             _ => {}
         }
@@ -2018,7 +2019,7 @@ fn menu_mark(ui: &egui::Ui, r: Rect) {
 /// Renvoie (clic normal à traiter, menu ouvert).
 fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool, bool) {
     let (k_start, k_open, k_skip) =
-        (egui::Id::new((id, "start")), egui::Id::new((id, "open")), egui::Id::new((id, "skip")));
+        (egui::Id::unique((id, "start")), egui::Id::unique((id, "open")), egui::Id::unique((id, "skip")));
     let now = ui.input(|i| i.time);
     let mut open: bool = ui.data(|d| d.get_temp(k_open)).unwrap_or(false);
     let mut skip: bool = ui.data(|d| d.get_temp(k_skip)).unwrap_or(false);
@@ -2054,9 +2055,9 @@ fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool, bool) {
 
 /// Menu à côté d'un bouton de la barre de droite (icône + libellé). Renvoie l'élément choisi.
 fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &str)], cur: usize) -> Option<usize> {
-    let k_open = egui::Id::new((id, "open"));
+    let k_open = egui::Id::unique((id, "open"));
     let mut pick = None;
-    let resp = egui::Area::new(egui::Id::new((id, "area")))
+    let resp = egui::Area::new(egui::Id::unique((id, "area")))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
         .fixed_pos(pos2(btn.left() - 6.0, btn.top()))
@@ -2122,7 +2123,7 @@ fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     let scr = ctx.content_rect();
     let h = (scr.height() * 0.8 - 70.0).clamp(160.0, 1400.0);
     let top = (btn.center().y - h / 2.0 - 12.0).clamp(scr.top() + 8.0, (scr.bottom() - h - 32.0).max(scr.top() + 8.0));
-    egui::Area::new(egui::Id::new("media_meta"))
+    egui::Area::new(egui::Id::unique("media_meta"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
         .fixed_pos(pos2(btn.left() - 6.0, top))
@@ -2202,7 +2203,7 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
                 let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)"))];
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
                 let tip = crate::tf!("{} — maintenir le clic pour choisir Rectangle (R), Ellipse (E) ou Flèche (W)", "{} — hold the click to choose Rectangle (R), Ellipse (E) or Arrow (W)", items[cur].1);
-                let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::new(("shape_menu", "open")))).unwrap_or(false);
+                let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
                 let r = icons::button(ui, sk, s, app.tool == Some(sk), if busy { "" } else { &tip });
                 menu_mark(ui, r.rect);
                 let (clicked, open) = hold_menu(ui, &r, "shape_menu");
@@ -2248,7 +2249,7 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             app.probe_text.clear();
         }
         let tip = if app.info_kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
-        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::new(("info_menu", "open")))).unwrap_or(false);
+        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
         let r = icons::button(ui, "info", s, app.info_open, if busy { "" } else { tip });
         menu_mark(ui, r.rect);
         let (clicked, open) = hold_menu(ui, &r, "info_menu");
@@ -2448,7 +2449,7 @@ fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .into_iter()
         .filter(|w| if *w == 0 { app.a.is_some() } else { app.b.is_some() && app.b_active() })
         .collect();
-    let area = egui::Area::new(egui::Id::new("media_info"))
+    let area = egui::Area::new(egui::Id::unique("media_info"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_CENTER)
         .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
@@ -3188,7 +3189,7 @@ fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
     }
     ui.label(crate::i18n::tr("Pxl :"));
     let mut pick: Option<Option<f32>> = None;
-    let id = egui::Id::new(("par_custom", which));
+    let id = egui::Id::unique(("par_custom", which));
     egui::ComboBox::from_id_salt(("par", which))
         .selected_text(text)
         .width(44.0)
@@ -3210,10 +3211,8 @@ fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
                 let mut v: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(cur);
                 let r = ui.add(egui::DragValue::new(&mut v).range(0.1..=10.0).speed(0.01).fixed_decimals(3));
                 ui.data_mut(|d| d.insert_temp(id, v));
-                if r.lost_focus() || r.drag_stopped() || ui.button("OK").clicked() {
-                    if (v - cur).abs() > 1e-4 {
-                        pick = Some(Some(v));
-                    }
+                if (r.lost_focus() || r.drag_stopped() || ui.button("OK").clicked()) && (v - cur).abs() > 1e-4 {
+                    pick = Some(Some(v));
                 }
             });
         })
@@ -3554,7 +3553,7 @@ fn toast(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let a = (2.2 - el).min(0.4) / 0.4;
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("toast")));
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
     let c = ctx.content_rect();
     let font = FontId::proportional(15.0);
     let g = p.layout_no_wrap(t.clone(), font, Color32::WHITE.gamma_multiply(a));
@@ -3623,6 +3622,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
         }
     });
     if let Some(i) = pick {
+        #[cfg_attr(not(windows), allow(clippy::unnecessary_lazy_evaluations))]
         let dest = c.dest.clone().or_else(|| {
             #[cfg(windows)]
             {

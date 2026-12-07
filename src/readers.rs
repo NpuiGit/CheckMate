@@ -290,10 +290,6 @@ pub fn exr_headers(path: &Path) -> ReadResult<Vec<Header>> {
     rusty_exr::read_headers(&all).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))
 }
 
-pub fn exr_layers(path: &Path) -> Vec<String> {
-    exr_headers(path).map(|h| layers_from_headers(&h)).unwrap_or_default()
-}
-
 pub fn meta_from_headers(headers: &[Header]) -> Meta {
     let mut m = Meta::default();
     if let Some(h) = headers.first() {
@@ -316,10 +312,8 @@ pub fn meta_from_headers(headers: &[Header]) -> Meta {
                     let bcd = |sh: u32, tens_mask: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & tens_mask) * 10;
                     m.timecode = Some([bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3)]);
                 }
-                AttributeValue::Float(v) if a.name == "pixelAspectRatio" => {
-                    if v.is_finite() && *v > 0.05 && *v < 20.0 {
-                        m.pixel_aspect = Some(*v);
-                    }
+                AttributeValue::Float(v) if a.name == "pixelAspectRatio" && v.is_finite() && *v > 0.05 && *v < 20.0 => {
+                    m.pixel_aspect = Some(*v);
                 }
                 _ => {}
             }
@@ -392,14 +386,6 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
         }
     }
     out
-}
-
-pub fn read_metadata(path: &Path) -> Meta {
-    if ext_lower(path) == "exr" {
-        exr_headers(path).map(|h| meta_from_headers(&h)).unwrap_or_default()
-    } else {
-        Meta::default()
-    }
 }
 
 /// Canaux à lire pour R, G, B, A (indices dans la liste des canaux de la partie).
@@ -986,7 +972,7 @@ pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool
     };
     let n = (w as usize) * (h as usize);
     // le décodeur peut renvoyer plus d'échantillons par pixel (canaux en plus) : on se cale sur la taille
-    let spp = if n > 0 { (v.len() / n).max(nc) } else { nc };
+    let spp = v.len().checked_div(n).map_or(nc, |s| s.max(nc));
     if v.len() < n * nc {
         return Err(crate::i18n::tr("TIFF : données incomplètes").into());
     }
