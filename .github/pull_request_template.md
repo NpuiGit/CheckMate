@@ -16,12 +16,12 @@
 ## Comment vérifier
 
 <!-- Étapes pour tester dans CheckMate : média utilisé, menus, raccourcis…
-     L'exe Windows de cette PR est dans l'artefact « CheckMate-exe-… » de la CI. Captures bienvenues. -->
+     Exe Windows de la branche : Actions > CI > Run workflow, artefact « CheckMate-exe-… ». Captures bienvenues. -->
 
 ## Liste de contrôle
 
-- [ ] La CI est verte (Linux, Windows, rustfmt, clippy)
-- [ ] Un seul sujet ; branche à jour avec `main`
+- [ ] La CI est verte
+- [ ] Un seul sujet
 - [ ] Textes de l'interface traduits dans `src/i18n_en.rs`
 - [ ] Ligne ajoutée sous « ## [Non publié] » dans `CHANGELOG.md` si la modification est visible
 - [ ] Documentation à jour (`docs/utilisation.md`, raccourcis…) si le comportement change

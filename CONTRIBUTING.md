@@ -27,9 +27,10 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 
 ## Relecture et fusion
 
-- Chaque PR est relue et approuvée par le mainteneur (Npui), ou relue par un agent à sa demande, avant fusion.
-- La CI doit être verte : compilation et tests Linux, compilation de `CheckMate.exe` (voir [docs/ci-cd.md](docs/ci-cd.md)).
-  L'exe de la PR est téléchargeable dans les artefacts de la CI pour la tester.
+- Pas d'approbation obligatoire : demandez une relecture (au mainteneur, Npui, ou à un agent) quand la PR le
+  mérite ; un petit correctif peut être fusionné dès que la CI est verte.
+- La CI doit être verte : format, clippy Linux et Windows, tests, en une minute environ (voir
+  [docs/ci-cd.md](docs/ci-cd.md)). Pour tester l'exe Windows d'une branche : **Actions > CI > Run workflow**.
 - Fusion en **squash** : le titre de la PR devient le message du commit, soignez-le.
 - La fusion est faite par le mainteneur, ou par un agent qu'il pilote en direct et à qui il le demande
   explicitement (voir [AGENTS.md](AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct)).
