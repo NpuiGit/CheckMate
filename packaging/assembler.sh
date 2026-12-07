@@ -8,7 +8,7 @@
 #
 # Produit, à la racine du dépôt :
 #   dist/CheckMate/                       contenu installé
-#   CheckMate_vX.Y.Z_installation.exe     installateur (NSIS : paquet « nsis » sous Debian / Ubuntu)
+#   CheckMate_vX.Y.Z_Setup.exe     installateur (NSIS : paquet « nsis » sous Debian / Ubuntu)
 set -euo pipefail
 
 if [ $# -ne 3 ]; then
@@ -36,7 +36,7 @@ cp "$FF"/*.exe "$FF"/*.dll "$D/ffmpeg/" 2>/dev/null || cp "$FF"/*.exe "$D/ffmpeg
 cp "$FF/LICENSE.txt" "$D/ffmpeg/" 2>/dev/null || echo "avertissement : pas de LICENSE.txt pour ffmpeg" >&2
 
 # installateur : makensis lit les chemins par rapport au script .nsi
-makensis -V2 -DVERSION="$V" -DSOURCE="$PWD/$D" -DSORTIE="$PWD/CheckMate_v${V}_installation.exe" \
+makensis -V2 -DVERSION="$V" -DSOURCE="$PWD/$D" -DSORTIE="$PWD/CheckMate_v${V}_Setup.exe" \
   packaging/installateur/checkmate.nsi
 
-ls -la "CheckMate_v${V}_installation.exe"
+ls -la "CheckMate_v${V}_Setup.exe"

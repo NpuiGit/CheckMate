@@ -11,7 +11,7 @@ Un programme Windows (64 bits), `CheckMate.exe`, écrit en Rust (egui + wgpu).
 
 ## Installer et lancer
 
-1. Téléchargez `CheckMate_vX.Y.Z_installation.exe` depuis la
+1. Téléchargez `CheckMate_vX.Y.Z_Setup.exe` depuis la
    [dernière Release](https://github.com/NpuiGit/CheckMate/releases/latest).
 2. Lancez-le : l'installation se fait pour vous seul, **sans droits administrateur**, dans
    `%LOCALAPPDATA%\Programs\CheckMate`. Cochez les raccourcis voulus (menu Démarrer, Bureau).
@@ -24,9 +24,9 @@ cliquez **Informations complémentaires**, puis **Exécuter quand même**.
   raccourcis choisis la fois précédente sont repris).
 - **Désinstaller** : Paramètres > Applications > Applications installées > CheckMate.
 - Les réglages, annotations et profils (`%APPDATA%\CheckMate\`) sont conservés dans les deux cas.
-- **Déploiement sur plusieurs postes** : `CheckMate_vX.Y.Z_installation.exe /S` installe sans question (ajouter
-  `/BUREAU` pour le raccourci sur le Bureau, `/SANSMENU` pour ne pas en mettre dans le menu Démarrer,
-  `/D=C:\chemin` en dernier pour un autre dossier) ; `Desinstaller.exe /S` dans le dossier d'installation désinstalle.
+- **Déploiement sur plusieurs postes** : `CheckMate_vX.Y.Z_Setup.exe /S` installe sans question (ajouter
+  `/DESKTOP` pour le raccourci sur le Bureau, `/NOSTARTMENU` pour ne pas en mettre dans le menu Démarrer,
+  `/D=C:\chemin` en dernier pour un autre dossier) ; `Uninstall.exe /S` dans le dossier d'installation désinstalle.
 
 Le dossier `ffmpeg\` installé à côté de `CheckMate.exe` sert à lire les QuickTime / MP4 et à l'export vidéo.
 

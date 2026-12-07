@@ -45,7 +45,7 @@ Les sources de chaque version sont jointes automatiquement par GitHub à la Rele
 
 ## L'installateur
 
-`CheckMate_vX.Y.Z_installation.exe`, seul fichier de la Release. Script : `packaging/installateur/checkmate.nsi`.
+`CheckMate_vX.Y.Z_Setup.exe`, seul fichier de la Release. Script : `packaging/installateur/checkmate.nsi`.
 
 - Installation **pour l'utilisateur**, sans droits administrateur : `%LOCALAPPDATA%\Programs\CheckMate` par défaut,
   entrée dans « Applications installées » (clé `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CheckMate`).
@@ -56,7 +56,7 @@ Les sources de chaque version sont jointes automatiquement par GitHub à la Rele
 - Désinstallation : retire les fichiers installés et les raccourcis ; jamais `%APPDATA%\CheckMate` (données
   utilisateur).
 - Langue : français si Windows est en français, anglais sinon.
-- Ligne de commande : `/S` (silencieux), `/BUREAU`, `/SANSMENU`, `/D=chemin` (en dernier).
+- Ligne de commande : `/S` (silencieux), `/DESKTOP`, `/NOSTARTMENU`, `/D=chemin` (en dernier).
 - Non signé : SmartScreen avertit au premier lancement (voir le README).
 
 | Installé dans le dossier | Origine |
@@ -65,7 +65,7 @@ Les sources de chaque version sont jointes automatiquement par GitHub à la Rele
 | `README.md`, `CHANGELOG.md`, `docs\utilisation.md` | racine du dépôt |
 | `exemples\` | `packaging/exemples/` (profils pipeline d'exemple) |
 | `ffmpeg\` | ffmpeg.exe, ffprobe.exe et leurs DLL, `LICENSE.txt` (non versionné ici : binaires lourds) |
-| `Desinstaller.exe` | créé par l'installateur |
+| `Uninstall.exe` | créé par l'installateur |
 
 Pour construire l'installateur en local (Linux, paquets `nsis` et `mingw-w64`) :
 

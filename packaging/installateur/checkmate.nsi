@@ -10,7 +10,7 @@
 ;
 ; Ligne de commande (déploiement) :
 ;   /S             installation silencieuse (raccourci menu Démarrer seulement, ou les choix précédents)
-;   /BUREAU        ajoute le raccourci sur le Bureau        /SANSMENU   pas de raccourci dans le menu Démarrer
+;   /DESKTOP        ajoute le raccourci sur le Bureau        /NOSTARTMENU   pas de raccourci dans le menu Démarrer
 ;   /D=chemin      dossier d'installation (toujours en dernier, sans guillemets)
 ;
 ; Variables passées par makensis :
@@ -28,7 +28,7 @@ RequestExecutionLevel user
   !define SOURCE "..\..\dist\CheckMate"
 !endif
 !ifndef SORTIE
-  !define SORTIE "..\..\CheckMate_v${VERSION}_installation.exe"
+  !define SORTIE "..\..\CheckMate_v${VERSION}_Setup.exe"
 !endif
 
 !define APP "CheckMate"
@@ -124,7 +124,7 @@ Section "!$(SecProgramme)" SEC_PROGRAMME
 
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
-  WriteUninstaller "$INSTDIR\Desinstaller.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   WriteRegStr HKCU "${CLE_APP}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${CLE_DESINST}" "DisplayName" "${APP}"
@@ -133,8 +133,8 @@ Section "!$(SecProgramme)" SEC_PROGRAMME
   WriteRegStr HKCU "${CLE_DESINST}" "DisplayIcon" "$INSTDIR\${EXE},0"
   WriteRegStr HKCU "${CLE_DESINST}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${CLE_DESINST}" "URLInfoAbout" "${DEPOT}"
-  WriteRegStr HKCU "${CLE_DESINST}" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
-  WriteRegStr HKCU "${CLE_DESINST}" "QuietUninstallString" '"$INSTDIR\Desinstaller.exe" /S'
+  WriteRegStr HKCU "${CLE_DESINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${CLE_DESINST}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${CLE_DESINST}" "NoModify" 1
   WriteRegDWORD HKCU "${CLE_DESINST}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
@@ -183,12 +183,12 @@ Function .onInit
   ; options de la ligne de commande
   ${GetParameters} $1
   ClearErrors
-  ${GetOptions} $1 "/BUREAU" $2
+  ${GetOptions} $1 "/DESKTOP" $2
   ${IfNot} ${Errors}
     !insertmacro SelectSection ${SEC_BUREAU}
   ${EndIf}
   ClearErrors
-  ${GetOptions} $1 "/SANSMENU" $2
+  ${GetOptions} $1 "/NOSTARTMENU" $2
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SEC_MENU}
   ${EndIf}
@@ -208,7 +208,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\exemples"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\CHANGELOG.md"
-  Delete "$INSTDIR\Desinstaller.exe"
+  Delete "$INSTDIR\Uninstall.exe"
   ; non récursif : un dossier où l'utilisateur a ajouté des fichiers est laissé en place
   RMDir "$INSTDIR"
 
