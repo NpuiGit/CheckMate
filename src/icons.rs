@@ -24,10 +24,13 @@ fn cubic(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), out: &m
 fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
     static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
     TEX.get_or_init(|| {
-        let img = image::load_from_memory(include_bytes!("../assets/ic_export.png")).map(|i| i.to_rgba8()).unwrap_or_default();
+        let img = image::load_from_memory(include_bytes!("../assets/ic_export.png"))
+            .map(|i| i.to_rgba8())
+            .unwrap_or_default();
         let (w, h) = img.dimensions();
         let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw());
-        let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        let opt =
+            egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
         ctx.load_texture("ic_export", ci, opt)
     })
     .clone()
@@ -57,7 +60,9 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             arc(&mut pts, 10.8, 32.4, 4.4, 145.0, 325.0);
             pts.push((19.0, 37.0));
             // index, majeur, annulaire, auriculaire : côté gauche, bout arrondi, côté droit
-            for (cx, top, rr, base) in [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)] {
+            for (cx, top, rr, base) in
+                [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)]
+            {
                 pts.push((cx - rr, base));
                 arc(&mut pts, cx, top, rr, 180.0, 360.0);
                 pts.push((cx + rr, base));
@@ -81,7 +86,12 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.circle_stroke(map(r, 32.0, 32.0), 20.0 * s, st);
         }
         "rect" => {
-            p.rect_stroke(Rect::from_min_max(map(r, 14.0, 14.0), map(r, 50.0, 50.0)), 0.0, st, egui::StrokeKind::Middle);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 14.0, 14.0), map(r, 50.0, 50.0)),
+                0.0,
+                st,
+                egui::StrokeKind::Middle,
+            );
         }
         "arrow" => {
             line(&[(12.0, 52.0), (50.0, 14.0)], 5.5);
@@ -127,12 +137,16 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
         "prev" => poly(&[(20.0, 32.0), (42.0, 16.0), (42.0, 48.0)]),
         "next" => poly(&[(44.0, 32.0), (22.0, 16.0), (22.0, 48.0)]),
         "funnel" => {
-            line(&[(10.0, 14.0), (54.0, 14.0), (37.0, 34.0), (37.0, 50.0), (27.0, 56.0), (27.0, 34.0), (10.0, 14.0)], 4.5);
+            line(
+                &[(10.0, 14.0), (54.0, 14.0), (37.0, 34.0), (37.0, 50.0), (27.0, 56.0), (27.0, 34.0), (10.0, 14.0)],
+                4.5,
+            );
         }
         "probe" => {
             // pipette inclinée
             let a = std::f32::consts::FRAC_PI_4;
-            let rot = |x: f32, y: f32| -> (f32, f32) { (32.0 + x * a.cos() - y * a.sin(), 32.0 + x * a.sin() + y * a.cos()) };
+            let rot =
+                |x: f32, y: f32| -> (f32, f32) { (32.0 + x * a.cos() - y * a.sin(), 32.0 + x * a.sin() + y * a.cos()) };
             let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [rot(x0, y0), rot(x1, y0), rot(x1, y1), rot(x0, y1)];
             poly(&quad(-6.0, -26.0, 6.0, -12.0));
             poly(&quad(-9.0, -13.0, 9.0, -9.0));
@@ -180,12 +194,27 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
         }
         "side" => {
             let st = Stroke::new(4.5 * s, fg);
-            p.rect_stroke(Rect::from_min_max(map(r, 4.0, 14.0), map(r, 29.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
-            p.rect_stroke(Rect::from_min_max(map(r, 35.0, 14.0), map(r, 60.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 4.0, 14.0), map(r, 29.0, 50.0)),
+                3.0 * s,
+                st,
+                egui::StrokeKind::Middle,
+            );
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 35.0, 14.0), map(r, 60.0, 50.0)),
+                3.0 * s,
+                st,
+                egui::StrokeKind::Middle,
+            );
         }
         "wipe" => {
             let st = Stroke::new(4.5 * s, fg);
-            p.rect_stroke(Rect::from_min_max(map(r, 6.0, 14.0), map(r, 58.0, 50.0)), 3.0 * s, st, egui::StrokeKind::Middle);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 6.0, 14.0), map(r, 58.0, 50.0)),
+                3.0 * s,
+                st,
+                egui::StrokeKind::Middle,
+            );
             line(&[(32.0, 6.0), (32.0, 58.0)], 5.0);
         }
         "diff" => {
@@ -205,7 +234,12 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
         }
         "copy" => {
             // deux feuilles décalées
-            p.rect_stroke(Rect::from_min_max(map(r, 22.0, 8.0), map(r, 54.0, 44.0)), 4.0 * s, Stroke::new(4.5 * s, fg), egui::StrokeKind::Middle);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 22.0, 8.0), map(r, 54.0, 44.0)),
+                4.0 * s,
+                Stroke::new(4.5 * s, fg),
+                egui::StrokeKind::Middle,
+            );
             p.rect_filled(Rect::from_min_max(map(r, 10.0, 20.0), map(r, 42.0, 56.0)), 4.0 * s, fg);
         }
         "export" => {
@@ -238,7 +272,13 @@ pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, t
         } else {
             Color32::from_rgb(36, 37, 43)
         };
-        ui.painter().rect(rect, 6.0, bg, Stroke::new(1.0, if selected { Color32::from_rgb(30, 123, 242) } else { Color32::from_rgb(52, 53, 61) }), egui::StrokeKind::Inside);
+        ui.painter().rect(
+            rect,
+            6.0,
+            bg,
+            Stroke::new(1.0, if selected { Color32::from_rgb(30, 123, 242) } else { Color32::from_rgb(52, 53, 61) }),
+            egui::StrokeKind::Inside,
+        );
         let pad = (rect.height() * 0.18).max(3.0);
         draw(ui.painter(), rect.shrink(pad), kind, if ui.is_enabled() { FG } else { Color32::from_gray(110) });
     }

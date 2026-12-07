@@ -48,7 +48,12 @@ impl SettingsWin {
             mov_ext: String::new(),
             fmt_order: String::new(),
             plate_groups: String::new(),
-            test_shot: app.a.as_ref().map(|a| a.version.shot.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "lexus_intro_0020".into()),
+            test_shot: app
+                .a
+                .as_ref()
+                .map(|a| a.version.shot.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "lexus_intro_0020".into()),
             test_name: String::new(),
             msg: String::new(),
             path_prompt: None,
@@ -76,7 +81,13 @@ impl SettingsWin {
         self.img_ext = join(&self.edit.image_ext);
         self.mov_ext = join(&self.edit.movie_ext);
         self.fmt_order = join(&self.edit.format_order);
-        self.plate_groups = self.edit.plate_groups.iter().map(|g| if g.is_empty() { ROOT_TOKEN.to_string() } else { g.clone() }).collect::<Vec<_>>().join(", ");
+        self.plate_groups = self
+            .edit
+            .plate_groups
+            .iter()
+            .map(|g| if g.is_empty() { ROOT_TOKEN.to_string() } else { g.clone() })
+            .collect::<Vec<_>>()
+            .join(", ");
         if self.test_name.is_empty() {
             self.test_name = format!("{}-compositing-work_v004", self.test_shot);
         }
@@ -103,27 +114,33 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .default_pos(screen.center() - size / 2.0)
         .min_size([560.0, 360.0]);
     crate::ui::show_win(ctx, win, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
-                ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
-                ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
-            });
-            ui.separator();
-            // le contenu remplit toujours la fenêtre : changer d'onglet ne la redimensionne pas
-            let avail = ui.available_size();
-            ui.allocate_ui(avail, |ui| {
-                ui.set_min_size(avail);
-                match w.tab {
-                    0 => {
-                        egui::ScrollArea::vertical().id_salt("cache_scroll").auto_shrink([false, false]).show(ui, |ui| cache_tab(app, &mut w, ui));
-                    }
-                    1 => pipeline_tab(app, &mut w, ui),
-                    _ => {
-                        egui::ScrollArea::vertical().id_salt("gen_scroll").auto_shrink([false, false]).show(ui, |ui| general_tab(app, ui));
-                    }
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
+            ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
+            ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
         });
+        ui.separator();
+        // le contenu remplit toujours la fenêtre : changer d'onglet ne la redimensionne pas
+        let avail = ui.available_size();
+        ui.allocate_ui(avail, |ui| {
+            ui.set_min_size(avail);
+            match w.tab {
+                0 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("cache_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| cache_tab(app, &mut w, ui));
+                }
+                1 => pipeline_tab(app, &mut w, ui),
+                _ => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("gen_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| general_tab(app, ui));
+                }
+            }
+        });
+    });
     path_prompt(app, &mut w, ctx);
     if open {
         app.settings_win = Some(w);
@@ -249,20 +266,31 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Profil :"));
         let mut pick = None;
-        egui::ComboBox::from_id_salt("pipe_profile").selected_text(&w.profiles[w.sel].name).width(220.0).show_ui(ui, |ui| {
-            for (i, p) in w.profiles.iter().enumerate() {
-                if ui.selectable_label(i == w.sel, &p.name).clicked() {
-                    pick = Some(i);
+        egui::ComboBox::from_id_salt("pipe_profile").selected_text(&w.profiles[w.sel].name).width(220.0).show_ui(
+            ui,
+            |ui| {
+                for (i, p) in w.profiles.iter().enumerate() {
+                    if ui.selectable_label(i == w.sel, &p.name).clicked() {
+                        pick = Some(i);
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(i) = pick {
             w.select(i);
             w.msg.clear();
         }
-        if ui.button(crate::i18n::tr("Dupliquer")).on_hover_text(crate::i18n::tr("Crée un profil modifiable à partir de celui-ci")).clicked() {
+        if ui
+            .button(crate::i18n::tr("Dupliquer"))
+            .on_hover_text(crate::i18n::tr("Crée un profil modifiable à partir de celui-ci"))
+            .clicked()
+        {
             let mut p = w.edit.clone();
-            let base = if p.name == BUILTIN_NAME { crate::i18n::tr("Mon studio").to_string() } else { crate::tf!("{} (copie)", "{} (copy)", p.name) };
+            let base = if p.name == BUILTIN_NAME {
+                crate::i18n::tr("Mon studio").to_string()
+            } else {
+                crate::tf!("{} (copie)", "{} (copy)", p.name)
+            };
             let mut name = base.clone();
             let mut k = 2;
             while w.profiles.iter().any(|x| x.name == name) {
@@ -282,15 +310,26 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             w.select(0);
             w.msg = crate::i18n::tr("Profil supprimé.").into();
         }
-        if ui.button(crate::i18n::tr("Importer…")).on_hover_text(crate::i18n::tr("Charger un profil (.json) reçu d'un autre poste ou d'un autre studio")).clicked() {
+        if ui
+            .button(crate::i18n::tr("Importer…"))
+            .on_hover_text(crate::i18n::tr("Charger un profil (.json) reçu d'un autre poste ou d'un autre studio"))
+            .clicked()
+        {
             import_profile(w);
         }
-        if ui.button(crate::i18n::tr("Exporter…")).on_hover_text(crate::i18n::tr("Enregistrer ce profil dans un fichier .json à partager")).clicked() {
+        if ui
+            .button(crate::i18n::tr("Exporter…"))
+            .on_hover_text(crate::i18n::tr("Enregistrer ce profil dans un fichier .json à partager"))
+            .clicked()
+        {
             export_profile(w);
         }
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(crate::tf!("En service pour ce projet : {}", "In use for this project: {}", app.pipe_source)).color(egui::Color32::from_gray(185)));
+        ui.label(
+            RichText::new(crate::tf!("En service pour ce projet : {}", "In use for this project: {}", app.pipe_source))
+                .color(egui::Color32::from_gray(185)),
+        );
     });
     let root = PathBuf::from(app.root_text.trim().trim_matches('"'));
     ui.horizontal_wrapped(|ui| {
@@ -490,7 +529,17 @@ fn dept_section(w: &mut SettingsWin, ui: &mut egui::Ui) -> bool {
     let cs_names = config().colorspace_names();
     egui::ScrollArea::horizontal().id_salt("dept_hscroll").show(ui, |ui| {
         egui::Grid::new("pipe_depts").num_columns(9).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
-            for h in [crate::i18n::tr("Nom"), crate::i18n::tr("Dossier"), crate::i18n::tr("Code dans le nom"), crate::i18n::tr("Organisation"), crate::i18n::tr("Rôle"), crate::i18n::tr("Entrée par défaut"), crate::i18n::tr("Vidéos en vrac"), crate::i18n::tr("Nomenclature propre"), ""] {
+            for h in [
+                crate::i18n::tr("Nom"),
+                crate::i18n::tr("Dossier"),
+                crate::i18n::tr("Code dans le nom"),
+                crate::i18n::tr("Organisation"),
+                crate::i18n::tr("Rôle"),
+                crate::i18n::tr("Entrée par défaut"),
+                crate::i18n::tr("Vidéos en vrac"),
+                crate::i18n::tr("Nomenclature propre"),
+                "",
+            ] {
                 ui.label(RichText::new(h).small().strong());
             }
             ui.end_row();
@@ -501,17 +550,26 @@ fn dept_section(w: &mut SettingsWin, ui: &mut egui::Ui) -> bool {
                 let hint = d.name.clone();
                 c |= ui.add_sized([100.0, h], egui::TextEdit::singleline(&mut d.folder).hint_text(hint)).changed();
                 let hint = d.folder().to_string();
-                c |= ui.add_sized([100.0, h], egui::TextEdit::singleline(&mut d.code).hint_text(hint)).on_hover_text(crate::i18n::tr("{dept} dans le nom des versions ; vide = nom du dossier")).changed();
-                egui::ComboBox::from_id_salt(("lay", i)).selected_text(layout_label(d.layout)).width(130.0).show_ui(ui, |ui| {
-                    for l in [Layout::Standard, Layout::Grouped, Layout::Free] {
-                        c |= ui.selectable_value(&mut d.layout, l, layout_label(l)).changed();
-                    }
-                });
-                egui::ComboBox::from_id_salt(("role", i)).selected_text(role_label(d.role)).width(100.0).show_ui(ui, |ui| {
-                    for r in [Role::None, Role::Plate, Role::Roto, Role::Paint] {
-                        c |= ui.selectable_value(&mut d.role, r, role_label(r)).changed();
-                    }
-                });
+                c |= ui
+                    .add_sized([100.0, h], egui::TextEdit::singleline(&mut d.code).hint_text(hint))
+                    .on_hover_text(crate::i18n::tr("{dept} dans le nom des versions ; vide = nom du dossier"))
+                    .changed();
+                egui::ComboBox::from_id_salt(("lay", i)).selected_text(layout_label(d.layout)).width(130.0).show_ui(
+                    ui,
+                    |ui| {
+                        for l in [Layout::Standard, Layout::Grouped, Layout::Free] {
+                            c |= ui.selectable_value(&mut d.layout, l, layout_label(l)).changed();
+                        }
+                    },
+                );
+                egui::ComboBox::from_id_salt(("role", i)).selected_text(role_label(d.role)).width(100.0).show_ui(
+                    ui,
+                    |ui| {
+                        for r in [Role::None, Role::Plate, Role::Roto, Role::Paint] {
+                            c |= ui.selectable_value(&mut d.role, r, role_label(r)).changed();
+                        }
+                    },
+                );
                 let cur = if d.input.is_empty() { crate::i18n::tr("automatique").to_string() } else { d.input.clone() };
                 egui::ComboBox::from_id_salt(("inp", i)).selected_text(cur).width(140.0).show_ui(ui, |ui| {
                     c |= ui.selectable_value(&mut d.input, String::new(), crate::i18n::tr("automatique")).changed();
@@ -519,8 +577,20 @@ fn dept_section(w: &mut SettingsWin, ui: &mut egui::Ui) -> bool {
                         c |= ui.selectable_value(&mut d.input, n.clone(), n).changed();
                     }
                 });
-                c |= ui.checkbox(&mut d.loose_movies, "").on_hover_text(crate::i18n::tr("QuickTime posés directement dans le dossier, nommage libre (ex. motion)")).changed();
-                c |= ui.add_sized([210.0, h], egui::TextEdit::singleline(&mut d.pattern).hint_text(crate::i18n::tr("(nomenclature générale)")).font(egui::TextStyle::Monospace)).changed();
+                c |= ui
+                    .checkbox(&mut d.loose_movies, "")
+                    .on_hover_text(crate::i18n::tr(
+                        "QuickTime posés directement dans le dossier, nommage libre (ex. motion)",
+                    ))
+                    .changed();
+                c |= ui
+                    .add_sized(
+                        [210.0, h],
+                        egui::TextEdit::singleline(&mut d.pattern)
+                            .hint_text(crate::i18n::tr("(nomenclature générale)"))
+                            .font(egui::TextStyle::Monospace),
+                    )
+                    .changed();
                 ui.horizontal(|ui| {
                     if ui.add_enabled(i > 0, egui::Button::new("↑").small()).clicked() {
                         action = Some((i, -1));
@@ -553,7 +623,16 @@ fn dept_section(w: &mut SettingsWin, ui: &mut egui::Ui) -> bool {
             name = format!("nouveau{k}");
             k += 1;
         }
-        w.edit.departments.push(DeptDef { name: name.clone(), folder: name, code: String::new(), layout: Layout::Standard, loose_movies: false, role: Role::None, input: String::new(), pattern: String::new() });
+        w.edit.departments.push(DeptDef {
+            name: name.clone(),
+            folder: name,
+            code: String::new(),
+            layout: Layout::Standard,
+            loose_movies: false,
+            role: Role::None,
+            input: String::new(),
+            pattern: String::new(),
+        });
         c = true;
     }
     c
@@ -610,7 +689,9 @@ fn test_section(w: &mut SettingsWin, ui: &mut egui::Ui) {
     for d in w.edit.departments.iter().filter(|d| d.layout != Layout::Free) {
         let pat = if d.pattern.trim().is_empty() { &w.edit.version_name } else { &d.pattern };
         if let Some(m) = compile_pattern(pat, &w.test_shot, d.code()).captures(name) {
-            hits.push(crate::tf!("{} : branche « {} », version {}{}", "{}: branch “{}”, version {}{}",
+            hits.push(crate::tf!(
+                "{} : branche « {} », version {}{}",
+                "{}: branch “{}”, version {}{}",
                 d.name,
                 m.branch,
                 m.number,
@@ -664,7 +745,11 @@ fn do_export(w: &mut SettingsWin, path: &std::path::Path) {
 
 #[cfg(windows)]
 fn import_profile(w: &mut SettingsWin) {
-    if let Some(f) = rfd::FileDialog::new().set_title(crate::i18n::tr("Importer un profil pipeline")).add_filter(crate::i18n::tr("Profil CheckMate"), &["json"]).pick_file() {
+    if let Some(f) = rfd::FileDialog::new()
+        .set_title(crate::i18n::tr("Importer un profil pipeline"))
+        .add_filter(crate::i18n::tr("Profil CheckMate"), &["json"])
+        .pick_file()
+    {
         add_imported(w, &f);
     }
 }
@@ -675,7 +760,12 @@ fn import_profile(w: &mut SettingsWin) {
 #[cfg(windows)]
 fn export_profile(w: &mut SettingsWin) {
     let name = format!("{}.json", w.edit.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_"));
-    if let Some(f) = rfd::FileDialog::new().set_title(crate::i18n::tr("Exporter le profil pipeline")).set_file_name(name).add_filter(crate::i18n::tr("Profil CheckMate"), &["json"]).save_file() {
+    if let Some(f) = rfd::FileDialog::new()
+        .set_title(crate::i18n::tr("Exporter le profil pipeline"))
+        .set_file_name(name)
+        .add_filter(crate::i18n::tr("Profil CheckMate"), &["json"])
+        .save_file()
+    {
         do_export(w, &f);
     }
 }
@@ -688,19 +778,23 @@ fn path_prompt(_app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
     let Some((kind, mut text)) = w.path_prompt.take() else { return };
     let mut keep = true;
     let mut ok = false;
-    let win = egui::Window::new(crate::ui::win_title(if kind == 0 { crate::i18n::tr("Importer un profil (.json)") } else { crate::i18n::tr("Exporter le profil (.json)") }))
-        .collapsible(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]);
+    let win = egui::Window::new(crate::ui::win_title(if kind == 0 {
+        crate::i18n::tr("Importer un profil (.json)")
+    } else {
+        crate::i18n::tr("Exporter le profil (.json)")
+    }))
+    .collapsible(false)
+    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]);
     crate::ui::show_win(ctx, win, |ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(420.0));
-            let enter = (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked() || enter;
-                if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                    keep = false;
-                }
-            });
+        let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(420.0));
+        let enter = (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.horizontal(|ui| {
+            ok = ui.button("OK").clicked() || enter;
+            if ui.button(crate::i18n::tr("Annuler")).clicked() {
+                keep = false;
+            }
         });
+    });
     if ok {
         let p = PathBuf::from(text.trim().trim_matches('"'));
         if kind == 0 {

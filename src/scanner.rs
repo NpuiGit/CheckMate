@@ -110,7 +110,11 @@ impl Sequence {
         format!("{}{}{}", self.prefix, "#".repeat(self.padding), self.ext)
     }
     pub fn ext_upper(&self) -> String {
-        let e = if self.kind == SeqKind::Movie { ext_of(&self.movie_path.to_string_lossy()) } else { self.ext.trim_start_matches('.').to_string() };
+        let e = if self.kind == SeqKind::Movie {
+            ext_of(&self.movie_path.to_string_lossy())
+        } else {
+            self.ext.trim_start_matches('.').to_string()
+        };
         e.to_uppercase()
     }
     pub fn first(&self) -> i64 {
@@ -132,7 +136,14 @@ impl Sequence {
         if self.kind == SeqKind::Movie {
             return format!("QuickTime : {}", self.label());
         }
-        let mut s = crate::tf!("{}  {}-{}  ({} fichiers)", "{}  {}-{}  ({} files)", self.ext_upper(), self.first(), self.last(), self.frames.len());
+        let mut s = crate::tf!(
+            "{}  {}-{}  ({} fichiers)",
+            "{}  {}-{}  ({} files)",
+            self.ext_upper(),
+            self.first(),
+            self.last(),
+            self.frames.len()
+        );
         if !self.missing.is_empty() {
             s += &crate::tf!("  —  {} manquante(s)", "  —  {} missing", self.missing.len());
         }
@@ -179,7 +190,11 @@ pub enum Status {
 pub fn norm_key(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\");
     let s = s.trim_end_matches('\\').to_string();
-    if cfg!(windows) { s.to_lowercase() } else { s }
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
 }
 
 impl Version {
@@ -193,11 +208,7 @@ impl Version {
     pub fn short(&self) -> String {
         let mut n = self.name.clone();
         let lower = n.to_lowercase();
-        let pres = [
-            format!("{}-{}-", self.shot, self.dept),
-            format!("{}_", self.shot),
-            format!("{}-", self.shot),
-        ];
+        let pres = [format!("{}-{}-", self.shot, self.dept), format!("{}_", self.shot), format!("{}-", self.shot)];
         let mut done = false;
         for pre in pres.iter() {
             if !self.shot.is_empty() && lower.starts_with(&pre.to_lowercase()) && n.len() > pre.len() {
@@ -211,11 +222,19 @@ impl Version {
         if !done && !self.shot.is_empty() && lower == self.shot.to_lowercase() {
             n = crate::i18n::tr("(sans suffixe)").into();
         }
-        if self.group.is_empty() { n } else { format!("{}/{}", self.group, n) }
+        if self.group.is_empty() {
+            n
+        } else {
+            format!("{}/{}", self.group, n)
+        }
     }
     pub fn image_range(&self) -> Option<(i64, i64)> {
         let s = self.best_sequence("EXR")?;
-        if s.kind == SeqKind::Images { Some((s.first(), s.last())) } else { None }
+        if s.kind == SeqKind::Images {
+            Some((s.first(), s.last()))
+        } else {
+            None
+        }
     }
     pub fn best_sequence(&self, prefer: &str) -> Option<Arc<Sequence>> {
         if self.sequences.is_empty() {
@@ -322,7 +341,12 @@ fn list_dir(path: &Path) -> Result<Vec<Entry>, String> {
         }
         if let Ok(md) = e.metadata() {
             size = md.len();
-            mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            mtime = md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
         }
         out.push(Entry { name, path: e.path(), is_dir, size, mtime });
     }
@@ -480,7 +504,8 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
             }
             let sub_group = if group.is_empty() { en.name.clone() } else { format!("{}/{}", group, en.name) };
             if en.is_dir {
-                let versioned = ver_tail().is_match(&en.name) || en.name.to_lowercase().starts_with(&shot.to_lowercase());
+                let versioned =
+                    ver_tail().is_match(&en.name) || en.name.to_lowercase().starts_with(&shot.to_lowercase());
                 if versioned {
                     let (take, ver) = loose_parts(shot, &en.name);
                     let mut v = Version::new(shot, &d.name.clone(), &en.name, en.path.clone());
@@ -509,7 +534,9 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
             let x = ext_of(&en.name);
             let m = if is_image_ext(&x) { seq_frame().captures(&en.name) } else { None };
             match m {
-                Some(m) if !m["prefix"].to_lowercase().ends_with("_v") && !m["prefix"].to_lowercase().ends_with("-v") => {
+                Some(m)
+                    if !m["prefix"].to_lowercase().ends_with("_v") && !m["prefix"].to_lowercase().ends_with("-v") =>
+                {
                     let key = (m["prefix"].to_string(), m["ext"].to_string());
                     let fr: i64 = m["frame"].parse().unwrap_or(0);
                     seqs.entry(key).or_default().push((fr, en));
@@ -532,7 +559,12 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
                 seq.sizes.insert(fr, en.size);
             }
             seq.finalize();
-            let mut v = Version::new(shot, &d.name.clone(), &stem, folder.join(format!("{}{}{}", prefix, "#".repeat(pad), ext)));
+            let mut v = Version::new(
+                shot,
+                &d.name.clone(),
+                &stem,
+                folder.join(format!("{}{}{}", prefix, "#".repeat(pad), ext)),
+            );
             v.branch = take;
             v.number = ver;
             v.group = group.into();
@@ -621,9 +653,9 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
             let Some(m) = frame_re().captures(&en.name) else { continue };
             let fr = &m["frame"];
             let key = (path.to_path_buf(), m["prefix"].to_string(), m["ext"].to_lowercase(), fr.len());
-            let s = groups
-                .entry(key)
-                .or_insert_with(|| Sequence::images(path.to_path_buf(), m["prefix"].to_string(), m["ext"].to_string(), fr.len()));
+            let s = groups.entry(key).or_insert_with(|| {
+                Sequence::images(path.to_path_buf(), m["prefix"].to_string(), m["ext"].to_string(), fr.len())
+            });
             let f: i64 = fr.parse().unwrap_or(0);
             s.frames.insert(f, en.path.clone());
             s.sizes.insert(f, en.size);
@@ -633,7 +665,9 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
     let mut seqs: Vec<Sequence> = groups.into_values().filter(|s| !s.frames.is_empty()).collect();
     let pipe = pipeline::current();
     let order = |e: &str| pipe.format_rank(e);
-    seqs.sort_by(|a, b| (order(&a.ext), std::cmp::Reverse(a.frames.len())).cmp(&(order(&b.ext), std::cmp::Reverse(b.frames.len()))));
+    seqs.sort_by(|a, b| {
+        (order(&a.ext), std::cmp::Reverse(a.frames.len())).cmp(&(order(&b.ext), std::cmp::Reverse(b.frames.len())))
+    });
     let mut out: Vec<Arc<Sequence>> = vec![];
     for mut s in seqs.into_iter().chain(movies) {
         s.finalize();
@@ -672,7 +706,8 @@ pub fn shot_matches(name: &str, text: &str) -> bool {
     static NUM: OnceLock<Regex> = OnceLock::new();
     let num_re = NUM.get_or_init(|| Regex::new(r"(\d+)\D*$").unwrap());
     let name = name.to_lowercase();
-    let terms: Vec<String> = text.to_lowercase().split([' ', ',', ';', '\t']).filter(|t| !t.is_empty()).map(String::from).collect();
+    let terms: Vec<String> =
+        text.to_lowercase().split([' ', ',', ';', '\t']).filter(|t| !t.is_empty()).map(String::from).collect();
     if terms.is_empty() {
         return true;
     }

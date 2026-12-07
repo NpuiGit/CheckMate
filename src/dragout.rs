@@ -47,8 +47,12 @@ pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
 #[cfg(not(windows))]
 pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
     match &p {
-        Payload::Files(f) => log::info!("glisser vers l'extérieur (non Windows) : {} fichier(s) {:?}", f.len(), f.first()),
-        Payload::Folder { folder, files } => log::info!("glisser vers l'extérieur (non Windows) : dossier {folder} ({} fichiers)", files.len()),
+        Payload::Files(f) => {
+            log::info!("glisser vers l'extérieur (non Windows) : {} fichier(s) {:?}", f.len(), f.first())
+        }
+        Payload::Folder { folder, files } => {
+            log::info!("glisser vers l'extérieur (non Windows) : dossier {folder} ({} fichiers)", files.len())
+        }
     }
     Ok(if defer_choice { Outcome::Released(0, 0) } else { Outcome::Cancelled })
 }
@@ -169,7 +173,11 @@ mod win {
     }
 
     fn medium_hglobal(h: HGLOBAL) -> STGMEDIUM {
-        STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: h }, pUnkForRelease: std::mem::ManuallyDrop::new(None) }
+        STGMEDIUM {
+            tymed: TYMED_HGLOBAL.0 as u32,
+            u: STGMEDIUM_0 { hGlobal: h },
+            pUnkForRelease: std::mem::ManuallyDrop::new(None),
+        }
     }
 
     fn as_bytes<T>(v: &T) -> &[u8] {
@@ -178,7 +186,13 @@ mod win {
 
     impl DataObj {
         fn formats(&self) -> Vec<FORMATETC> {
-            let f = |cf: u16, tymed: TYMED, lindex: i32| FORMATETC { cfFormat: cf, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex, tymed: tymed.0 as u32 };
+            let f = |cf: u16, tymed: TYMED, lindex: i32| FORMATETC {
+                cfFormat: cf,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex,
+                tymed: tymed.0 as u32,
+            };
             let mut v = vec![];
             if !self.hdrop.is_empty() {
                 v.push(f(CF_HDROP_ID, TYMED_HGLOBAL, -1));
@@ -193,7 +207,12 @@ mod win {
             self.formats().iter().any(|x| x.cfFormat == fmt.cfFormat && (x.tymed & fmt.tymed) != 0)
         }
         fn hdrop_bytes(&self) -> Vec<u8> {
-            let head = DROPFILES { pFiles: std::mem::size_of::<DROPFILES>() as u32, pt: POINT::default(), fNC: false.into(), fWide: true.into() };
+            let head = DROPFILES {
+                pFiles: std::mem::size_of::<DROPFILES>() as u32,
+                pt: POINT::default(),
+                fNC: false.into(),
+                fWide: true.into(),
+            };
             let mut b = as_bytes(&head).to_vec();
             for p in &self.hdrop {
                 let s: Vec<u16> = p.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
@@ -241,11 +260,26 @@ mod win {
                 return Ok(medium_hglobal(hglobal_from(&self.desc_bytes())?));
             }
             if fmt.cfFormat == self.cf_contents {
-                let e = usize::try_from(fmt.lindex).ok().and_then(|i| self.entries.get(i)).ok_or(windows::core::Error::from(DV_E_LINDEX))?;
+                let e = usize::try_from(fmt.lindex)
+                    .ok()
+                    .and_then(|i| self.entries.get(i))
+                    .ok_or(windows::core::Error::from(DV_E_LINDEX))?;
                 let Some(path) = &e.path else { return Err(DV_E_LINDEX.into()) };
                 let hs = HSTRING::from(path.as_os_str());
-                let stm = unsafe { SHCreateStreamOnFileEx(PCWSTR(hs.as_ptr()), (STGM_READ | STGM_SHARE_DENY_WRITE).0, FILE_ATTRIBUTE_NORMAL_BIT, false, None)? };
-                return Ok(STGMEDIUM { tymed: TYMED_ISTREAM.0 as u32, u: STGMEDIUM_0 { pstm: std::mem::ManuallyDrop::new(Some(stm)) }, pUnkForRelease: std::mem::ManuallyDrop::new(None) });
+                let stm = unsafe {
+                    SHCreateStreamOnFileEx(
+                        PCWSTR(hs.as_ptr()),
+                        (STGM_READ | STGM_SHARE_DENY_WRITE).0,
+                        FILE_ATTRIBUTE_NORMAL_BIT,
+                        false,
+                        None,
+                    )?
+                };
+                return Ok(STGMEDIUM {
+                    tymed: TYMED_ISTREAM.0 as u32,
+                    u: STGMEDIUM_0 { pstm: std::mem::ManuallyDrop::new(Some(stm)) },
+                    pUnkForRelease: std::mem::ManuallyDrop::new(None),
+                });
             }
             Err(DV_E_FORMATETC.into())
         }
@@ -328,7 +362,16 @@ mod win {
                     (vec![], e)
                 }
             };
-            let data: IDataObject = DataObj { hdrop, entries, cf_desc, cf_contents, cf_pref, async_mode: AtomicBool::new(true), in_op: AtomicBool::new(false) }.into();
+            let data: IDataObject = DataObj {
+                hdrop,
+                entries,
+                cf_desc,
+                cf_contents,
+                cf_pref,
+                async_mode: AtomicBool::new(true),
+                in_op: AtomicBool::new(false),
+            }
+            .into();
             let released = std::sync::Arc::new(AtomicBool::new(false));
             let src: IDropSource = DropSrc { defer, released: released.clone() }.into();
             let mut effect = DROPEFFECT_NONE;
@@ -377,7 +420,9 @@ mod win {
                 }
                 return Target::Unknown;
             }
-            let Ok(sw) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) else { return Target::Unknown };
+            let Ok(sw) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) else {
+                return Target::Unknown;
+            };
             let count = sw.Count().unwrap_or(0);
             let mut hidden: Option<std::path::PathBuf> = None;
             for i in 0..count {

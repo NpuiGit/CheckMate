@@ -2,11 +2,11 @@
 
 use crate::color::Meta;
 use half::f16;
+use rayon::prelude::*;
 use rusty_exr::{AttributeValue, ChannelSink, Decoder, Header, SampleType, Threads};
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
-use rayon::prelude::*;
 
 /// Pixels RGBA entrelacés.
 pub enum Pixels {
@@ -72,7 +72,11 @@ impl Yuv {
         let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
         let u = self.chroma(&self.u, cx, cy);
         let v = self.chroma(&self.v, cx, cy);
-        let (yn, un, vn) = if self.full { (yy / 255.0, (u - 128.0) / 255.0, (v - 128.0) / 255.0) } else { ((yy - 16.0) / 219.0, (u - 128.0) / 224.0, (v - 128.0) / 224.0) };
+        let (yn, un, vn) = if self.full {
+            (yy / 255.0, (u - 128.0) / 255.0, (v - 128.0) / 255.0)
+        } else {
+            ((yy - 16.0) / 219.0, (u - 128.0) / 224.0, (v - 128.0) / 224.0)
+        };
         let (kr, kb) = (self.kr, self.kb);
         let kg = 1.0 - kr - kb;
         let r = yn + 2.0 * (1.0 - kr) * vn;
@@ -161,7 +165,12 @@ impl Frame {
             Pixels::F16(v) => [0, 1, 2, 3].map(|k| f16::from_bits(v[i + k]).to_f32()),
             Pixels::Rgb16(v) => {
                 let j = i / 4 * 3;
-                [f16::from_bits(v[j]).to_f32(), f16::from_bits(v[j + 1]).to_f32(), f16::from_bits(v[j + 2]).to_f32(), 1.0]
+                [
+                    f16::from_bits(v[j]).to_f32(),
+                    f16::from_bits(v[j + 1]).to_f32(),
+                    f16::from_bits(v[j + 2]).to_f32(),
+                    1.0,
+                ]
             }
             Pixels::U8(v) => [0, 1, 2, 3].map(|k| v[i + k] as f32 / 255.0),
             Pixels::Yuv(yuv) => {
@@ -183,7 +192,10 @@ pub const MAX_PIXELS: i64 = 1 << 27;
 /// sans ce contrôle, l'allocation échoue et l'application s'arrête net (impossible à rattraper).
 pub fn check_size(w: i64, h: i64) -> ReadResult<()> {
     if w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS {
-        return Err(crate::tf!("taille d'image refusée : {w} × {h} (fichier abîmé ?)", "image size refused: {w} × {h} (damaged file?)"));
+        return Err(crate::tf!(
+            "taille d'image refusée : {w} × {h} (fichier abîmé ?)",
+            "image size refused: {w} × {h} (damaged file?)"
+        ));
     }
     Ok(())
 }
@@ -237,7 +249,11 @@ fn layer_id(i: usize, pname: Option<&str>, prefix: &str, multipart: bool) -> Str
         return prefix.to_string();
     }
     let base = pname.filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| format!("part{i}"));
-    if prefix.is_empty() { base } else { format!("{base}/{prefix}") }
+    if prefix.is_empty() {
+        base
+    } else {
+        format!("{base}/{prefix}")
+    }
 }
 
 /// Liste des calques (AOV) : "" = calque principal ; "diffuse", "N"… ; multipart : "<part>" ou "<part>/<calque>".
@@ -289,7 +305,9 @@ pub fn meta_from_headers(headers: &[Header]) -> Meta {
                     }
                 }
                 AttributeValue::Chromaticities(c) => {
-                    m.chromaticities = Some([c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]]);
+                    m.chromaticities = Some([
+                        c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1],
+                    ]);
                 }
                 AttributeValue::Int(v) if a.name == "acesImageContainerFlag" => m.aces_container = *v != 0,
                 AttributeValue::TimeCode(t) => {
@@ -317,7 +335,8 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
     let mut out = vec![];
     let txt = |b: &[u8]| String::from_utf8_lossy(b).trim_end_matches('\0').to_string();
     for (i, h) in headers.iter().enumerate() {
-        let pre = if multi { format!("[{}] ", part_name(h).unwrap_or_else(|| format!("part{i}"))) } else { String::new() };
+        let pre =
+            if multi { format!("[{}] ", part_name(h).unwrap_or_else(|| format!("part{i}"))) } else { String::new() };
         for a in &h.attributes {
             use AttributeValue as V;
             let val = match &a.value {
@@ -327,7 +346,15 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
                 V::Float(v) => format!("{v}"),
                 V::Double(v) => format!("{v}"),
                 V::Rational(a, b) => format!("{a}/{b}"),
-                V::Box2i(b) => format!("({}, {}) – ({}, {})  ·  {} × {}", b.x_min, b.y_min, b.x_max, b.y_max, b.x_max - b.x_min + 1, b.y_max - b.y_min + 1),
+                V::Box2i(b) => format!(
+                    "({}, {}) – ({}, {})  ·  {} × {}",
+                    b.x_min,
+                    b.y_min,
+                    b.x_max,
+                    b.y_max,
+                    b.x_max - b.x_min + 1,
+                    b.y_max - b.y_min + 1
+                ),
                 V::V2i(v) => format!("{} {}", v[0], v[1]),
                 V::V2f(v) => format!("{} {}", v[0], v[1]),
                 V::V3f(v) => format!("{} {} {}", v[0], v[1], v[2]),
@@ -344,14 +371,21 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
                     let bcd = |sh: u32, m: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & m) * 10;
                     format!("{:02}:{:02}:{:02}:{:02}", bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3))
                 }
-                V::Chromaticities(c) => format!("R {:.4} {:.4}  G {:.4} {:.4}  B {:.4} {:.4}  W {:.4} {:.4}", c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]),
+                V::Chromaticities(c) => format!(
+                    "R {:.4} {:.4}  G {:.4} {:.4}  B {:.4} {:.4}  W {:.4} {:.4}",
+                    c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]
+                ),
                 V::Compression(c) => format!("{c:?}"),
                 V::LineOrder(l) => format!("{l:?}"),
                 V::Preview(p) => format!("{} × {}", p.width, p.height),
                 V::Custom { type_name, data } => format!("({type_name}, {} octets)", data.len()),
                 other => {
                     let s = format!("{other:?}");
-                    if s.len() > 300 { format!("{}…", &s[..300]) } else { s }
+                    if s.len() > 300 {
+                        format!("{}…", &s[..300])
+                    } else {
+                        s
+                    }
                 }
             };
             out.push((format!("{pre}{}", a.name), val));
@@ -447,13 +481,22 @@ fn select(headers: &[Header], layer: Option<&str>) -> ReadResult<Selection> {
 }
 
 /// Décode les plans voulus (f32 ou f16) et les replace dans la display window.
-fn decode_planes(bytes: &[u8], layer: Option<&str>, threads: bool, as_f32: bool) -> ReadResult<(u32, u32, Vec<Vec<f32>>, Vec<Vec<u16>>, Selection, Vec<(usize, usize)>, (i64, i64, i64, i64, i64, i64))> {
-    let dec = Decoder::new(bytes).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?.threads(if threads { Threads::Auto } else { Threads::Single });
+fn decode_planes(
+    bytes: &[u8],
+    layer: Option<&str>,
+    threads: bool,
+    as_f32: bool,
+) -> ReadResult<(u32, u32, Vec<Vec<f32>>, Vec<Vec<u16>>, Selection, Vec<(usize, usize)>, (i64, i64, i64, i64, i64, i64))>
+{
+    let dec = Decoder::new(bytes)
+        .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?
+        .threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
     let sel = select(&headers, layer)?;
     let h = &headers[sel.part];
     let chans = h.channels().to_vec();
-    let sizes = dec.plane_sizes(sel.part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+    let sizes =
+        dec.plane_sizes(sel.part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
     let dw = h.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
     let sw = h.display_window().unwrap_or(dw);
     check_size(dw.x_max as i64 - dw.x_min as i64 + 1, dw.y_max as i64 - dw.y_min as i64 + 1)?;
@@ -490,7 +533,8 @@ fn decode_planes(bytes: &[u8], layer: Option<&str>, threads: bool, as_f32: bool)
                 sinks.push(ChannelSink::skip());
             }
         }
-        dec.decode_part_into(sel.part, &mut sinks).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+        dec.decode_part_into(sel.part, &mut sinks)
+            .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
     }
     let (sx0, sy0, sx1, sy1) = (sw.x_min as i64, sw.y_min as i64, sw.x_max as i64, sw.y_max as i64);
     let (dx0, dy0, dx1, dy1) = (dw.x_min as i64, dw.y_min as i64, dw.x_max as i64, dw.y_max as i64);
@@ -566,7 +610,13 @@ pub const CONTACT: &str = "#ContactSheet";
 
 /// Nom affiché d'un calque.
 pub fn layer_label(l: &str) -> &str {
-    if l == CONTACT { "ContactSheet" } else if l.is_empty() { "RGBA" } else { l }
+    if l == CONTACT {
+        "ContactSheet"
+    } else if l.is_empty() {
+        "RGBA"
+    } else {
+        l
+    }
 }
 
 /// Grille de la mosaïque pour n calques : (colonnes, lignes).
@@ -581,7 +631,9 @@ pub fn contact_grid(n: usize) -> (usize, usize) {
 /// Les canaux sont décodés par lots pour limiter la mémoire.
 fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
     use rayon::prelude::*;
-    let dec = Decoder::new(bytes).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?.threads(if threads { Threads::Auto } else { Threads::Single });
+    let dec = Decoder::new(bytes)
+        .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?
+        .threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
     let layers = layers_from_headers(&headers);
     let sels: Vec<Selection> = layers.iter().filter_map(|l| select(&headers, Some(l)).ok()).collect();
@@ -589,7 +641,10 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
     let dw0 = h0.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
     let sw0 = h0.display_window().unwrap_or(dw0);
     check_size(sw0.x_max as i64 - sw0.x_min as i64 + 1, sw0.y_max as i64 - sw0.y_min as i64 + 1)?;
-    let (w, h) = ((sw0.x_max as i64 - sw0.x_min as i64 + 1).max(1) as usize, (sw0.y_max as i64 - sw0.y_min as i64 + 1).max(1) as usize);
+    let (w, h) = (
+        (sw0.x_max as i64 - sw0.x_min as i64 + 1).max(1) as usize,
+        (sw0.y_max as i64 - sw0.y_min as i64 + 1).max(1) as usize,
+    );
     let (cols, rows) = contact_grid(sels.len());
     let (tw, th) = ((w / cols).max(1), (h / rows).max(1));
     let mut out = vec![0f32; w * h * 4];
@@ -603,12 +658,18 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
         }
         let hd = &headers[part];
         let chans = hd.channels().to_vec();
-        let sizes = dec.plane_sizes(part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+        let sizes =
+            dec.plane_sizes(part, 0, 0).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
         let Some(dw) = hd.data_window() else { continue };
         let sw = hd.display_window().unwrap_or(dw);
         check_size(dw.x_max as i64 - dw.x_min as i64 + 1, dw.y_max as i64 - dw.y_min as i64 + 1)?;
         let (sx0, sy0) = (sw.x_min as i64, sw.y_min as i64);
-        let (dx0, dy0, dww, dwh) = (dw.x_min as i64, dw.y_min as i64, (dw.x_max as i64 - dw.x_min as i64 + 1), (dw.y_max as i64 - dw.y_min as i64 + 1));
+        let (dx0, dy0, dww, dwh) = (
+            dw.x_min as i64,
+            dw.y_min as i64,
+            (dw.x_max as i64 - dw.x_min as i64 + 1),
+            (dw.y_max as i64 - dw.y_min as i64 + 1),
+        );
         let (pw_all, ph_all) = ((sw.x_max as i64 - sx0 + 1).max(1) as f64, (sw.y_max as i64 - sy0 + 1).max(1) as f64);
         // lots d'au plus 8 canaux
         let mut batches: Vec<Vec<usize>> = vec![];
@@ -649,9 +710,16 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
                         sinks.push(ChannelSink::skip());
                     }
                 }
-                dec.decode_part_into(part, &mut sinks).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
+                dec.decode_part_into(part, &mut sinks)
+                    .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?;
             }
-            let get = |c: usize, i: usize| -> f32 { if !p16[c].is_empty() { f16::from_bits(p16[c][i]).to_f32() } else { p32[c][i] } };
+            let get = |c: usize, i: usize| -> f32 {
+                if !p16[c].is_empty() {
+                    f16::from_bits(p16[c][i]).to_f32()
+                } else {
+                    p32[c][i]
+                }
+            };
             for &k in &batch {
                 let sel = &sels[k];
                 let (col, row) = (k % cols, k / cols);
@@ -673,11 +741,20 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
                                     let (xx, yy) = if pw as i64 == dww && ph as i64 == dwh {
                                         (px as usize, py as usize)
                                     } else {
-                                        ((px as usize * pw / dww as usize).min(pw - 1), (py as usize * ph / dwh as usize).min(ph - 1))
+                                        (
+                                            (px as usize * pw / dww as usize).min(pw - 1),
+                                            (py as usize * ph / dwh as usize).min(ph - 1),
+                                        )
                                     };
                                     get(c, yy * pw + xx)
                                 }
-                                None => if j == 3 { 1.0 } else { 0.0 },
+                                None => {
+                                    if j == 3 {
+                                        1.0
+                                    } else {
+                                        0.0
+                                    }
+                                }
                             };
                         }
                     }
@@ -734,7 +811,14 @@ fn alpha_low(a: u16) -> bool {
 }
 
 /// Comme `interleave_f16_direct`, pour une image sans alpha : RGB seulement.
-fn rgb_f16_direct(w: u32, h: u32, geo: (i64, i64, i64, i64, i64, i64), sel: &Selection, sizes: &[(usize, usize)], p16: &[Vec<u16>]) -> Option<Vec<u16>> {
+fn rgb_f16_direct(
+    w: u32,
+    h: u32,
+    geo: (i64, i64, i64, i64, i64, i64),
+    sel: &Selection,
+    sizes: &[(usize, usize)],
+    p16: &[Vec<u16>],
+) -> Option<Vec<u16>> {
     let (sx0, sy0, dx0, dy0, dw, dh) = geo;
     let (wu, hu) = (w as usize, h as usize);
     if sx0 != dx0 || sy0 != dy0 || dw != w as i64 || dh != h as i64 {
@@ -763,7 +847,14 @@ fn rgb_f16_direct(w: u32, h: u32, geo: (i64, i64, i64, i64, i64, i64), sel: &Sel
 
 /// Cas courant (fenêtres data = display, plans pleine résolution en f16) : copie directe des plans
 /// dans le tampon RGBA, alpha testé au passage. 3 à 4 fois plus rapide que le chemin général.
-fn interleave_f16_direct(w: u32, h: u32, geo: (i64, i64, i64, i64, i64, i64), sel: &Selection, sizes: &[(usize, usize)], p16: &[Vec<u16>]) -> Option<(Vec<u16>, bool)> {
+fn interleave_f16_direct(
+    w: u32,
+    h: u32,
+    geo: (i64, i64, i64, i64, i64, i64),
+    sel: &Selection,
+    sizes: &[(usize, usize)],
+    p16: &[Vec<u16>],
+) -> Option<(Vec<u16>, bool)> {
     let (sx0, sy0, dx0, dy0, dw, dh) = geo;
     let (wu, hu) = (w as usize, h as usize);
     if sx0 != dx0 || sy0 != dy0 || dw != w as i64 || dh != h as i64 {
@@ -832,7 +923,8 @@ pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, V
 // ------------------------------------------------------------------ JPG / PNG / TIFF
 
 pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
-    let img = image::load_from_memory(bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
+    let img =
+        image::load_from_memory(bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
     let (w, h) = (img.width(), img.height());
     use image::DynamicImage as D;
     match img {
@@ -857,7 +949,9 @@ pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
 pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
     use tiff::decoder::{Decoder, DecodingResult as R, Limits};
     use tiff::ColorType as C;
-    let mut dec = Decoder::new(std::io::Cursor::new(bytes)).map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?.with_limits(Limits::unlimited());
+    let mut dec = Decoder::new(std::io::Cursor::new(bytes))
+        .map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?
+        .with_limits(Limits::unlimited());
     let (w, h) = dec.dimensions().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
     check_size(w as i64, h as i64)?;
     let ct = dec.colortype().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
@@ -868,7 +962,12 @@ pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool
         C::RGBA(_) => (4, 3),
         C::CMYK(_) => (4, 4),
         C::CMYKA(_) => (5, 5),
-        other => return Err(crate::tf!("TIFF : type de couleur non géré ({other:?})", "TIFF: unsupported colour type ({other:?})")),
+        other => {
+            return Err(crate::tf!(
+                "TIFF : type de couleur non géré ({other:?})",
+                "TIFF: unsupported colour type ({other:?})"
+            ))
+        }
     };
     let img = dec.read_image().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
     let (v, is_float): (Vec<f32>, bool) = match img {
@@ -971,8 +1070,15 @@ pub fn read_source_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32
             return Ok((w, h, px, fl));
         }
     }
-    let img = image::load_from_memory(&bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
-    let is_float = !matches!(img, image::DynamicImage::ImageRgb8(_) | image::DynamicImage::ImageRgba8(_) | image::DynamicImage::ImageLuma8(_) | image::DynamicImage::ImageLumaA8(_));
+    let img =
+        image::load_from_memory(&bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
+    let is_float = !matches!(
+        img,
+        image::DynamicImage::ImageRgb8(_)
+            | image::DynamicImage::ImageRgba8(_)
+            | image::DynamicImage::ImageLuma8(_)
+            | image::DynamicImage::ImageLumaA8(_)
+    );
     let (w, h) = (img.width(), img.height());
     let px = img.into_rgba32f().into_raw();
     Ok((w, h, px, is_float))
@@ -987,7 +1093,15 @@ mod tiff_tests {
             let p = e.path();
             let b = std::fs::read(&p).unwrap();
             match super::decode_image(&b, &p, None, false) {
-                Ok(f) => println!("{} OK {}x{} px(240,100)={:?} alpha_varies={} bytes/px={}", p.display(), f.w, f.h, f.pixel(240, 100), f.alpha_varies, f.bytes() / (f.w * f.h) as usize),
+                Ok(f) => println!(
+                    "{} OK {}x{} px(240,100)={:?} alpha_varies={} bytes/px={}",
+                    p.display(),
+                    f.w,
+                    f.h,
+                    f.pixel(240, 100),
+                    f.alpha_varies,
+                    f.bytes() / (f.w * f.h) as usize
+                ),
                 Err(e) => println!("{} ERR {e}", p.display()),
             }
         }
@@ -1004,4 +1118,3 @@ mod alpha_tests {
         }
     }
 }
-
