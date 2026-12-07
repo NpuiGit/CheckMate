@@ -44,6 +44,8 @@ Règles :
   réécrire une branche déjà poussée et partagée.
 - Pas de force-push sur une branche dont la PR est en relecture, sauf accord de la personne qui relit.
 - La branche est supprimée après la fusion (réglage automatique du dépôt).
+- La fusion est faite par le mainteneur, ou par un agent sous son contrôle direct qui en a reçu la demande
+  explicite (conditions dans [AGENTS.md](../AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct)).
 
 ## Commits
 
@@ -55,7 +57,8 @@ Règles :
 ## Tags et versions
 
 - `vX.Y.Z`, identique à `version` dans `Cargo.toml`, posé uniquement sur `main`.
-- Posés **uniquement par le mainteneur** (jamais par un agent ni dans une PR) : ils déclenchent la Release.
+- Posés **uniquement par le mainteneur**, ou par un agent qu'il pilote en direct et à qui il le demande
+  explicitement (jamais dans une PR ni par un agent autonome) : ils déclenchent la Release.
 - Correctif urgent : branche `fix/…` → PR vers `main` → version `X.Y.Z+1`. Pas de branche de maintenance pour
   les anciennes versions.
 
