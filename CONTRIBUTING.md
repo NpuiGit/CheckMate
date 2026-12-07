@@ -1,17 +1,45 @@
 # Contribuer à CheckMate
 
-Merci de proposer vos modifications par **pull request** : la branche `main` n'accepte pas de push direct.
+Merci de proposer vos modifications par **pull request** : `main` n'accepte pas de push direct.
+Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 
-1. Créez une branche depuis `main` (`fix/…`, `feat/…`).
-2. Vérifiez que le projet compile : `cargo build --release` (et pour Windows :
-   `cargo build --release --target x86_64-pc-windows-gnu`, voir `packaging/README.md`).
-3. Si la modification se voit dans l'application, ajoutez une ligne dans la section
-   « ## Nouveautés » du `README.md` (en français) et, si possible, une capture dans la PR.
-4. Textes de l'interface : écrivez-les en français dans le code et ajoutez leur traduction anglaise
-   dans `src/i18n_en.rs`.
-5. Ouvrez la PR vers `main` en remplissant le modèle.
+## En bref
 
-Chaque PR doit être relue et approuvée (par Npui ou par Claude à sa demande) avant d'être fusionnée.
+1. Partez de `main` à jour et créez une branche `<type>/<sujet>` : `feat/…`, `fix/…`, `perf/…`, `refactor/…`,
+   `docs/…`, `ci/…`, `chore/…` (voir [docs/branches.md](docs/branches.md)).
+2. Codez, puis vérifiez :
 
-Les versions sont publiées par le mainteneur : `version` de `Cargo.toml`, section « Nouveautés » du README,
-puis tag `vX.Y.Z` ou lancement manuel de l'Action « Release ».
+   ```bash
+   cargo build --release && cargo test
+   ```
+
+   et, si possible, la compilation Windows (sinon la CI s'en charge) :
+
+   ```bash
+   WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu
+   ```
+
+3. **Textes de l'interface** : écrits en français dans le code, traduction anglaise dans `src/i18n_en.rs`.
+4. **Modification visible** : une ligne sous `## [Non publié]` dans [CHANGELOG.md](CHANGELOG.md), dans le style
+   des versions précédentes (en français, mot-clé en gras, du point de vue de l'utilisateur). Mettez aussi à
+   jour [docs/utilisation.md](docs/utilisation.md) si un raccourci ou un comportement change.
+5. Ouvrez la PR vers `main` en remplissant le modèle ; joignez une capture si l'interface change.
+
+## Relecture et fusion
+
+- Chaque PR est relue et approuvée par le mainteneur (Npui), ou relue par un agent à sa demande, avant fusion.
+- La CI doit être verte : compilation et tests Linux, compilation de `CheckMate.exe` (voir [docs/ci-cd.md](docs/ci-cd.md)).
+  L'exe de la PR est téléchargeable dans les artefacts de la CI pour la tester.
+- Fusion en **squash** : le titre de la PR devient le message du commit, soignez-le.
+
+## Ce qu'on ne fait pas dans une PR
+
+- Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur qui publie
+  (voir [docs/publication.md](docs/publication.md)).
+- Mélanger plusieurs sujets, ou reformater tout le code avec `cargo fmt` au milieu d'une fonction.
+- Committer des binaires (`*.exe`, `*.dll`, `*.zip`, dossier `ffmpeg/`) ou des médias de projet.
+
+## Pour aller plus loin
+
+- [docs/developpement.md](docs/developpement.md) : compiler, architecture du code, données utilisateur.
+- [docs/branches.md](docs/branches.md) : branches, commits, tags.
