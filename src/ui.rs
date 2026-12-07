@@ -12,7 +12,7 @@ use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Pos2
 use std::sync::Arc;
 
 const BG: Color32 = Color32::from_rgb(24, 24, 26);
-const OK_C: Color32 = Color32::from_rgb(90, 200, 110);
+pub(crate) const OK_C: Color32 = Color32::from_rgb(90, 200, 110);
 const WARN_C: Color32 = Color32::from_rgb(255, 170, 40);
 pub(crate) const ERR_C: Color32 = Color32::from_rgb(240, 70, 70);
 const UNK_C: Color32 = Color32::from_rgb(140, 140, 140);

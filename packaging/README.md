@@ -44,6 +44,6 @@ git tag v0.4.11 && git push origin v0.4.11
 (variables de compilation `CHECKMATE_BUILD`, `CHECKMATE_CHANNEL`) : il suit cette branche par défaut.
 Dans CheckMate : *Réglages > Général > Mises à jour > Build d'une branche*.
 
-Dépôt privé : CheckMate a besoin d'un jeton GitHub en lecture (*Réglages > Général > Mises à jour*) pour voir
+Dépôt privé : CheckMate a besoin d'un token GitHub en lecture (*Réglages > Général > Mises à jour*) pour voir
 les Releases. Le dépôt interrogé peut être changé par la variable d'environnement `CHECKMATE_UPDATE_REPO`
 (`propriétaire/dépôt`).

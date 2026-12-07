@@ -212,7 +212,7 @@ La version 0.2 est réécrite entièrement en **Rust** : un seul programme `Chec
 - *Aide > Rechercher des mises à jour…* lance la recherche à la main.
 - *Réglages > Général > Mises à jour* :
   - **Canal** : *Stable* (dernière Release) ou *Build d'une branche* : saisissez la branche (ou choisissez-la dans *Branches publiées*, bouton ⟳). Un build de branche est proposé dès que son commit change ; repasser sur *Stable* réinstalle la dernière version publiée.
-  - **Jeton GitHub** : nécessaire seulement si le dépôt est privé (jeton *fine-grained* en lecture seule, permission *Contents: Read-only* sur ce dépôt). Aussi possible par la variable d'environnement `CHECKMATE_GITHUB_TOKEN`.
+  - **Token GitHub** : requis, le dépôt est privé. Le responsable du dépôt crée un seul token *fine-grained* (dépôt CheckMate uniquement, *Contents: Read-only*) et le partage avec l'équipe ; chacun le colle dans ce champ puis clique sur *Tester le token*. Le guide pas à pas est dans l'application, sous le champ (*Comment obtenir un token GitHub ?*). Aussi possible par la variable d'environnement `CHECKMATE_GITHUB_TOKEN`.
 
 ## Ce qui change par rapport à la 0.1
 

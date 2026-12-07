@@ -19,7 +19,7 @@ use std::time::Duration;
 
 /// Dépôt GitHub des Releases (remplaçable par la variable d'environnement CHECKMATE_UPDATE_REPO).
 const REPO: &str = "NpuiGit/CheckMate";
-/// Vérification automatique au plus toutes les 4 heures (limite de l'API GitHub sans jeton : 60 requêtes/h par IP).
+/// Vérification automatique au plus toutes les 4 heures (limite de l'API GitHub sans token : 60 requêtes/h par IP).
 const AUTO_EVERY_SECS: i64 = 4 * 3600;
 
 /// Commit du build de branche (ex. « g1a2b3c4 »), absent pour une version stable.
@@ -86,6 +86,10 @@ pub struct Updater {
     /// texte saisi pour le canal « branche »
     pub branch_edit: String,
     pub token_edit: String,
+    /// test du token : None = pas testé, Some(None) = en cours, Some(Some(r)) = résultat
+    pub token_test: Arc<Mutex<Option<Option<Result<String, String>>>>>,
+    /// ouvrir le guide du token (demandé depuis la fenêtre de mise à jour)
+    pub open_guide: bool,
     last_auto: Option<std::time::Instant>,
 }
 
@@ -107,6 +111,8 @@ impl Updater {
             dismissed: false,
             branch_edit: channel(settings),
             token_edit: settings.get_str("update/token", ""),
+            token_test: Arc::new(Mutex::new(None)),
+            open_guide: false,
             last_auto: None,
         }
     }
@@ -184,6 +190,35 @@ impl Updater {
         });
     }
 
+    /// Vérifie que le token saisi donne accès au dépôt.
+    pub fn test_token(&self) {
+        let tok = self.token_edit.trim().to_string();
+        let out = self.token_test.clone();
+        let ctx = self.ctx.clone();
+        *out.lock() = Some(None);
+        std::thread::spawn(move || {
+            let r = if tok.is_empty() {
+                Err(crate::i18n::tr("Aucun token saisi.").to_string())
+            } else {
+                match api_get("", &tok) {
+                    Ok(v) => Ok(crate::tf!(
+                        "Token valide : accès à {}.",
+                        "Valid token: access to {}.",
+                        v.get("full_name").and_then(|x| x.as_str()).unwrap_or("?")
+                    )),
+                    Err(ApiError::NotFound) => Err(crate::tf!(
+                        "Le token est accepté mais ne donne pas accès à {} : vérifiez « Repository access » et « Contents: Read-only ».",
+                        "The token is accepted but has no access to {}: check \"Repository access\" and \"Contents: Read-only\".",
+                        repo()
+                    )),
+                    Err(e) => Err(e.text("")),
+                }
+            };
+            *out.lock() = Some(Some(r));
+            ctx.request_repaint();
+        });
+    }
+
     fn download(&mut self, settings: &crate::settings::Settings, rel: Release) {
         let tok = token(settings);
         let state = self.state.clone();
@@ -257,7 +292,7 @@ fn agent(download: bool) -> ureq::Agent {
 }
 
 fn api_get(path: &str, tok: &str) -> Result<serde_json::Value, ApiError> {
-    let url = format!("https://api.github.com/repos/{}/{}", repo(), path);
+    let url = if path.is_empty() { format!("https://api.github.com/repos/{}", repo()) } else { format!("https://api.github.com/repos/{}/{}", repo(), path) };
     let mut req = agent(false).get(&url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28");
     if !tok.is_empty() {
         req = req.header("Authorization", &format!("Bearer {tok}"));
@@ -280,8 +315,8 @@ impl ApiError {
     fn text(self, what: &str) -> String {
         match self {
             ApiError::NotFound => what.to_string(),
-            ApiError::Status(401, _) => crate::i18n::tr("Jeton GitHub refusé (401) : vérifiez-le dans Réglages > Général.").into(),
-            ApiError::Status(403 | 429, true) => crate::i18n::tr("GitHub limite les requêtes sans jeton : réessayez plus tard ou renseignez un jeton GitHub.").into(),
+            ApiError::Status(401, _) => crate::i18n::tr("Token GitHub refusé (401) : vérifiez-le dans Réglages > Général.").into(),
+            ApiError::Status(403 | 429, true) => crate::i18n::tr("GitHub limite les requêtes sans token : réessayez plus tard ou renseignez un token GitHub.").into(),
             ApiError::Status(c, _) => crate::tf!("Réponse GitHub inattendue ({}).", "Unexpected GitHub response ({}).", c),
             ApiError::Other(e) => crate::tf!("GitHub injoignable : {}", "Cannot reach GitHub: {}", e),
         }
@@ -291,7 +326,7 @@ impl ApiError {
 fn not_found_text(q: &Query) -> String {
     if q.channel.is_empty() {
         if q.token.is_empty() {
-            crate::i18n::tr("Aucune version publiée trouvée. Si le dépôt est privé, renseignez un jeton GitHub dans Réglages > Général.").into()
+            crate::i18n::tr("Aucune version publiée trouvée. Si le dépôt est privé, renseignez un token GitHub dans Réglages > Général.").into()
         } else {
             crate::i18n::tr("Aucune version publiée trouvée.").into()
         }
@@ -355,8 +390,8 @@ fn download_asset(rel: &Release, tok: &str, state: &Arc<Mutex<State>>, ctx: &egu
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(&rel.asset_name);
-    // avec un jeton : l'URL de l'API (seule possible pour un dépôt privé) ; la redirection vers le stockage
-    // de GitHub ne reçoit pas le jeton (ureq ne le transmet pas à un autre hôte)
+    // avec un token : l'URL de l'API (seule possible pour un dépôt privé) ; la redirection vers le stockage
+    // de GitHub ne reçoit pas le token (ureq ne le transmet pas à un autre hôte)
     let req = if !tok.is_empty() && !rel.asset_api_url.is_empty() {
         agent(true).get(&rel.asset_api_url).header("Accept", "application/octet-stream").header("Authorization", &format!("Bearer {tok}"))
     } else {
@@ -464,6 +499,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             }
             State::Error(e) => {
                 ui.label(RichText::new(e).color(crate::ui::ERR_C));
+                ui.add_space(6.0);
+                if ui.button(crate::i18n::tr("Configurer le token GitHub…")).clicked() {
+                    action = Some(4);
+                }
             }
             State::Available(r) => {
                 ui.label(RichText::new(crate::tf!("Nouvelle version disponible : {}", "New version available: {}", r.build)).strong());
@@ -539,6 +578,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     Err(e) => *app.updater.state.lock() = State::Error(e),
                 }
             }
+        }
+        Some(4) => {
+            app.updater.show = false;
+            app.updater.manual = false;
+            app.updater.dismissed = true;
+            app.updater.open_guide = true;
+            app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
         }
         _ => {}
     }
@@ -621,13 +667,36 @@ pub fn settings_section(app: &mut App, ui: &mut egui::Ui) {
             app.settings.save();
         }
         ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Jeton GitHub"));
-            let r = ui.add(egui::TextEdit::singleline(&mut app.updater.token_edit).password(true).desired_width(260.0).hint_text(crate::i18n::tr("seulement si le dépôt est privé")));
-            if r.lost_focus() {
+            ui.label(crate::i18n::tr("Token GitHub"));
+            let r = ui.add(egui::TextEdit::singleline(&mut app.updater.token_edit).password(true).desired_width(260.0).hint_text(crate::i18n::tr("requis : le dépôt est privé")));
+            let test = ui.add_enabled(!matches!(*app.updater.token_test.lock(), Some(None)), egui::Button::new(crate::i18n::tr("Tester le token"))).clicked();
+            if r.lost_focus() || test {
                 app.settings.set("update/token", app.updater.token_edit.trim());
                 app.settings.save();
             }
+            if r.changed() {
+                *app.updater.token_test.lock() = None;
+            }
+            if test {
+                app.updater.test_token();
+            }
         });
+        match app.updater.token_test.lock().clone() {
+            Some(None) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(grey(crate::i18n::tr("Test du token…")));
+                });
+            }
+            Some(Some(Ok(t))) => {
+                ui.label(RichText::new(t).color(crate::ui::OK_C));
+            }
+            Some(Some(Err(e))) => {
+                ui.label(RichText::new(e).color(crate::ui::ERR_C));
+            }
+            None => {}
+        }
+        token_guide(app, ui);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let busy = app.updater.busy();
@@ -652,6 +721,97 @@ pub fn settings_section(app: &mut App, ui: &mut egui::Ui) {
             build_id()
         )));
     });
+}
+
+/// Page GitHub de création d'un token fine-grained, pré-remplie (nom, propriétaire, Contents: Read-only).
+fn token_page() -> String {
+    let owner = repo().split('/').next().unwrap_or("").to_string();
+    format!(
+        "https://github.com/settings/personal-access-tokens/new?name=CheckMate%20updates&description=Lecture%20des%20Releases%20CheckMate&target_name={owner}&contents=read"
+    )
+}
+
+/// Guide « Comment obtenir un token ? », sous le champ du token (ouvert tant qu'aucun token n'est saisi).
+fn token_guide(app: &mut App, ui: &mut egui::Ui) {
+    let id = ui.make_persistent_id("token_guide");
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, app.updater.token_edit.trim().is_empty());
+    if std::mem::take(&mut app.updater.open_guide) {
+        state.set_open(true);
+    }
+    let repo = repo();
+    let (owner, name) = repo.split_once('/').map(|(o, n)| (o.to_string(), n.to_string())).unwrap_or_default();
+    state
+        .show_header(ui, |ui| {
+            ui.label(RichText::new(crate::i18n::tr("Comment obtenir un token GitHub ?")).strong());
+        })
+        .body(|ui| {
+            ui.set_max_width(720.0);
+            let en = crate::i18n::en();
+            let h = |ui: &mut egui::Ui, t: &str| {
+                ui.add_space(4.0);
+                ui.label(RichText::new(t).strong());
+            };
+            ui.label(grey(if en {
+                format!("The {repo} repository is private: GitHub only shows its releases to a token with read access. \
+                 The token is only used to read releases and download the installer; it is stored on this computer \
+                 (%APPDATA%\\CheckMate\\settings.json).")
+            } else {
+                format!("Le dépôt {repo} est privé : GitHub ne montre ses versions qu'à un token qui a le droit de le lire. \
+                 Le token sert seulement à lire les versions et à télécharger l'installateur ; il est enregistré sur ce poste \
+                 (%APPDATA%\\CheckMate\\settings.json).")
+            }));
+
+            h(ui, if en { "Team member" } else { "Utilisateur" });
+            ui.label(if en {
+                "1. Ask the repository owner for the CheckMate token (one token is shared by the whole team).\n\
+                 2. Paste it into the \"GitHub token\" field above, then click \"Test token\".\n\
+                 3. \"Check now\" should then say \"Up to date\" or offer a new version."
+            } else {
+                "1. Demandez le token CheckMate au responsable du dépôt (un seul token, le même pour toute l'équipe).\n\
+                 2. Collez-le dans le champ « Token GitHub » ci-dessus, puis cliquez sur « Tester le token ».\n\
+                 3. « Rechercher maintenant » doit ensuite afficher « À jour » ou proposer une nouvelle version."
+            });
+
+            h(ui, if en { "Repository owner (once)" } else { "Responsable du dépôt (une seule fois)" });
+            ui.label(if en {
+                format!("1. Signed in as {owner}, open the token page (button below): Settings > Developer settings > \
+                 Personal access tokens > Fine-grained tokens > Generate new token.\n\
+                 2. Token name: \"CheckMate updates\". Resource owner: {owner}. Expiration: your choice (renew it when it expires).\n\
+                 3. Repository access: \"Only select repositories\" > {name}.\n\
+                 4. Permissions > Repository permissions > Contents: \"Read-only\" (Metadata becomes read-only automatically). Nothing else.\n\
+                 5. Generate token, copy it (it is shown only once) and send it to the team through a private channel.")
+            } else {
+                format!("1. Connecté au compte {owner}, ouvrez la page des tokens (bouton ci-dessous) : Settings > Developer settings > \
+                 Personal access tokens > Fine-grained tokens > Generate new token.\n\
+                 2. Token name : « CheckMate updates ». Resource owner : {owner}. Expiration : au choix (à renouveler à l'échéance).\n\
+                 3. Repository access : « Only select repositories » > {name}.\n\
+                 4. Permissions > Repository permissions > Contents : « Read-only » (Metadata passe seul en lecture). Rien d'autre.\n\
+                 5. Generate token, copiez-le (il ne s'affiche qu'une fois) et transmettez-le à l'équipe par un canal privé.")
+            });
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::tr("Ouvrir la page de création du token")).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(token_page()));
+                }
+                if ui.button(crate::i18n::tr("Copier le lien")).clicked() {
+                    ui.ctx().copy_text(token_page());
+                }
+            });
+
+            h(ui, if en { "Good to know" } else { "Bon à savoir" });
+            ui.label(grey(if en {
+                format!("• A fine-grained token can only read repositories of its owner: a collaborator cannot create one for {repo}, \
+                 so the owner creates it and shares it. With \"Contents: Read-only\" on this single repository, it can read the code \
+                 and the releases, nothing else.\n\
+                 • Deployment on many computers: set the CHECKMATE_GITHUB_TOKEN environment variable instead of the field.\n\
+                 • Expired or revoked token: the check says \"GitHub token rejected (401)\"; paste the new token here.")
+            } else {
+                format!("• Un token fine-grained ne lit que les dépôts de son propriétaire : un collaborateur ne peut pas en créer un pour {repo}, \
+                 c'est donc le propriétaire qui le crée et le partage. Avec « Contents: Read-only » sur ce seul dépôt, il permet de lire \
+                 le code et les versions, rien d'autre.\n\
+                 • Déploiement sur plusieurs postes : variable d'environnement CHECKMATE_GITHUB_TOKEN à la place du champ.\n\
+                 • Token expiré ou révoqué : la recherche affiche « Token GitHub refusé (401) » ; collez le nouveau token ici.")
+            }));
+        });
 }
 
 #[cfg(test)]
@@ -690,5 +850,6 @@ mod tests {
         let v = match api_get("releases/latest", &tok) { Ok(v) => v, Err(ApiError::Other(e)) => panic!("{e}"), Err(ApiError::Status(c, _)) => panic!("status {c}"), Err(ApiError::NotFound) => panic!("404") };
         println!("latest: {:?} → {:?}", v.get("tag_name"), parse_release(&v).map(|r| r.build));
         println!("branches: {:?}", list_branches(&tok));
+        println!("repo with token: {:?}", api_get("", &tok).ok().and_then(|v| v.get("full_name").cloned()));
     }
 }
