@@ -4,7 +4,7 @@
 
 | Fichier | Déclencheur | Ce qu'il fait |
 |---|---|---|
-| `.github/workflows/ci.yml` | chaque PR, push sur `main`, manuel | une tâche **CI** : format, clippy (Linux et Windows), tests ; à la demande, l'exe Windows |
+| `.github/workflows/ci.yml` | chaque PR ; push sur `main` qui change `Cargo.lock` ou `ci.yml` ; manuel | une tâche **CI** : format, clippy (Linux et Windows), tests ; à la demande, l'exe Windows |
 | `.github/workflows/release.yml` | tag `vX.Y.Z`, manuel | publie la Release (voir [publication.md](publication.md)) |
 | `.github/dependabot.yml` | chaque mois | PR de mise à jour des actions et des dépendances Rust |
 
@@ -45,11 +45,22 @@ compile. La Release, elle, compile toujours l'exe complet.
 
 - **Cache** `Swatinem/rust-cache` : seuls les pushs sur `main` l'écrivent, les PR le lisent. Une PR qui change
   `Cargo.lock` recompile donc ses dépendances.
-- Un nouveau push sur une PR annule la CI en cours ; sur `main`, chaque push va au bout (pour écrire le cache).
+- Un nouveau push sur une PR annule la CI en cours.
 - Pas d'infos de débogage (`CARGO_PROFILE_DEV_DEBUG=0`).
 - Plus de tâche séparée par vérification : une seule installation de Rust et un seul cache.
-- Une PR de documentation seule passe aussi la CI (environ 1 minute) : pas de filtre de chemins, qui laisserait
-  la vérification obligatoire en attente.
+
+### Quand la CI tourne (le moins souvent possible)
+
+- **PR** : toujours, mais si elle ne touche que la doc (`*.md`, `docs/`) ou seulement les lignes `version = …` de
+  `Cargo.toml` / `Cargo.lock` (PR `chore/version-X.Y.Z`), la première étape le détecte et saute tout le reste :
+  quelques secondes, et `CI` compte comme réussie pour la vérification obligatoire (un filtre `paths` sur le
+  déclencheur la laisserait en attente).
+- **`main`** : seulement quand `Cargo.lock` ou `ci.yml` change, pour réécrire le cache. Le code a déjà été vérifié
+  par la PR ; un changement de version de CheckMate ne change pas la clé du cache (`rust-cache` l'ignore).
+- **Release** : sa propre compilation de l'exe, rien de plus.
+
+Pour une version : la PR de fonctionnalité (1 CI), la PR de version (rien), les fusions sur `main` (rien, sauf
+nouvelle dépendance), le tag (la Release).
 
 ## Protection de `main`
 

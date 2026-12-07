@@ -1,13 +1,16 @@
 # Intégration continue, en une seule tâche rapide (environ 1 min avec le cache) :
 # rustfmt, clippy Linux, clippy Windows (sans MinGW), tests.
+# Rien n'est compilé pour une PR de doc seule ou de changement de version seul.
 # L'exe Windows n'est compilé qu'à la demande (Run workflow) : voir docs/ci-cd.md.
 name: CI
 
 on:
   pull_request:
-  # main : écrit le cache lu par les PR
+  # main : seulement pour réécrire le cache lu par les PR, quand les dépendances ou la CI changent
+  # (un changement de version de CheckMate ne change pas la clé du cache)
   push:
     branches: [main]
+    paths: [Cargo.lock, .github/workflows/ci.yml]
   workflow_dispatch:
 
 permissions:
@@ -31,18 +34,45 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: |
+        with:
+          fetch-depth: 0
+      # PR : rien à compiler si elle ne touche que la doc, ou seulement des lignes « version = » de
+      # Cargo.toml / Cargo.lock (PR chore/version-X.Y.Z) ; les étapes sautées comptent comme réussies
+      - id: diff
+        name: Code à vérifier ?
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          FICHIERS=$(git diff --name-only "$BASE"...HEAD)
+          echo "$FICHIERS"
+          AUTRES=$(echo "$FICHIERS" | grep -vE '\.md$|^docs/|^LICENSE|^Cargo\.(toml|lock)$' || true)
+          LIGNES=$(git diff -U0 "$BASE"...HEAD -- Cargo.toml Cargo.lock | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+          if [ -z "$AUTRES" ] && ! echo "$LIGNES" | grep -qvE '^([+-]version = "[^"]*")?$' \
+             && [ "$(echo "$LIGNES" | grep -c .)" -le 4 ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Doc ou version seule : compilation et tests sautés."
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.code != 'false'
+        run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy \
             --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-      - uses: Swatinem/rust-cache@v2
+      - if: steps.diff.outputs.code != 'false'
+        uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo fmt --check
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo clippy --locked --all-targets -- -D warnings
       # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens)
-      - run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
-      - run: cargo test --locked
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo test --locked
 
   # exe Windows à tester, seulement sur demande (Actions > CI > Run workflow)
   exe:
