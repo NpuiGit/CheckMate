@@ -23,7 +23,7 @@ rayon = "1"
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
 miniz_oxide = "0.8"
-tiny-skia = "0.11"
+tiny-skia = "0.12"
 ab_glyph = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 env_logger = { version = "0.11", default-features = false }
