@@ -9,6 +9,10 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Export vidéo, bandes noires** : case « Supprimer les bandes noires en haut et en bas ». CheckMate cherche les lignes entièrement noires en haut et en bas (début, milieu et fin de la plage ; A et B en côte à côte) et réduit la hauteur exportée. Les tailles Moitié et Personnalisée suivent la nouvelle résolution. S'il n'y a pas de bandes dans l'image, un message le dit : le noir autour de l'aperçu n'est pas exporté (l'aperçu a maintenant un liseré qui montre le bord de l'image).
+- **Export vidéo, son sans recompression** : « Identique à la source » recopie la piste son telle quelle. Si le format ne l'accepte pas (ex. PCM dans un MP4), l'option est grisée et le son est réencodé.
+- **Export vidéo, choix de la bande son** : en A + B, si les deux médias ont du son, on choisit celui de A ou de B.
+
 ## [0.4.11]
 
 - **Mode de comparaison conservé** : charger un média en B (Ctrl + double-clic, menu B, flèches ↑ ↓, dépôt sur le cadre B, bouton B) garde le mode en cours, par exemple Différence. Si B avait été retiré ou n'avait pas pu se charger, le mode de comparaison précédent revient au lieu de passer en Split.

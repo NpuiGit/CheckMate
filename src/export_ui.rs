@@ -20,12 +20,58 @@ const PRESETS: [&str; 9] = ["ultrafast", "superfast", "veryfast", "faster", "fas
 const FORMATS: [&str; 3] = ["MP4 (H.264)", "ProRes 422 HQ", "ProRes 4444"];
 
 /// Codecs son proposés selon le conteneur : (libellé, codec ffmpeg, avec débit).
+/// La première entrée (« copy ») recopie la piste de la source sans recompression.
 fn audio_codecs(format: u8) -> Vec<(&'static str, &'static str, bool)> {
+    let copy = (crate::i18n::tr("Identique à la source (sans recompression)"), "copy", false);
     if format == 0 {
-        vec![("AAC", "aac", true), ("MP3", "libmp3lame", true)]
+        vec![copy, ("AAC", "aac", true), ("MP3", "libmp3lame", true)]
     } else {
-        vec![("PCM 24 bits", "pcm_s24le", false), ("PCM 16 bits", "pcm_s16le", false), ("AAC", "aac", true)]
+        vec![copy, ("PCM 24 bits", "pcm_s24le", false), ("PCM 16 bits", "pcm_s16le", false), ("AAC", "aac", true)]
     }
+}
+
+/// La piste son `codec` peut-elle être recopiée telle quelle dans le conteneur (0 = MP4, sinon MOV) ?
+fn copy_ok(format: u8, codec: &str) -> bool {
+    let mp4 = ["aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"];
+    if format == 0 {
+        mp4.contains(&codec)
+    } else {
+        codec.starts_with("pcm_") || ["aac", "mp3", "ac3", "eac3", "alac"].contains(&codec)
+    }
+}
+
+/// Lignes noires en haut et en bas d'une image RGBA (colonnes `skip` ignorées : séparation du côte à côte).
+fn black_rows(w: u32, h: u32, px: &[u8], skip: Option<(u32, u32)>) -> (u32, u32) {
+    let black = |y: u32| {
+        (0..w).filter(|x| skip.map(|(a, b)| *x < a || *x > b).unwrap_or(true)).all(|x| {
+            let j = ((y * w + x) * 4) as usize;
+            px[j] <= 6 && px[j + 1] <= 6 && px[j + 2] <= 6
+        })
+    };
+    let top = (0..h).take_while(|y| black(*y)).count() as u32;
+    if top >= h {
+        return (0, 0);
+    }
+    let bot = (0..h).rev().take_while(|y| black(*y)).count() as u32;
+    (top, bot)
+}
+
+/// Rendu final d'une frame : vue, annotations, recadrage des bandes noires, puis n° de frame
+/// (le cartouche est posé après le recadrage pour rester visible).
+#[allow(clippy::too_many_arguments)]
+fn compose(snap: &Snap, fa: Option<&Frame>, fb: Option<&Frame>, ow: u32, oh: u32, crop: Option<(f32, f32)>, shapes: &[Shape], labels: Option<&(String, String)>) -> Option<(u32, u32, Vec<u8>)> {
+    let Some((t, b)) = crop else {
+        let (w, h, px) = snap.render(fa, fb, ow, oh)?;
+        return Some((w, h, burn(snap, w, h, px, shapes, labels)));
+    };
+    let keep = (1.0 - t - b).max(0.05);
+    let full_h = ((oh as f32 / keep).round() as u32).max(oh);
+    let (w, h, px) = snap.render(fa, fb, ow, full_h)?;
+    let px = burn(snap, w, h, px, shapes, None);
+    let top = ((h as f32 * t).round() as u32).min(h.saturating_sub(oh));
+    let rows = oh.min(h - top);
+    let px = px[(top * w * 4) as usize..((top + rows) * w * 4) as usize].to_vec();
+    Some((w, rows, burn(snap, w, rows, px, &[], labels)))
 }
 
 /// Avancement d'un export (partagé avec le fil d'encodage).
@@ -60,6 +106,13 @@ pub struct ExportWin {
     preview_f: i64,
     drag: u8,
     audio: bool,
+    /// piste son choisie quand A et B en ont une (None = celle du lecteur)
+    audio_from: Option<usize>,
+    /// supprimer les bandes noires en haut et en bas (taille réduite en hauteur)
+    crop_bars: bool,
+    /// bandes détectées (fraction de la hauteur en haut, en bas) et réglages pour lesquels elles l'ont été
+    bars: Option<(f32, f32)>,
+    bars_key: String,
     acodec: usize,
     abitrate: u32,
     out: String,
@@ -110,6 +163,10 @@ impl ExportWin {
             preview_f: app.frame.clamp(r_in, r_out),
             drag: 0,
             audio: true,
+            audio_from: None,
+            crop_bars: false,
+            bars: None,
+            bars_key: String::new(),
             acodec: 0,
             abitrate: 192,
             out: String::new(),
@@ -153,9 +210,52 @@ impl ExportWin {
         default_dir(app).join(format!("{name}_{tag}.{}", self.ext()))
     }
 
+    /// Recadrage actif : (fraction en haut, fraction en bas).
+    fn crop(&self) -> Option<(f32, f32)> {
+        self.bars.filter(|b| self.crop_bars && b.0 + b.1 > 0.0)
+    }
+
+    /// Taille « originale » : celle du lecteur, moins les bandes noires si la case est cochée.
+    fn base_size(&self, app: &App) -> (u32, u32) {
+        let (nw, nh) = self.snap(app).native_size();
+        match self.crop() {
+            Some((t, b)) => (nw, (((nh as f32 * (1.0 - t - b)).round() as u32).max(16) / 2) * 2),
+            None => (nw, nh),
+        }
+    }
+
+    /// Cherche les bandes noires (début, milieu et fin de la plage, rendus à petite taille).
+    fn detect_bars(&mut self, app: &App) {
+        let key = format!("{}|{:?}|{}|{}", self.source, self.cmp, self.r_in, self.r_out);
+        if key == self.bars_key {
+            return;
+        }
+        self.bars_key = key;
+        let snap = self.snap(app);
+        let (nw, nh) = snap.native_size();
+        let tw = nw.min(1024).max(16);
+        let th = ((nh as f32 * tw as f32 / nw.max(1) as f32).round() as u32).max(16);
+        let skip = (snap.mode == Mode::Side).then(|| (tw / 2).saturating_sub(3)).map(|a| (a, a + 6));
+        let (mut top, mut bot) = (u32::MAX, u32::MAX);
+        for f in [self.r_in, (self.r_in + self.r_out) / 2, self.r_out] {
+            let (fa, fb) = frames_at(app, f);
+            if let Some((w, h, px)) = snap.render(fa.as_deref(), fb.as_deref(), tw, th) {
+                let (t, b) = black_rows(w, h, &px, skip);
+                top = top.min(t);
+                bot = bot.min(b);
+            }
+        }
+        self.bars = (top != u32::MAX).then(|| {
+            // une ligne de marge pour ne pas mordre sur l'image
+            let t = top.saturating_sub(1) as f32 / th as f32;
+            let b = bot.saturating_sub(1) as f32 / th as f32;
+            (t, b)
+        });
+    }
+
     /// Taille de sortie (paire, exigée par les encodeurs).
     fn out_size(&self, app: &App) -> (u32, u32) {
-        let (nw, nh) = self.snap(app).native_size();
+        let (nw, nh) = self.base_size(app);
         let (w, h) = match self.size_mode {
             0 => (nw, nh),
             1 => (nw / 2, nh / 2),
@@ -171,7 +271,7 @@ impl ExportWin {
             0 => has(0).then_some(0),
             1 => has(1).then_some(1),
             _ => {
-                let pref = if app.audio_src == 2 { 1 } else { 0 };
+                let pref = self.audio_from.unwrap_or(if app.audio_src == 2 { 1 } else { 0 });
                 if has(pref) { Some(pref) } else if has(1 - pref) { Some(1 - pref) } else { None }
             }
         }
@@ -337,7 +437,10 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
         }
         ui.end_row();
         // taille
-        let (nw, nh) = w.snap(app).native_size();
+        if w.crop_bars {
+            w.detect_bars(app);
+        }
+        let (nw, nh) = w.base_size(app);
         label(ui, crate::i18n::tr("Taille"));
         ui.vertical(|ui| {
             let names = [crate::tf!("Originale ({nw}×{nh})", "Original ({nw}×{nh})"), crate::tf!("Moitié ({}×{})", "Half ({}×{})", nw / 2, nh / 2), crate::i18n::tr("Personnalisée").to_string()];
@@ -358,6 +461,26 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                     }
                     ui.checkbox(&mut w.lock, crate::i18n::tr("proportions"));
                 });
+            }
+            let was = w.crop_bars;
+            ui.checkbox(&mut w.crop_bars, crate::i18n::tr("Supprimer les bandes noires en haut et en bas"))
+                .on_hover_text(crate::i18n::tr("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
+            if w.crop_bars != was {
+                w.detect_bars(app);
+                let (bw, bh) = w.base_size(app);
+                w.cw = bw;
+                w.ch = bh;
+            }
+            if w.crop_bars {
+                let full = w.snap(app).native_size().1;
+                match w.crop() {
+                    Some((t, b)) => hint(ui, &crate::tf!(
+                        "Recadré : {} px en haut, {} px en bas ({}×{} → {}×{})",
+                        "Cropped: {} px top, {} px bottom ({}×{} → {}×{})",
+                        (t * full as f32).round(), (b * full as f32).round(), nw, full, nw, nh
+                    )),
+                    None => hint(ui, crate::i18n::tr("Aucune bande noire dans l'image : le noir autour de l'aperçu n'est pas exporté.")),
+                }
             }
         });
         ui.end_row();
@@ -432,14 +555,38 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                 hint(ui, crate::i18n::tr("Pas de piste son dans la source"));
                 return;
             }
-            ui.checkbox(&mut w.audio, crate::tf!("Exporter le son (piste de {})", "Export sound (track of {})", if ac == Some(0) { "A" } else { "B" }));
+            let has = |k: usize| (if k == 0 { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
+            let both = w.source == 2 && has(0) && has(1);
+            if both {
+                ui.checkbox(&mut w.audio, crate::i18n::tr("Exporter le son"));
+                if w.audio {
+                    ui.horizontal(|ui| {
+                        ui.label(crate::i18n::tr("Bande son de :"));
+                        let mut k = ac.unwrap_or(0);
+                        let a = ui.radio_value(&mut k, 0, "A").changed();
+                        let b = ui.radio_value(&mut k, 1, "B").changed();
+                        if a || b {
+                            w.audio_from = Some(k);
+                        }
+                    });
+                }
+            } else {
+                ui.checkbox(&mut w.audio, crate::tf!("Exporter le son (piste de {})", "Export sound (track of {})", if ac == Some(0) { "A" } else { "B" }));
+            }
+            let ac = w.audio_clip(app);
+            let src_codec = (if ac == Some(0) { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).and_then(|m| m.audio.as_ref()).map(|a| a.codec.clone()).unwrap_or_default();
             if w.audio {
                 let codecs = audio_codecs(w.format);
+                let can_copy = copy_ok(w.format, &src_codec);
                 w.acodec = w.acodec.min(codecs.len() - 1);
+                if w.acodec == 0 && !can_copy {
+                    w.acodec = 1;
+                }
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("exp_acodec").selected_text(codecs[w.acodec].0).width(120.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("exp_acodec").selected_text(codecs[w.acodec].0).width(250.0).show_ui(ui, |ui| {
                         for (i, c) in codecs.iter().enumerate() {
-                            ui.selectable_value(&mut w.acodec, i, c.0);
+                            let ok = i > 0 || can_copy;
+                            ui.add_enabled_ui(ok, |ui| ui.selectable_value(&mut w.acodec, i, c.0));
                         }
                     });
                     if codecs[w.acodec].2 {
@@ -450,6 +597,15 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                         });
                     }
                 });
+                if w.acodec == 0 {
+                    hint(ui, &crate::tf!("Piste {} recopiée telle quelle", "Track {} copied as is", src_codec));
+                } else if !can_copy {
+                    hint(ui, &crate::tf!(
+                        "Le son source ({}) ne peut pas être recopié dans ce format : il est réencodé.",
+                        "The source sound ({}) cannot be copied into this format: it is re-encoded.",
+                        src_codec
+                    ));
+                }
                 let c = if ac == Some(0) { app.a.as_ref() } else { app.b.as_ref() };
                 if let Some(m) = c.and_then(|c| c.shared.movie.as_ref()) {
                     if (m.fps - w.fps).abs() > 0.01 {
@@ -467,7 +623,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     let (ow, oh) = w.out_size(app);
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
-    let key = format!("{}|{:?}|{}|{}|{}|{}x{}|{}", w.source, w.cmp, w.preview_f, w.burn_annot, w.burn_frame, ow, oh, (pw.max(ph * ow as f32 / oh.max(1) as f32) / 160.0) as u32);
+    let key = format!("{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}", w.source, w.cmp, w.preview_f, w.burn_annot, w.burn_frame, ow, oh, w.crop(), (pw.max(ph * ow as f32 / oh.max(1) as f32) / 160.0) as u32);
     if key != w.preview_key && w.preview_at.elapsed().as_millis() > 90 {
         w.preview_key = key;
         w.preview_at = std::time::Instant::now();
@@ -477,10 +633,9 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let th = ((tw as f32 * oh as f32 / ow as f32).round() as u32).max(16);
         let snap = w.snap(app);
         let (fa, fb) = frames_at(app, w.preview_f);
-        if let Some((iw, ih, rgba)) = snap.render(fa.as_deref(), fb.as_deref(), tw, th) {
-            let shapes = if w.burn_annot { app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default() } else { vec![] };
-            let labels = w.burn_frame.then(|| app.frame_labels(w.preview_f));
-            let img = burn(&snap, iw, ih, rgba, &shapes, labels.as_ref());
+        let shapes = if w.burn_annot { app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default() } else { vec![] };
+        let labels = w.burn_frame.then(|| app.frame_labels(w.preview_f));
+        if let Some((iw, ih, img)) = compose(&snap, fa.as_deref(), fb.as_deref(), tw, th, w.crop(), &shapes, labels.as_ref()) {
             let ci = egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], &img);
             match &mut w.preview {
                 Some(t) => t.set(ci, egui::TextureOptions::LINEAR),
@@ -497,6 +652,8 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let k = (rect.width() / s.x).min(rect.height() / s.y);
         let r = Rect::from_center_size(rect.center(), s * k);
         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        // bord de l'image exportée : le fond autour n'en fait pas partie
+        ui.painter().rect_stroke(r.expand(1.0), 0.0, Stroke::new(1.0, Color32::from_gray(70)), egui::StrokeKind::Outside);
     } else {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr("Aperçu indisponible"), FontId::proportional(14.0), Color32::from_gray(140));
     }
@@ -756,11 +913,12 @@ fn start(app: &mut App, w: &mut ExportWin) {
     }
     args.extend(["-t".into(), format!("{dur:.4}"), out.to_string_lossy().to_string()]);
     log::info!("export vidéo : ffmpeg {}", args.join(" "));
+    let crop = w.crop();
     let job = Arc::new(Job { done: AtomicUsize::new(0), total: frames.len(), cancel: AtomicBool::new(false), finished: AtomicBool::new(false), error: Mutex::new(None), out: out.clone() });
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
-        let r = encode(&job, args, feeds, &snap, &frames, ow, oh, &shapes, &labels);
+        let r = encode(&job, args, feeds, &snap, &frames, ow, oh, crop, &shapes, &labels);
         if let Err(e) = r {
             *job.error.lock().unwrap() = Some(e);
             let _ = std::fs::remove_file(&job.out).ok().filter(|_| job.cancel.load(Ordering::SeqCst));
@@ -771,7 +929,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Snap, frames: &[i64], ow: u32, oh: u32, shapes: &HashMap<i64, Vec<Shape>>, labels: &HashMap<i64, (String, String)>) -> Result<(), String> {
+fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Snap, frames: &[i64], ow: u32, oh: u32, crop: Option<(f32, f32)>, shapes: &HashMap<i64, Vec<Shape>>, labels: &HashMap<i64, (String, String)>) -> Result<(), String> {
     use std::process::Stdio;
     let mut child = crate::movie::command_pub("ffmpeg")
         .args(&args)
@@ -820,10 +978,8 @@ fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Sna
             .par_iter()
             .zip(got.par_iter())
             .map(|(f, g)| {
-                let img = snap.render(g[0].as_deref(), g[1].as_deref(), ow, oh).map(|(w, h, px)| {
-                    let sh = shapes.get(f).map(|v| v.as_slice()).unwrap_or(&[]);
-                    burn(snap, w, h, px, sh, labels.get(f))
-                });
+                let sh = shapes.get(f).map(|v| v.as_slice()).unwrap_or(&[]);
+                let img = compose(snap, g[0].as_deref(), g[1].as_deref(), ow, oh, crop, sh, labels.get(f)).map(|r| r.2);
                 match img {
                     Some(px) if px.len() == (ow * oh * 4) as usize => px,
                     _ => [0u8, 0, 0, 255].repeat((ow * oh) as usize),
