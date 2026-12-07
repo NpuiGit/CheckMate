@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
@@ -95,7 +95,7 @@ jobs:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
       - name: Joindre l'exe (à tester avec le dossier ffmpeg d'une installation)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CheckMate-exe-${{ github.sha }}
           path: target/x86_64-pc-windows-gnu/ci/checkmate.exe
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           rustup toolchain install "$RUST_LINT" --profile minimal --component rustfmt
           rustup default "$RUST_LINT"
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Ligne ajoutée sous « Non publié » si le code change
