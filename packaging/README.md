@@ -23,4 +23,5 @@ Release GitHub avec `CheckMate_vX.Y.Z.zip`. Les notes de version reprennent la s
 
 ```
 git tag v0.4.11 && git push origin v0.4.11
+# ou : onglet Actions > Release > Run workflow, avec le tag v0.4.11
 ```

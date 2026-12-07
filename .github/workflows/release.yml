@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag à publier (ex. v0.4.10)"
+        description: "Tag à publier (ex. v0.4.10) ; créé sur la branche choisie s'il n'existe pas"
         required: true
 
 permissions:
@@ -30,9 +30,8 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
+      # sur un tag : le commit tagué ; lancé à la main : la branche choisie (le tag est créé à la publication)
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.tag.outputs.tag }}
 
       - name: Vérifier la version de Cargo.toml
         run: |
@@ -100,5 +99,5 @@ jobs:
             gh release upload "$T" "CheckMate_v$V.zip" --clobber
             gh release edit "$T" --notes-file notes.md
           else
-            gh release create "$T" "CheckMate_v$V.zip" --title "CheckMate $V" --notes-file notes.md --latest
+            gh release create "$T" "CheckMate_v$V.zip" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md --latest
           fi
