@@ -20,7 +20,7 @@
 
 ## Liste de contrôle
 
-- [ ] La CI est verte (Linux, Windows)
+- [ ] La CI est verte (Linux, Windows, rustfmt, clippy)
 - [ ] Un seul sujet ; branche à jour avec `main`
 - [ ] Textes de l'interface traduits dans `src/i18n_en.rs`
 - [ ] Ligne ajoutée sous « ## [Non publié] » dans `CHANGELOG.md` si la modification est visible

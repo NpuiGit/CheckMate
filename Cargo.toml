@@ -54,6 +54,12 @@ codegen-units = 4
 debug = false
 strip = true
 
+# exe Windows des PR (CI) : optimisé comme release mais sans LTO, pour compiler plus vite
+[profile.ci]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 [profile.dev]
 opt-level = 1
 [profile.dev.package."*"]

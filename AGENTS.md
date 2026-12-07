@@ -14,13 +14,14 @@ Linux pour le développement et la CI. Architecture : [docs/developpement.md](do
 ```bash
 cargo build --release                 # compiler
 cargo test                            # tests unitaires
-cargo clippy --all-targets            # avertissements (non bloquant pour l'instant)
+cargo fmt                             # formater (vérifié par la CI)
+cargo clippy --all-targets -- -D warnings   # aucun avertissement (vérifié par la CI)
 WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu   # exe Windows
 ```
 
-Une modification n'est terminée que si `cargo build` et `cargo test` passent. Si le code Windows
-(`#[cfg(windows)]`, `dragout.rs`, `audio.rs`…) change et que la cible Windows n'est pas installée, dites-le
-dans la PR : la CI la compilera.
+Une modification n'est terminée que si `cargo build`, `cargo test`, `cargo fmt --check` et clippy passent. Si le
+code Windows (`#[cfg(windows)]`, `dragout.rs`, `audio.rs`…) change et que la cible Windows n'est pas installée,
+dites-le dans la PR : la CI la compilera.
 
 ## Branches : règles strictes
 

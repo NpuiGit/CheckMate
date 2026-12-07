@@ -1,8 +1,10 @@
 # Intégration continue : sur chaque PR et chaque push sur main.
-# - linux   : compilation + tests (bloquant)
-# - windows : compilation de CheckMate.exe comme pour la Release (bloquant), exe joint en artefact
-# - qualite : rustfmt et clippy (informatif tant que le code n'est pas reformaté, voir docs/ci-cd.md)
+# - changements : ne compile rien si seuls la doc ou les fichiers hors code changent
+# - linux   : tests (bloquant)
+# - windows : compilation de CheckMate.exe (bloquant), exe joint en artefact
+# - rustfmt, clippy : bloquants (clippy sans aucun avertissement)
 # - changelog : rappel si le code change sans ligne dans CHANGELOG.md (informatif)
+# Vitesse : voir « Durée de la CI » dans docs/ci-cd.md.
 name: CI
 
 on:
@@ -20,66 +22,118 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # pas d'infos de débogage en CI : compilation plus rapide, cache plus petit
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # version fixe pour rustfmt et clippy : une nouvelle version de Rust apporte de nouveaux lints et ne doit pas
+  # faire échouer main du jour au lendemain. À monter à la main (docs/ci-cd.md).
+  RUST_LINT: "1.100.1"
 
 jobs:
+  changements:
+    name: Code modifié ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Fichiers qui demandent une compilation
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          CHANGED=$(git diff --name-only "${{ github.event.pull_request.base.sha }}"...HEAD)
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -qE '^(src/|assets/|build\.rs$|Cargo\.(toml|lock)$|rustfmt\.toml$|\.cargo/|\.github/workflows/)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Pas de code modifié : compilation et tests sautés."
+          fi
+
   linux:
     name: Linux (build + tests)
+    needs: changements
+    if: needs.changements.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - name: Compiler
-        run: cargo build --locked --all-targets
+        with:
+          # les PR lisent le cache de main sans en écrire un chacune
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # cargo test compile tout le code du programme : pas de cargo build à part
       - name: Tests
         run: cargo test --locked
 
   windows:
     name: Windows (CheckMate.exe)
+    needs: changements
+    if: needs.changements.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q mingw-w64
+          sudo apt-get install -y -q --no-install-recommends mingw-w64
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # profil « ci » (Cargo.toml) : comme release, sans LTO ; la Release garde le profil release
       - name: Compiler CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
-        run: cargo build --locked --release --target x86_64-pc-windows-gnu
+        run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
       - name: Joindre l'exe (à tester avec le dossier ffmpeg d'une installation)
         uses: actions/upload-artifact@v7
         with:
           name: CheckMate-exe-${{ github.sha }}
-          path: target/x86_64-pc-windows-gnu/release/checkmate.exe
+          path: target/x86_64-pc-windows-gnu/ci/checkmate.exe
           retention-days: 7
 
-  qualite:
-    name: Qualité (rustfmt, clippy)
+  rustfmt:
+    name: rustfmt
     runs-on: ubuntu-latest
-    # informatif : passer à false une fois le dépôt reformaté et clippy nettoyé
-    continue-on-error: true
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install "$RUST_LINT" --profile minimal --component rustfmt
+          rustup default "$RUST_LINT"
+      - run: cargo fmt --check
+
+  clippy:
+    name: clippy
+    needs: changements
+    if: needs.changements.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install "$RUST_LINT" --profile minimal --component clippy
+          rustup default "$RUST_LINT"
       - uses: Swatinem/rust-cache@v2
-      - name: rustfmt
-        run: cargo fmt --check
-      - name: clippy
-        if: success() || failure()
-        run: cargo clippy --locked --all-targets
+        with:
+          key: clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
 
   changelog:
     name: CHANGELOG
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
