@@ -5,6 +5,9 @@
 *.exe
 *.dll
 /packaging/ffmpeg/
+# dossier préparé par packaging/assembler.sh
+/dist/
+/ffmpeg_factice/
 # divers
 *.log
 .DS_Store
