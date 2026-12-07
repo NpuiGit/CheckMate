@@ -56,7 +56,7 @@ pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
     let mut bytes = vec![];
     child.stdout.take().unwrap().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     let _ = child.wait();
-    let data: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let data: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     if data.is_empty() {
         return Err("aucun son".into());
     }

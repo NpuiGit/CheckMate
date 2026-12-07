@@ -222,8 +222,10 @@ impl ColorConfig {
                 lo: c.lo as f32,
                 hi: c.hi as f32,
                 data: blob[c.offset..c.offset + hdr.curve_n * 4]
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
                     .collect(),
             })
             .collect();
@@ -235,8 +237,10 @@ impl ColorConfig {
                 Lut3d {
                     n: l.n,
                     data: blob[l.offset..l.offset + n * 2]
-                        .chunks_exact(2)
-                        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_le_bytes(*b))
                         .collect(),
                 }
             })
@@ -667,7 +671,9 @@ impl Baker {
                 let l = &cfg.luts[i];
                 (
                     l.data
-                        .chunks_exact(3)
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
                         .map(|p| {
                             [
                                 f16::from_bits(p[0]).to_f32(),
@@ -781,7 +787,7 @@ impl Baker {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let one = half::f16::ONE.to_bits();
         let run = |(o, s): (&mut [u8], &[u16])| {
-            for (o, p) in o.chunks_exact_mut(4).zip(s.chunks_exact(3)) {
+            for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<3>().0.iter()) {
                 let d = self.eval(&[p[0], p[1], p[2], one]);
                 o[0] = q(d[0]);
                 o[1] = q(d[1]);
@@ -803,7 +809,7 @@ impl Baker {
         let mut out = vec![0u8; src.len()];
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let run = |(o, s): (&mut [u8], &[u16])| {
-            for (o, p) in o.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
+            for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<4>().0.iter()) {
                 let d = self.eval(p);
                 o[0] = q(d[0]);
                 o[1] = q(d[1]);
