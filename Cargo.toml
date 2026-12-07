@@ -37,6 +37,13 @@ windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_S
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_DataExchange", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Threading"] }
 windows-core = "0.62"
 
+# Lints clippy désactivés pour tout le dépôt : le code de traitement d'image indexe souvent plusieurs
+# tableaux à la fois, et les fonctions de rendu prennent naturellement beaucoup de paramètres.
+[lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
 [build-dependencies]
 winresource = "0.1"
 

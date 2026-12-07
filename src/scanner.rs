@@ -265,6 +265,7 @@ impl Version {
 #[derive(Clone, Debug, Default)]
 pub struct Department {
     pub name: String,
+    #[allow(dead_code)]
     pub path: PathBuf,
     pub versions: Vec<Version>,
     pub ignored: Vec<String>,
@@ -281,9 +282,6 @@ pub struct Shot {
 impl Shot {
     pub fn dept(&self, name: &str) -> Option<&Department> {
         self.departments.iter().find(|d| d.name == name)
-    }
-    pub fn dept_mut(&mut self, name: &str) -> Option<&mut Department> {
-        self.departments.iter_mut().find(|d| d.name == name)
     }
     pub fn find_version(&self, key: &str) -> Option<&Version> {
         self.departments.iter().flat_map(|d| d.versions.iter()).find(|v| v.key() == key)

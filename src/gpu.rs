@@ -19,17 +19,6 @@ pub struct SlotDraw {
     pub rect: [f32; 4],
 }
 
-impl SlotDraw {
-    pub fn empty() -> Self {
-        SlotDraw {
-            frame: None,
-            missing: false,
-            color: Arc::new(ColorTransform::passthrough()),
-            rect: [0.0, 0.0, 1.0, 1.0],
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct DrawParams {
     pub mode: u32,
@@ -276,7 +265,7 @@ impl GpuResources {
         let l = &config().luts[idx];
         let n = l.n as u32;
         let mut data: Vec<u16> = Vec::with_capacity(l.data.len() / 3 * 4);
-        for px in l.data.chunks_exact(3) {
+        for px in l.data.as_chunks::<3>().0.iter() {
             data.extend_from_slice(&[px[0], px[1], px[2], f16::ONE.to_bits()]);
         }
         let tex = make_texture(device, "lut", n, n, n, wgpu::TextureFormat::Rgba16Float, wgpu::TextureDimension::D3);

@@ -19,6 +19,7 @@ pub enum Payload {
 /// Issue du glisser-déposer système.
 pub enum Outcome {
     /// déposé : la cible copie elle-même
+    #[cfg_attr(not(windows), allow(dead_code))]
     Dropped,
     /// annulé (Échap, ou cible qui refuse)
     Cancelled,
@@ -31,6 +32,7 @@ pub enum Target {
     /// dossier affiché par la fenêtre de l'Explorateur (ou le bureau) sous le curseur
     Folder(PathBuf),
     /// au-dessus de CheckMate
+    #[cfg_attr(not(windows), allow(dead_code))]
     Own,
     /// autre application, ou dossier introuvable
     Unknown,
@@ -429,7 +431,7 @@ mod win {
                 let Ok(disp) = sw.Item(&VARIANT::from(i)) else { continue };
                 let Ok(wb) = disp.cast::<IWebBrowser2>() else { continue };
                 let Ok(h) = wb.HWND() else { continue };
-                if h.0 as isize != root.0 as isize {
+                if h.0 != root.0 as isize {
                     continue;
                 }
                 let Ok(sp) = wb.cast::<IServiceProvider>() else { continue };

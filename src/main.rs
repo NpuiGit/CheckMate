@@ -126,8 +126,8 @@ fn main() -> eframe::Result<()> {
             ..Default::default()
         }
     });
-    let mut wgpu_options = egui_wgpu::WgpuConfiguration::default();
-    wgpu_options.wgpu_setup = egui_wgpu::WgpuSetup::CreateNew(setup);
+    let mut wgpu_options =
+        egui_wgpu::WgpuConfiguration { wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup), ..Default::default() };
     if std::env::var("CHECKMATE_NOVSYNC").is_ok() {
         wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
     }

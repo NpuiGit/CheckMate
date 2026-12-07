@@ -17,6 +17,8 @@ pub struct AudioInfo {
     pub layout: String,
     pub bit_rate: u64,
     pub duration: f64,
+    /// lu par ffprobe, pas encore affiché
+    #[allow(dead_code)]
     pub sample_fmt: String,
 }
 
@@ -24,33 +26,6 @@ pub struct AudioInfo {
 pub struct Track {
     pub rate: u32,
     pub data: Vec<f32>,
-}
-
-impl Track {
-    pub fn bytes(&self) -> usize {
-        self.data.len() * 4
-    }
-}
-
-/// Première piste son du fichier, s'il y en a une.
-pub fn probe(path: &Path) -> Option<AudioInfo> {
-    let out = movie::command_pub("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "stream=codec_name,sample_rate,channels,channel_layout,bit_rate,duration,sample_fmt",
-            "-of",
-            "json",
-        ])
-        .arg(path)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    from_stream(v["streams"].get(0)?)
 }
 
 /// Infos son d'une piste décrite par ffprobe (JSON).
@@ -81,7 +56,7 @@ pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
     let mut bytes = vec![];
     child.stdout.take().unwrap().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     let _ = child.wait();
-    let data: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let data: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     if data.is_empty() {
         return Err("aucun son".into());
     }
@@ -103,6 +78,8 @@ pub struct Audio {
     pub rate: u32,
     /// carte son disponible
     pub ok: bool,
+    /// nom de la carte son, pas encore affiché
+    #[allow(dead_code)]
     pub device: String,
 }
 
