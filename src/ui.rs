@@ -8,7 +8,9 @@ use crate::icons;
 use crate::pipeline;
 use crate::scanner::{self, SeqKind, Sequence, Status, Version};
 use eframe::egui_wgpu;
-use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use egui::{
+    pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke, Vec2,
+};
 use std::sync::Arc;
 
 const BG: Color32 = Color32::from_rgb(24, 24, 26);
@@ -62,7 +64,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     dropped_files(app, ui);
     // interface prioritaire : les lecteurs du cache ralentissent pendant les clics / touches / molette
-    let busy = ui.input(|i| i.pointer.any_down() || !i.events.is_empty() && i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::MouseWheel { .. } | egui::Event::PointerButton { .. })));
+    let busy = ui.input(|i| {
+        i.pointer.any_down()
+            || !i.events.is_empty()
+                && i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::Key { .. } | egui::Event::MouseWheel { .. } | egui::Event::PointerButton { .. }
+                    )
+                })
+    });
     if busy {
         app.cache.ui_activity();
     }
@@ -71,7 +82,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
     egui::Panel::top("header").show(ui, |ui| header(app, ui));
     // géométrie de la fenêtre, mémorisée à la fermeture
-    let (outer, inner, maxi) = ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
+    let (outer, inner, maxi) =
+        ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
     if let (Some(o), Some(r)) = (outer, inner) {
         app.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
     }
@@ -85,20 +97,33 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     if app.show_browser {
         let bw = app.browser_w;
-        let r = egui::Panel::left("browser").resizable(true).default_size(bw).min_size(220.0).show(ui, |ui| browser(app, ui));
+        let r = egui::Panel::left("browser")
+            .resizable(true)
+            .default_size(bw)
+            .min_size(220.0)
+            .show(ui, |ui| browser(app, ui));
         app.browser_w = r.response.rect.width();
     }
     if app.show_notes {
         let nw = app.notes_w;
-        let r = egui::Panel::right("notes").resizable(true).default_size(nw).min_size(180.0).show(ui, |ui| notes_panel(app, ui));
+        let r = egui::Panel::right("notes")
+            .resizable(true)
+            .default_size(nw)
+            .min_size(180.0)
+            .show(ui, |ui| notes_panel(app, ui));
         app.notes_w = r.response.rect.width();
     }
     egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
         // boutons de comparaison alignés sur le bord gauche du viewer
-        egui::Panel::top("compare").frame(egui::Frame::side_top_panel(&ui.ctx().global_style()).inner_margin(egui::Margin::symmetric(6, 2))).show(ui, |ui| compare_row(app, ui));
+        egui::Panel::top("compare")
+            .frame(egui::Frame::side_top_panel(&ui.ctx().global_style()).inner_margin(egui::Margin::symmetric(6, 2)))
+            .show(ui, |ui| compare_row(app, ui));
         if app.show_annot_bar {
-            egui::Panel::right("annot_bar").exact_size(44.0).frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0)).show(ui, |ui| annot_bar(app, ui));
+            egui::Panel::right("annot_bar")
+                .exact_size(44.0)
+                .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
+                .show(ui, |ui| annot_bar(app, ui));
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| viewer(app, ui));
     });
@@ -137,7 +162,9 @@ fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     let b_zone = app.b_drop_rect.filter(|_| app.a.is_some());
     // zone « A » : le cadre A, pour remplacer A en gardant B
     let a_zone = app.a_drop_rect.filter(|_| app.a.is_some());
-    let files: Vec<std::path::PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+    let files: Vec<std::path::PathBuf> = ui.input(|i| {
+        i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
+    });
     if !files.is_empty() {
         let pos = drop_pos(&ctx);
         let on_b = files.len() == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
@@ -160,16 +187,45 @@ fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
         let over_a = n == 1 && !over_b && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
         p.rect_filled(r, 0.0, Color32::from_black_alpha(150));
         if let Some(z) = a_zone.filter(|_| n == 1) {
-            p.rect(z.expand(3.0), 6.0, if over_a { A_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) }, Stroke::new(2.5, A_C), egui::StrokeKind::Outside);
-            p.text(z.center(), Align2::CENTER_CENTER, crate::i18n::tr("Déposer ici → A"), FontId::proportional(16.0), Color32::WHITE);
+            p.rect(
+                z.expand(3.0),
+                6.0,
+                if over_a { A_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
+                Stroke::new(2.5, A_C),
+                egui::StrokeKind::Outside,
+            );
+            p.text(
+                z.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Déposer ici → A"),
+                FontId::proportional(16.0),
+                Color32::WHITE,
+            );
         }
         if let Some(z) = b_zone.filter(|_| n == 1) {
             // cible B visible au-dessus du voile
-            p.rect(z.expand(3.0), 6.0, if over_b { B_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) }, Stroke::new(2.5, B_C), egui::StrokeKind::Outside);
-            p.text(z.center(), Align2::CENTER_CENTER, crate::i18n::tr("Déposer ici → B"), FontId::proportional(16.0), Color32::WHITE);
+            p.rect(
+                z.expand(3.0),
+                6.0,
+                if over_b { B_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
+                Stroke::new(2.5, B_C),
+                egui::StrokeKind::Outside,
+            );
+            p.text(
+                z.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Déposer ici → B"),
+                FontId::proportional(16.0),
+                Color32::WHITE,
+            );
         }
         if !over_b && !over_a {
-            p.rect_stroke(r.shrink(12.0), 8.0, Stroke::new(3.0, Color32::from_rgb(30, 123, 242)), egui::StrokeKind::Inside);
+            p.rect_stroke(
+                r.shrink(12.0),
+                8.0,
+                Stroke::new(3.0, Color32::from_rgb(30, 123, 242)),
+                egui::StrokeKind::Inside,
+            );
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(30));
         let t = if over_b {
@@ -405,7 +461,10 @@ fn pick_root(app: &mut App) {
 fn pick_file(app: &mut App) {
     if let Some(f) = rfd::FileDialog::new()
         .set_title(crate::i18n::tr("Ouvrir une image de séquence ou un QuickTime"))
-        .add_filter(crate::i18n::tr("Images / vidéos"), &["exr", "jpg", "jpeg", "png", "tif", "tiff", "mov", "mp4", "m4v", "avi", "mkv", "mxf"])
+        .add_filter(
+            crate::i18n::tr("Images / vidéos"),
+            &["exr", "jpg", "jpeg", "png", "tif", "tiff", "mov", "mp4", "m4v", "avi", "mkv", "mxf"],
+        )
         .pick_file()
     {
         app.defer(crate::app::Deferred::OpenFile(f));
@@ -447,7 +506,11 @@ fn browser(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let w = ui.available_width() - 64.0;
-        let r = ui.add(egui::TextEdit::singleline(&mut app.root_text).desired_width(w).hint_text(r"\\stock-05.mtc.wtf\cg-pub\lexus_sketch"));
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut app.root_text)
+                .desired_width(w)
+                .hint_text(r"\\stock-05.mtc.wtf\cg-pub\lexus_sketch"),
+        );
         if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             app.scan_root();
         }
@@ -462,7 +525,13 @@ fn browser(app: &mut App, ui: &mut egui::Ui) {
         // même hauteur que les boutons A / B
         let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
         let w = ui.available_width() - h - 14.0;
-        ui.add(egui::TextEdit::singleline(&mut app.filter_text).desired_width(w).min_size(vec2(w, h)).vertical_align(egui::Align::Center).hint_text(crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")));
+        ui.add(
+            egui::TextEdit::singleline(&mut app.filter_text)
+                .desired_width(w)
+                .min_size(vec2(w, h))
+                .vertical_align(egui::Align::Center)
+                .hint_text(crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")),
+        );
         dept_filter_button(app, ui);
     });
     ui.add_space(2.0);
@@ -491,13 +560,22 @@ fn browser(app: &mut App, ui: &mut egui::Ui) {
     }
     if let Some(Selection::Version(s, k)) = app.selected.clone() {
         ui.separator();
-        egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).show(ui, |ui| details(app, ui, &s, &k));
+        egui::ScrollArea::vertical()
+            .id_salt("details")
+            .auto_shrink([false, false])
+            .show(ui, |ui| details(app, ui, &s, &k));
     }
 }
 
 fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
     let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
-    let r = icons::button(ui, "funnel", vec2(h + 4.0, h), app.filter_active, crate::i18n::tr("Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements."));
+    let r = icons::button(
+        ui,
+        "funnel",
+        vec2(h + 4.0, h),
+        app.filter_active,
+        crate::i18n::tr("Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements."),
+    );
     if r.clicked() {
         app.filter_active = !app.filter_active;
         app.settings.set("filter/active", app.filter_active);
@@ -549,7 +627,11 @@ pub fn save_filter(app: &mut App) {
 fn build_rows(app: &App) -> Vec<Row> {
     let mut rows = vec![];
     if app.shots.is_empty() {
-        let msg = if app.shots_msg.is_empty() { crate::i18n::tr("Choisissez le dossier projet (Fichier > Ouvrir un projet).") } else { &app.shots_msg };
+        let msg = if app.shots_msg.is_empty() {
+            crate::i18n::tr("Choisissez le dossier projet (Fichier > Ouvrir un projet).")
+        } else {
+            &app.shots_msg
+        };
         rows.push(Row::Info(msg.to_string(), UNK_C));
         return rows;
     }
@@ -566,7 +648,10 @@ fn build_rows(app: &App) -> Vec<Row> {
             continue;
         }
         if s.departments.is_empty() {
-            rows.push(Row::Info(crate::i18n::tr("    (aucun département du profil pipeline trouvé dans ce shot)").into(), UNK_C));
+            rows.push(Row::Info(
+                crate::i18n::tr("    (aucun département du profil pipeline trouvé dans ce shot)").into(),
+                UNK_C,
+            ));
         }
         for dn in pipeline::current().dept_names().iter() {
             let Some(d) = s.dept(dn) else { continue };
@@ -622,7 +707,11 @@ enum TreeAction {
 }
 
 fn arrow(p: &egui::Painter, c: Pos2, open: bool, col: Color32) {
-    let pts = if open { vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)] } else { vec![c + vec2(-2.0, -4.0), c + vec2(3.0, 0.0), c + vec2(-2.0, 4.0)] };
+    let pts = if open {
+        vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)]
+    } else {
+        vec![c + vec2(-2.0, -4.0), c + vec2(3.0, 0.0), c + vec2(-2.0, 4.0)]
+    };
     p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
 }
 
@@ -635,7 +724,13 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
     let y = rect.center().y;
     match row {
         Row::Info(t, c) => {
-            p.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, t.lines().next().unwrap_or(""), FontId::proportional(12.0), *c);
+            p.text(
+                pos2(rect.left() + 8.0, y),
+                Align2::LEFT_CENTER,
+                t.lines().next().unwrap_or(""),
+                FontId::proportional(12.0),
+                *c,
+            );
             if t.contains('\n') {
                 resp.on_hover_text(t);
             }
@@ -650,7 +745,13 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
             arrow(&p, pos2(rect.left() + 8.0, y), open, txt);
             p.text(pos2(rect.left() + 18.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
             if app.scanning_shots.contains(name) {
-                p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, crate::i18n::tr("scan…"), FontId::proportional(11.0), UNK_C);
+                p.text(
+                    pos2(rect.right() - 6.0, y),
+                    Align2::RIGHT_CENTER,
+                    crate::i18n::tr("scan…"),
+                    FontId::proportional(11.0),
+                    UNK_C,
+                );
             }
             if resp.clicked() {
                 actions.push(TreeAction::ToggleShot(name.clone()));
@@ -664,7 +765,13 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
             }
             arrow(&p, pos2(rect.left() + 22.0, y), open, txt);
             p.text(pos2(rect.left() + 32.0, y), Align2::LEFT_CENTER, d, font.clone(), Color32::from_rgb(170, 200, 255));
-            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, crate::tf!("{n} version(s)", "{n} version(s)"), FontId::proportional(11.0), UNK_C);
+            p.text(
+                pos2(rect.right() - 6.0, y),
+                Align2::RIGHT_CENTER,
+                crate::tf!("{n} version(s)", "{n} version(s)"),
+                FontId::proportional(11.0),
+                UNK_C,
+            );
             if resp.clicked() {
                 actions.push(TreeAction::ToggleDept(s.clone(), d.clone()));
             }
@@ -673,7 +780,13 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
             let open = !app.collapsed_groups.contains(&(s.clone(), d.clone(), g.clone()));
             arrow(&p, pos2(rect.left() + 38.0, y), open, txt);
             p.text(pos2(rect.left() + 48.0, y), Align2::LEFT_CENTER, g, font.clone(), Color32::from_rgb(200, 200, 160));
-            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, crate::tf!("{n} version(s)", "{n} version(s)"), FontId::proportional(11.0), UNK_C);
+            p.text(
+                pos2(rect.right() - 6.0, y),
+                Align2::RIGHT_CENTER,
+                crate::tf!("{n} version(s)", "{n} version(s)"),
+                FontId::proportional(11.0),
+                UNK_C,
+            );
             if resp.clicked() {
                 actions.push(TreeAction::ToggleGroup(s.clone(), d.clone(), g.clone()));
             }
@@ -681,15 +794,34 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
         Row::Ignored(s, d, n) => {
             let open = app.expanded_ignored.contains(&(s.clone(), d.clone()));
             arrow(&p, pos2(rect.left() + 38.0, y), open, UNK_C);
-            p.text(pos2(rect.left() + 48.0, y), Align2::LEFT_CENTER, crate::tf!("hors nomenclature ({n})", "off-naming ({n})"), font.clone(), Color32::from_gray(120));
-            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, crate::i18n::tr("ignoré"), FontId::proportional(11.0), Color32::from_gray(110));
-            let resp = resp.on_hover_text(crate::i18n::tr("Dossiers ignorés (ne respectent pas <shot>-<dept>-<branche>_v###)"));
+            p.text(
+                pos2(rect.left() + 48.0, y),
+                Align2::LEFT_CENTER,
+                crate::tf!("hors nomenclature ({n})", "off-naming ({n})"),
+                font.clone(),
+                Color32::from_gray(120),
+            );
+            p.text(
+                pos2(rect.right() - 6.0, y),
+                Align2::RIGHT_CENTER,
+                crate::i18n::tr("ignoré"),
+                FontId::proportional(11.0),
+                Color32::from_gray(110),
+            );
+            let resp = resp
+                .on_hover_text(crate::i18n::tr("Dossiers ignorés (ne respectent pas <shot>-<dept>-<branche>_v###)"));
             if resp.clicked() {
                 actions.push(TreeAction::ToggleIgnored(s.clone(), d.clone()));
             }
         }
         Row::IgnoredItem(n) => {
-            p.text(pos2(rect.left() + 62.0, y), Align2::LEFT_CENTER, n, FontId::proportional(12.0), Color32::from_gray(110));
+            p.text(
+                pos2(rect.left() + 62.0, y),
+                Align2::LEFT_CENTER,
+                n,
+                FontId::proportional(12.0),
+                Color32::from_gray(110),
+            );
         }
         Row::Version(s, k, indent) => {
             let Some(v) = app.version(s, k) else { return };
@@ -703,8 +835,22 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
             }
             let x = rect.left() + indent;
             p.circle_filled(pos2(x, y), 4.5, status_color(v.status()));
-            let short = if v.group.is_empty() { v.short() } else { v.short().split_once('/').map(|x| x.1.to_string()).unwrap_or(v.short()) };
-            let galley = p.layout_no_wrap(short.clone(), font.clone(), if in_a { A_C } else if in_b { B_C } else { txt });
+            let short = if v.group.is_empty() {
+                v.short()
+            } else {
+                v.short().split_once('/').map(|x| x.1.to_string()).unwrap_or(v.short())
+            };
+            let galley = p.layout_no_wrap(
+                short.clone(),
+                font.clone(),
+                if in_a {
+                    A_C
+                } else if in_b {
+                    B_C
+                } else {
+                    txt
+                },
+            );
             let name_w = galley.size().x;
             p.galley(pos2(x + 10.0, y - galley.size().y / 2.0), galley, txt);
             let mut tag_x = x + 14.0 + name_w;
@@ -720,7 +866,11 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
             if avail > 30.0 {
                 let g = p.layout(right, FontId::proportional(11.0), col, f32::INFINITY);
                 let g = if g.size().x > avail {
-                    let mut job = egui::text::LayoutJob::simple_singleline(version_summary(app, v).0, FontId::proportional(11.0), col);
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        version_summary(app, v).0,
+                        FontId::proportional(11.0),
+                        col,
+                    );
                     job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
                     p.layout_job(job)
                 } else {
@@ -755,7 +905,10 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
                     }
                     ui.separator();
                 } else if warn {
-                    if ui.button(RichText::new(crate::i18n::tr("✓ Valider (ignorer l'avertissement)")).color(OK_C)).clicked() {
+                    if ui
+                        .button(RichText::new(crate::i18n::tr("✓ Valider (ignorer l'avertissement)")).color(OK_C))
+                        .clicked()
+                    {
                         actions.push(TreeAction::Validate(s.clone(), k.clone(), true));
                     }
                     ui.separator();
@@ -766,7 +919,10 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
                 if ui.add_enabled(has_a, egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"))).clicked() {
                     actions.push(TreeAction::LoadB(s.clone(), k.clone()));
                 }
-                if ui.add_enabled(has_b, egui::Button::new(crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)"))).clicked() {
+                if ui
+                    .add_enabled(has_b, egui::Button::new(crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)")))
+                    .clicked()
+                {
                     actions.push(TreeAction::LoadAKeepB(s.clone(), k.clone()));
                 }
                 ui.separator();
@@ -775,7 +931,11 @@ fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<T
                 }
                 if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
                     // chemin du dossier, sans le nom du fichier pour un média isolé
-                    let dir = if path.is_file() { path.parent().map(|p| p.to_path_buf()).unwrap_or(path.clone()) } else { path.clone() };
+                    let dir = if path.is_file() {
+                        path.parent().map(|p| p.to_path_buf()).unwrap_or(path.clone())
+                    } else {
+                        path.clone()
+                    };
                     ui.ctx().copy_text(dir.to_string_lossy().to_string());
                 }
             });
@@ -795,7 +955,12 @@ fn version_summary(app: &App, v: &Version) -> (String, Color32) {
         return ("QuickTime".into(), Color32::from_gray(200));
     }
     let bad = seq.bad_frames().len();
-    let others: usize = v.sequences.iter().filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &seq)).map(|s| s.bad_frames().len()).sum();
+    let others: usize = v
+        .sequences
+        .iter()
+        .filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &seq))
+        .map(|s| s.bad_frames().len())
+        .sum();
     let fmts: Vec<String> = v.sequences.iter().map(|s| s.ext_upper()).collect();
     let mut t = format!("{} {}-{}", fmts.join("+"), seq.first(), seq.last());
     if bad > 0 {
@@ -826,19 +991,37 @@ fn version_tooltip(app: &App, v: &Version) -> String {
     if v.nonstandard {
         t.push(crate::i18n::tr("Nomenclature tolérée : « -v### » au lieu de « _v### »").into());
     } else if v.loose {
-        t.push(crate::tf!("Nommage libre : version {}{} (sans suffixe _V = v1)", "Free naming: version {}{} (no _V suffix = v1)", v.number, if v.branch.is_empty() { String::new() } else { crate::tf!(", prise « {} »", ", take “{}”", v.branch) }));
+        t.push(crate::tf!(
+            "Nommage libre : version {}{} (sans suffixe _V = v1)",
+            "Free naming: version {}{} (no _V suffix = v1)",
+            v.number,
+            if v.branch.is_empty() {
+                String::new()
+            } else {
+                crate::tf!(", prise « {} »", ", take “{}”", v.branch)
+            }
+        ));
     }
     for s in &v.sequences {
         t.push(format!("{} : {}", s.label(), s.summary()));
     }
     if !v.range_warning.is_empty() {
-        t.push(crate::tf!("Plage différente de la version précédente : {}", "Range differs from the previous version: {}", v.range_warning));
+        t.push(crate::tf!(
+            "Plage différente de la version précédente : {}",
+            "Range differs from the previous version: {}",
+            v.range_warning
+        ));
     }
     if v.validated {
         t.push(crate::i18n::tr("✓ Validée à la main : avertissement ignoré (clic droit pour annuler)").into());
     }
     let _ = app;
-    t.push(crate::i18n::tr("Double-clic : lire en A · Ctrl+double-clic : lire en B · Maj+double-clic : remplacer A, garder B").into());
+    t.push(
+        crate::i18n::tr(
+            "Double-clic : lire en A · Ctrl+double-clic : lire en B · Maj+double-clic : remplacer A, garder B",
+        )
+        .into(),
+    );
     t.join("\n")
 }
 
@@ -849,7 +1032,8 @@ fn apply_tree_action(app: &mut App, a: TreeAction) {
                 if !v.sequences.is_empty() {
                     let best = v.best_sequence("EXR");
                     let sel = best.and_then(|b| v.sequences.iter().position(|x| Arc::ptr_eq(x, &b))).unwrap_or(0);
-                    app.drag_out = Some(crate::app::DragOut { items: v.sequences.clone(), version: v, sel, origin: rect });
+                    app.drag_out =
+                        Some(crate::app::DragOut { items: v.sequences.clone(), version: v, sel, origin: rect });
                 }
             }
         }
@@ -948,15 +1132,30 @@ fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
             ui.colored_label(ERR_C, crate::tf!("Manquantes : {}", "Missing: {}", scanner::ranges(&s.missing)));
         }
         if !s.empty_files.is_empty() {
-            ui.colored_label(ERR_C, crate::tf!("Vides / tronquées : {}", "Empty / truncated: {}", scanner::ranges(&s.empty_files)));
+            ui.colored_label(
+                ERR_C,
+                crate::tf!("Vides / tronquées : {}", "Empty / truncated: {}", scanner::ranges(&s.empty_files)),
+            );
         }
         if let Some(pr) = prange {
             if v.dept != pipeline::current().plate_dept() && (s.first(), s.last()) != pr {
-                ui.colored_label(WARN_C, crate::tf!("Plage différente de la plate ({}-{})", "Range differs from the plate ({}-{})", pr.0, pr.1));
+                ui.colored_label(
+                    WARN_C,
+                    crate::tf!(
+                        "Plage différente de la plate ({}-{})",
+                        "Range differs from the plate ({}-{})",
+                        pr.0,
+                        pr.1
+                    ),
+                );
             }
         }
         if s.directory != v.path {
-            let rel = s.directory.strip_prefix(&v.path).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| s.directory.to_string_lossy().to_string());
+            let rel = s
+                .directory
+                .strip_prefix(&v.path)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| s.directory.to_string_lossy().to_string());
             ui.label(RichText::new(crate::tf!("dossier : {rel}", "folder: {rel}")).small());
         }
     }
@@ -964,7 +1163,14 @@ fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
         ui.colored_label(OK_C, crate::i18n::tr("✓ Validée à la main : avertissement ignoré (clic droit pour annuler)"));
     }
     if !v.range_warning.is_empty() {
-        ui.colored_label(if v.validated { Color32::from_gray(150) } else { WARN_C }, crate::tf!("⚠ Plage différente de la version précédente : {}", "⚠ Range differs from the previous version: {}", v.range_warning));
+        ui.colored_label(
+            if v.validated { Color32::from_gray(150) } else { WARN_C },
+            crate::tf!(
+                "⚠ Plage différente de la version précédente : {}",
+                "⚠ Range differs from the previous version: {}",
+                v.range_warning
+            ),
+        );
     }
     if !v.error.is_empty() {
         ui.colored_label(ERR_C, &v.error);
@@ -972,7 +1178,12 @@ fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
     let (st, n, has_note) = app.store.peek(&v.path);
     if !st.is_empty() || n > 0 || has_note {
         ui.add_space(4.0);
-        ui.label(crate::tf!("Review : {} · {} frame(s) annotée(s)", "Review: {} · {} annotated frame(s)", status_label(&st), n));
+        ui.label(crate::tf!(
+            "Review : {} · {} frame(s) annotée(s)",
+            "Review: {} · {} annotated frame(s)",
+            status_label(&st),
+            n
+        ));
     }
 }
 
@@ -985,7 +1196,11 @@ fn status_label(s: &str) -> &'static str {
 /// Libellé d'un média de version : « EXR 1001-1048 (48 images) », « QuickTime nom.mov »…
 fn media_label(s: &Sequence) -> String {
     if s.kind == SeqKind::Movie {
-        return format!("{} · {}", s.ext_upper(), s.movie_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+        return format!(
+            "{} · {}",
+            s.ext_upper(),
+            s.movie_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        );
     }
     crate::tf!("{} {}-{}  ({} images)", "{} {}-{}  ({} images)", s.ext_upper(), s.first(), s.last(), s.frames.len())
 }
@@ -998,7 +1213,17 @@ fn drag_payload(v: &Version, s: &Sequence) -> crate::dragout::Payload {
     let n_img = v.sequences.iter().filter(|x| x.kind == SeqKind::Images).count();
     let base = if v.name.is_empty() { s.prefix.trim_end_matches(['.', '_', '-']).to_string() } else { v.name.clone() };
     let folder = if n_img > 1 { format!("{base}_{}", s.ext.trim_start_matches('.').to_lowercase()) } else { base };
-    let files = s.frames.iter().map(|(f, p)| (p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), p.clone(), s.sizes.get(f).copied())).collect();
+    let files = s
+        .frames
+        .iter()
+        .map(|(f, p)| {
+            (
+                p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                p.clone(),
+                s.sizes.get(f).copied(),
+            )
+        })
+        .collect();
     crate::dragout::Payload::Folder { folder, files }
 }
 
@@ -1006,7 +1231,9 @@ fn drag_payload(v: &Version, s: &Sequence) -> crate::dragout::Payload {
 /// et passage au glisser-déposer du système quand la souris sort de la fenêtre.
 fn drag_out(app: &mut App, ctx: &egui::Context) {
     let Some(d) = app.drag_out.as_mut() else { return };
-    let (down, pos, screen, gone) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.content_rect(), i.pointer.hover_pos().is_none()));
+    let (down, pos, screen, gone) = ctx.input(|i| {
+        (i.pointer.primary_down(), i.pointer.latest_pos(), i.content_rect(), i.pointer.hover_pos().is_none())
+    });
     if !down || ctx.input(|i| i.key_pressed(Key::Escape)) {
         app.drag_out = None;
         return;
@@ -1015,7 +1242,12 @@ fn drag_out(app: &mut App, ctx: &egui::Context) {
     // étiquette sous la souris
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drag_out_tag")));
     let txt = if d.items.len() > 1 {
-        crate::tf!("⇲ {} — {} médias : choix au lâcher", "⇲ {} — {} media: pick on release", d.version.short(), d.items.len())
+        crate::tf!(
+            "⇲ {} — {} médias : choix au lâcher",
+            "⇲ {} — {} media: pick on release",
+            d.version.short(),
+            d.items.len()
+        )
     } else {
         crate::tf!("⇲ {} — {}", "⇲ {} — {}", d.version.short(), media_label(&d.items[d.sel]))
     };
@@ -1040,7 +1272,10 @@ fn drag_out(app: &mut App, ctx: &egui::Context) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
             },
-            Ok(o) => log::info!("glisser vers l'extérieur : {}", if matches!(o, crate::dragout::Outcome::Dropped) { "déposé" } else { "annulé" }),
+            Ok(o) => log::info!(
+                "glisser vers l'extérieur : {}",
+                if matches!(o, crate::dragout::Outcome::Dropped) { "déposé" } else { "annulé" }
+            ),
             Err(e) => log::warn!("glisser vers l'extérieur : {e}"),
         }
         app.fake_release = true;
@@ -1054,11 +1289,23 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         // bouton A : afficher A seule
         let a_on = app.mode == Mode::A || app.b.is_none() || app.mode != Mode::B;
-        let ra = ab_button(ui, "A", a_on, A_C, crate::i18n::tr("Image A (toujours active). Clic : afficher A seule.\nGlisser sur B : copier A dans B."));
+        let ra = ab_button(
+            ui,
+            "A",
+            a_on,
+            A_C,
+            crate::i18n::tr("Image A (toujours active). Clic : afficher A seule.\nGlisser sur B : copier A dans B."),
+        );
         if ra.clicked() {
             app.set_mode(Mode::A);
         }
-        let rb = ab_button(ui, "B", app.b_enabled && app.b.is_some(), B_C, crate::i18n::tr("Activer / désactiver l'image B de comparaison"));
+        let rb = ab_button(
+            ui,
+            "B",
+            app.b_enabled && app.b.is_some(),
+            B_C,
+            crate::i18n::tr("Activer / désactiver l'image B de comparaison"),
+        );
         if rb.clicked() {
             let on = !(app.b_enabled && app.b.is_some());
             if on && app.b.is_none() {
@@ -1072,14 +1319,29 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             if let Some(pos) = ui.ctx().pointer_interact_pos() {
                 let over = rb.rect.contains(pos);
                 if over {
-                    ui.painter().rect_stroke(rb.rect.expand(2.0), 4.0, Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(
+                        rb.rect.expand(2.0),
+                        4.0,
+                        Stroke::new(2.0, Color32::WHITE),
+                        egui::StrokeKind::Outside,
+                    );
                 }
                 let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drag_a")));
                 let r = Rect::from_center_size(pos, ra.rect.size() * 0.8);
                 p.rect(r, 4.0, A_C.gamma_multiply(0.6), Stroke::new(1.0, A_C), egui::StrokeKind::Inside);
                 p.text(r.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::WHITE);
-                let tip = if over { crate::i18n::tr("Copier A dans B") } else { crate::i18n::tr("Déposer sur B pour copier A dans B") };
-                p.text(r.right_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, tip, FontId::proportional(13.0), Color32::WHITE);
+                let tip = if over {
+                    crate::i18n::tr("Copier A dans B")
+                } else {
+                    crate::i18n::tr("Déposer sur B pour copier A dans B")
+                };
+                p.text(
+                    r.right_center() + vec2(8.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    tip,
+                    FontId::proportional(13.0),
+                    Color32::WHITE,
+                );
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
         }
@@ -1111,7 +1373,8 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
 fn fit_menus(app: &App, ui: &mut egui::Ui) {
     const MIN: [f32; 2] = [90.0, 90.0];
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let natural = |t: &str| -> f32 { ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x + 34.0 };
+    let natural =
+        |t: &str| -> f32 { ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x + 34.0 };
     let mut nat = [[0f32; 2]; 2];
     for w in 0..2 {
         let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
@@ -1121,7 +1384,8 @@ fn fit_menus(app: &App, ui: &mut egui::Ui) {
     }
     // largeurs actuelles des menus et des blocs (image précédente)
     let get = |k: &str| -> f32 { ui.data(|d| d.get_temp(egui::Id::new(k))).unwrap_or(0.0) };
-    let cur: [[f32; 2]; 2] = [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::new(("menu_w", w)))).unwrap_or([100.0, 110.0]));
+    let cur: [[f32; 2]; 2] =
+        [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::new(("menu_w", w)))).unwrap_or([100.0, 110.0]));
     let left = ui.cursor().min.x - ui.max_rect().min.x;
     let avail = ui.max_rect().width() - left - 12.0;
     let blocks = [get("hdrA"), if app.b.is_some() { get("hdrB") } else { 0.0 }];
@@ -1138,7 +1402,13 @@ fn fit_menus(app: &App, ui: &mut egui::Ui) {
     let over = (used - avail).max(0.0);
     let t = if slack > 0.0 { (over / slack).min(1.0) } else { 0.0 };
     for w in 0..2 {
-        let m = [0, 1].map(|k| if nat[w][k] > 0.0 { (nat[w][k] - (nat[w][k] - MIN[k]).max(0.0) * t).round() } else { cur[w][k] });
+        let m = [0, 1].map(|k| {
+            if nat[w][k] > 0.0 {
+                (nat[w][k] - (nat[w][k] - MIN[k]).max(0.0) * t).round()
+            } else {
+                cur[w][k]
+            }
+        });
         ui.data_mut(|d| d.insert_temp(egui::Id::new(("menu_w", w)), m));
     }
 }
@@ -1179,11 +1449,15 @@ fn remember_width(ui: &mut egui::Ui, key: &str, w: f32, avail: f32) {
 /// Hauteur fixe du contenu des blocs de l'en-tête : les cadres A, B et Écran ont tous la même hauteur.
 const SLOT_H: f32 = 24.0;
 fn slot_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), SLOT_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.set_min_height(SLOT_H);
-        ui.set_max_height(SLOT_H);
-        add(ui)
-    })
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), SLOT_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_height(SLOT_H);
+            ui.set_max_height(SLOT_H);
+            add(ui)
+        },
+    )
     .inner
 }
 
@@ -1195,9 +1469,16 @@ fn slot_frame(col: Color32) -> egui::Frame {
 pub(crate) fn ab_button(ui: &mut egui::Ui, t: &str, on: bool, col: Color32, tip: &str) -> egui::Response {
     // même hauteur que les cadres A / B
     let h: f32 = ui.data(|d| d.get_temp(egui::Id::new("hdrH"))).unwrap_or(SLOT_H + 7.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(h, h), if t == "A" { Sense::click_and_drag() } else { Sense::click() });
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(h, h), if t == "A" { Sense::click_and_drag() } else { Sense::click() });
     let bg = if on { col.gamma_multiply(0.55) } else { Color32::from_rgb(36, 37, 43) };
-    ui.painter().rect(rect, 4.0, bg, Stroke::new(1.0, if on { col } else { Color32::from_rgb(60, 60, 66) }), egui::StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        4.0,
+        bg,
+        Stroke::new(1.0, if on { col } else { Color32::from_rgb(60, 60, 66) }),
+        egui::StrokeKind::Inside,
+    );
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, t, bold(16.0), if on { Color32::WHITE } else { col });
     resp.on_hover_text(tip)
 }
@@ -1207,30 +1488,48 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     let tag = if which == 0 { "A" } else { "B" };
     let (has, label) = {
         let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        (c.is_some(), c.map(|c| if c.version.shot.is_empty() { c.version.name.clone() } else { format!("{} · {}", c.version.dept, c.version.short()) }).unwrap_or_else(|| crate::i18n::tr("(aucune)").into()))
+        (
+            c.is_some(),
+            c.map(|c| {
+                if c.version.shot.is_empty() {
+                    c.version.name.clone()
+                } else {
+                    format!("{} · {}", c.version.dept, c.version.short())
+                }
+            })
+            .unwrap_or_else(|| crate::i18n::tr("(aucune)").into()),
+        )
     };
     ui.label(RichText::new(tag).color(col).strong());
     // version
     let items = app.version_items();
     let cur_key = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.version.key());
     let mut pick: Option<Option<Version>> = None;
-    let tip = if which == 0 { crate::i18n::tr("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.") } else { crate::i18n::tr("Version B de comparaison (version précédente, plate…). ↑/↓ pour changer.") };
+    let tip = if which == 0 {
+        crate::i18n::tr("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.")
+    } else {
+        crate::i18n::tr("Version B de comparaison (version précédente, plate…). ↑/↓ pour changer.")
+    };
     ui.add_enabled_ui(app.a.is_some(), |ui| {
-        egui::ComboBox::from_id_salt(("ver", which)).selected_text(label).width(160.0).truncate().show_ui(ui, |ui| {
-            if which == 1 && ui.selectable_label(cur_key.is_none(), crate::i18n::tr("(aucune)")).clicked() {
-                pick = Some(None);
-            }
-            for (l, v) in &items {
-                if which == 1 && Some(v.key()) == app.a.as_ref().map(|a| a.version.key()) {
-                    continue;
+        egui::ComboBox::from_id_salt(("ver", which))
+            .selected_text(label)
+            .width(160.0)
+            .truncate()
+            .show_ui(ui, |ui| {
+                if which == 1 && ui.selectable_label(cur_key.is_none(), crate::i18n::tr("(aucune)")).clicked() {
+                    pick = Some(None);
                 }
-                if ui.selectable_label(Some(v.key()) == cur_key, l).clicked() {
-                    pick = Some(Some(v.clone()));
+                for (l, v) in &items {
+                    if which == 1 && Some(v.key()) == app.a.as_ref().map(|a| a.version.key()) {
+                        continue;
+                    }
+                    if ui.selectable_label(Some(v.key()) == cur_key, l).clicked() {
+                        pick = Some(Some(v.clone()));
+                    }
                 }
-            }
-        })
-        .response
-        .on_hover_text(tip);
+            })
+            .response
+            .on_hover_text(tip);
     });
     if let Some(p) = pick {
         if which == 0 {
@@ -1254,15 +1553,21 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     };
     if seqs.len() > 1 {
         let mut ns = None;
-        egui::ComboBox::from_id_salt(("seq", which)).selected_text(cur_seq.ext_upper()).width(60.0).show_ui(ui, |ui| {
-            for s in &seqs {
-                if ui.selectable_label(Arc::ptr_eq(s, &cur_seq), format!("{} {}", s.ext_upper(), s.label())).clicked() {
-                    ns = Some(s.clone());
+        egui::ComboBox::from_id_salt(("seq", which))
+            .selected_text(cur_seq.ext_upper())
+            .width(60.0)
+            .show_ui(ui, |ui| {
+                for s in &seqs {
+                    if ui
+                        .selectable_label(Arc::ptr_eq(s, &cur_seq), format!("{} {}", s.ext_upper(), s.label()))
+                        .clicked()
+                    {
+                        ns = Some(s.clone());
+                    }
                 }
-            }
-        })
-        .response
-        .on_hover_text(crate::i18n::tr("Séquence lue (ex. EXR ou JPG pour le compositing)"));
+            })
+            .response
+            .on_hover_text(crate::i18n::tr("Séquence lue (ex. EXR ou JPG pour le compositing)"));
         if let Some(s) = ns {
             let v = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).unwrap().version.clone();
             if which == 0 {
@@ -1282,21 +1587,35 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         let mut nl: Option<Option<String>> = None;
         ui.add_enabled_ui(layers.len() > 1, |ui| {
             ui.label(crate::i18n::tr("AOV :"));
-            egui::ComboBox::from_id_salt(("aov", which)).selected_text(crate::readers::layer_label(cur_layer.as_deref().unwrap_or(""))).width(70.0).show_ui(ui, |ui| {
-                let cs = Some(crate::readers::CONTACT.to_string());
-                if ui.selectable_label(cur_layer == cs, "ContactSheet").on_hover_text(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom")).clicked() {
-                    nl = Some(cs);
-                }
-                ui.separator();
-                for (i, l) in layers.iter().enumerate() {
-                    let val = if i == 0 { None } else { Some(l.clone()) };
-                    if ui.selectable_label(val == cur_layer, if l.is_empty() { "RGBA" } else { l.as_str() }).clicked() {
-                        nl = Some(val);
+            egui::ComboBox::from_id_salt(("aov", which))
+                .selected_text(crate::readers::layer_label(cur_layer.as_deref().unwrap_or("")))
+                .width(70.0)
+                .show_ui(ui, |ui| {
+                    let cs = Some(crate::readers::CONTACT.to_string());
+                    if ui
+                        .selectable_label(cur_layer == cs, "ContactSheet")
+                        .on_hover_text(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom"))
+                        .clicked()
+                    {
+                        nl = Some(cs);
                     }
-                }
-            })
-            .response
-            .on_hover_text(if layers.len() > 1 { crate::i18n::tr("AOV / calque de l'EXR à afficher") } else { crate::i18n::tr("Un seul calque dans cet EXR") });
+                    ui.separator();
+                    for (i, l) in layers.iter().enumerate() {
+                        let val = if i == 0 { None } else { Some(l.clone()) };
+                        if ui
+                            .selectable_label(val == cur_layer, if l.is_empty() { "RGBA" } else { l.as_str() })
+                            .clicked()
+                        {
+                            nl = Some(val);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(if layers.len() > 1 {
+                    crate::i18n::tr("AOV / calque de l'EXR à afficher")
+                } else {
+                    crate::i18n::tr("Un seul calque dans cet EXR")
+                });
         });
         if let Some(l) = nl {
             app.change_aov(which, l);
@@ -1313,19 +1632,27 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     let mut ncs = None;
     let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::new(("menu_w", which)))).unwrap_or([100.0, 110.0]);
     narrow(ui, mw[0], |ui| {
-    egui::ComboBox::from_id_salt(("cs", which)).selected_text(&cs).width(mw[0]).truncate().height(500.0).show_ui(ui, |ui| {
-        for n in config().colorspace_names() {
-            let mut t = RichText::new(&n);
-            if n == auto {
-                t = t.strong();
-            }
-            if ui.selectable_label(n == cs, t).clicked() {
-                ncs = Some(n);
-            }
-        }
-    })
-    .response
-    .on_hover_text(crate::tf!("{cs}\nDétecté automatiquement : {auto}\n({why})", "{cs}\nDetected automatically: {auto}\n({why})"));
+        egui::ComboBox::from_id_salt(("cs", which))
+            .selected_text(&cs)
+            .width(mw[0])
+            .truncate()
+            .height(500.0)
+            .show_ui(ui, |ui| {
+                for n in config().colorspace_names() {
+                    let mut t = RichText::new(&n);
+                    if n == auto {
+                        t = t.strong();
+                    }
+                    if ui.selectable_label(n == cs, t).clicked() {
+                        ncs = Some(n);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(crate::tf!(
+                "{cs}\nDétecté automatiquement : {auto}\n({why})",
+                "{cs}\nDetected automatically: {auto}\n({why})"
+            ));
     });
     if let Some(n) = ncs {
         app.change_colorspace(which, n);
@@ -1333,15 +1660,19 @@ fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     ui.label(crate::i18n::tr("View :"));
     let mut nv = None;
     narrow(ui, mw[1], |ui| {
-    egui::ComboBox::from_id_salt(("view", which)).selected_text(&view).width(mw[1]).truncate().show_ui(ui, |ui| {
-        for n in config().views(&app.display) {
-            if ui.selectable_label(n == view, &n).clicked() {
-                nv = Some(n);
-            }
-        }
-    })
-    .response
-    .on_hover_text(&view);
+        egui::ComboBox::from_id_salt(("view", which))
+            .selected_text(&view)
+            .width(mw[1])
+            .truncate()
+            .show_ui(ui, |ui| {
+                for n in config().views(&app.display) {
+                    if ui.selectable_label(n == view, &n).clicked() {
+                        nv = Some(n);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(&view);
     });
     if let Some(n) = nv {
         app.change_view(which, n);
@@ -1497,7 +1828,15 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "stepb", s, false, crate::i18n::tr("Frame précédente (←)")).clicked() {
             app.step(-1);
         }
-        if icons::button(ui, if app.playing { "pause" } else { "play" }, vec2(38.0, 24.0), app.playing, crate::i18n::tr("Lecture / pause (Espace)")).clicked() {
+        if icons::button(
+            ui,
+            if app.playing { "pause" } else { "play" },
+            vec2(38.0, 24.0),
+            app.playing,
+            crate::i18n::tr("Lecture / pause (Espace)"),
+        )
+        .clicked()
+        {
             app.toggle_play();
         }
         if icons::button(ui, "stepf", s, false, crate::i18n::tr("Frame suivante (→)")).clicked() {
@@ -1509,7 +1848,8 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
             app.set_frame(hi);
         }
         let mut f = app.frame;
-        if ui.add(egui::DragValue::new(&mut f).speed(0.3)).on_hover_text(crate::i18n::tr("Numéro de frame")).changed() {
+        if ui.add(egui::DragValue::new(&mut f).speed(0.3)).on_hover_text(crate::i18n::tr("Numéro de frame")).changed()
+        {
             app.set_frame(f);
         }
         ui.label("fps");
@@ -1528,13 +1868,18 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
         });
         let modes = [crate::i18n::tr("Pas de boucle"), crate::i18n::tr("Boucle"), crate::i18n::tr("Ping-pong")];
         let mut lm = app.loop_mode as usize;
-        egui::ComboBox::from_id_salt("loop_mode").selected_text(modes[lm.min(2)]).width(110.0).show_ui(ui, |ui| {
-            for (i, m) in modes.iter().enumerate() {
-                ui.selectable_value(&mut lm, i, *m);
-            }
-        })
-        .response
-        .on_hover_text(crate::i18n::tr("Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour"));
+        egui::ComboBox::from_id_salt("loop_mode")
+            .selected_text(modes[lm.min(2)])
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for (i, m) in modes.iter().enumerate() {
+                    ui.selectable_value(&mut lm, i, *m);
+                }
+            })
+            .response
+            .on_hover_text(crate::i18n::tr(
+                "Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour",
+            ));
         if lm as u8 != app.loop_mode {
             app.loop_mode = lm as u8;
             app.play_dir = 1;
@@ -1542,7 +1887,10 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
         }
         audio_controls(app, ui);
         if app.inp.is_some() || app.out.is_some() {
-            ui.label(RichText::new(format!("in {} · out {}", app.lo(), app.hi())).color(Color32::from_rgb(150, 150, 220))).on_hover_text(crate::i18n::tr("Points d'entrée / sortie (I / O, Alt+X pour effacer)"));
+            ui.label(
+                RichText::new(format!("in {} · out {}", app.lo(), app.hi())).color(Color32::from_rgb(150, 150, 220)),
+            )
+            .on_hover_text(crate::i18n::tr("Points d'entrée / sortie (I / O, Alt+X pour effacer)"));
             if ui.small_button("✕").on_hover_text(crate::i18n::tr("Effacer in / out (Alt+X)")).clicked() {
                 app.inp = None;
                 app.out = None;
@@ -1554,7 +1902,11 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
             let (left, right, tip) = status_text(app);
             ui.add(egui::Label::new(right)).on_hover_text(tip.clone());
             if !left.is_empty() {
-                ui.add(egui::Label::new(format!("{left}  ·")).truncate()).on_hover_text(if tip.is_empty() { left.clone() } else { format!("{left}\n\n{tip}") });
+                ui.add(egui::Label::new(format!("{left}  ·")).truncate()).on_hover_text(if tip.is_empty() {
+                    left.clone()
+                } else {
+                    format!("{left}\n\n{tip}")
+                });
             }
         });
     });
@@ -1562,7 +1914,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
 
 /// Son : marche / arrêt, piste A ou B, volume (seulement si un média chargé a du son).
 fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
-    let has = |c: Option<&crate::app::ClipState>| c.and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
+    let has = |c: Option<&crate::app::ClipState>| {
+        c.and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false)
+    };
     let (ha, hb) = (has(app.a.as_ref()), has(app.b.as_ref()) && app.b_active());
     if !ha && !hb {
         return;
@@ -1576,27 +1930,44 @@ fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
         let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
         if let Some(m) = c.and_then(|c| c.shared.movie.as_ref()) {
             if (app.fps() - m.fps).abs() >= 0.01 {
-                tip += &crate::tf!("\n⚠ Son coupé : la lecture n'est pas à la cadence du film ({:.3} fps)", "\n⚠ Sound off: playback is not at the movie's rate ({:.3} fps)", m.fps);
+                tip += &crate::tf!(
+                    "\n⚠ Son coupé : la lecture n'est pas à la cadence du film ({:.3} fps)",
+                    "\n⚠ Sound off: playback is not at the movie's rate ({:.3} fps)",
+                    m.fps
+                );
             }
         }
     }
     let h = ui.spacing().interact_size.y;
-    if crate::icons::button(ui, if app.audio_on { "speaker" } else { "speaker_off" }, egui::vec2(h + 12.0, h + 4.0), false, &tip).clicked() {
+    if crate::icons::button(
+        ui,
+        if app.audio_on { "speaker" } else { "speaker_off" },
+        egui::vec2(h + 12.0, h + 4.0),
+        false,
+        &tip,
+    )
+    .clicked()
+    {
         app.audio_on = !app.audio_on;
         app.settings.set("audio/on", app.audio_on);
     }
     if ha && hb {
         let cur = if app.audio_src == 2 { "B" } else { "A" };
-        egui::ComboBox::from_id_salt("audio_src").selected_text(cur).width(34.0).show_ui(ui, |ui| {
-            ui.selectable_value(&mut app.audio_src, 1, "A");
-            ui.selectable_value(&mut app.audio_src, 2, "B");
-        })
-        .response
-        .on_hover_text(crate::i18n::tr("Piste son jouée : celle de A ou celle de B"));
+        egui::ComboBox::from_id_salt("audio_src")
+            .selected_text(cur)
+            .width(34.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.audio_src, 1, "A");
+                ui.selectable_value(&mut app.audio_src, 2, "B");
+            })
+            .response
+            .on_hover_text(crate::i18n::tr("Piste son jouée : celle de A ou celle de B"));
     } else {
         app.audio_src = if hb && !ha { 2 } else { 1 };
     }
-    let r = ui.add(egui::Slider::new(&mut app.volume, 0.0..=1.0).show_value(false)).on_hover_text(crate::i18n::tr("Volume"));
+    let r = ui
+        .add(egui::Slider::new(&mut app.volume, 0.0..=1.0).show_value(false))
+        .on_hover_text(crate::i18n::tr("Volume"));
     if r.drag_stopped() || r.lost_focus() {
         app.settings.set("audio/volume", app.volume as f64);
     }
@@ -1624,7 +1995,11 @@ fn status_text(app: &App) -> (String, String, String) {
     if !miss.is_empty() {
         parts.push(crate::tf!("⚠ {} manquante(s)", "⚠ {} missing", miss.len()));
     }
-    let right = crate::tf!("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB", app.last - app.first + 1);
+    let right = crate::tf!(
+        "cache {n}/{}  ·  {used:.1}/{tot:.0} Go",
+        "cache {n}/{}  ·  {used:.1}/{tot:.0} GB",
+        app.last - app.first + 1
+    );
     (parts.join("  ·  "), right, tip)
 }
 
@@ -1632,13 +2007,18 @@ fn status_text(app: &App) -> (String, String, String) {
 /// Petit triangle en haut à droite d'un bouton : un menu est disponible (appui long / clic droit).
 fn menu_mark(ui: &egui::Ui, r: Rect) {
     let (x, y) = (r.right() - 3.0, r.top() + 3.0);
-    ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x - 6.0, y), pos2(x, y), pos2(x, y + 6.0)], Color32::from_gray(200), Stroke::NONE));
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![pos2(x - 6.0, y), pos2(x, y), pos2(x, y + 6.0)],
+        Color32::from_gray(200),
+        Stroke::NONE,
+    ));
 }
 
 /// Appui long (0,4 s) ou clic droit sur un bouton : ouvre son menu.
 /// Renvoie (clic normal à traiter, menu ouvert).
 fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool, bool) {
-    let (k_start, k_open, k_skip) = (egui::Id::new((id, "start")), egui::Id::new((id, "open")), egui::Id::new((id, "skip")));
+    let (k_start, k_open, k_skip) =
+        (egui::Id::new((id, "start")), egui::Id::new((id, "open")), egui::Id::new((id, "skip")));
     let now = ui.input(|i| i.time);
     let mut open: bool = ui.data(|d| d.get_temp(k_open)).unwrap_or(false);
     let mut skip: bool = ui.data(|d| d.get_temp(k_skip)).unwrap_or(false);
@@ -1683,13 +2063,36 @@ fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &str)], cur: u
         .constrain(true)
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                let w = items.iter().map(|(_, l)| ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(14.0), Color32::WHITE).size().x).fold(0.0, f32::max) + 44.0;
+                let w = items
+                    .iter()
+                    .map(|(_, l)| {
+                        ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(14.0), Color32::WHITE).size().x
+                    })
+                    .fold(0.0, f32::max)
+                    + 44.0;
                 for (i, (icon, label)) in items.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(vec2(w.max(120.0), 28.0), Sense::click());
-                    let bg = if i == cur { Color32::from_rgb(30, 123, 242) } else if resp.hovered() { Color32::from_gray(60) } else { Color32::TRANSPARENT };
+                    let bg = if i == cur {
+                        Color32::from_rgb(30, 123, 242)
+                    } else if resp.hovered() {
+                        Color32::from_gray(60)
+                    } else {
+                        Color32::TRANSPARENT
+                    };
                     ui.painter().rect_filled(r, 4.0, bg);
-                    icons::draw(ui.painter(), Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(20.0, 20.0)), icon, icons::FG);
-                    ui.painter().text(pos2(r.left() + 32.0, r.center().y), Align2::LEFT_CENTER, *label, FontId::proportional(14.0), Color32::WHITE);
+                    icons::draw(
+                        ui.painter(),
+                        Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(20.0, 20.0)),
+                        icon,
+                        icons::FG,
+                    );
+                    ui.painter().text(
+                        pos2(r.left() + 32.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        *label,
+                        FontId::proportional(14.0),
+                        Color32::WHITE,
+                    );
                     if resp.clicked() {
                         pick = Some(i);
                     }
@@ -1697,7 +2100,9 @@ fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &str)], cur: u
             });
         })
         .response;
-    let outside = ui.input(|i| i.pointer.any_pressed()) && !resp.contains_pointer() && !btn.contains(ui.input(|i| i.pointer.interact_pos()).unwrap_or_default());
+    let outside = ui.input(|i| i.pointer.any_pressed())
+        && !resp.contains_pointer()
+        && !btn.contains(ui.input(|i| i.pointer.interact_pos()).unwrap_or_default());
     if pick.is_some() || outside || ui.input(|i| i.key_pressed(Key::Escape)) {
         ui.data_mut(|d| d.insert_temp(k_open, false));
     }
@@ -1706,8 +2111,12 @@ fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &str)], cur: u
 
 /// Fenêtre des métadonnées complètes (même style que les infos générales).
 fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
-    let slots: Vec<usize> = [0usize, 1].into_iter().filter(|w| if *w == 0 { app.a.is_some() } else { app.b.is_some() && app.b_active() }).collect();
-    let data: Vec<(usize, Option<(std::path::PathBuf, Arc<Vec<(String, String)>>)>)> = slots.iter().map(|&w| (w, app.slot_metadata(w))).collect();
+    let slots: Vec<usize> = [0usize, 1]
+        .into_iter()
+        .filter(|w| if *w == 0 { app.a.is_some() } else { app.b.is_some() && app.b_active() })
+        .collect();
+    let data: Vec<(usize, Option<(std::path::PathBuf, Arc<Vec<(String, String)>>)>)> =
+        slots.iter().map(|&w| (w, app.slot_metadata(w))).collect();
     // hauteur fixe (≈ 80 % de la fenêtre) : avec beaucoup de métadonnées, l'ascenseur reste lisible.
     // Ancré par le haut : un ancrage centré sur le bouton laissait egui réduire la zone à 2-3 lignes.
     let scr = ctx.content_rect();
@@ -1719,38 +2128,55 @@ fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .fixed_pos(pos2(btn.left() - 6.0, top))
         .constrain(true)
         .show(ctx, |ui| {
-            egui::Frame::NONE.fill(Color32::from_black_alpha(215)).corner_radius(6).stroke(Stroke::new(1.0, Color32::from_gray(70))).inner_margin(12).show(ui, |ui| {
-                ui.set_max_width(640.0);
-                if data.is_empty() {
-                    ui.label(crate::i18n::tr("Aucun média chargé"));
-                    return;
-                }
-                egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
-                    for (k, (w, d)) in data.iter().enumerate() {
-                        if k > 0 {
-                            ui.add_space(6.0);
-                            ui.separator();
-                        }
-                        let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
-                        let Some((path, list)) = d else { continue };
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tag).color(col).strong().size(15.0));
-                            ui.label(RichText::new(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).color(Color32::WHITE).strong());
-                        });
-                        if list.is_empty() {
-                            ui.label(RichText::new(crate::i18n::tr("Aucune métadonnée lisible")).color(Color32::from_gray(160)));
-                            continue;
-                        }
-                        egui::Grid::new(("meta_grid", *w)).num_columns(2).spacing([14.0, 3.0]).striped(true).show(ui, |ui| {
-                            for (l, val) in list.iter() {
-                                ui.label(RichText::new(l).color(Color32::from_gray(170)));
-                                ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
-                                ui.end_row();
-                            }
-                        });
+            egui::Frame::NONE
+                .fill(Color32::from_black_alpha(215))
+                .corner_radius(6)
+                .stroke(Stroke::new(1.0, Color32::from_gray(70)))
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.set_max_width(640.0);
+                    if data.is_empty() {
+                        ui.label(crate::i18n::tr("Aucun média chargé"));
+                        return;
                     }
+                    egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
+                        for (k, (w, d)) in data.iter().enumerate() {
+                            if k > 0 {
+                                ui.add_space(6.0);
+                                ui.separator();
+                            }
+                            let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
+                            let Some((path, list)) = d else { continue };
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(tag).color(col).strong().size(15.0));
+                                ui.label(
+                                    RichText::new(
+                                        path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                                    )
+                                    .color(Color32::WHITE)
+                                    .strong(),
+                                );
+                            });
+                            if list.is_empty() {
+                                ui.label(
+                                    RichText::new(crate::i18n::tr("Aucune métadonnée lisible"))
+                                        .color(Color32::from_gray(160)),
+                                );
+                                continue;
+                            }
+                            egui::Grid::new(("meta_grid", *w)).num_columns(2).spacing([14.0, 3.0]).striped(true).show(
+                                ui,
+                                |ui| {
+                                    for (l, val) in list.iter() {
+                                        ui.label(RichText::new(l).color(Color32::from_gray(170)));
+                                        ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
+                                        ui.end_row();
+                                    }
+                                },
+                            );
+                        }
+                    });
                 });
-            });
         });
 }
 
@@ -1900,26 +2326,46 @@ fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
     let seq = &c.seq;
     let movie = c.shared.movie.as_ref();
     v.push((tr("Nom"), seq.label()));
-    let dir = if seq.kind == SeqKind::Movie { seq.movie_path.parent().map(|p| p.to_path_buf()).unwrap_or_default() } else { seq.directory.clone() };
+    let dir = if seq.kind == SeqKind::Movie {
+        seq.movie_path.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+    } else {
+        seq.directory.clone()
+    };
     v.push((tr("Dossier"), dir.to_string_lossy().to_string()));
-    let size = app.shown[which].as_ref().map(|f| (f.w, f.h)).or(*c.shared.size.lock()).or(movie.map(|m| (m.width, m.height)));
+    let size =
+        app.shown[which].as_ref().map(|f| (f.w, f.h)).or(*c.shared.size.lock()).or(movie.map(|m| (m.width, m.height)));
     if let Some((w, h)) = size {
         let par = c.par();
         let mut t = format!("{w} × {h}");
         if (par - 1.0).abs() > 1e-3 {
-            t += &crate::tf!("  ·  pixel ratio {par:.3} → {:.0} × {h}", "  ·  pixel ratio {par:.3} → {:.0} × {h}", w as f32 * par);
+            t += &crate::tf!(
+                "  ·  pixel ratio {par:.3} → {:.0} × {h}",
+                "  ·  pixel ratio {par:.3} → {:.0} × {h}",
+                w as f32 * par
+            );
         }
         v.push((tr("Résolution"), t));
     }
     let fps = movie.map(|m| m.fps).unwrap_or_else(|| app.fps());
-    let n = if let Some(m) = movie { c.shared.movie_count.load(std::sync::atomic::Ordering::Relaxed).max(m.count) as i64 } else { seq.frames.len() as i64 };
+    let n = if let Some(m) = movie {
+        c.shared.movie_count.load(std::sync::atomic::Ordering::Relaxed).max(m.count) as i64
+    } else {
+        seq.frames.len() as i64
+    };
     if let Some(m) = movie {
         let mut codec = m.codec.clone();
         if !m.profile.is_empty() {
             codec += &format!(" ({})", m.profile);
         }
         v.push((tr("Codec"), codec));
-        v.push((tr("Format pixel"), format!("{}{}", m.pix_fmt, if m.color_space.is_empty() { String::new() } else { format!("  ·  {}", m.color_space) })));
+        v.push((
+            tr("Format pixel"),
+            format!(
+                "{}{}",
+                m.pix_fmt,
+                if m.color_space.is_empty() { String::new() } else { format!("  ·  {}", m.color_space) }
+            ),
+        ));
         v.push((tr("Cadence"), format!("{:.3} fps", m.fps)));
         v.push((tr("Frames"), n.to_string()));
         let dur = if m.duration > 0.0 { m.duration } else { n as f64 / fps };
@@ -1932,7 +2378,13 @@ fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
         }
         match &m.audio {
             Some(a) => {
-                let mut t = format!("{}  ·  {} Hz  ·  {} {}", a.codec, a.sample_rate, a.channels, if crate::i18n::en() { "ch." } else { "canaux" });
+                let mut t = format!(
+                    "{}  ·  {} Hz  ·  {} {}",
+                    a.codec,
+                    a.sample_rate,
+                    a.channels,
+                    if crate::i18n::en() { "ch." } else { "canaux" }
+                );
                 if !a.layout.is_empty() {
                     t += &format!(" ({})", a.layout);
                 }
@@ -1953,7 +2405,18 @@ fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
             None => v.push((tr("Son"), tr("aucun").to_string())),
         }
     } else {
-        v.push((tr("Format"), format!("{}{}", seq.ext_upper(), if c.layers.len() > 1 { crate::tf!("  ·  {} calques (AOV)", "  ·  {} layers (AOV)", c.layers.len()) } else { String::new() })));
+        v.push((
+            tr("Format"),
+            format!(
+                "{}{}",
+                seq.ext_upper(),
+                if c.layers.len() > 1 {
+                    crate::tf!("  ·  {} calques (AOV)", "  ·  {} layers (AOV)", c.layers.len())
+                } else {
+                    String::new()
+                }
+            ),
+        ));
         if let Some(f) = app.shown[which].as_ref() {
             let d = match &f.pixels {
                 crate::readers::Pixels::F16(_) => tr("demi-flottant (half)"),
@@ -1981,35 +2444,43 @@ fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
 
 /// Fenêtre d'infos : fond noir transparent, collée à gauche du bouton.
 fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
-    let slots: Vec<usize> = [0usize, 1].into_iter().filter(|w| if *w == 0 { app.a.is_some() } else { app.b.is_some() && app.b_active() }).collect();
+    let slots: Vec<usize> = [0usize, 1]
+        .into_iter()
+        .filter(|w| if *w == 0 { app.a.is_some() } else { app.b.is_some() && app.b_active() })
+        .collect();
     let area = egui::Area::new(egui::Id::new("media_info"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_CENTER)
         .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
         .constrain(true);
     area.show(ctx, |ui| {
-        egui::Frame::NONE.fill(Color32::from_black_alpha(215)).corner_radius(6).stroke(Stroke::new(1.0, Color32::from_gray(70))).inner_margin(12).show(ui, |ui| {
-            ui.set_max_width(520.0);
-            if slots.is_empty() {
-                ui.label(crate::i18n::tr("Aucun média chargé"));
-                return;
-            }
-            for (k, w) in slots.iter().enumerate() {
-                if k > 0 {
-                    ui.add_space(6.0);
-                    ui.separator();
+        egui::Frame::NONE
+            .fill(Color32::from_black_alpha(215))
+            .corner_radius(6)
+            .stroke(Stroke::new(1.0, Color32::from_gray(70)))
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_max_width(520.0);
+                if slots.is_empty() {
+                    ui.label(crate::i18n::tr("Aucun média chargé"));
+                    return;
                 }
-                let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
-                ui.label(RichText::new(tag).color(col).strong().size(15.0));
-                egui::Grid::new(("info_grid", *w)).num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
-                    for (l, val) in media_info(app, *w) {
-                        ui.label(RichText::new(l).color(Color32::from_gray(160)));
-                        ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
-                        ui.end_row();
+                for (k, w) in slots.iter().enumerate() {
+                    if k > 0 {
+                        ui.add_space(6.0);
+                        ui.separator();
                     }
-                });
-            }
-        });
+                    let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
+                    ui.label(RichText::new(tag).color(col).strong().size(15.0));
+                    egui::Grid::new(("info_grid", *w)).num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
+                        for (l, val) in media_info(app, *w) {
+                            ui.label(RichText::new(l).color(Color32::from_gray(160)));
+                            ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
+                            ui.end_row();
+                        }
+                    });
+                }
+            });
     });
 }
 
@@ -2040,7 +2511,12 @@ fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
             n.save();
         }
     });
-    let r = ui.add(egui::TextEdit::multiline(&mut app.note_text).desired_rows(6).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Remarques générales sur cette version…")));
+    let r = ui.add(
+        egui::TextEdit::multiline(&mut app.note_text)
+            .desired_rows(6)
+            .desired_width(f32::INFINITY)
+            .hint_text(crate::i18n::tr("Remarques générales sur cette version…")),
+    );
     if r.changed() {
         app.note_dirty = Some(std::time::Instant::now());
     }
@@ -2054,8 +2530,16 @@ fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         n.frames
             .iter()
             .map(|(f, shapes)| {
-                let texts: Vec<String> = shapes.iter().filter(|s| s.kind == "text").filter_map(|s| s.text.clone()).collect();
-                (*f, if texts.is_empty() { crate::tf!("{} forme(s)", "{} shape(s)", shapes.len()) } else { texts.join("; ") })
+                let texts: Vec<String> =
+                    shapes.iter().filter(|s| s.kind == "text").filter_map(|s| s.text.clone()).collect();
+                (
+                    *f,
+                    if texts.is_empty() {
+                        crate::tf!("{} forme(s)", "{} shape(s)", shapes.len())
+                    } else {
+                        texts.join("; ")
+                    },
+                )
             })
             .collect()
     };
@@ -2083,7 +2567,10 @@ fn content_size(app: &App) -> Vec2 {
 fn viewports(rect: Rect, mode: Mode) -> Vec<Rect> {
     if mode == Mode::Side {
         let half = (rect.width() - SEP) / 2.0;
-        vec![Rect::from_min_size(rect.min, vec2(half, rect.height())), Rect::from_min_size(rect.min + vec2(half + SEP, 0.0), vec2(half, rect.height()))]
+        vec![
+            Rect::from_min_size(rect.min, vec2(half, rect.height())),
+            Rect::from_min_size(rect.min + vec2(half + SEP, 0.0), vec2(half, rect.height())),
+        ]
     } else {
         vec![rect]
     }
@@ -2126,7 +2613,13 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
     app.viewer_size = rect.size();
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
-        painter.text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr("Double-cliquez une version dans le navigateur\n(Ctrl+double-clic : charger en B)"), FontId::proportional(16.0), Color32::from_gray(150));
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            crate::i18n::tr("Double-cliquez une version dans le navigateur\n(Ctrl+double-clic : charger en B)"),
+            FontId::proportional(16.0),
+            Color32::from_gray(150),
+        );
         return;
     }
     // images de la frame courante
@@ -2153,7 +2646,11 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if app.fit_auto && app.fit_vp != vps[0].size() {
         app.need_fit = true;
     }
-    if app.need_fit && (app.shown[0].is_some() || app.missing[0].is_some() || app.a.as_ref().map(|a| a.shared.size.lock().is_some()).unwrap_or(false)) {
+    if app.need_fit
+        && (app.shown[0].is_some()
+            || app.missing[0].is_some()
+            || app.a.as_ref().map(|a| a.shared.size.lock().is_some()).unwrap_or(false))
+    {
         fit(app, vps[0], c);
     }
     let wipe_c = app.wipe_pos.unwrap_or([c.x / 2.0, c.y / 2.0]);
@@ -2179,7 +2676,8 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    let (pointer, mods, middle_down, primary_pressed) = ctx.input(|i| (i.pointer.interact_pos(), i.modifiers, i.pointer.middle_down(), i.pointer.primary_pressed()));
+    let (pointer, mods, middle_down, primary_pressed) =
+        ctx.input(|i| (i.pointer.interact_pos(), i.modifiers, i.pointer.middle_down(), i.pointer.primary_pressed()));
     if resp.drag_started() {
         let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
         let (_, vp) = vp_at(pos);
@@ -2188,7 +2686,14 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
         } else if let Some(t) = app.tool {
             if t != "text" {
                 let ip = to_image(app, vp, c, pos);
-                app.draft = Some(Shape { kind: t.into(), pts: vec![ip, ip], color: color_hex(app.annot_color), width: app.pen_width, text: None, size: None });
+                app.draft = Some(Shape {
+                    kind: t.into(),
+                    pts: vec![ip, ip],
+                    color: color_hex(app.annot_color),
+                    width: app.pen_width,
+                    text: None,
+                    size: None,
+                });
                 app.drag = Some("draw");
             }
         } else if app.mode == Mode::Wipe {
@@ -2301,7 +2806,11 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
             };
             // superposition / différence : A et B sont au même endroit, on donne les deux
             let both = matches!(app.mode, Mode::Overlay | Mode::Diff) && app.shown[1].is_some();
-            let pts: Vec<(f32, f32, usize)> = if both { [0, 1].into_iter().filter_map(to_file).collect() } else { to_file(which).into_iter().collect() };
+            let pts: Vec<(f32, f32, usize)> = if both {
+                [0, 1].into_iter().filter_map(to_file).collect()
+            } else {
+                to_file(which).into_iter().collect()
+            };
             app.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
             if pts.is_empty() {
                 app.probe_text.clear();
@@ -2325,9 +2834,16 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
         let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
         // cache 8 bits : image déjà convertie, le GPU l'affiche telle quelle
         let baked = app.shown[which].as_ref().map(|f| f.baked).unwrap_or(false);
-        cl.filter(|_| !baked).map(|c| c.transform.clone()).unwrap_or_else(|| Arc::new(crate::color::ColorTransform::passthrough()))
+        cl.filter(|_| !baked)
+            .map(|c| c.transform.clone())
+            .unwrap_or_else(|| Arc::new(crate::color::ColorTransform::passthrough()))
     };
-    let slot = |which: usize| SlotDraw { frame: app.shown[which].clone(), missing: app.missing[which].is_some(), color: tr(which), rect: app.slot_rect(which) };
+    let slot = |which: usize| SlotDraw {
+        frame: app.shown[which].clone(),
+        missing: app.missing[which].is_some(),
+        color: tr(which),
+        rect: app.slot_rect(which),
+    };
     let mode_code = |m: Mode| match m {
         Mode::A => 0u32,
         Mode::B => 1,
@@ -2343,7 +2859,15 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let mask = (0..4).filter(|i| app.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i));
     let tint = [app.tint.r() as f32 / 255.0, app.tint.g() as f32 / 255.0, app.tint.b() as f32 / 255.0];
     for (i, vp) in vps.iter().enumerate() {
-        let mode = if app.mode == Mode::Side { if i == 0 { 0 } else { 1 } } else { mode_code(app.mode) };
+        let mode = if app.mode == Mode::Side {
+            if i == 0 {
+                0
+            } else {
+                1
+            }
+        } else {
+            mode_code(app.mode)
+        };
         let mode = if app.b.is_none() { 0 } else { mode };
         let origin = ((vp.center() - vp.min + app.pan) - c / 2.0 * app.zoom) * ppp;
         let p = DrawParams {
@@ -2385,18 +2909,33 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
         } else {
             match app.mode {
                 Mode::B => app.missing[1].clone(),
-                Mode::Wipe => app.missing[0].clone().map(|m| format!("A : {m}")).or_else(|| app.missing[1].clone().map(|m| format!("B : {m}"))),
+                Mode::Wipe => app.missing[0]
+                    .clone()
+                    .map(|m| format!("A : {m}"))
+                    .or_else(|| app.missing[1].clone().map(|m| format!("B : {m}"))),
                 _ => app.missing[0].clone(),
             }
         };
         if let Some(m) = which_missing {
-            p.text(img_rect.center(), Align2::CENTER_CENTER, m, bold((img_rect.height() / 14.0).clamp(12.0, 48.0)), Color32::from_rgb(255, 80, 80));
+            p.text(
+                img_rect.center(),
+                Align2::CENTER_CENTER,
+                m,
+                bold((img_rect.height() / 14.0).clamp(12.0, 48.0)),
+                Color32::from_rgb(255, 80, 80),
+            );
         } else if matches!(app.mode, Mode::Diff | Mode::Overlay) {
             if let Some(m) = &app.missing[1] {
                 let h = (img_rect.height() / 25.0).max(12.0);
                 let r = Rect::from_min_size(img_rect.min, vec2(img_rect.width(), h * 2.0));
                 p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 200));
-                p.text(r.center(), Align2::CENTER_CENTER, format!("B : {}", m.replace('\n', " ")), bold(h), Color32::from_rgb(255, 200, 200));
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    format!("B : {}", m.replace('\n', " ")),
+                    bold(h),
+                    Color32::from_rgb(255, 200, 200),
+                );
             }
         }
         // noms des AOV sur la mosaïque ContactSheet
@@ -2419,7 +2958,13 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if app.mode == Mode::Side {
             let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
             p.rect_filled(r, 0.0, Color32::from_black_alpha(160));
-            p.text(r.center(), Align2::CENTER_CENTER, if i == 0 { "A" } else { "B" }, bold(14.0), if i == 0 { A_C } else { B_C });
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                if i == 0 { "A" } else { "B" },
+                bold(14.0),
+                if i == 0 { A_C } else { B_C },
+            );
         }
     }
     if app.mode == Mode::Side && vps.len() > 1 {
@@ -2460,7 +3005,8 @@ fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32;
         let tile = Rect::from_min_max(a, b);
         let size = (tile.width() / 12.0).clamp(9.0, 14.0);
         let tp = p.with_clip_rect(tile.intersect(p.clip_rect()));
-        let g = tp.layout_no_wrap(crate::readers::layer_label(l).to_string(), FontId::proportional(size), Color32::WHITE);
+        let g =
+            tp.layout_no_wrap(crate::readers::layer_label(l).to_string(), FontId::proportional(size), Color32::WHITE);
         let bg = Rect::from_min_size(tile.min, g.size() + vec2(8.0, 4.0));
         tp.rect_filled(bg, 0.0, Color32::from_black_alpha(170));
         tp.galley(tile.min + vec2(4.0, 2.0), g, Color32::WHITE);
@@ -2509,7 +3055,11 @@ fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
     for k in 0..=seg {
         let t = k as f32 / seg as f32 * std::f32::consts::TAU;
         let d = vec2(t.cos(), t.sin());
-        mesh.vertices.push(egui::epaint::Vertex { pos: pos + d * r, uv: pos2(0.5 + d.x * 0.5, 0.5 + d.y * 0.5), color: Color32::WHITE });
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: pos + d * r,
+            uv: pos2(0.5 + d.x * 0.5, 0.5 + d.y * 0.5),
+            color: Color32::WHITE,
+        });
         if k > 0 {
             mesh.indices.extend_from_slice(&[0, k, k + 1]);
         }
@@ -2579,7 +3129,13 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
                 let font = bold(size);
                 let o = (size / 12.0).max(1.0);
                 for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o), (-o, -o), (o, o), (-o, o), (o, -o)] {
-                    p.text(pts[0] + vec2(dx, dy), Align2::LEFT_BOTTOM, &t, font.clone(), Color32::from_black_alpha(200));
+                    p.text(
+                        pts[0] + vec2(dx, dy),
+                        Align2::LEFT_BOTTOM,
+                        &t,
+                        font.clone(),
+                        Color32::from_black_alpha(200),
+                    );
                 }
                 p.text(pts[0], Align2::LEFT_BOTTOM, &t, font, col);
             }
@@ -2588,7 +3144,16 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
     }
 }
 
-fn hud_box(p: &egui::Painter, pos: Pos2, text: &str, font: FontId, col: Color32, bg: Color32, h: f32, align_right: bool) -> f32 {
+fn hud_box(
+    p: &egui::Painter,
+    pos: Pos2,
+    text: &str,
+    font: FontId,
+    col: Color32,
+    bg: Color32,
+    h: f32,
+    align_right: bool,
+) -> f32 {
     let g = p.layout_no_wrap(text.to_string(), font, col);
     let w = g.size().x + 14.0;
     let x = if align_right { pos.x - w } else { pos.x };
@@ -2624,32 +3189,36 @@ fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
     ui.label(crate::i18n::tr("Pxl :"));
     let mut pick: Option<Option<f32>> = None;
     let id = egui::Id::new(("par_custom", which));
-    egui::ComboBox::from_id_salt(("par", which)).selected_text(text).width(44.0).height(400.0).show_ui(ui, |ui| {
-        ui.label(RichText::new("pixel ratio").small().weak());
-        if ui.selectable_label(over.is_none(), crate::tf!("Auto ({})", "Auto ({})", fmt_par(auto))).clicked() {
-            pick = Some(None);
-        }
-        ui.separator();
-        for p in PAR_PRESETS {
-            if ui.selectable_label(over.map(|o| (o - p).abs() < 1e-3).unwrap_or(false), fmt_par(p)).clicked() {
-                pick = Some(Some(p));
+    egui::ComboBox::from_id_salt(("par", which))
+        .selected_text(text)
+        .width(44.0)
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            ui.label(RichText::new("pixel ratio").small().weak());
+            if ui.selectable_label(over.is_none(), crate::tf!("Auto ({})", "Auto ({})", fmt_par(auto))).clicked() {
+                pick = Some(None);
             }
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Autre :"));
-            let mut v: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(cur);
-            let r = ui.add(egui::DragValue::new(&mut v).range(0.1..=10.0).speed(0.01).fixed_decimals(3));
-            ui.data_mut(|d| d.insert_temp(id, v));
-            if r.lost_focus() || r.drag_stopped() || ui.button("OK").clicked() {
-                if (v - cur).abs() > 1e-4 {
-                    pick = Some(Some(v));
+            ui.separator();
+            for p in PAR_PRESETS {
+                if ui.selectable_label(over.map(|o| (o - p).abs() < 1e-3).unwrap_or(false), fmt_par(p)).clicked() {
+                    pick = Some(Some(p));
                 }
             }
-        });
-    })
-    .response
-    .on_hover_text(crate::tf!(
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Autre :"));
+                let mut v: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(cur);
+                let r = ui.add(egui::DragValue::new(&mut v).range(0.1..=10.0).speed(0.01).fixed_decimals(3));
+                ui.data_mut(|d| d.insert_temp(id, v));
+                if r.lost_focus() || r.drag_stopped() || ui.button("OK").clicked() {
+                    if (v - cur).abs() > 1e-4 {
+                        pick = Some(Some(v));
+                    }
+                }
+            });
+        })
+        .response
+        .on_hover_text(crate::tf!(
         "Pixel aspect ratio (anamorphique : 2, 1.8…)\nMétadonnées : {}{}\nLe choix forcé est mémorisé pour ce média.",
         "Pixel aspect ratio (anamorphic: 2, 1.8…)\nMetadata: {}{}\nA forced value is remembered for this media.",
         fmt_par(auto),
@@ -2677,12 +3246,28 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     let mut miss = String::new();
     if !bad.is_empty() {
         let pl = if bad.len() > 1 { "s" } else { "" };
-        miss = crate::tf!("{} manquante{pl} / illisible{pl} : {}", "{} missing / unreadable: {}", bad.len(), scanner::ranges(&bad));
+        miss = crate::tf!(
+            "{} manquante{pl} / illisible{pl} : {}",
+            "{} missing / unreadable: {}",
+            bad.len(),
+            scanner::ranges(&bad)
+        );
     }
-    let other: Vec<_> = a.version.sequences.iter().filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &a.seq) && s.has_bad()).collect();
+    let other: Vec<_> = a
+        .version
+        .sequences
+        .iter()
+        .filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &a.seq) && s.has_bad())
+        .collect();
     if !other.is_empty() {
         let nb: usize = other.iter().map(|s| s.bad_frames().len()).sum();
-        miss += &crate::tf!("{}+{nb} dans {} autre{} séq.", "{}+{nb} in {} other{} seq.", if miss.is_empty() { crate::i18n::tr("Séquence lue complète   ·   ") } else { "   ·   " }, other.len(), if other.len() > 1 { "s" } else { "" });
+        miss += &crate::tf!(
+            "{}+{nb} dans {} autre{} séq.",
+            "{}+{nb} in {} other{} seq.",
+            if miss.is_empty() { crate::i18n::tr("Séquence lue complète   ·   ") } else { "   ·   " },
+            other.len(),
+            if other.len() > 1 { "s" } else { "" }
+        );
     }
     // lignes de droite
     let res = |which: usize| -> String {
@@ -2690,7 +3275,9 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         if let Some(fr) = &app.shown[which] {
             return format!("{}×{}{}", fr.w, fr.h, par_suffix(c));
         }
-        c.and_then(|c| *c.shared.size.lock()).map(|(w, h)| format!("{w}×{h}{}", par_suffix(c))).unwrap_or_else(|| "…".into())
+        c.and_then(|c| *c.shared.size.lock())
+            .map(|(w, h)| format!("{w}×{h}{}", par_suffix(c)))
+            .unwrap_or_else(|| "…".into())
     };
     let mut right = vec![];
     if app.hud_info {
@@ -2702,7 +3289,11 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         }
     }
     let small = FontId::proportional(12.0);
-    let right_w = right.iter().map(|s| p.layout_no_wrap(s.clone(), small.clone(), Color32::WHITE).size().x + 24.0).fold(0.0, f32::max).min(rect.width() * 0.45);
+    let right_w = right
+        .iter()
+        .map(|s| p.layout_no_wrap(s.clone(), small.clone(), Color32::WHITE).size().x + 24.0)
+        .fold(0.0, f32::max)
+        .min(rect.width() * 0.45);
     if !miss.is_empty() {
         let xm = x0 + fw + 6.0;
         let maxw = (rect.right() - xm - right_w - 20.0).max(100.0);
@@ -2716,7 +3307,10 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     let tot = app.last - app.first + 1;
     let mut sub = format!("{n} / {tot}");
     if app.b.is_some() && app.b_offset() != 0 {
-        sub += &format!("   ·   B : {}", app.b.as_ref().map(|b| b.shared.map(f + app.b_offset())).unwrap_or(f + app.b_offset()));
+        sub += &format!(
+            "   ·   B : {}",
+            app.b.as_ref().map(|b| b.shared.map(f + app.b_offset())).unwrap_or(f + app.b_offset())
+        );
     }
     if app.loading {
         sub += crate::i18n::tr("   ·   chargement…");
@@ -2728,7 +3322,16 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     hud_box(p, pos2(x0, y), &sub, small.clone(), Color32::WHITE, Color32::from_black_alpha(140), 18.0, false);
     y += 20.0;
     if !a.version.range_warning.is_empty() && !a.version.validated {
-        hud_box(p, pos2(x0, y), &crate::tf!("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}", a.version.range_warning), bold(13.0), WARN_C, bg, 20.0, false);
+        hud_box(
+            p,
+            pos2(x0, y),
+            &crate::tf!("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}", a.version.range_warning),
+            bold(13.0),
+            WARN_C,
+            bg,
+            20.0,
+            false,
+        );
     }
     for (i, s) in right.iter().enumerate() {
         let mut job = egui::text::LayoutJob::simple_singleline(s.clone(), small.clone(), Color32::WHITE);
@@ -2740,7 +3343,16 @@ fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         p.galley(pos2(r.left() + 6.0, r.top() + (18.0 - g.size().y) / 2.0), g, Color32::WHITE);
     }
     let yb = rect.bottom() - 26.0;
-    hud_box(p, pos2(x0, yb), &format!("{:.0} %", app.zoom * 100.0), small, Color32::WHITE, Color32::from_black_alpha(140), 18.0, false);
+    hud_box(
+        p,
+        pos2(x0, yb),
+        &format!("{:.0} %", app.zoom * 100.0),
+        small,
+        Color32::WHITE,
+        Color32::from_black_alpha(140),
+        18.0,
+        false,
+    );
 }
 
 // ====================================================================== fenêtres
@@ -2749,14 +3361,19 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     if let Some(d) = &app.dialog {
         let (title, body) = (d.title.clone(), d.body.clone());
         let mut close = false;
-        egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
-            ui.set_max_width(560.0);
-            ui.label(body);
-            ui.add_space(6.0);
-            if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
-                close = true;
-            }
-        });
+        egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
+            &ctx,
+            |ui| {
+                ui.set_max_width(560.0);
+                ui.label(body);
+                ui.add_space(6.0);
+                if ui.button("  OK  ").clicked()
+                    || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
+                {
+                    close = true;
+                }
+            },
+        );
         if close {
             app.dialog = None;
         }
@@ -2764,18 +3381,25 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     if app.cache_dialog.is_some() {
         let mut close = false;
         let mut ok = false;
-        egui::Window::new("Cache").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
-            ui.label(crate::tf!("Taille du cache en Mo (RAM totale : {} Mo)", "Cache size in MB (total RAM: {} MB)", crate::cache::total_ram_mb()));
-            ui.add(egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    ok = true;
-                }
-                if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                    close = true;
-                }
-            });
-        });
+        egui::Window::new("Cache").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
+            &ctx,
+            |ui| {
+                ui.label(crate::tf!(
+                    "Taille du cache en Mo (RAM totale : {} Mo)",
+                    "Cache size in MB (total RAM: {} MB)",
+                    crate::cache::total_ram_mb()
+                ));
+                ui.add(egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
+                ui.horizontal(|ui| {
+                    if ui.button("OK").clicked() {
+                        ok = true;
+                    }
+                    if ui.button(crate::i18n::tr("Annuler")).clicked() {
+                        close = true;
+                    }
+                });
+            },
+        );
         if ok {
             app.cache.set_budget_mb(app.cache_mb_edit);
             app.settings.set("cache_mb", app.cache_mb_edit as i64);
@@ -2789,27 +3413,38 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     if let Some((pt, mut text)) = app.text_prompt.take() {
         let mut keep = true;
         let mut ok = false;
-        egui::Window::new("Annotation").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
-            ui.label(crate::i18n::tr("Texte :"));
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(300.0));
-            if text.is_empty() && !r.has_focus() {
-                r.request_focus();
-            }
-            if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter)) {
-                ok = true;
-            }
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
+        egui::Window::new("Annotation")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(&ctx, |ui| {
+                ui.label(crate::i18n::tr("Texte :"));
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(300.0));
+                if text.is_empty() && !r.has_focus() {
+                    r.request_focus();
+                }
+                if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter)) {
                     ok = true;
                 }
-                if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    keep = false;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("OK").clicked() {
+                        ok = true;
+                    }
+                    if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        keep = false;
+                    }
+                });
             });
-        });
         if ok {
             if !text.trim().is_empty() {
-                app.add_shape(Shape { kind: "text".into(), pts: vec![pt], color: color_hex(app.annot_color), width: app.pen_width, text: Some(text.clone()), size: Some(22.0) });
+                app.add_shape(Shape {
+                    kind: "text".into(),
+                    pts: vec![pt],
+                    color: color_hex(app.annot_color),
+                    width: app.pen_width,
+                    text: Some(text.clone()),
+                    size: Some(22.0),
+                });
             }
         } else if keep {
             app.text_prompt = Some((pt, text));
@@ -2823,7 +3458,11 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             _ => &mut app.export_prompt,
         };
         let Some(mut text) = slot.take() else { continue };
-        let title = [crate::i18n::tr("Dossier projet"), crate::i18n::tr("Ouvrir une image / un QuickTime"), crate::i18n::tr("Dossier d'export de la review")][kind];
+        let title = [
+            crate::i18n::tr("Dossier projet"),
+            crate::i18n::tr("Ouvrir une image / un QuickTime"),
+            crate::i18n::tr("Dossier d'export de la review"),
+        ][kind];
         let mut keep = true;
         let mut ok = false;
         egui::Window::new(title).collapsible(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
@@ -2919,7 +3558,8 @@ fn toast(app: &mut App, ctx: &egui::Context) {
     let c = ctx.content_rect();
     let font = FontId::proportional(15.0);
     let g = p.layout_no_wrap(t.clone(), font, Color32::WHITE.gamma_multiply(a));
-    let r = egui::Rect::from_center_size(egui::pos2(c.center().x, c.bottom() - 150.0), g.size() + egui::vec2(28.0, 16.0));
+    let r =
+        egui::Rect::from_center_size(egui::pos2(c.center().x, c.bottom() - 150.0), g.size() + egui::vec2(28.0, 16.0));
     p.rect_filled(r, 8.0, Color32::from_rgba_unmultiplied(20, 110, 60, (230.0 * a) as u8));
     p.galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
     ctx.request_repaint();
@@ -2936,7 +3576,11 @@ pub fn win_title(t: &str) -> RichText {
 /// Affiche une fenêtre flottante avec un bandeau de titre sombre et lisible.
 /// egui peint le bandeau de la fenêtre active avec `widgets.open.weak_bg_fill` : on le remplace
 /// le temps du titre, puis on remet la couleur d'origine pour le contenu (menus déroulants ouverts).
-pub fn show_win<R>(ctx: &egui::Context, w: egui::Window<'_>, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<egui::InnerResponse<Option<R>>> {
+pub fn show_win<R>(
+    ctx: &egui::Context,
+    w: egui::Window<'_>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<egui::InnerResponse<Option<R>>> {
     let style = ctx.global_style();
     let orig = style.visuals.widgets.open.weak_bg_fill;
     let frame = egui::Frame::window(&style).fill(WIN_TITLE_BG);
@@ -2954,12 +3598,18 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
     let Some(c) = app.drag_choice.take() else { return };
     let mut keep = true;
     let mut pick: Option<usize> = None;
-    let win = egui::Window::new(win_title(crate::i18n::tr("Média à copier"))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]);
+    let win = egui::Window::new(win_title(crate::i18n::tr("Média à copier")))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0]);
     show_win(ctx, win, |ui| {
         ui.label(RichText::new(c.version.name.clone()).strong());
         match &c.dest {
             Some(d) => ui.label(crate::tf!("Vers : {}", "To: {}", d.display())),
-            None => ui.colored_label(WARN_C, crate::i18n::tr("Dossier de dépôt non trouvé : choisissez le dossier après le média.")),
+            None => ui.colored_label(
+                WARN_C,
+                crate::i18n::tr("Dossier de dépôt non trouvé : choisissez le dossier après le média."),
+            ),
         };
         ui.add_space(6.0);
         for (i, s) in c.items.iter().enumerate() {
@@ -2987,7 +3637,10 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
             let payload = drag_payload(&c.version, &c.items[i]);
             let label = media_label(&c.items[i]);
             log::info!("copie de {label} vers {}", dest.display());
-            app.toast = Some((crate::tf!("Copie de {label} vers {}…", "Copying {label} to {}…", dest.display()), std::time::Instant::now()));
+            app.toast = Some((
+                crate::tf!("Copie de {label} vers {}…", "Copying {label} to {}…", dest.display()),
+                std::time::Instant::now(),
+            ));
             let ctx2 = ctx.clone();
             let errs = app.copy_errors.clone();
             crate::dragout::copy_to(payload, dest, move |r| {

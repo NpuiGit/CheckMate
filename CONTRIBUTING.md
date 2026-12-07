@@ -36,7 +36,7 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 
 - Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur qui publie
   (voir [docs/publication.md](docs/publication.md)).
-- Mélanger plusieurs sujets, ou reformater tout le code avec `cargo fmt` au milieu d'une fonction.
+- Mélanger plusieurs sujets, ou changer les règles de formatage (`rustfmt.toml`) dans une PR fonctionnelle.
 - Committer des binaires (`*.exe`, `*.dll`, `*.zip`, dossier `ffmpeg/`) ou des médias de projet.
 
 ## Pour aller plus loin

@@ -4,8 +4,8 @@
 //! - N fils de décodage en priorité basse (l'interface passe avant), file priorisée : frame courante puis suivantes.
 //! - Budget mémoire, éviction des clips inactifs puis LRU.
 
-use crate::movie::{self, MovieInfo};
 use crate::color::Baker;
+use crate::movie::{self, MovieInfo};
 use crate::readers::{self, Frame, Pixels, Yuv};
 use crate::scanner::{SeqKind, Sequence};
 use parking_lot::{Condvar, Mutex};
@@ -43,10 +43,18 @@ impl ClipShared {
         self.seq.kind == SeqKind::Movie
     }
     pub fn first(&self) -> i64 {
-        if self.is_movie() { 1 } else { self.seq.first() }
+        if self.is_movie() {
+            1
+        } else {
+            self.seq.first()
+        }
     }
     pub fn last(&self) -> i64 {
-        if self.is_movie() { self.movie_count.load(Ordering::Relaxed).max(1) as i64 } else { self.seq.last() }
+        if self.is_movie() {
+            self.movie_count.load(Ordering::Relaxed).max(1) as i64
+        } else {
+            self.seq.last()
+        }
     }
     /// image fixe : une seule image (pas un film)
     pub fn is_still(&self) -> bool {
@@ -54,7 +62,11 @@ impl ClipShared {
     }
     /// frame réellement lue : une image fixe sert pour toutes les frames
     pub fn map(&self, f: i64) -> i64 {
-        if self.is_still() { self.first() } else { f }
+        if self.is_still() {
+            self.first()
+        } else {
+            f
+        }
     }
     /// frame lisible (présente et non vide)
     pub fn has(&self, f: i64) -> bool {
@@ -177,7 +189,9 @@ pub fn total_ram_mb() -> u64 {
     {
         std::fs::read_to_string("/proc/meminfo")
             .ok()
-            .and_then(|s| s.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()))
+            .and_then(|s| {
+                s.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok())
+            })
             .map(|kb| kb / 1024)
             .unwrap_or(16384)
     }
@@ -186,7 +200,9 @@ pub fn total_ram_mb() -> u64 {
 pub fn lower_thread_priority() {
     #[cfg(windows)]
     unsafe {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
@@ -418,7 +434,11 @@ impl FrameCache {
             if let Some(job) = m.get(&mkey) {
                 let pos = job.pos.load(Ordering::Relaxed) as i64;
                 // le décodage en cours couvre déjà le trou et n'est pas passé devant
-                if !job.stop.load(Ordering::Relaxed) && job.start <= scan_from && scan_from <= job.end && pos <= scan_from + 1 {
+                if !job.stop.load(Ordering::Relaxed)
+                    && job.start <= scan_from
+                    && scan_from <= job.end
+                    && pos <= scan_from + 1
+                {
                     return;
                 }
                 // sinon (autre endroit, ou image évincée derrière lui) : on l'arrête et on relance depuis le trou
@@ -444,7 +464,13 @@ impl FrameCache {
                     let f = i as i64 + 1;
                     pos.store(f as u64, Ordering::Relaxed);
                     let k = (clip.uid, 0, f);
-                    let frame = Arc::new(Frame { w: info.width, h: info.height, pixels: px, alpha_varies: false, baked: false });
+                    let frame = Arc::new(Frame {
+                        w: info.width,
+                        h: info.height,
+                        pixels: px,
+                        alpha_varies: false,
+                        baked: false,
+                    });
                     insert(&inner, k, frame);
                     if f > clip.movie_count.load(Ordering::Relaxed) as i64 {
                         clip.movie_count.store(f as usize, Ordering::Relaxed);
@@ -466,7 +492,9 @@ impl FrameCache {
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        clip.errors.lock().insert(start.max(1), crate::tf!("QuickTime illisible : {e}", "Unreadable QuickTime: {e}"));
+                        clip.errors
+                            .lock()
+                            .insert(start.max(1), crate::tf!("QuickTime illisible : {e}", "Unreadable QuickTime: {e}"));
                         let _ = inner.events.send(CacheEvent::Failed(clip.uid, start.max(1)));
                     }
                 }
@@ -499,7 +527,8 @@ fn evict(s: &mut Store) {
     // d'abord les clips inactifs, puis les moins récemment vus
     // d'abord les clips inactifs, puis les images de film hors de la fenêtre voulue, puis les moins récemment vues
     let inside = |k: &Key| s.want.get(&k.0).map(|&(a, b)| k.2 >= a && k.2 <= b).unwrap_or(true);
-    let mut keys: Vec<(bool, bool, u64, Key)> = s.map.iter().map(|(k, v)| (s.protect.contains(&k.0), inside(k), v.1, *k)).collect();
+    let mut keys: Vec<(bool, bool, u64, Key)> =
+        s.map.iter().map(|(k, v)| (s.protect.contains(&k.0), inside(k), v.1, *k)).collect();
     keys.sort();
     for (_, _, _, k) in keys {
         if s.used <= s.budget || s.map.len() <= 1 {
@@ -597,8 +626,20 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 readers::read_image(&p, layer.as_deref(), threads).map(|f| match (&bake, &f.pixels) {
                     // cache 8 bits : conversion couleur faite ici, une fois pour toutes
-                    (Some(b), Pixels::F16(v)) => Frame { w: f.w, h: f.h, pixels: Pixels::U8(b.bake(v, threads)), alpha_varies: f.alpha_varies, baked: true },
-                    (Some(b), Pixels::Rgb16(v)) => Frame { w: f.w, h: f.h, pixels: Pixels::U8(b.bake_rgb(v, threads)), alpha_varies: false, baked: true },
+                    (Some(b), Pixels::F16(v)) => Frame {
+                        w: f.w,
+                        h: f.h,
+                        pixels: Pixels::U8(b.bake(v, threads)),
+                        alpha_varies: f.alpha_varies,
+                        baked: true,
+                    },
+                    (Some(b), Pixels::Rgb16(v)) => Frame {
+                        w: f.w,
+                        h: f.h,
+                        pixels: Pixels::U8(b.bake_rgb(v, threads)),
+                        alpha_varies: false,
+                        baked: true,
+                    },
                     _ => f,
                 })
             }))
@@ -615,7 +656,12 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
                 }
             }
             if std::env::var("CM_DBG").is_ok() {
-                eprintln!("load {:?} f{} {:.0} ms", std::thread::current().name(), job.frame, t0.elapsed().as_secs_f64() * 1000.0);
+                eprintln!(
+                    "load {:?} f{} {:.0} ms",
+                    std::thread::current().name(),
+                    job.frame,
+                    t0.elapsed().as_secs_f64() * 1000.0
+                );
             }
             inner.store.lock().stats.push_back((Instant::now(), size, t0.elapsed().as_secs_f64()));
             insert(inner, k, Arc::new(frame));

@@ -35,7 +35,16 @@ impl Track {
 /// Première piste son du fichier, s'il y en a une.
 pub fn probe(path: &Path) -> Option<AudioInfo> {
     let out = movie::command_pub("ffprobe")
-        .args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,sample_rate,channels,channel_layout,bit_rate,duration,sample_fmt", "-of", "json"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_name,sample_rate,channels,channel_layout,bit_rate,duration,sample_fmt",
+            "-of",
+            "json",
+        ])
         .arg(path)
         .stdin(Stdio::null())
         .output()
@@ -196,7 +205,12 @@ fn start_output(state: Arc<Mutex<State>>) -> (u32, bool, String) {
             let err = |e: cpal::Error| log::warn!("audio : {e}");
             let st = state.clone();
             let stream = match fmt {
-                cpal::SampleFormat::F32 => dev.build_output_stream(conf, move |d: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&st, d, ch), err, None),
+                cpal::SampleFormat::F32 => dev.build_output_stream(
+                    conf,
+                    move |d: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&st, d, ch),
+                    err,
+                    None,
+                ),
                 cpal::SampleFormat::I16 => {
                     let mut buf = vec![];
                     dev.build_output_stream(

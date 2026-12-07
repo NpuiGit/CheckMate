@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-const PRESETS: [&str; 9] = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
+const PRESETS: [&str; 9] =
+    ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
 const FORMATS: [&str; 3] = ["MP4 (H.264)", "ProRes 422 HQ", "ProRes 4444"];
 
 /// Codecs son proposés selon le conteneur : (libellé, codec ffmpeg, avec débit).
@@ -87,8 +88,20 @@ fn default_dir(app: &App) -> PathBuf {
 impl ExportWin {
     pub fn open(app: &App) -> ExportWin {
         let b_on = app.b.is_some() && app.b_active();
-        let source = if b_on && app.mode != Mode::A { if app.mode == Mode::B { 1 } else { 2 } } else { 0 };
-        let cmp = if matches!(app.mode, Mode::Side | Mode::Wipe | Mode::Diff | Mode::Overlay) { app.mode } else { Mode::Wipe };
+        let source = if b_on && app.mode != Mode::A {
+            if app.mode == Mode::B {
+                1
+            } else {
+                2
+            }
+        } else {
+            0
+        };
+        let cmp = if matches!(app.mode, Mode::Side | Mode::Wipe | Mode::Diff | Mode::Overlay) {
+            app.mode
+        } else {
+            Mode::Wipe
+        };
         let (r_in, r_out) = (app.lo(), app.hi());
         let mut w = ExportWin {
             source,
@@ -139,11 +152,19 @@ impl ExportWin {
     }
 
     fn ext(&self) -> &'static str {
-        if self.format == 0 { "mp4" } else { "mov" }
+        if self.format == 0 {
+            "mp4"
+        } else {
+            "mov"
+        }
     }
 
     fn default_out(&self, app: &App) -> PathBuf {
-        let name = app.a.as_ref().map(|a| if a.version.name.is_empty() { a.seq.label() } else { a.version.name.clone() }).unwrap_or_else(|| "export".into());
+        let name = app
+            .a
+            .as_ref()
+            .map(|a| if a.version.name.is_empty() { a.seq.label() } else { a.version.name.clone() })
+            .unwrap_or_else(|| "export".into());
         let tag = match self.source {
             0 => "A".to_string(),
             1 => "B".to_string(),
@@ -166,13 +187,24 @@ impl ExportWin {
 
     /// Clip dont on prend le son : celui de la source, ou celui choisi dans le lecteur pour A + B.
     fn audio_clip(&self, app: &App) -> Option<usize> {
-        let has = |w: usize| (if w == 0 { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
+        let has = |w: usize| {
+            (if w == 0 { app.a.as_ref() } else { app.b.as_ref() })
+                .and_then(|c| c.shared.movie.as_ref())
+                .map(|m| m.audio.is_some())
+                .unwrap_or(false)
+        };
         match self.source {
             0 => has(0).then_some(0),
             1 => has(1).then_some(1),
             _ => {
                 let pref = if app.audio_src == 2 { 1 } else { 0 };
-                if has(pref) { Some(pref) } else if has(1 - pref) { Some(1 - pref) } else { None }
+                if has(pref) {
+                    Some(pref)
+                } else if has(1 - pref) {
+                    Some(1 - pref)
+                } else {
+                    None
+                }
             }
         }
     }
@@ -260,7 +292,11 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
             let done = j.done.load(Ordering::SeqCst);
             let fin = j.finished.load(Ordering::SeqCst);
             if !fin {
-                ui.add(egui::ProgressBar::new(done as f32 / j.total.max(1) as f32).desired_width((ui.available_width() - 260.0).max(200.0)).text(crate::tf!("{done} / {} images", "{done} / {} frames", j.total)));
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / j.total.max(1) as f32)
+                        .desired_width((ui.available_width() - 260.0).max(200.0))
+                        .text(crate::tf!("{done} / {} images", "{done} / {} frames", j.total)),
+                );
                 if ui.button(crate::i18n::tr("Annuler")).clicked() {
                     j.cancel.store(true, Ordering::SeqCst);
                 }
@@ -276,8 +312,14 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
                     if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
                         crate::ui::open_folder(&j.out);
                     }
-                    ui.add(egui::Label::new(RichText::new(crate::tf!("✔ Export terminé : {name}", "✔ Export done: {name}")).color(Color32::from_rgb(80, 200, 120))).truncate())
-                        .on_hover_text(j.out.display().to_string());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(crate::tf!("✔ Export terminé : {name}", "✔ Export done: {name}"))
+                                .color(Color32::from_rgb(80, 200, 120)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(j.out.display().to_string());
                 }
             }
             ui.add_space(12.0);
@@ -287,7 +329,13 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
         }
     });
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui.add_enabled(!busy, egui::Button::new(RichText::new(crate::i18n::tr("Exporter")).strong()).min_size(vec2(110.0, 28.0))).clicked() {
+        if ui
+            .add_enabled(
+                !busy,
+                egui::Button::new(RichText::new(crate::i18n::tr("Exporter")).strong()).min_size(vec2(110.0, 28.0)),
+            )
+            .clicked()
+        {
             start(app, w);
         }
     });
@@ -467,7 +515,17 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     let (ow, oh) = w.out_size(app);
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
-    let key = format!("{}|{:?}|{}|{}|{}|{}x{}|{}", w.source, w.cmp, w.preview_f, w.burn_annot, w.burn_frame, ow, oh, (pw.max(ph * ow as f32 / oh.max(1) as f32) / 160.0) as u32);
+    let key = format!(
+        "{}|{:?}|{}|{}|{}|{}x{}|{}",
+        w.source,
+        w.cmp,
+        w.preview_f,
+        w.burn_annot,
+        w.burn_frame,
+        ow,
+        oh,
+        (pw.max(ph * ow as f32 / oh.max(1) as f32) / 160.0) as u32
+    );
     if key != w.preview_key && w.preview_at.elapsed().as_millis() > 90 {
         w.preview_key = key;
         w.preview_at = std::time::Instant::now();
@@ -478,7 +536,11 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let snap = w.snap(app);
         let (fa, fb) = frames_at(app, w.preview_f);
         if let Some((iw, ih, rgba)) = snap.render(fa.as_deref(), fb.as_deref(), tw, th) {
-            let shapes = if w.burn_annot { app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default() } else { vec![] };
+            let shapes = if w.burn_annot {
+                app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default()
+            } else {
+                vec![]
+            };
             let labels = w.burn_frame.then(|| app.frame_labels(w.preview_f));
             let img = burn(&snap, iw, ih, rgba, &shapes, labels.as_ref());
             let ci = egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], &img);
@@ -498,7 +560,13 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let r = Rect::from_center_size(rect.center(), s * k);
         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     } else {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr("Aperçu indisponible"), FontId::proportional(14.0), Color32::from_gray(140));
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            crate::i18n::tr("Aperçu indisponible"),
+            FontId::proportional(14.0),
+            Color32::from_gray(140),
+        );
     }
 }
 
@@ -507,7 +575,9 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
     if shapes.is_empty() && labels.is_none() {
         return rgba;
     }
-    let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else { return vec![] };
+    let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
+        return vec![];
+    };
     let font = crate::export::font_pub();
     if !shapes.is_empty() {
         draw_annotations(&mut pix, shapes, snap.shape_map(w, h), font);
@@ -523,7 +593,8 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     let (first, last) = (app.first, app.last.max(app.first));
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click_and_drag());
     let p = ui.painter_at(rect.expand(2.0));
-    let bar = Rect::from_min_max(pos2(rect.left() + 8.0, rect.top() + 12.0), pos2(rect.right() - 8.0, rect.bottom() - 6.0));
+    let bar =
+        Rect::from_min_max(pos2(rect.left() + 8.0, rect.top() + 12.0), pos2(rect.right() - 8.0, rect.bottom() - 6.0));
     let n = (last - first).max(1) as f32;
     let x_of = |f: i64| bar.left() + (f - first) as f32 / n * bar.width();
     let f_of = |x: f32| (first as f32 + ((x - bar.left()) / bar.width()).clamp(0.0, 1.0) * n).round() as i64;
@@ -531,12 +602,19 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     let sel = Rect::from_min_max(pos2(x_of(w.r_in), bar.top()), pos2(x_of(w.r_out), bar.bottom()));
     p.rect_filled(sel, 3.0, Color32::from_rgb(30, 90, 170));
     // graduations
-    let step = [1i64, 5, 10, 25, 50, 100, 250, 500, 1000].into_iter().find(|s| (last - first) / s <= 12).unwrap_or(1000);
+    let step =
+        [1i64, 5, 10, 25, 50, 100, 250, 500, 1000].into_iter().find(|s| (last - first) / s <= 12).unwrap_or(1000);
     let mut t = (first + step - 1) / step * step;
     while t <= last {
         let x = x_of(t);
         p.line_segment([pos2(x, bar.top() - 4.0), pos2(x, bar.top())], Stroke::new(1.0, Color32::from_gray(110)));
-        p.text(pos2(x + 2.0, bar.top() - 3.0), Align2::LEFT_BOTTOM, t.to_string(), FontId::proportional(9.0), Color32::from_gray(140));
+        p.text(
+            pos2(x + 2.0, bar.top() - 3.0),
+            Align2::LEFT_BOTTOM,
+            t.to_string(),
+            FontId::proportional(9.0),
+            Color32::from_gray(140),
+        );
         t += step;
     }
     // poignées
@@ -552,7 +630,13 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     if resp.drag_started() || resp.clicked() {
         if let Some(pos) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
             let (di, do_) = ((pos.x - x_of(w.r_in)).abs(), (pos.x - x_of(w.r_out)).abs());
-            w.drag = if di < 9.0 && di <= do_ { 1 } else if do_ < 9.0 { 2 } else { 3 };
+            w.drag = if di < 9.0 && di <= do_ {
+                1
+            } else if do_ < 9.0 {
+                2
+            } else {
+                3
+            };
         }
     }
     if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
@@ -573,7 +657,14 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         w.drag = 0;
     }
     let cnt = w.r_out - w.r_in + 1;
-    ui.label(crate::tf!("Début {}   ·   Fin {}   ·   {cnt} images ({:.2} s)   ·   aperçu : {}", "In {}   ·   Out {}   ·   {cnt} frames ({:.2} s)   ·   preview: {}", w.r_in, w.r_out, cnt as f64 / w.fps.max(1.0), w.preview_f));
+    ui.label(crate::tf!(
+        "Début {}   ·   Fin {}   ·   {cnt} images ({:.2} s)   ·   aperçu : {}",
+        "In {}   ·   Out {}   ·   {cnt} frames ({:.2} s)   ·   preview: {}",
+        w.r_in,
+        w.r_out,
+        cnt as f64 / w.fps.max(1.0),
+        w.preview_f
+    ));
     ui.horizontal(|ui| {
         let br = |t: &str| egui::Button::new(RichText::new(t).strong().size(15.0)).min_size(vec2(26.0, 22.0));
         if ui.add(br("[")).on_hover_text(crate::i18n::tr("Début ici")).clicked() {
@@ -582,7 +673,13 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         if ui.add(br("]")).on_hover_text(crate::i18n::tr("Fin ici")).clicked() {
             w.r_out = w.preview_f.max(w.r_in);
         }
-        if ui.add_enabled(app.inp.is_some() || app.out.is_some(), egui::Button::new(crate::i18n::tr("In / Out du lecteur")).small()).clicked() {
+        if ui
+            .add_enabled(
+                app.inp.is_some() || app.out.is_some(),
+                egui::Button::new(crate::i18n::tr("In / Out du lecteur")).small(),
+            )
+            .clicked()
+        {
             w.r_in = app.lo();
             w.r_out = app.hi();
         }
@@ -597,7 +694,8 @@ fn pick_out(app: &mut App, w: &mut ExportWin) {
     #[cfg(windows)]
     {
         let cur = PathBuf::from(&w.out);
-        let mut d = rfd::FileDialog::new().set_title(crate::i18n::tr("Fichier vidéo à créer")).add_filter(w.ext(), &[w.ext()]);
+        let mut d =
+            rfd::FileDialog::new().set_title(crate::i18n::tr("Fichier vidéo à créer")).add_filter(w.ext(), &[w.ext()]);
         if let Some(dir) = cur.parent().filter(|d| d.is_dir()) {
             d = d.set_directory(dir);
         }
@@ -615,8 +713,20 @@ fn pick_out(app: &mut App, w: &mut ExportWin) {
 
 /// Lecture des images d'un clip pendant l'export.
 enum Feed {
-    Images { seq: Arc<Sequence>, shared: Arc<ClipShared>, layer: Option<String>, off: i64 },
-    Movie { shared: Arc<ClipShared>, off: i64, rx: std::sync::mpsc::Receiver<(usize, readers::Pixels)>, info: MovieInfo, last: Option<(usize, Arc<Frame>)>, ended: bool },
+    Images {
+        seq: Arc<Sequence>,
+        shared: Arc<ClipShared>,
+        layer: Option<String>,
+        off: i64,
+    },
+    Movie {
+        shared: Arc<ClipShared>,
+        off: i64,
+        rx: std::sync::mpsc::Receiver<(usize, readers::Pixels)>,
+        info: MovieInfo,
+        last: Option<(usize, Arc<Frame>)>,
+        ended: bool,
+    },
 }
 
 impl Feed {
@@ -673,7 +783,18 @@ impl Feed {
                         return last.as_ref().map(|l| l.1.clone());
                     }
                     match rx.recv() {
-                        Ok((i, px)) => *last = Some((i, Arc::new(Frame { w: info.width, h: info.height, pixels: px, alpha_varies: false, baked: false }))),
+                        Ok((i, px)) => {
+                            *last = Some((
+                                i,
+                                Arc::new(Frame {
+                                    w: info.width,
+                                    h: info.height,
+                                    pixels: px,
+                                    alpha_varies: false,
+                                    baked: false,
+                                }),
+                            ))
+                        }
                         Err(_) => *ended = true,
                     }
                 }
@@ -696,7 +817,12 @@ fn start(app: &mut App, w: &mut ExportWin) {
         }
         app.settings.set("export/dir", d.to_string_lossy().to_string());
     }
-    for (k, v) in [("export/format", w.format as i64), ("export/crf", w.crf as i64), ("export/preset", w.preset as i64), ("export/size_mode", w.size_mode as i64)] {
+    for (k, v) in [
+        ("export/format", w.format as i64),
+        ("export/crf", w.crf as i64),
+        ("export/preset", w.preset as i64),
+        ("export/size_mode", w.size_mode as i64),
+    ] {
         app.settings.set(k, v);
     }
     app.settings.set("export/burn_annot", w.burn_annot);
@@ -713,10 +839,18 @@ fn start(app: &mut App, w: &mut ExportWin) {
         app.a.as_ref().filter(|_| use_a).map(|c| Feed::new(c, 0, w.r_in, w.r_out)),
         app.b.as_ref().filter(|_| use_b).map(|c| Feed::new(c, off_b, w.r_in, w.r_out)),
     ];
-    let shapes: HashMap<i64, Vec<Shape>> = if w.burn_annot { app.notes_path().map(|p| app.store.notes(&p).frames.clone().into_iter().collect()).unwrap_or_default() } else { HashMap::new() };
-    let labels: HashMap<i64, (String, String)> = if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
+    let shapes: HashMap<i64, Vec<Shape>> = if w.burn_annot {
+        app.notes_path().map(|p| app.store.notes(&p).frames.clone().into_iter().collect()).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+    let labels: HashMap<i64, (String, String)> =
+        if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
     // ---- ligne de commande ffmpeg
-    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"].map(String::from).to_vec();
+    let mut args: Vec<String> =
+        ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"]
+            .map(String::from)
+            .to_vec();
     args.push(format!("{ow}x{oh}"));
     args.extend(["-framerate".into(), rate_arg(w.fps), "-i".into(), "-".into()]);
     let dur = frames.len() as f64 / w.fps.max(1.0);
@@ -727,7 +861,12 @@ fn start(app: &mut App, w: &mut ExportWin) {
             if let Some(m) = &c.shared.movie {
                 let off = if ac == 0 { 0 } else { off_b };
                 let start_s = ((c.shared.map(w.r_in + off) - 1).max(0) as f64) / m.fps.max(1.0);
-                args.extend(["-ss".into(), format!("{start_s:.4}"), "-i".into(), c.seq.movie_path.to_string_lossy().to_string()]);
+                args.extend([
+                    "-ss".into(),
+                    format!("{start_s:.4}"),
+                    "-i".into(),
+                    c.seq.movie_path.to_string_lossy().to_string(),
+                ]);
                 audio = true;
             }
         }
@@ -740,12 +879,44 @@ fn start(app: &mut App, w: &mut ExportWin) {
     match w.format {
         0 => {
             let pf = if w.yuv444 { "yuv444p" } else { "yuv420p" };
-            args.extend(["-vf".into(), format!("{matrix},format={pf}"), "-c:v".into(), "libx264".into(), "-preset".into(), PRESETS[w.preset].into(), "-crf".into(), w.crf.to_string(), "-movflags".into(), "+faststart".into()]);
+            args.extend([
+                "-vf".into(),
+                format!("{matrix},format={pf}"),
+                "-c:v".into(),
+                "libx264".into(),
+                "-preset".into(),
+                PRESETS[w.preset].into(),
+                "-crf".into(),
+                w.crf.to_string(),
+                "-movflags".into(),
+                "+faststart".into(),
+            ]);
         }
-        1 => args.extend(["-vf".into(), format!("{matrix},format=yuv422p10le"), "-c:v".into(), "prores_ks".into(), "-profile:v".into(), "3".into(), "-vendor".into(), "apl0".into()]),
-        _ => args.extend(["-vf".into(), format!("{matrix},format=yuv444p10le"), "-c:v".into(), "prores_ks".into(), "-profile:v".into(), "4".into(), "-vendor".into(), "apl0".into()]),
+        1 => args.extend([
+            "-vf".into(),
+            format!("{matrix},format=yuv422p10le"),
+            "-c:v".into(),
+            "prores_ks".into(),
+            "-profile:v".into(),
+            "3".into(),
+            "-vendor".into(),
+            "apl0".into(),
+        ]),
+        _ => args.extend([
+            "-vf".into(),
+            format!("{matrix},format=yuv444p10le"),
+            "-c:v".into(),
+            "prores_ks".into(),
+            "-profile:v".into(),
+            "4".into(),
+            "-vendor".into(),
+            "apl0".into(),
+        ]),
     }
-    args.extend(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"].map(String::from));
+    args.extend(
+        ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+            .map(String::from),
+    );
     if audio {
         let codecs = audio_codecs(w.format);
         let (_, codec, br) = codecs[w.acodec.min(codecs.len() - 1)];
@@ -756,7 +927,14 @@ fn start(app: &mut App, w: &mut ExportWin) {
     }
     args.extend(["-t".into(), format!("{dur:.4}"), out.to_string_lossy().to_string()]);
     log::info!("export vidéo : ffmpeg {}", args.join(" "));
-    let job = Arc::new(Job { done: AtomicUsize::new(0), total: frames.len(), cancel: AtomicBool::new(false), finished: AtomicBool::new(false), error: Mutex::new(None), out: out.clone() });
+    let job = Arc::new(Job {
+        done: AtomicUsize::new(0),
+        total: frames.len(),
+        cancel: AtomicBool::new(false),
+        finished: AtomicBool::new(false),
+        error: Mutex::new(None),
+        out: out.clone(),
+    });
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
@@ -771,7 +949,17 @@ fn start(app: &mut App, w: &mut ExportWin) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Snap, frames: &[i64], ow: u32, oh: u32, shapes: &HashMap<i64, Vec<Shape>>, labels: &HashMap<i64, (String, String)>) -> Result<(), String> {
+fn encode(
+    job: &Job,
+    args: Vec<String>,
+    mut feeds: [Option<Feed>; 2],
+    snap: &Snap,
+    frames: &[i64],
+    ow: u32,
+    oh: u32,
+    shapes: &HashMap<i64, Vec<Shape>>,
+    labels: &HashMap<i64, (String, String)>,
+) -> Result<(), String> {
     use std::process::Stdio;
     let mut child = crate::movie::command_pub("ffmpeg")
         .args(&args)
@@ -808,7 +996,10 @@ fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Sna
                     .par_iter()
                     .map(|f| {
                         let ff = shared.map(*f + *off);
-                        seq.frames.get(&ff).and_then(|p| readers::read_image(p, layer.as_deref(), false).ok()).map(Arc::new)
+                        seq.frames
+                            .get(&ff)
+                            .and_then(|p| readers::read_image(p, layer.as_deref(), false).ok())
+                            .map(Arc::new)
                     })
                     .collect();
                 for (i, x) in r.into_iter().enumerate() {
@@ -848,8 +1039,23 @@ fn encode(job: &Job, args: Vec<String>, mut feeds: [Option<Feed>; 2], snap: &Sna
     let st = child.wait().map_err(|e| e.to_string())?;
     let _ = err_thread.join();
     if !st.success() || broken.is_some() {
-        let e = err_text.lock().unwrap().trim().lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-        return Err(crate::tf!("Échec de l'encodage : {}", "Encoding failed: {}", if e.is_empty() { broken.unwrap_or_default() } else { e }));
+        let e = err_text
+            .lock()
+            .unwrap()
+            .trim()
+            .lines()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(crate::tf!(
+            "Échec de l'encodage : {}",
+            "Encoding failed: {}",
+            if e.is_empty() { broken.unwrap_or_default() } else { e }
+        ));
     }
     Ok(())
 }

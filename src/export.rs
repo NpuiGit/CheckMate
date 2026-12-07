@@ -27,7 +27,8 @@ fn load_frame(app: &App, c: &ClipState, f: i64) -> Option<Arc<Frame>> {
     let mut out = None;
     let _ = crate::movie::decode(&c.seq.movie_path, &info, |i, px| {
         if i == target {
-            out = Some(Arc::new(Frame { w: info.width, h: info.height, pixels: px, alpha_varies: false, baked: false }));
+            out =
+                Some(Arc::new(Frame { w: info.width, h: info.height, pixels: px, alpha_varies: false, baked: false }));
             return false;
         }
         true
@@ -92,7 +93,10 @@ impl Snap {
         let use_b = mode != Mode::A && app.b.is_some();
         let use_a = mode != Mode::B || app.a.is_some();
         Snap {
-            tr: [app.a.as_ref().filter(|_| use_a).map(|c| c.transform.clone()), app.b.as_ref().filter(|_| use_b).map(|c| c.transform.clone())],
+            tr: [
+                app.a.as_ref().filter(|_| use_a).map(|c| c.transform.clone()),
+                app.b.as_ref().filter(|_| use_b).map(|c| c.transform.clone()),
+            ],
             mode,
             base: app.base_size(),
             slot_b: app.slot_rect(1),
@@ -125,13 +129,24 @@ impl Snap {
         if self.mode == Mode::B {
             // B seule : l'image de référence est la place de B
             let k = pw / self.slot_b[2];
-            return (k, out_h as f32 / self.slot_b[3], -self.slot_b[0] * k, -self.slot_b[1] * out_h as f32 / self.slot_b[3]);
+            return (
+                k,
+                out_h as f32 / self.slot_b[3],
+                -self.slot_b[0] * k,
+                -self.slot_b[1] * out_h as f32 / self.slot_b[3],
+            );
         }
         (pw / self.base.0, out_h as f32 / self.base.1, 0.0, 0.0)
     }
 
     /// Rend la vue à la taille w×h (RGBA 8 bits opaque). `fa` / `fb` : images de A et de B pour cette frame.
-    pub fn render(&self, fa: Option<&Frame>, fb: Option<&Frame>, out_w: u32, out_h: u32) -> Option<(u32, u32, Vec<u8>)> {
+    pub fn render(
+        &self,
+        fa: Option<&Frame>,
+        fb: Option<&Frame>,
+        out_w: u32,
+        out_h: u32,
+    ) -> Option<(u32, u32, Vec<u8>)> {
         let fa = fa.filter(|_| self.tr[0].is_some());
         let fb = fb.filter(|_| self.tr[1].is_some());
         if fa.is_none() && fb.is_none() {
@@ -141,7 +156,8 @@ impl Snap {
         let (w, h) = (if side { (out_w / 2).max(1) } else { out_w.max(1) }, out_h.max(1));
         let n = (w * h) as usize;
         let (bw, bh) = self.base;
-        let scale_rect = |r: [f32; 4]| [r[0] * w as f32 / bw, r[1] * h as f32 / bh, r[2] * w as f32 / bw, r[3] * h as f32 / bh];
+        let scale_rect =
+            |r: [f32; 4]| [r[0] * w as f32 / bw, r[1] * h as f32 / bh, r[2] * w as f32 / bw, r[3] * h as f32 / bh];
         let full = [0.0, 0.0, w as f32, h as f32];
         let rb = if self.mode == Mode::B || fa.is_none() { full } else { scale_rect(self.slot_b) };
         let pa = fa.map(|fr| display_rgba(self.tr[0].as_ref().unwrap(), fr, w, h, full));
@@ -150,13 +166,24 @@ impl Snap {
         let get = |v: &Option<Vec<[f32; 4]>>, i: usize| v.as_ref().map(|x| x[i]).unwrap_or(black);
         let mask = self.mask;
         let from_b = self.from_b;
-        let varies = if from_b { fb.map(|f| f.alpha_varies).unwrap_or(false) } else { fa.map(|f| f.alpha_varies).unwrap_or(false) };
+        let varies = if from_b {
+            fb.map(|f| f.alpha_varies).unwrap_or(false)
+        } else {
+            fa.map(|f| f.alpha_varies).unwrap_or(false)
+        };
         let tint = [self.tint.r() as f32 / 255.0, self.tint.g() as f32 / 255.0, self.tint.b() as f32 / 255.0];
         let kx = w as f32 / bw;
-        let wipe_c = self.wipe_pos.map(|p| [p[0] * kx, p[1] * h as f32 / bh]).unwrap_or([w as f32 / 2.0, h as f32 / 2.0]);
+        let wipe_c =
+            self.wipe_pos.map(|p| [p[0] * kx, p[1] * h as f32 / bh]).unwrap_or([w as f32 / 2.0, h as f32 / 2.0]);
         let ang = self.wipe_angle.to_radians();
         let nrm = [-ang.sin(), ang.cos()];
-        let mode = if pb.is_none() && self.mode != Mode::B { Mode::A } else if pa.is_none() && self.mode != Mode::Side { Mode::B } else { self.mode };
+        let mode = if pb.is_none() && self.mode != Mode::B {
+            Mode::A
+        } else if pa.is_none() && self.mode != Mode::Side {
+            Mode::B
+        } else {
+            self.mode
+        };
         let (opacity, ov_style, diff_gain) = (self.opacity, self.ov_style, self.diff_gain);
         let mut rgb = vec![0u8; n * 4];
         rgb.par_chunks_mut(4).enumerate().for_each(|(i, o)| {
@@ -172,7 +199,11 @@ impl Snap {
                     [p[0], p[1], p[2]]
                 }
                 Mode::Wipe => {
-                    let p = if (x - wipe_c[0]) * nrm[0] + (y - wipe_c[1]) * nrm[1] > 0.0 { get(&pa, i) } else { get(&pb, i) };
+                    let p = if (x - wipe_c[0]) * nrm[0] + (y - wipe_c[1]) * nrm[1] > 0.0 {
+                        get(&pa, i)
+                    } else {
+                        get(&pb, i)
+                    };
                     [p[0], p[1], p[2]]
                 }
                 Mode::Diff => {
@@ -235,7 +266,12 @@ impl Snap {
         }
         // côte à côte : A à gauche, B à droite (même place que dans le viewer)
         let pb2: Vec<u8> = match &pb {
-            Some(v) => v.iter().flat_map(|p| [(p[0] * 255.0).round() as u8, (p[1] * 255.0).round() as u8, (p[2] * 255.0).round() as u8, 255]).collect(),
+            Some(v) => v
+                .iter()
+                .flat_map(|p| {
+                    [(p[0] * 255.0).round() as u8, (p[1] * 255.0).round() as u8, (p[2] * 255.0).round() as u8, 255]
+                })
+                .collect(),
             None => [0u8, 0, 0, 255].repeat(n),
         };
         let ow = w * 2;
@@ -299,7 +335,12 @@ fn fill_rect(pix: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32, c: [u8
 }
 
 /// Annotations d'une frame dessinées sur l'image de sortie (coordonnées de l'image de référence).
-pub fn draw_annotations(pix: &mut tiny_skia::Pixmap, shapes: &[Shape], map: (f32, f32, f32, f32), font: Option<&ab_glyph::FontVec>) {
+pub fn draw_annotations(
+    pix: &mut tiny_skia::Pixmap,
+    shapes: &[Shape],
+    map: (f32, f32, f32, f32),
+    font: Option<&ab_glyph::FontVec>,
+) {
     let (kx, ky, ox, oy) = map;
     let moved: Vec<Shape> = shapes
         .iter()
@@ -363,7 +404,15 @@ fn font() -> Option<ab_glyph::FontVec> {
     None
 }
 
-fn draw_text(pix: &mut tiny_skia::Pixmap, font: &ab_glyph::FontVec, text: &str, x: f32, y: f32, size: f32, col: [u8; 3]) {
+fn draw_text(
+    pix: &mut tiny_skia::Pixmap,
+    font: &ab_glyph::FontVec,
+    text: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    col: [u8; 3],
+) {
     use ab_glyph::{Font, ScaleFont};
     let sf = font.as_scaled(size);
     let (w, h) = (pix.width() as i32, pix.height() as i32);
@@ -459,7 +508,15 @@ fn draw_shapes(pix: &mut tiny_skia::Pixmap, shapes: &[Shape], k: f32, font: Opti
             "text" if !pts.is_empty() => {
                 if let Some(f) = font {
                     let size = (s.size.unwrap_or(22.0) * k).max(6.0);
-                    draw_text(pix, f, s.text.as_deref().unwrap_or(""), pts[0][0], pts[0][1], size, [c.r(), c.g(), c.b()]);
+                    draw_text(
+                        pix,
+                        f,
+                        s.text.as_deref().unwrap_or(""),
+                        pts[0][0],
+                        pts[0][1],
+                        size,
+                        [c.r(), c.g(), c.b()],
+                    );
                 }
                 continue;
             }
@@ -495,7 +552,9 @@ pub fn export_review(app: &mut App, dir: &Path) {
             errors.push(crate::tf!("{f} : image illisible", "{f}: unreadable image"));
             continue;
         };
-        let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else { continue };
+        let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
+            continue;
+        };
         draw_shapes(&mut pix, shapes, (w as f32 / 1600.0).max(1.0), font.as_ref());
         let p = out.join(format!("{}.{:04}.png", v.name, f));
         let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec()).unwrap();
@@ -524,16 +583,34 @@ pub fn export_review(app: &mut App, dir: &Path) {
     }
     if let Some(b) = &app.b {
         if app.mode != Mode::A {
-            lines.push(crate::tf!("Comparée à : {} (mode {})", "Compared with: {} (mode {})", b.label(), app.mode.label()));
+            lines.push(crate::tf!(
+                "Comparée à : {} (mode {})",
+                "Compared with: {} (mode {})",
+                b.label(),
+                app.mode.label()
+            ));
         }
     }
-    lines.extend(["".into(), crate::i18n::tr("Notes :").into(), if note.is_empty() { "—".into() } else { note }, "".into(), crate::i18n::tr("Frames annotées :").into()]);
+    lines.extend([
+        "".into(),
+        crate::i18n::tr("Notes :").into(),
+        if note.is_empty() { "—".into() } else { note },
+        "".into(),
+        crate::i18n::tr("Frames annotées :").into(),
+    ]);
     for (f, shapes) in &frames {
         let txt: Vec<String> = shapes.iter().filter(|s| s.kind == "text").filter_map(|s| s.text.clone()).collect();
-        lines.push(format!("  {f} : {}", if txt.is_empty() { crate::tf!("{} forme(s)", "{} shape(s)", shapes.len()) } else { txt.join("; ") }));
+        lines.push(format!(
+            "  {f} : {}",
+            if txt.is_empty() { crate::tf!("{} forme(s)", "{} shape(s)", shapes.len()) } else { txt.join("; ") }
+        ));
     }
     let _ = std::fs::write(out.join("notes.txt"), lines.join("\n") + "\n");
-    let mut msg = crate::tf!("{saved} image(s) + notes.txt exportées dans\n{}", "{saved} image(s) + notes.txt exported to\n{}", out.display());
+    let mut msg = crate::tf!(
+        "{saved} image(s) + notes.txt exportées dans\n{}",
+        "{saved} image(s) + notes.txt exported to\n{}",
+        out.display()
+    );
     if !errors.is_empty() {
         msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", errors.join("\n"));
     }

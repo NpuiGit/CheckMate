@@ -46,8 +46,8 @@ Détails : [docs/branches.md](docs/branches.md).
 - **Langue** : commentaires, messages de commit, titres de PR et documentation en **français**.
 - **Textes de l'interface** : en français dans le code, et leur traduction anglaise dans `src/i18n_en.rs`
   (la clé est le texte français exact). Un texte sans traduction est un oubli.
-- **Pas de reformatage global** (`cargo fmt` sur tout le dépôt) dans une PR fonctionnelle : formatez seulement
-  ce que vous écrivez, dans le style du fichier.
+- **Formatage** : le code suit `rustfmt.toml` ; lancez `cargo fmt` avant de committer. Ne changez pas
+  `rustfmt.toml` dans une PR fonctionnelle.
 - **Interface fluide** : rien de bloquant sur le fil de l'interface (accès au serveur, ffprobe, décodage) ;
   passer par les tâches de fond existantes (`scanner.rs`, `cache.rs`).
 - **Mémoire** : les images 4K sont lourdes ; ne pas garder plus profond que la source (voir le cache).

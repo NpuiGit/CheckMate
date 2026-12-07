@@ -31,8 +31,8 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-Ne reformatez pas tout le dépôt dans une PR fonctionnelle : un `cargo fmt` global se fait dans une PR à part
-(`chore/fmt`), pour garder les diffs lisibles.
+Le style est fixé par `rustfmt.toml` (lignes de 120 colonnes) et tout le code y est conforme : lancez `cargo fmt`
+avant de committer.
 
 ## Organisation du dépôt
 

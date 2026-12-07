@@ -67,13 +67,30 @@ pub struct DeptDef {
 
 impl DeptDef {
     fn new(name: &str, layout: Layout) -> Self {
-        DeptDef { name: name.into(), folder: name.into(), code: String::new(), layout, loose_movies: false, role: Role::None, input: String::new(), pattern: String::new() }
+        DeptDef {
+            name: name.into(),
+            folder: name.into(),
+            code: String::new(),
+            layout,
+            loose_movies: false,
+            role: Role::None,
+            input: String::new(),
+            pattern: String::new(),
+        }
     }
     pub fn folder(&self) -> &str {
-        if self.folder.is_empty() { &self.name } else { &self.folder }
+        if self.folder.is_empty() {
+            &self.name
+        } else {
+            &self.folder
+        }
     }
     pub fn code(&self) -> &str {
-        if self.code.is_empty() { self.folder() } else { &self.code }
+        if self.code.is_empty() {
+            self.folder()
+        } else {
+            &self.code
+        }
     }
 }
 
@@ -197,7 +214,10 @@ impl Pipeline {
         let si = parts.iter().position(|p| *p == "{shot}");
         let di = parts.iter().position(|p| *p == "{dept}");
         match (si, di) {
-            (Some(s), Some(d)) if d > s => (parts[..s].iter().map(|x| x.to_string()).collect(), parts[s + 1..d].iter().map(|x| x.to_string()).collect()),
+            (Some(s), Some(d)) if d > s => (
+                parts[..s].iter().map(|x| x.to_string()).collect(),
+                parts[s + 1..d].iter().map(|x| x.to_string()).collect(),
+            ),
             _ => (vec!["WORK".into(), "shots".into()], vec!["images".into()]),
         }
     }
@@ -306,7 +326,11 @@ pub fn profiles_dir() -> PathBuf {
 fn safe_file_name(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_alphanumeric() || " -_().".contains(c) { c } else { '_' }).collect();
     let s = s.trim().to_string();
-    if s.is_empty() { "profil".into() } else { s }
+    if s.is_empty() {
+        "profil".into()
+    } else {
+        s
+    }
 }
 
 pub fn read_file(path: &Path) -> Result<Pipeline, String> {
@@ -338,7 +362,9 @@ pub fn builtin_profile() -> Pipeline {
 pub fn list_profiles() -> Vec<Pipeline> {
     let mut out = vec![builtin_profile()];
     let mut files: Vec<PathBuf> = std::fs::read_dir(profiles_dir())
-        .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.extension().map(|e| e == "json").unwrap_or(false)).collect())
+        .map(|r| {
+            r.flatten().map(|e| e.path()).filter(|p| p.extension().map(|e| e == "json").unwrap_or(false)).collect()
+        })
         .unwrap_or_default();
     files.sort();
     for f in files {
