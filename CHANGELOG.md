@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+## [0.5.0]
+
 - **Installateur** : CheckMate est désormais livré sous forme d'installateur, `CheckMate_vX.Y.Z_Setup.exe`, à la place du zip. Il installe pour l'utilisateur seul, sans droits administrateur (`%LOCALAPPDATA%\Programs\CheckMate`), propose un raccourci dans le menu Démarrer et sur le Bureau, met à jour par-dessus une installation existante et se désinstalle depuis « Applications installées ». Réglages, annotations et profils (`%APPDATA%\CheckMate`) sont conservés. Installation silencieuse possible (`/S`, voir le README).
 - `CheckMate.bat` et le dossier `source\` ne sont plus livrés (les sources restent jointes à chaque Release GitHub). Une ancienne installation dézippée peut être supprimée après installation : ses réglages sont repris, ils sont dans `%APPDATA%\CheckMate`.
 
