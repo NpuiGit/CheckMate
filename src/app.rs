@@ -397,6 +397,8 @@ pub struct App {
     /// cadre B de l'en-tête (zone de dépôt « B »), mis à jour à chaque image
     pub b_drop_rect: Option<egui::Rect>,
     pub a_drop_rect: Option<egui::Rect>,
+    /// mode de comparaison quitté quand B a disparu (chargement raté…), rétabli au prochain B
+    pub cmp_restore: Option<Mode>,
     /// source du matte en superposition : 0 auto, 1 A, 2 B (remis en auto au changement de média)
     pub matte_src: u8,
     pub opacity: f32,
@@ -582,6 +584,7 @@ impl App {
             view_chan: l_view_chan,
             b_drop_rect: None,
             a_drop_rect: None,
+            cmp_restore: None,
             opacity: 0.5,
             tint: egui::Color32::from_rgb(255, 40, 60),
             diff_gain: 4.0,
@@ -1275,6 +1278,10 @@ impl App {
         if self.b.is_none() {
             self.b_enabled = v.is_some() && self.b_enabled;
             if self.mode != Mode::A {
+                // mode de comparaison mis de côté : il revient dès qu'un B est rechargé
+                if !matches!(self.mode, Mode::B) {
+                    self.cmp_restore = Some(self.mode);
+                }
                 self.mode = Mode::A;
             }
         }
@@ -1290,7 +1297,8 @@ impl App {
                     if let Some(cand) = self.default_b(&va) {
                         self.set_b(Some(&cand), None);
                         self.center_wipe();
-                        self.set_mode(if role(&va.dept) == Role::Roto { Mode::Overlay } else { Mode::Wipe });
+                        let m = if role(&va.dept) == Role::Roto { Mode::Overlay } else { self.cmp_mode_for_new_b() };
+                        self.set_mode(m);
                     }
                 }
             }
@@ -1300,14 +1308,23 @@ impl App {
         }
     }
 
+    /// Mode à prendre quand un B arrive alors qu'on affiche A ou B seule : le mode de comparaison
+    /// que le remplacement de B a dû quitter (ex. Différence), sinon Split.
+    fn cmp_mode_for_new_b(&mut self) -> Mode {
+        self.cmp_restore.take().filter(|m| !matches!(m, Mode::A | Mode::B)).unwrap_or(Mode::Wipe)
+    }
+
     pub fn read_in_b(&mut self, v: &Version) {
+        let before = self.mode;
         self.set_b(Some(v), None);
         self.b_enabled = self.b.is_some();
         if self.b.is_some() && role(&v.dept) == Role::Roto {
             self.set_mode(Mode::Overlay);
         } else if self.b.is_some() && matches!(self.mode, Mode::A | Mode::B) {
+            // garder le mode de comparaison en cours (Différence, Superposition…) : seul A / B seule passe en Split
+            let m = if matches!(before, Mode::A | Mode::B) { self.cmp_mode_for_new_b() } else { before };
             self.center_wipe();
-            self.set_mode(Mode::Wipe);
+            self.set_mode(m);
         }
     }
 
@@ -1385,12 +1402,14 @@ impl App {
     }
 
     pub fn b_changed(&mut self, v: Option<&Version>) {
+        let before = self.mode;
         self.set_b(v, None);
         if self.b.is_some() {
             self.b_enabled = true;
             self.center_wipe();
             if matches!(self.mode, Mode::A | Mode::B) {
-                self.set_mode(Mode::Wipe);
+                let m = if matches!(before, Mode::A | Mode::B) { self.cmp_mode_for_new_b() } else { before };
+                self.set_mode(m);
             }
         }
     }
@@ -1578,7 +1597,8 @@ impl App {
                     self.b_enabled = true;
                     self.center_wipe();
                     if matches!(self.mode, Mode::A | Mode::B) {
-                        self.set_mode(Mode::Side);
+                        let m = self.cmp_restore.take().filter(|m| !matches!(m, Mode::A | Mode::B)).unwrap_or(Mode::Side);
+                        self.set_mode(m);
                     }
                 }
             }
@@ -2006,6 +2026,9 @@ impl App {
     pub fn set_mode(&mut self, m: Mode) {
         log::info!("mode {:?}", m);
         let m = if self.b.is_none() { Mode::A } else { m };
+        if self.b.is_some() {
+            self.cmp_restore = None;
+        }
         if m == Mode::Wipe && self.mode != Mode::Wipe {
             self.center_wipe();
         }

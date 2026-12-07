@@ -1,5 +1,10 @@
 # CheckMate 0.3
 
+## Nouveautés 0.4.11
+
+- **Mode de comparaison conservé** : charger un média en B (Ctrl + double-clic, menu B, flèches ↑ ↓, dépôt sur le cadre B, bouton B) garde le mode en cours, par exemple Différence. Si B avait été retiré ou n'avait pas pu se charger, le mode de comparaison précédent revient au lieu de passer en Split.
+- **Ligne d'état** : le cache et la mémoire restent entiers tout à droite même quand la fenêtre est étroite ; ce sont les infos de chargement qui sont raccourcies.
+
 ## Nouveautés 0.4.10
 
 - **Métadonnées** : la fenêtre prend environ 80 % de la hauteur de la fenêtre, avec ascenseur (elle était réduite à 2 ou 3 lignes quand il y avait beaucoup de métadonnées).
