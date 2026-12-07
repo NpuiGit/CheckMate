@@ -40,7 +40,7 @@ avant de committer.
 ```
 src/              code Rust (un module par sujet, voir ci-dessous)
 assets/           icônes, logo, table couleur précalculée (ocio_bake.bin), intégrés à l'exe
-packaging/        CheckMate.bat et profils pipeline d'exemple livrés dans le zip
+packaging/        installateur Windows (NSIS), script d'assemblage, profils pipeline d'exemple
 docs/             documentation
 .github/          CI, Release, modèle de PR, Dependabot, CODEOWNERS
 build.rs          ressources Windows (icône, pile)
