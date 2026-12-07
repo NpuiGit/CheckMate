@@ -46,9 +46,10 @@ compile. La Release, elle, compile toujours l'exe complet.
 - **Cache** `Swatinem/rust-cache` : `main` écrit le cache lu par toutes les PR. Une PR qui change `Cargo.lock`
   recompile ses dépendances au premier push et écrit son propre cache, lu par ses pushs suivants (rien n'est
   écrit quand le cache restauré correspondait déjà).
-- **Tests en opt-level 0** : le projet compile les dépendances en opt-level 3 en local (`[profile.dev.package."*"]`)
-  pour que l'appli de développement reste fluide ; la CI le remet à 0 pour `cargo test` (`--config`). Les tests
-  durent une seconde, et la compilation à froid passe d'environ 4 min 30 à 1 min 30.
+- **opt-level 0** : le projet compile les dépendances en opt-level 3 en local (`[profile.dev.package."*"]`)
+  pour que l'appli de développement reste fluide ; la CI le remet à 0 (ajouté à `.cargo/config.toml` dans la tâche).
+  Les tests durent une seconde, la compilation à froid est environ 3 fois plus courte, et clippy et les tests
+  partagent les build scripts et proc-macros.
 - Un nouveau push sur une PR annule la CI en cours.
 - Pas d'infos de débogage (`CARGO_PROFILE_DEV_DEBUG=0`).
 - Plus de tâche séparée par vérification : une seule installation de Rust et un seul cache.
