@@ -1,0 +1,29 @@
+# Mises à jour automatiques : actions GitHub chaque mois, dépendances Rust (correctifs) regroupées chaque mois.
+# Les montées de version d'egui / eframe / wgpu se font à la main (branche chore/…), elles demandent des retouches.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore"
+    ignore:
+      - dependency-name: "egui*"
+      - dependency-name: "eframe"
+      - dependency-name: "wgpu"
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

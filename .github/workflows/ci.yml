@@ -1,0 +1,96 @@
+# Intégration continue : sur chaque PR et chaque push sur main.
+# - linux   : compilation + tests (bloquant)
+# - windows : compilation de CheckMate.exe comme pour la Release (bloquant), exe joint en artefact
+# - qualite : rustfmt et clippy (informatif tant que le code n'est pas reformaté, voir docs/ci-cd.md)
+# - changelog : rappel si le code change sans ligne dans CHANGELOG.md (informatif)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (build + tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compiler
+        run: cargo build --locked --all-targets
+      - name: Tests
+        run: cargo test --locked
+
+  windows:
+    name: Windows (CheckMate.exe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils de compilation Windows
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-gnu
+      - name: Compiler CheckMate.exe
+        env:
+          WINDRES: x86_64-w64-mingw32-windres
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu
+      - name: Joindre l'exe (à tester avec le dossier ffmpeg d'une installation)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CheckMate-exe-${{ github.sha }}
+          path: target/x86_64-pc-windows-gnu/release/checkmate.exe
+          retention-days: 7
+
+  qualite:
+    name: Qualité (rustfmt, clippy)
+    runs-on: ubuntu-latest
+    # informatif : passer à false une fois le dépôt reformaté et clippy nettoyé
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: rustfmt
+        run: cargo fmt --check
+      - name: clippy
+        if: success() || failure()
+        run: cargo clippy --locked --all-targets
+
+  changelog:
+    name: CHANGELOG
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ligne ajoutée sous « Non publié » si le code change
+        run: |
+          BASE=${{ github.event.pull_request.base.sha }}
+          CHANGED=$(git diff --name-only "$BASE"...HEAD)
+          if echo "$CHANGED" | grep -qE '^(src/|assets/|Cargo\.toml$)'; then
+            if ! echo "$CHANGED" | grep -qx 'CHANGELOG.md'; then
+              echo "::warning title=CHANGELOG::Le code change mais CHANGELOG.md non : ajoutez une ligne sous « ## [Non publié] » si la modification est visible."
+            fi
+          fi
+          grep -q '^## \[Non publié\]' CHANGELOG.md || { echo "::error::CHANGELOG.md doit garder la section « ## [Non publié] »"; exit 1; }

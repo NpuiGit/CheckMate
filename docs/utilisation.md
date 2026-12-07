@@ -1,0 +1,65 @@
+# Guide d'utilisation
+
+Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changements de chaque version sont dans
+[CHANGELOG.md](../CHANGELOG.md).
+
+## Fonctions
+
+- Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
+- Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
+- Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
+- Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
+- Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
+- AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Pipette (P) : valeur source flottante + valeur affichée.
+- Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt).
+- Session : le dernier shot / version / mode / frame sont rouverts au lancement.
+- Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
+
+## Profils pipeline
+
+Un profil décrit comment lire un projet :
+
+- **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}` (défaut), `shots/{shot}/{dept}`…
+- **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange).
+- **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
+- **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
+
+Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
+*Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
+Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
+
+## Raccourcis
+
+| Touche | Action |
+|---|---|
+| Espace | lecture / pause |
+| ← → (Maj : ×10) | frame précédente / suivante |
+| Début / Fin | première / dernière frame |
+| I / O, Alt+X | point d'entrée / sortie de la boucle, effacer |
+| Molette | zoom sous la souris |
+| Clic milieu / Alt+clic / glisser | déplacer l'image |
+| F, double-clic | adapter à la fenêtre |
+| 1 / 2 | zoom 100 % / 200 % |
+| Ctrl+1…6 | A, B, côte à côte, split, différence, superposition |
+| ↑ / ↓ | version B suivante / précédente |
+| E R W D T | ellipse, rectangle, flèche, main levée, texte (Échap : naviguer) |
+| A | canaux : RVB → A → damier pour visualiser A → RVB |
+| Ctrl+Z | annuler la dernière annotation |
+| [ / ] | frame annotée précédente / suivante |
+| P | pipette |
+| H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
+| Ctrl+, | réglages |
+
+## Données enregistrées sur le poste
+
+Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
+
+| Élément | Emplacement |
+|---|---|
+| Réglages, disposition, session | `settings.json` |
+| Annotations, notes et statuts | `annotations\` |
+| Profils pipeline de ce poste | `pipelines\` |
+| Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
+
+Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
