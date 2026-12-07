@@ -43,8 +43,12 @@ compile. La Release, elle, compile toujours l'exe complet.
 
 ### Vitesse
 
-- **Cache** `Swatinem/rust-cache` : seuls les pushs sur `main` l'écrivent, les PR le lisent. Une PR qui change
-  `Cargo.lock` recompile donc ses dépendances.
+- **Cache** `Swatinem/rust-cache` : `main` écrit le cache lu par toutes les PR. Une PR qui change `Cargo.lock`
+  recompile ses dépendances au premier push et écrit son propre cache, lu par ses pushs suivants (rien n'est
+  écrit quand le cache restauré correspondait déjà).
+- **Tests en opt-level 0** : le projet compile les dépendances en opt-level 3 en local (`[profile.dev.package."*"]`)
+  pour que l'appli de développement reste fluide ; la CI le remet à 0 pour `cargo test` (`--config`). Les tests
+  durent une seconde, et la compilation à froid passe d'environ 4 min 30 à 1 min 30.
 - Un nouveau push sur une PR annule la CI en cours.
 - Pas d'infos de débogage (`CARGO_PROFILE_DEV_DEBUG=0`).
 - Plus de tâche séparée par vérification : une seule installation de Rust et un seul cache.

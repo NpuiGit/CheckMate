@@ -61,9 +61,9 @@ jobs:
             --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
       - if: steps.diff.outputs.code != 'false'
+        # main écrit le cache lu par toutes les PR ; une PR qui change les dépendances écrit le sien (lu par ses
+        # pushs suivants). Rien n'est écrit si le cache restauré correspondait déjà.
         uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: steps.diff.outputs.code != 'false'
         run: cargo fmt --check
       - if: steps.diff.outputs.code != 'false'
@@ -72,7 +72,9 @@ jobs:
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
       - if: steps.diff.outputs.code != 'false'
-        run: cargo test --locked
+        # dépendances en opt-level 0 (le projet les met à 3 pour le confort en local) : les tests durent 1 s,
+        # la compilation à froid passe de 4 min 30 à 1 min 30 et le cache est plus petit
+        run: cargo test --locked --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0'
 
   # exe Windows à tester, seulement sur demande (Actions > CI > Run workflow)
   exe:
