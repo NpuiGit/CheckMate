@@ -26,7 +26,7 @@ jobs:
     name: Linux (build + tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - name: Compiler
@@ -38,7 +38,7 @@ jobs:
     name: Windows (CheckMate.exe)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
@@ -53,7 +53,7 @@ jobs:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --locked --release --target x86_64-pc-windows-gnu
       - name: Joindre l'exe (à tester avec le dossier ffmpeg d'une installation)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CheckMate-exe-${{ github.sha }}
           path: target/x86_64-pc-windows-gnu/release/checkmate.exe
@@ -65,7 +65,7 @@ jobs:
     # informatif : passer à false une fois le dépôt reformaté et clippy nettoyé
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
@@ -81,7 +81,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Ligne ajoutée sous « Non publié » si le code change
