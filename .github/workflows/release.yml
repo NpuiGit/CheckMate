@@ -1,6 +1,6 @@
 # Compile CheckMate pour Windows et publie une Release GitHub à chaque tag vX.Y.Z.
-# Le zip contient un dossier racine « CheckMate » (sans numéro de version) :
-# CheckMate.exe, CheckMate.bat, README.md, exemples\, ffmpeg\ et source\.
+# Livrable : l'installateur CheckMate_Setup_X.Y.Z.exe (installation par utilisateur, sans droits admin),
+# que CheckMate trouve aussi pour se mettre à jour (canal stable : dernière Release).
 name: Release
 
 on:
@@ -14,10 +14,6 @@ on:
 
 permissions:
   contents: write
-
-env:
-  # build FFmpeg BtbN GPL shared (avec libx264), comme dans les zips livrés
-  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
 
 jobs:
   release:
@@ -43,7 +39,7 @@ jobs:
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q mingw-w64
+          sudo apt-get install -y -q mingw-w64 nsis
           rustup target add x86_64-pc-windows-gnu
 
       - uses: actions/cache@v4
@@ -59,22 +55,8 @@ jobs:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --release --target x86_64-pc-windows-gnu
 
-      - name: Assembler le zip
-        run: |
-          V=${{ steps.tag.outputs.version }}
-          D=dist/CheckMate
-          mkdir -p $D/source $D/ffmpeg
-          cp target/x86_64-pc-windows-gnu/release/checkmate.exe $D/CheckMate.exe
-          cp packaging/CheckMate.bat README.md $D/
-          cp -r packaging/exemples $D/exemples
-          git archive HEAD --format=tar --prefix=source/ -- . ':!.github' | tar -x -C $D
-          curl -sSL -o ffmpeg.zip "$FFMPEG_URL"
-          unzip -q ffmpeg.zip -d ffmpeg_x
-          F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
-          cp "$F"/bin/*.exe "$F"/bin/*.dll $D/ffmpeg/
-          cp "$F"/LICENSE.txt $D/ffmpeg/ 2>/dev/null || true
-          (cd dist && zip -qr "../CheckMate_v$V.zip" CheckMate)
-          ls -la "CheckMate_v$V.zip"
+      - name: Installateur
+        run: packaging/build_installer.sh ${{ steps.tag.outputs.version }}
 
       - name: Notes de version (section « Nouveautés » du README)
         run: |
@@ -87,7 +69,7 @@ jobs:
           [ -s notes.md ] || echo "Version $V." > notes.md
           echo "" >> notes.md
           echo "---" >> notes.md
-          echo "Télécharger **CheckMate_v$V.zip** ci-dessous et le dézipper par-dessus l'installation : le dossier racine s'appelle « CheckMate »." >> notes.md
+          echo "Télécharger **CheckMate_Setup_$V.exe** ci-dessous et le lancer (installation dans votre profil, sans droits administrateur). Les postes déjà installés proposent la mise à jour au démarrage (menu Aide > Rechercher des mises à jour)." >> notes.md
           cat notes.md
 
       - name: Publier la release
@@ -95,9 +77,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           T=${{ steps.tag.outputs.tag }}; V=${{ steps.tag.outputs.version }}
+          A="dist/CheckMate_Setup_$V.exe"
           if gh release view "$T" >/dev/null 2>&1; then
-            gh release upload "$T" "CheckMate_v$V.zip" --clobber
+            gh release upload "$T" "$A" --clobber
             gh release edit "$T" --notes-file notes.md
           else
-            gh release create "$T" "CheckMate_v$V.zip" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md --latest
+            gh release create "$T" "$A" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md --latest
           fi

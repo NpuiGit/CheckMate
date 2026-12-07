@@ -1,5 +1,6 @@
 # compilation
 /target/
+/dist/
 # livrables et binaires lourds (ffmpeg est fourni à côté de l'exe, voir packaging/README.md)
 *.zip
 *.exe

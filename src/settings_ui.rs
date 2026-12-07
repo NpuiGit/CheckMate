@@ -196,6 +196,9 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Mises à jour"));
+        crate::update::settings_section(app, ui);
+        ui.end_row();
     });
 }
 

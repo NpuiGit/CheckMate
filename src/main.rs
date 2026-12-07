@@ -22,6 +22,7 @@ mod settings_ui;
 mod timeline;
 mod ui;
 mod unpack;
+mod update;
 
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;

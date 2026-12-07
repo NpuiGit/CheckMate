@@ -1,7 +1,7 @@
 //! Interface : menus, navigateur, en-tête A/B, barre de comparaison, viewer, barre de lecture, notes.
 
 use crate::annotations::{color_hex, parse_color, Shape};
-use crate::app::{App, Mode, Selection, APP_NAME, MODES, OVERLAY_STYLES, VERSION};
+use crate::app::{App, Mode, Selection, APP_NAME, MODES, OVERLAY_STYLES};
 use crate::color::config;
 use crate::gpu::{DrawParams, SlotDraw, ViewerCallback};
 use crate::icons;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 const BG: Color32 = Color32::from_rgb(24, 24, 26);
 const OK_C: Color32 = Color32::from_rgb(90, 200, 110);
 const WARN_C: Color32 = Color32::from_rgb(255, 170, 40);
-const ERR_C: Color32 = Color32::from_rgb(240, 70, 70);
+pub(crate) const ERR_C: Color32 = Color32::from_rgb(240, 70, 70);
 const UNK_C: Color32 = Color32::from_rgb(140, 140, 140);
 pub(crate) const A_C: Color32 = Color32::from_rgb(90, 200, 120);
 pub(crate) const B_C: Color32 = Color32::from_rgb(80, 150, 230);
@@ -53,7 +53,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             app.save_note();
         }
     }
-    let title = if app.last_title.is_empty() { format!("{APP_NAME} {VERSION}") } else { app.last_title.clone() };
+    let title = if app.last_title.is_empty() { format!("{APP_NAME} {}", crate::update::build_id()) } else { app.last_title.clone() };
     // n'envoyer le titre que s'il change : chaque commande de fenêtre force une nouvelle image
     let tid = egui::Id::new("win_title");
     if ui.data(|d| d.get_temp::<String>(tid)).as_deref() != Some(title.as_str()) {
@@ -105,6 +105,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
+    crate::update::show(app, &ui.ctx().clone());
     toast(app, ui.ctx());
     if app.playing || app.waiting {
         ui.ctx().request_repaint();
@@ -377,10 +378,14 @@ fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             if ui.button(crate::i18n::tr("Raccourcis clavier")).clicked() {
                 app.show_help = true;
             }
+            if ui.button(crate::i18n::tr("Rechercher des mises à jour…")).clicked() {
+                app.updater.check(&mut app.settings, true);
+            }
             if ui.button(crate::tf!("À propos de {APP_NAME}", "About {APP_NAME}")).clicked() {
                 app.dialog = Some(crate::app::Dialog {
                     title: APP_NAME.into(),
-                    body: crate::tf!("{APP_NAME} {VERSION}\nRevue des sorties par département.\n\nCouleur : {} (ACES 2.0, précalculé)\nRendu : carte graphique (wgpu)\nVidéo : ffmpeg {}", "{APP_NAME} {VERSION}\nReview of department outputs.\n\nColour: {} (ACES 2.0, pre-baked)\nRendering: graphics card (wgpu)\nVideo: ffmpeg {}",
+                    body: crate::tf!("{APP_NAME} {}\nRevue des sorties par département.\n\nCouleur : {} (ACES 2.0, précalculé)\nRendu : carte graphique (wgpu)\nVidéo : ffmpeg {}", "{APP_NAME} {}\nReview of department outputs.\n\nColour: {} (ACES 2.0, pre-baked)\nRendering: graphics card (wgpu)\nVideo: ffmpeg {}",
+                        crate::update::build_id(),
                         config().config_name,
                         if crate::movie::tool("ffmpeg").is_some() { crate::i18n::tr("trouvé") } else { "introuvable" }
                     ),

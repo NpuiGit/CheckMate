@@ -462,6 +462,7 @@ pub struct App {
     pub pipe_source: String,
     pub file_prompt: Option<String>,
     pub export_prompt: Option<String>,
+    pub updater: crate::update::Updater,
 }
 
 fn version_from_path(path: &Path) -> Version {
@@ -472,6 +473,7 @@ impl App {
     pub fn new(ctx: egui::Context, root_arg: Option<String>) -> Self {
         let mut settings = Settings::load();
         crate::i18n::set_lang(&settings.get_str("lang", "fr"));
+        let updater = crate::update::Updater::new(ctx.clone(), &settings);
         let cache_8bit = settings.get_bool("cache/8bit", false);
         let ram = crate::cache::total_ram_mb();
         let cache_mb = settings.get_i64("cache_mb", (ram / 2).max(2048) as i64) as u64;
@@ -635,6 +637,7 @@ impl App {
             pipe_source: String::new(),
             file_prompt: None,
             export_prompt: None,
+            updater,
         };
         app.select_pipeline(Path::new(""));
         if !root.is_empty() {
@@ -1206,7 +1209,7 @@ impl App {
         if !(self.first..=self.last).contains(&self.frame) {
             self.frame = self.first;
         }
-        self.last_title = format!("{APP_NAME} {VERSION} — {title}");
+        self.last_title = format!("{APP_NAME} {} — {title}", crate::update::build_id());
         if auto_b {
             self.auto_pair(v);
         }

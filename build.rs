@@ -19,4 +19,7 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=assets/checkmate.ico");
+    // identifiant des builds de branche (voir src/update.rs et .github/workflows/dev-build.yml)
+    println!("cargo:rerun-if-env-changed=CHECKMATE_BUILD");
+    println!("cargo:rerun-if-env-changed=CHECKMATE_CHANNEL");
 }

@@ -1,5 +1,11 @@
 # CheckMate 0.3
 
+## Nouveautés (prochaine version)
+
+- **Installateur** : CheckMate s'installe avec `CheckMate_Setup_<version>.exe`, dans votre profil (`%LOCALAPPDATA%\Programs\CheckMate`), sans droits administrateur. Raccourci dans le menu Démarrer, désinstallation dans Paramètres > Applications. Remplace le zip portable.
+- **Mises à jour automatiques** : au démarrage (au plus toutes les 4 h), CheckMate cherche la dernière Release GitHub et propose de l'installer ; il se ferme pendant l'installation puis se relance. Aussi dans *Aide > Rechercher des mises à jour…*.
+- **Builds de test d'une branche** : *Réglages > Général > Mises à jour > Build d'une branche* suit les builds publiés par l'Action « Dev build » pour cette branche (pré-releases `dev-<branche>`). Repassez sur *Stable* pour revenir à la dernière version publiée.
+
 ## Nouveautés 0.4.10
 
 - **Métadonnées** : la fenêtre prend environ 80 % de la hauteur de la fenêtre, avec ascenseur (elle était réduite à 2 ou 3 lignes quand il y avait beaucoup de métadonnées).
@@ -192,11 +198,21 @@
 Revue des sorties par département (animation, compositing, fx, labo, lighting, motion, paint, roto, ia) d'un projet CG/pub.
 La version 0.2 est réécrite entièrement en **Rust** : un seul programme `CheckMate.exe`, sans Python ni installation.
 
-## Lancer
+## Installer et lancer
 
-- Double-cliquez **CheckMate.exe** (ou **CheckMate.bat**, qui recrée aussi le raccourci `CheckMate.lnk` avec l'icône).
-- Si vous dézippez par-dessus l'ancienne version 0.1 (Python), les anciens fichiers (`.venv`, `checkmate\`, `run_checkmate.py`, `requirements.txt`, `build_exe.bat`) ne servent plus : vous pouvez les supprimer.
-- Le dossier `ffmpeg\` (à côté de l'exe) sert à lire les QuickTime / MP4 : gardez-le à côté de `CheckMate.exe`.
+- Téléchargez **CheckMate_Setup_<version>.exe** depuis la dernière Release GitHub et lancez-le. L'installation se fait dans votre profil (`%LOCALAPPDATA%\Programs\CheckMate`), sans droits administrateur ; CheckMate apparaît dans le menu Démarrer (raccourci sur le Bureau en option).
+- Installation silencieuse : `CheckMate_Setup_<version>.exe /S` (dossier au choix : `/D=C:\chemin`, en dernier).
+- Les réglages et annotations restent dans `%APPDATA%\CheckMate` : ils sont conservés lors des mises à jour et de la désinstallation.
+- Si vous utilisiez l'ancien zip portable, vous pouvez supprimer son dossier après l'installation.
+- Le dossier `ffmpeg\` (à côté de l'exe) sert à lire les QuickTime / MP4 ; l'installateur le fournit.
+
+## Mises à jour
+
+- Au démarrage (au plus toutes les 4 h), CheckMate cherche une nouvelle version et propose **Installer** : téléchargement, fermeture de CheckMate, installation, relance. *Ignorer cette version* ne la proposera plus automatiquement.
+- *Aide > Rechercher des mises à jour…* lance la recherche à la main.
+- *Réglages > Général > Mises à jour* :
+  - **Canal** : *Stable* (dernière Release) ou *Build d'une branche* : saisissez la branche (ou choisissez-la dans *Branches publiées*, bouton ⟳). Un build de branche est proposé dès que son commit change ; repasser sur *Stable* réinstalle la dernière version publiée.
+  - **Jeton GitHub** : nécessaire seulement si le dépôt est privé (jeton *fine-grained* en lecture seule, permission *Contents: Read-only* sur ce dépôt). Aussi possible par la variable d'environnement `CHECKMATE_GITHUB_TOKEN`.
 
 ## Ce qui change par rapport à la 0.1
 
