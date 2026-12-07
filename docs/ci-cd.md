@@ -25,7 +25,7 @@
   écrit par une PR ne sert qu'à cette PR et pousse hors du quota (10 Go) celui de `main`.
 - Chaque push sur `main` a sa propre CI, qui va au bout (pas d'annulation) : sinon le cache ne serait presque
   jamais rafraîchi. Sur une PR, un nouveau commit annule la CI en cours.
-- La tâche Windows n'installe que `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64`, pas tout `mingw-w64`
+- La tâche Windows (et la Release) n'installe que `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64`, pas tout `mingw-w64`
   (i686 et g++ en plus), dont l'installation a pu prendre plus de 10 minutes.
 
 ### Rendre la qualité bloquante
