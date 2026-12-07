@@ -1,0 +1,104 @@
+# Compile CheckMate pour Windows et publie une Release GitHub à chaque tag vX.Y.Z.
+# Le zip contient un dossier racine « CheckMate » (sans numéro de version) :
+# CheckMate.exe, CheckMate.bat, README.md, exemples\, ffmpeg\ et source\.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag à publier (ex. v0.4.10)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  # build FFmpeg BtbN GPL shared (avec libx264), comme dans les zips livrés
+  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tag
+        id: tag
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - name: Vérifier la version de Cargo.toml
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "$V" != "${{ steps.tag.outputs.version }}" ]; then
+            echo "::error::Cargo.toml indique $V mais le tag est ${{ steps.tag.outputs.tag }}"; exit 1
+          fi
+
+      - name: Outils de compilation Windows
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64
+          rustup target add x86_64-pc-windows-gnu
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-win-${{ hashFiles('Cargo.lock') }}
+
+      - name: Compiler CheckMate.exe
+        env:
+          WINDRES: x86_64-w64-mingw32-windres
+        run: cargo build --release --target x86_64-pc-windows-gnu
+
+      - name: Assembler le zip
+        run: |
+          V=${{ steps.tag.outputs.version }}
+          D=dist/CheckMate
+          mkdir -p $D/source $D/ffmpeg
+          cp target/x86_64-pc-windows-gnu/release/checkmate.exe $D/CheckMate.exe
+          cp packaging/CheckMate.bat README.md $D/
+          cp -r packaging/exemples $D/exemples
+          git archive HEAD --format=tar --prefix=source/ -- . ':!.github' | tar -x -C $D
+          curl -sSL -o ffmpeg.zip "$FFMPEG_URL"
+          unzip -q ffmpeg.zip -d ffmpeg_x
+          F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
+          cp "$F"/bin/*.exe "$F"/bin/*.dll $D/ffmpeg/
+          cp "$F"/LICENSE.txt $D/ffmpeg/ 2>/dev/null || true
+          (cd dist && zip -qr "../CheckMate_v$V.zip" CheckMate)
+          ls -la "CheckMate_v$V.zip"
+
+      - name: Notes de version (section « Nouveautés » du README)
+        run: |
+          V=${{ steps.tag.outputs.version }}
+          awk -v v="$V" '
+            $0 ~ "^## Nouveautés " v "$" {on=1; next}
+            on && /^## / {exit}
+            on {print}
+          ' README.md > notes.md
+          [ -s notes.md ] || echo "Version $V." > notes.md
+          echo "" >> notes.md
+          echo "---" >> notes.md
+          echo "Télécharger **CheckMate_v$V.zip** ci-dessous et le dézipper par-dessus l'installation : le dossier racine s'appelle « CheckMate »." >> notes.md
+          cat notes.md
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=${{ steps.tag.outputs.tag }}; V=${{ steps.tag.outputs.version }}
+          if gh release view "$T" >/dev/null 2>&1; then
+            gh release upload "$T" "CheckMate_v$V.zip" --clobber
+            gh release edit "$T" --notes-file notes.md
+          else
+            gh release create "$T" "CheckMate_v$V.zip" --title "CheckMate $V" --notes-file notes.md --latest
+          fi

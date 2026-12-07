@@ -13,3 +13,14 @@ Contenu du dossier `CheckMate` :
   utilisée pour les QuickTime et l'export vidéo. Non versionnée ici (binaires lourds).
 - `exemples\` (ce dossier) : profils pipeline d'exemple.
 - `source\` : copie de ce dépôt (sans `target/`).
+
+## Releases automatiques
+
+Pousser un tag `vX.Y.Z` (identique à la version de `Cargo.toml`) lance `.github/workflows/release.yml` :
+compilation Windows, téléchargement de ffmpeg (BtbN GPL shared), assemblage du zip et publication d'une
+Release GitHub avec `CheckMate_vX.Y.Z.zip`. Les notes de version reprennent la section
+« ## Nouveautés X.Y.Z » du README.
+
+```
+git tag v0.4.11 && git push origin v0.4.11
+```
