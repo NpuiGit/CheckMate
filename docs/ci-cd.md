@@ -41,6 +41,11 @@ WINDRES=x86_64-w64-mingw32-windres cargo clippy --all-targets --target x86_64-pc
 - **Cache** : `Swatinem/rust-cache` garde les dépendances compilées. Seuls les pushs sur `main` écrivent le cache ;
   les PR le lisent sans en écrire un chacune (moins d'envois, et le quota de 10 Go de cache n'est pas saturé).
   Conséquence : une PR qui change `Cargo.lock` recompile ses dépendances à chaque push.
+- **CI de `main` jamais annulée** : chaque push sur `main` a sa propre CI, qui va au bout. Avec un groupe de
+  concurrence commun, un push en attente était annulé par le suivant et le cache n'était presque jamais rafraîchi.
+- **MinGW x86_64 seul** : la tâche Windows et la Release n'installent que `gcc-mingw-w64-x86-64` et
+  `binutils-mingw-w64-x86-64`, pas tout `mingw-w64` (i686 et g++ en plus), dont l'installation a pu prendre plus
+  de 10 minutes.
 - **Pas d'infos de débogage** (`CARGO_PROFILE_DEV_DEBUG=0`) pour les tests et clippy.
 - **Pas de compilation en double** : `cargo test` suffit, sans `cargo build --all-targets` avant.
 - **Profil `ci`** pour l'exe des PR : comme `release` mais sans LTO et en 16 unités de compilation. L'exe est un peu

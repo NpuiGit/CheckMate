@@ -16,8 +16,11 @@ on:
 permissions:
   contents: read
 
+# PR : un nouveau commit annule la CI en cours de la même PR.
+# main : chaque push a son propre groupe (run_id) et va au bout. Avec un groupe commun, un push en attente
+# était annulé dès le push suivant : main ne finissait presque jamais sa CI ni n'écrivait le cache lu par les PR.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -82,7 +85,9 @@ jobs:
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends mingw-w64
+          # seulement la chaîne x86_64 (gcc + binutils, dont windres) : le paquet mingw-w64 complet ajoute
+          # i686 et g++, bien plus lourds (jusqu'à 11 min d'apt-get selon les miroirs)
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
