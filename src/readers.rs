@@ -122,7 +122,7 @@ impl Yuv {
                 v[i] = (v0[i] as f32 + (v1[i] as f32 - v0[i] as f32) * fy - 128.0) * 255.0;
             }
             let yrow = &self.y[y * w as usize..(y + 1) * w as usize];
-            for (x, px) in row.chunks_exact_mut(4).enumerate() {
+            for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (a, b, f) = cols[x];
                 let uu = u[a] + (u[b] - u[a]) * f;
                 let vv = v[a] + (v[b] - v[a]) * f;
@@ -634,7 +634,7 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
     let (cols, rows) = contact_grid(sels.len());
     let (tw, th) = ((w / cols).max(1), (h / rows).max(1));
     let mut out = vec![0f32; w * h * 4];
-    for px in out.chunks_exact_mut(4) {
+    for px in out.as_chunks_mut::<4>().0.iter_mut() {
         px[3] = 1.0;
     }
     for part in 0..headers.len() {
@@ -776,10 +776,10 @@ pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResul
     }
     let px = interleave(w, h, geo, &sel, &sizes, &get, 0u16, f16::ONE.to_bits());
     if no_alpha {
-        let rgb: Vec<u16> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let rgb: Vec<u16> = px.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         return Ok(Frame { w, h, pixels: Pixels::Rgb16(rgb), alpha_varies: false, baked: false });
     }
-    let alpha_varies = px.par_chunks(4 * 4096).any(|b| b.chunks_exact(4).any(|p| alpha_low(p[3])));
+    let alpha_varies = px.par_chunks(4 * 4096).any(|b| b.as_chunks::<4>().0.iter().any(|p| alpha_low(p[3])));
     Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
 }
 
@@ -822,7 +822,7 @@ fn rgb_f16_direct(
     const ROWS: usize = 16;
     out.par_chunks_mut(wu * 3 * ROWS).enumerate().for_each(|(bi, blk)| {
         let base = bi * wu * ROWS;
-        for (i, o) in blk.chunks_exact_mut(3).enumerate() {
+        for (i, o) in blk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             o[0] = src[0][base + i];
             o[1] = src[1][base + i];
             o[2] = src[2][base + i];
@@ -866,29 +866,29 @@ fn interleave_f16_direct(
             let base = bi * wu * ROWS;
             for k in 0..3 {
                 if let Some(pl) = src[k] {
-                    for (i, o) in blk.chunks_exact_mut(4).enumerate() {
+                    for (i, o) in blk.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         o[k] = pl[base + i];
                     }
                 }
             }
             match (src[3], alpha_grey) {
                 (Some(pl), _) => {
-                    for (i, o) in blk.chunks_exact_mut(4).enumerate() {
+                    for (i, o) in blk.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         o[3] = pl[base + i];
                     }
                 }
                 (None, true) => {
-                    for o in blk.chunks_exact_mut(4) {
+                    for o in blk.as_chunks_mut::<4>().0.iter_mut() {
                         o[3] = o[0];
                     }
                 }
                 (None, false) => {
-                    for o in blk.chunks_exact_mut(4) {
+                    for o in blk.as_chunks_mut::<4>().0.iter_mut() {
                         o[3] = one;
                     }
                 }
             }
-            blk.chunks_exact(4).any(|p| alpha_low(p[3]))
+            blk.as_chunks::<4>().0.iter().any(|p| alpha_low(p[3]))
         })
         .reduce(|| false, |a, b| a || b);
     Some((out, low))
@@ -917,14 +917,14 @@ pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
         D::ImageRgb8(_) | D::ImageRgba8(_) | D::ImageLuma8(_) | D::ImageLumaA8(_) => {
             let has_alpha = img.color().has_alpha();
             let px = img.into_rgba8().into_raw();
-            let alpha_varies = has_alpha && px.chunks_exact(4).any(|p| p[3] < 250);
+            let alpha_varies = has_alpha && px.as_chunks::<4>().0.iter().any(|p| p[3] < 250);
             Ok(Frame { w, h, pixels: Pixels::U8(px), alpha_varies, baked: false })
         }
         _ => {
             let has_alpha = img.color().has_alpha();
             let f = img.into_rgba32f().into_raw();
             let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
-            let alpha_varies = has_alpha && f.chunks_exact(4).any(|p| p[3] < 0.98);
+            let alpha_varies = has_alpha && f.as_chunks::<4>().0.iter().any(|p| p[3] < 0.98);
             Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
         }
     }
@@ -1033,7 +1033,7 @@ pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
         }
     }
     let (w, h, f, is_float, has_alpha) = tiff_rgba_f32(bytes)?;
-    let alpha_varies = has_alpha && f.chunks_exact(4).any(|p| p[3] < 0.98);
+    let alpha_varies = has_alpha && f.as_chunks::<4>().0.iter().any(|p| p[3] < 0.98);
     // jamais plus profond que la source : un TIFF 8 bits reste en 8 bits (2 fois moins de mémoire)
     if !is_float && tiff_bits(bytes) <= 8 {
         let px: Vec<u8> = f.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect();

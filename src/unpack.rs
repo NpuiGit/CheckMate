@@ -275,7 +275,7 @@ impl Unpacker {
 pub fn rgb16_to_rgba(v: &[u16]) -> Vec<u16> {
     let one = half::f16::ONE.to_bits();
     let mut out = Vec::with_capacity(v.len() / 3 * 4);
-    for p in v.chunks_exact(3) {
+    for p in v.as_chunks::<3>().0.iter() {
         out.extend_from_slice(&[p[0], p[1], p[2], one]);
     }
     out
