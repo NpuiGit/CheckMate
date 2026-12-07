@@ -145,7 +145,8 @@ pub struct DragOut {
     /// médias de la version (séquences d'images, films)
     pub items: Vec<Arc<Sequence>>,
     pub sel: usize,
-    /// ligne d'où part le glisser (pour placer le choix du média)
+    /// ligne d'où part le glisser (pour placer le choix du média) ; pas encore lue
+    #[allow(dead_code)]
     pub origin: egui::Rect,
 }
 
@@ -1578,7 +1579,7 @@ impl App {
             let mut scans = vec![];
             let mut preps: Vec<(String, PrepResult)> = vec![];
             let mut medias = vec![];
-            let mut prep = |seq: &Arc<Sequence>, preps: &mut Vec<(String, PrepResult)>| {
+            let prep = |seq: &Arc<Sequence>, preps: &mut Vec<(String, PrepResult)>| {
                 let k = seq_key(seq);
                 if !known.contains(&k) && !preps.iter().any(|(x, _)| *x == k) {
                     let r = std::panic::catch_unwind(|| prepare_seq(seq))
@@ -2077,7 +2078,7 @@ impl App {
         self.frame = f;
         self.play_shown = due;
         self.fps_count += 1;
-        if self.fps_count % 12 == 0 || f == lo {
+        if self.fps_count.is_multiple_of(12) || f == lo {
             self.request();
         }
         let el = self.fps_t0.elapsed().as_secs_f64();

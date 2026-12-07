@@ -182,7 +182,7 @@ impl ExportWin {
             1 => (nw / 2, nh / 2),
             _ => (self.cw, self.ch),
         };
-        (((w.max(16) + 1) / 2) * 2, ((h.max(16) + 1) / 2) * 2)
+        (w.max(16).div_ceil(2) * 2, h.max(16).div_ceil(2) * 2)
     }
 
     /// Clip dont on prend le son : celui de la source, ou celui choisi dans le lecteur pour A + B.
@@ -555,7 +555,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
     if let Some(t) = &w.preview {
-        let s = t.size_vec2();
+        let s = t.resolution_vec2();
         let k = (rect.width() / s.x).min(rect.height() / s.y);
         let r = Rect::from_center_size(rect.center(), s * k);
         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -706,12 +706,14 @@ fn pick_out(app: &mut App, w: &mut ExportWin) {
             w.out = p.to_string_lossy().to_string();
         }
     }
-    let _ = app;
+    let _ = (app, w);
 }
 
 // ====================================================================== encodage
 
 /// Lecture des images d'un clip pendant l'export.
+// une seule instance par export : la taille de la variante n'a pas d'importance
+#[allow(clippy::large_enum_variant)]
 enum Feed {
     Images {
         seq: Arc<Sequence>,

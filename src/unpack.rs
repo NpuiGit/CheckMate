@@ -1,6 +1,8 @@
 //! Mise en forme des images sur la carte graphique, avant affichage :
+//!
 //! - vidéo YUV 8 bits (4:2:0 / 4:2:2 / 4:4:4) -> RGBA 8 bits (même calcul que `Yuv::to_rgba`) ;
 //! - EXR sans alpha gardé en RGB demi-flottant dans le cache -> RGBA demi-flottant.
+//!
 //! Le processeur n'a plus rien à convertir à chaque image affichée. Sans compute shader (OpenGL),
 //! ou pour une image trop grande pour un tampon, l'appelant convertit sur le processeur comme avant.
 
@@ -161,7 +163,7 @@ fn make_pass(device: &wgpu::Device, label: &str, code: &str, format: wgpu::Textu
 
 /// Octets regroupés par 4 (le tampon de stockage se lit en u32).
 fn padded(mut v: Vec<u8>) -> Vec<u8> {
-    while v.len() % 4 != 0 {
+    while !v.len().is_multiple_of(4) {
         v.push(0);
     }
     v
@@ -180,7 +182,7 @@ impl Unpacker {
         Some(Unpacker {
             yuv: make_pass(device, "unpack_yuv", YUV_WGSL, wgpu::TextureFormat::Rgba8Unorm, 48),
             rgb16: make_pass(device, "unpack_rgb16", RGB16_WGSL, wgpu::TextureFormat::Rgba16Float, 16),
-            max_buffer: (l.max_storage_buffer_binding_size as u64).min(l.max_buffer_size),
+            max_buffer: l.max_storage_buffer_binding_size.min(l.max_buffer_size),
         })
     }
 
@@ -273,7 +275,7 @@ impl Unpacker {
 pub fn rgb16_to_rgba(v: &[u16]) -> Vec<u16> {
     let one = half::f16::ONE.to_bits();
     let mut out = Vec::with_capacity(v.len() / 3 * 4);
-    for p in v.chunks_exact(3) {
+    for p in v.as_chunks::<3>().0.iter() {
         out.extend_from_slice(&[p[0], p[1], p[2], one]);
     }
     out
