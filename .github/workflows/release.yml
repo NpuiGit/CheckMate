@@ -32,7 +32,7 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       # sur un tag : le commit tagué ; lancé à la main : la branche choisie, qui doit être main (le tag est créé à la publication)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -55,7 +55,7 @@ jobs:
           sudo apt-get install -y -q mingw-w64
           rustup target add x86_64-pc-windows-gnu
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry

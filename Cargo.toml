@@ -23,16 +23,16 @@ rayon = "1"
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
 miniz_oxide = "0.8"
-tiny-skia = "0.11"
+tiny-skia = "0.12"
 ab_glyph = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 env_logger = { version = "0.11", default-features = false }
 log = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-rfd = "0.15"
+rfd = "0.18"
 cpal = "0.18"
-windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_DataExchange", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Threading"] }
 windows-core = "0.62"
