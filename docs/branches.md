@@ -6,7 +6,7 @@
 main ──●────────●──────────●────────●──── (toujours compilable, protégée)
         \      / \        /  ▲       ▲
          feat/…   fix/…  /   │tag    │tag
-                 claude/…    v0.4.11 v0.4.12
+                 docs/…      v0.4.11 v0.4.12
 ```
 
 Un seul tronc, `main`, et des branches courtes qui y reviennent par pull request. Pas de branche `develop` ni de
@@ -34,10 +34,11 @@ Créées depuis `main` à jour, nommées `<type>/<sujet-court>` en minuscules et
 | `docs/` | documentation seule | `docs/guide-pipeline` |
 | `ci/` | workflows, packaging, Release | `ci/cache-windows` |
 | `chore/` | dépendances, formatage, ménage | `chore/fmt`, `chore/egui-0.39` |
-| `claude/`, `codex/`, `agent/` | branches créées par un agent IA (voir [AGENTS.md](../AGENTS.md)) | `claude/fix-metadata-scroll-ab12` |
 
 Règles :
 
+- **Mêmes noms pour les humains et les agents IA.** Pas de nom généré (`claude/eloquent-davinci-9dp9s5`,
+  `codex/…`) : le nom dit ce que fait la branche. Si le nom pris existe déjà, ajoutez un suffixe (`-2`).
 - **Un sujet par branche** et par PR. Une découverte hors sujet devient une autre branche, ou une issue.
 - Branches courtes : quelques jours. Si `main` avance, intégrez-le (`git merge origin/main`) plutôt que de
   réécrire une branche déjà poussée et partagée.

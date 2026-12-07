@@ -25,7 +25,11 @@ dans la PR : la CI la compilera.
 ## Branches : règles strictes
 
 - **Ne jamais pousser sur `main`**, ne jamais y fusionner, ne jamais approuver ni fusionner une PR.
-- Travailler sur **une branche à soi** : celle imposée par l'outil (ex. `claude/…`), sinon `agent/<type>-<sujet>`.
+- Travailler sur **une branche à soi**, nommée comme celles des humains : `<type>/<sujet-court>`
+  (`feat/…`, `fix/…`, `docs/…`…, voir [docs/branches.md](docs/branches.md)).
+- **Pas de nom de branche généré** : si l'outil impose un nom du genre `claude/eloquent-davinci-9dp9s5` ou
+  `codex/…`, créez à la place une branche `<type>/<sujet>` depuis `origin/main` et travaillez-y (le mainteneur
+  l'autorise par ce fichier). Vérifiez avant qu'elle n'existe pas déjà sur `origin` ; sinon ajoutez `-2`.
 - **Jamais de force-push** ni de réécriture d'historique sur une branche que vous n'avez pas créée.
   Sur la vôtre, seulement si sa PR n'est pas en cours de relecture.
 - Si `main` a avancé : `git merge origin/main` dans votre branche (pas de rebase d'une branche déjà poussée).
