@@ -3,7 +3,8 @@
 ## Prérequis
 
 - Rust stable (`rustup`), édition 2021.
-- Pour compiler l'exe Windows depuis Linux : `rustup target add x86_64-pc-windows-gnu` et le paquet `mingw-w64`.
+- Pour compiler l'exe Windows depuis Linux : `rustup target add x86_64-pc-windows-gnu` et les paquets
+  `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64` (ou tout `mingw-w64`).
 - Pour lancer depuis les sources : `ffmpeg` et `ffprobe` dans le `PATH` (ou dans un dossier `ffmpeg/` à côté de
   l'exécutable) pour les QuickTime et l'export vidéo.
 

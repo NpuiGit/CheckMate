@@ -19,6 +19,15 @@
 
 `--locked` : une PR qui ajoute une dépendance doit aussi committer `Cargo.lock`.
 
+### Cache et durée
+
+- Le cache Rust (`Swatinem/rust-cache`) n'est **écrit que par la CI de `main`** ; les PR le lisent. Un cache
+  écrit par une PR ne sert qu'à cette PR et pousse hors du quota (10 Go) celui de `main`.
+- Chaque push sur `main` a sa propre CI, qui va au bout (pas d'annulation) : sinon le cache ne serait presque
+  jamais rafraîchi. Sur une PR, un nouveau commit annule la CI en cours.
+- La tâche Windows n'installe que `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64`, pas tout `mingw-w64`
+  (i686 et g++ en plus), dont l'installation a pu prendre plus de 10 minutes.
+
 ### Rendre la qualité bloquante
 
 Le code est formaté par `rustfmt` mais clippy relève une soixantaine d'avertissements (surtout l'API
