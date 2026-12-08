@@ -42,6 +42,7 @@ src/              code Rust (un module par sujet, voir ci-dessous)
 assets/           icônes, logo, table couleur précalculée (ocio_bake.bin), intégrés à l'exe
 packaging/        installateur Windows (NSIS), script d'assemblage, profils pipeline d'exemple
 docs/             documentation (captures d'écran dans docs/images/)
+tools/            scripts annexes (projet de démonstration pour les captures)
 .github/          CI, Release, modèle de PR, Dependabot, CODEOWNERS
 build.rs          ressources Windows (icône, pile)
 ```
@@ -169,8 +170,14 @@ de CheckMate 0.1 : ne le cassez pas sans migration.
 ## Captures d'écran de la documentation
 
 Les captures de `README.md` et de `docs/utilisation.md` sont dans `docs/images/`, en français, fenêtre de
-1600 × 950, sur un projet de démonstration (images de synthèse, profil MTC, jamais de médias de projet réels).
-Elles se refont sous Linux sans écran : serveur X virtuel (`Xvfb :99 -screen 0 1600x950x24`), rendu logiciel
+1600 × 950, sur un projet de démonstration (images de synthèse, profil MTC, jamais de médias de projet réels)
+créé par `tools/demo_project.py` (Python 3 avec numpy et Pillow) :
+
+```bash
+python3 tools/demo_project.py /projets/PUB_DEMO
+```
+
+Les captures se refont sous Linux sans écran : serveur X virtuel (`Xvfb :99 -screen 0 1600x950x24`), rendu logiciel
 (Mesa llvmpipe), `CHECKMATE_NOVSYNC=1` (sans quoi l'image ne se rafraîchit pas sous Xvfb), un `HOME` vide pour
 partir des réglages par défaut, puis `xdotool` pour cliquer et `import -window root` pour capturer. Compressez
 ensuite avec `pngquant`. Refaites celles qui changent quand l'interface évolue.
