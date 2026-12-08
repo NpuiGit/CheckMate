@@ -1,8 +1,8 @@
 //! Builds de dev : l'exe Windows compilé pour chaque PR qui porte l'étiquette « dev-build »
-//! (workflow `.github/workflows/dev-build.yml`, artefact `checkmate-dev-pr<N>`).
+//! (workflow `.github/workflows/dev-build.yml`), publié en fichier `checkmate-dev-pr<N>.zip` de la préversion
+//! GitHub `dev-builds` ; l'étiquette (label) du fichier donne la branche et le commit : « feat/x @ <sha> ».
 //!
-//! CheckMate liste ces artefacts (API Actions, même jeton que les mises à jour, droit « Actions : lecture »),
-//! télécharge celui choisi dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et le lance **à côté** de la version
+//! CheckMate lit cette release (API publique, sans jeton), télécharge le build choisi dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et le lance **à côté** de la version
 //! installée, qui n'est jamais modifiée. Le build de dev se sert du ffmpeg de la version qui l'a lancé
 //! (variable `CHECKMATE_FFMPEG_DIR`, lue par `movie::tool_path`).
 
@@ -13,8 +13,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const ARTIFACT_PREFIX: &str = "checkmate-dev-pr";
-/// fichier écrit à côté de l'exe téléchargé : quel artefact il vient de remplacer
+/// tag de la préversion qui porte les builds de dev
+const RELEASE_TAG: &str = "dev-builds";
+const ASSET_PREFIX: &str = "checkmate-dev-pr";
+/// fichier écrit à côté de l'exe téléchargé : de quel build il vient (nom gardé des premières versions)
 const LOCAL_INFO: &str = "artifact.json";
 pub const EXE_NAME: &str = if cfg!(windows) { "checkmate.exe" } else { "checkmate" };
 
@@ -49,75 +51,58 @@ pub fn short_sha(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
-// ====================================================================== liste des artefacts
+// ====================================================================== liste des builds
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevBuild {
-    pub artifact_id: u64,
+    /// identifiant du fichier dans la release : change à chaque nouveau build de la PR
+    pub asset_id: u64,
     pub pr: u64,
     pub branch: String,
     pub sha: String,
-    /// date de l'artefact, ISO 8601 UTC (« 2026-12-08T09:33:00Z »)
+    /// date du build, ISO 8601 UTC (« 2026-12-08T09:33:00Z »)
     pub created_at: String,
     pub size: u64,
     pub download_url: String,
     pub sha256: Option<String>,
 }
 
-/// Lit la réponse de `GET /repos/…/actions/artifacts` : un build par PR (le plus récent), sans les expirés,
-/// du plus récent au plus ancien.
-pub fn parse_artifacts(json: &Value) -> Vec<DevBuild> {
-    let mut by_pr: HashMap<u64, DevBuild> = HashMap::new();
-    for a in json["artifacts"].as_array().into_iter().flatten() {
-        if a["expired"].as_bool().unwrap_or(false) {
-            continue;
-        }
-        let Some(pr) = a["name"].as_str().and_then(|n| n.strip_prefix(ARTIFACT_PREFIX)).and_then(|n| n.parse().ok())
+/// Lit la réponse de `GET /repos/…/releases/tags/dev-builds` : un build par PR (un nom de fichier est unique
+/// dans une release), du plus récent au plus ancien.
+pub fn parse_release(json: &Value) -> Vec<DevBuild> {
+    let mut list = Vec::new();
+    for a in json["assets"].as_array().into_iter().flatten() {
+        let Some(pr) = a["name"]
+            .as_str()
+            .and_then(|n| n.strip_prefix(ASSET_PREFIX))
+            .and_then(|n| n.strip_suffix(".zip"))
+            .and_then(|n| n.parse().ok())
         else {
             continue;
         };
-        let (Some(id), Some(url)) = (a["id"].as_u64(), a["archive_download_url"].as_str()) else {
+        let (Some(id), Some(url)) = (a["id"].as_u64(), a["browser_download_url"].as_str()) else {
             continue;
         };
-        let build = DevBuild {
-            artifact_id: id,
+        let (branch, sha) = a["label"].as_str().and_then(|l| l.split_once(" @ ")).unwrap_or(("?", ""));
+        list.push(DevBuild {
+            asset_id: id,
             pr,
-            branch: a["workflow_run"]["head_branch"].as_str().unwrap_or("?").to_string(),
-            sha: a["workflow_run"]["head_sha"].as_str().unwrap_or("").to_string(),
-            created_at: a["created_at"].as_str().unwrap_or("").to_string(),
-            size: a["size_in_bytes"].as_u64().unwrap_or(0),
+            branch: branch.trim().to_string(),
+            sha: sha.trim().to_string(),
+            created_at: a["updated_at"].as_str().unwrap_or("").to_string(),
+            size: a["size"].as_u64().unwrap_or(0),
             download_url: url.to_string(),
             sha256: a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|h| h.to_ascii_lowercase()),
-        };
-        match by_pr.get(&pr) {
-            Some(b) if b.created_at >= build.created_at => {}
-            _ => {
-                by_pr.insert(pr, build);
-            }
-        }
+        });
     }
-    let mut list: Vec<DevBuild> = by_pr.into_values().collect();
     list.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.pr.cmp(&a.pr)));
     list
 }
 
 fn fetch_list() -> Result<Vec<DevBuild>, String> {
-    let mut all = Vec::new();
-    // 100 artefacts par page ; trois pages suffisent largement (14 jours de rétention)
-    for page in 1..=3 {
-        let url = format!("https://api.github.com/repos/{}/actions/artifacts?per_page=100&page={page}", updater::REPO);
-        let text = updater::request(&url, "application/vnd.github+json")?
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| crate::tf!("Lecture de la réponse de GitHub : {e}", "Reading GitHub's response: {e}"))?;
-        let json: Value = serde_json::from_str(&text).map_err(|e| format!("JSON : {e}"))?;
-        let n = json["artifacts"].as_array().map_or(0, |a| a.len());
-        all.extend(json["artifacts"].as_array().cloned().unwrap_or_default());
-        if n < 100 {
-            break;
-        }
-    }
-    Ok(parse_artifacts(&serde_json::json!({ "artifacts": all })))
+    let url = format!("https://api.github.com/repos/{}/releases/tags/{RELEASE_TAG}", updater::REPO);
+    // pas encore de release dev-builds : aucun build
+    Ok(updater::get_json(&url)?.map(|json| parse_release(&json)).unwrap_or_default())
 }
 
 // ====================================================================== copies locales
@@ -138,7 +123,8 @@ fn pr_dir(pr: u64) -> PathBuf {
 #[derive(Clone, Debug)]
 pub struct LocalBuild {
     pub pr: u64,
-    pub artifact_id: u64,
+    /// `asset_id` du build téléchargé (0 : inconnu, copie d'une ancienne version de CheckMate)
+    pub asset_id: u64,
     pub branch: String,
     pub sha: String,
     pub dir: PathBuf,
@@ -161,7 +147,7 @@ pub fn local_builds() -> Vec<LocalBuild> {
                 .unwrap_or_default();
             Some(LocalBuild {
                 pr,
-                artifact_id: info["artifact_id"].as_u64().unwrap_or(0),
+                asset_id: info["asset_id"].as_u64().unwrap_or(0),
                 branch: info["branch"].as_str().unwrap_or("?").to_string(),
                 sha: info["sha"].as_str().unwrap_or("").to_string(),
                 dir,
@@ -188,7 +174,7 @@ fn download(build: &DevBuild, progress: impl FnMut(u64)) -> Result<PathBuf, Stri
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let zip_path = root.join(format!("pr{}.zip", build.pr));
     let expected = Expected { sha256: build.sha256.clone(), size: 0 };
-    updater::download_to(&build.download_url, "application/vnd.github+json", &zip_path, &expected, progress)?;
+    updater::download_to(&build.download_url, "application/octet-stream", &zip_path, &expected, progress)?;
 
     // décompression à côté, puis échange des dossiers : une copie à moitié écrite n'est jamais lancée
     let tmp = root.join(format!("pr{}.new", build.pr));
@@ -197,7 +183,7 @@ fn download(build: &DevBuild, progress: impl FnMut(u64)) -> Result<PathBuf, Stri
     let res = extract(&zip_path, &tmp);
     let _ = std::fs::remove_file(&zip_path);
     res?;
-    let info = serde_json::json!({ "artifact_id": build.artifact_id, "branch": build.branch, "sha": build.sha, "created_at": build.created_at });
+    let info = serde_json::json!({ "asset_id": build.asset_id, "branch": build.branch, "sha": build.sha, "created_at": build.created_at });
     std::fs::write(tmp.join(LOCAL_INFO), info.to_string()).map_err(|e| e.to_string())?;
 
     let dir = pr_dir(build.pr);
@@ -366,32 +352,37 @@ impl DevBuilds {
 mod tests {
     use super::*;
 
-    fn artifact(id: u64, name: &str, branch: &str, date: &str, expired: bool) -> Value {
+    fn asset(id: u64, name: &str, label: &str, date: &str) -> Value {
         serde_json::json!({
-            "id": id, "name": name, "expired": expired, "size_in_bytes": 1000 + id, "created_at": date,
-            "archive_download_url": format!("https://api.github.com/repos/x/y/actions/artifacts/{id}/zip"),
-            "digest": "sha256:ABC",
-            "workflow_run": { "head_branch": branch, "head_sha": "0123456789abcdef" }
+            "id": id, "name": name, "label": label, "size": 1000 + id, "updated_at": date,
+            "browser_download_url": format!("https://github.com/x/y/releases/download/dev-builds/{name}"),
+            "digest": "sha256:ABC"
         })
     }
 
     #[test]
-    fn artifact_list() {
-        let json = serde_json::json!({ "artifacts": [
-            artifact(1, "checkmate-dev-pr12", "feat/a", "2026-12-01T10:00:00Z", false),
-            artifact(2, "checkmate-dev-pr12", "feat/a", "2026-12-03T10:00:00Z", false),
-            artifact(3, "checkmate-dev-pr15", "fix/b", "2026-12-02T10:00:00Z", false),
-            artifact(4, "checkmate-dev-pr16", "fix/c", "2026-12-04T10:00:00Z", true),
-            artifact(5, "CheckMate-exe-abc", "main", "2026-12-05T10:00:00Z", false),
-            artifact(6, "checkmate-dev-prX", "feat/d", "2026-12-05T10:00:00Z", false),
+    fn release_assets() {
+        let json = serde_json::json!({ "tag_name": "dev-builds", "assets": [
+            asset(1, "checkmate-dev-pr15.zip", "fix/b @ 0123456789abcdef", "2026-12-02T10:00:00Z"),
+            asset(2, "checkmate-dev-pr12.zip", "feat/a @ fedcba9876543210", "2026-12-03T10:00:00Z"),
+            asset(3, "checkmate-dev-pr16.zip", "", "2026-12-01T10:00:00Z"),
+            asset(4, "CheckMate_v0.5.3_Setup.exe", "", "2026-12-05T10:00:00Z"),
+            asset(5, "checkmate-dev-prX.zip", "feat/d @ 00", "2026-12-05T10:00:00Z"),
+            asset(6, "checkmate-dev-pr17", "feat/e @ 00", "2026-12-05T10:00:00Z"),
         ]});
-        let v = parse_artifacts(&json);
-        assert_eq!(v.len(), 2);
-        assert_eq!((v[0].pr, v[0].artifact_id, v[0].branch.as_str()), (12, 2, "feat/a"));
-        assert_eq!((v[1].pr, v[1].artifact_id), (15, 3));
+        let v = parse_release(&json);
+        assert_eq!(v.len(), 3);
+        assert_eq!(
+            (v[0].pr, v[0].asset_id, v[0].branch.as_str(), v[0].sha.as_str()),
+            (12, 2, "feat/a", "fedcba9876543210")
+        );
+        assert_eq!((v[1].pr, v[1].asset_id), (15, 1));
+        // fichier sans étiquette : branche inconnue
+        assert_eq!((v[2].pr, v[2].branch.as_str(), v[2].sha.as_str()), (16, "?", ""));
         assert_eq!(v[0].sha256.as_deref(), Some("abc"));
         assert_eq!(v[0].size, 1002);
-        assert!(parse_artifacts(&serde_json::json!({})).is_empty());
+        assert_eq!(v[0].download_url, "https://github.com/x/y/releases/download/dev-builds/checkmate-dev-pr12.zip");
+        assert!(parse_release(&serde_json::json!({})).is_empty());
     }
 
     #[test]

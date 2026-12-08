@@ -9,6 +9,9 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Mises à jour sans jeton GitHub** : le dépôt est public, la recherche et le téléchargement des mises à jour et des builds de dev se font sans compte. Le champ « Jeton GitHub » disparaît des Réglages, et le jeton déjà enregistré est effacé du Gestionnaire d'identification de Windows au lancement (il peut aussi être révoqué sur GitHub).
+- **Builds de dev** : ils sont maintenant publiés dans la préversion GitHub « dev-builds » au lieu des artefacts Actions, et restent disponibles tant que la PR est ouverte (plus de limite de 14 jours). Les copies déjà téléchargées se lancent toujours ; « Mettre à jour et lancer » les remplace par le build publié.
+
 ## [0.5.3]
 
 - **Scopes** : nouveau bouton sous la pipette. Il ouvre une fenêtre façon DaVinci Resolve avec parade RVB, waveform, vecteurscope (cibles à 75 %, ligne des tons chair) et histogramme, sur 1, 2 ou 4 panneaux (menu de chaque panneau pour choisir le scope). Ils lisent l'image affichée (B en mode B, sinon A), après conversion couleur et correction, en niveaux 0-1023.

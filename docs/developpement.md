@@ -68,8 +68,8 @@ build.rs          ressources Windows (icône, pile)
 | `render.rs` | rendu de la vue sur le processeur (modes A / B, superposition), annotations et n° de frame dessinés sur l'image : copie, export de la review, export vidéo |
 | `export_ui.rs` | export vidéo (fenêtre et encodage ffmpeg) |
 | `dragout.rs` | glisser un média vers l'Explorateur Windows |
-| `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
-| `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
+| `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système, sans jeton), téléchargement, installateur ; fenêtre et réglages |
+| `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : préversion GitHub `dev-builds`, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
 | `i18n/` | langue de l'interface (`tr`, `tf!`) ; traductions anglaises dans `i18n/en/`, une table par zone |
 
@@ -171,8 +171,9 @@ passés à `tr` par une variable (tableaux `MODES`, `STATUSES`…) ne sont pas v
 ## Données utilisateur
 
 Tout ce que CheckMate mémorise est dans `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` hors Windows) :
-`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. Le jeton GitHub des mises à jour est
-dans le Gestionnaire d'identification de Windows (hors Windows : fichier `github_token`, droits 600). Le format des annotations est celui
+`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. Le jeton GitHub des versions 0.5.2 et
+0.5.3 (Gestionnaire d'identification de Windows, « CheckMate/github » ; hors Windows : fichier `github_token`) est
+effacé au lancement par `updater::forget_legacy_token`. Le format des annotations est celui
 de CheckMate 0.1 : ne le cassez pas sans migration.
 
 ## Captures d'écran de la documentation

@@ -46,17 +46,23 @@ compile. La Release, elle, compile toujours l'exe complet.
 
 Pour essayer une PR dans CheckMate avant de la fusionner : lui mettre l'étiquette **`dev-build`** (à créer une
 fois dans le dépôt). Le workflow **Dev build** compile alors l'exe Windows de la branche (le commit de la
-branche, pas sa fusion avec `main`) à l'étiquetage puis à chaque push, et le joint en artefact
-`checkmate-dev-pr<N>` (`checkmate.exe` + `dev-build.json`) pendant 14 jours ; le build suivant remplace le
-précédent. À la fermeture de la PR, l'artefact est supprimé. Sans l'étiquette, rien n'est compilé.
+branche, pas sa fusion avec `main`) à l'étiquetage puis à chaque push. La tâche **Publication du build de dev**
+le range ensuite dans la préversion GitHub **`dev-builds`** (créée au premier build, jamais marquée « Latest ») :
+fichier `checkmate-dev-pr<N>.zip` (`checkmate.exe` + `dev-build.json`), avec pour étiquette « branche @ commit ».
+Le build suivant remplace le fichier ; à la fermeture de la PR, il est supprimé. Sans l'étiquette, rien n'est
+compilé.
 
-Dans CheckMate, **Aide > Builds de dev…** liste ces artefacts (une ligne par PR : branche, commit, date), les
-télécharge dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et les lance **à côté** de la version installée, avec son
-ffmpeg (variable `CHECKMATE_FFMPEG_DIR`). Le build connaît sa branche, son commit et sa PR
-(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, lus à la compilation) et les affiche dans son
-titre. Le jeton GitHub doit avoir le droit **Actions : lecture**. Le téléchargement passe par
-`productionresultssa*.blob.core.windows.net` (stockage des artefacts GitHub) : un pare-feu de studio doit le laisser
-passer.
+La compilation (code de la PR) n'a que le droit de lecture ; seule la tâche de publication, qui n'exécute aucun
+code de la PR, peut écrire dans le dépôt. Une PR venue d'un fork n'a pas ce droit : elle n'a pas de build de dev.
+Le tag `dev-builds` ne commence pas par `v` : il ne déclenche pas le workflow Release, et CheckMate ne le
+propose jamais comme mise à jour.
+
+Dans CheckMate, **Aide > Builds de dev…** lit cette préversion (API publique, sans jeton), liste ses builds
+(une ligne par PR : branche, commit, date), les télécharge dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et les
+lance **à côté** de la version installée, avec son ffmpeg (variable `CHECKMATE_FFMPEG_DIR`). Le build connaît sa
+branche, son commit et sa PR (`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, lus à la
+compilation) et les affiche dans son titre. Le téléchargement passe, comme celui des mises à jour, par
+`github.com` puis le stockage des fichiers de release (`*.githubusercontent.com`).
 
 ### Vitesse
 

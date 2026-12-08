@@ -126,7 +126,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Déposer : le média s'ouvre en B (A reste en place)", "Drop: the media opens in B (A stays)"),
     ("Maj+double-clic", "Shift+double-click"),
     ("remplacer A en gardant B (navigateur)", "replace A, keep B (browser)"),
-    ("Jeton GitHub", "GitHub token"),
     ("Rechercher une mise à jour…", "Check for updates…"),
     ("Réglages des mises à jour…", "Update settings…"),
     ("Builds de dev…", "Dev builds…"),

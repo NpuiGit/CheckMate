@@ -135,9 +135,6 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             if ui.add_enabled(!matches!(list, ListState::Loading), egui::Button::new(tr("Actualiser"))).clicked() {
                 app.dev_builds.refresh(ui.ctx());
             }
-            if ui.button(tr("Réglages des mises à jour…")).on_hover_text(tr("Jeton GitHub")).clicked() {
-                app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
-            }
         });
     });
 
@@ -178,7 +175,7 @@ fn build_row(
     ui.label(format_size(b.size));
     ui.horizontal(|ui| {
         let copy = local.iter().find(|l| l.pr == b.pr);
-        let up_to_date = copy.is_some_and(|l| l.artifact_id == b.artifact_id);
+        let up_to_date = copy.is_some_and(|l| l.asset_id == b.asset_id);
         match app.dev_builds.job(b.pr) {
             Some(Job::Downloading { received }) => {
                 ui.spinner();
