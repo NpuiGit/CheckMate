@@ -44,10 +44,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
-          # the runner image already has an apt index close enough: refresh it (slow) only if the install fails
+          # the runner image usually has a usable apt index: refresh it (slow) only if the install fails. Some
+          # runners start with an index that lacks "universe" and a plain update doesn't fix it (seen on
+          # ubuntu-26.04): then rebuild the lists from scratch.
           PKGS="gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64"
-          sudo apt-get install -y -q --no-install-recommends $PKGS \
-            || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends $PKGS; }
+          sudo apt-get install -y -q --no-install-recommends $PKGS || {
+            sudo rm -rf /var/lib/apt/lists/*
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends $PKGS
+          }
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
