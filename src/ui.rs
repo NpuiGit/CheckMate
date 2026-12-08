@@ -146,6 +146,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
+    crate::scopes::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
     if app.playing || app.waiting {
         ui.ctx().request_repaint();
@@ -2460,6 +2461,9 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         color_palette_button(app, ui);
         ui.add(egui::DragValue::new(&mut app.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
         bar_sep(ui);
+        if icons::button(ui, "eye", s, app.show_annotations, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
+            app.show_annotations = !app.show_annotations;
+        }
         if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
             app.undo_shape();
         }
@@ -2502,9 +2506,6 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         bar_sep(ui);
-        if icons::button(ui, "eye", s, app.show_annotations, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
-            app.show_annotations = !app.show_annotations;
-        }
         let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
         let r = icons::button(ui, "grade", s, app.cc_on, tip);
         if r.clicked() {
@@ -2516,6 +2517,11 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "probe", s, app.probe_on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
             app.probe_on = !app.probe_on;
             app.probe_text.clear();
+        }
+        let open = app.scopes_win.is_some();
+        let tip = crate::i18n::tr("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée");
+        if icons::button(ui, "scope", s, open, tip).clicked() {
+            app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
         }
         let tip = if app.zebra_style == 1 {
             crate::i18n::tr("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")

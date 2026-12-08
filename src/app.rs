@@ -351,6 +351,8 @@ pub struct App {
     pub toast: Option<(String, Instant)>,
     /// fenêtre d'export vidéo
     pub export_win: Option<crate::export_ui::ExportWin>,
+    /// fenêtre des scopes (None = fermée)
+    pub scopes_win: Option<crate::scopes::ScopesWin>,
     /// glisser d'une version du navigateur vers l'extérieur (Explorateur)
     pub drag_out: Option<DragOut>,
     pub drag_choice: Option<DragChoice>,
@@ -625,6 +627,7 @@ impl App {
             info_open: false,
             toast: None,
             export_win: None,
+            scopes_win: None,
             drag_out: None,
             drag_choice: None,
             copy_errors: Default::default(),

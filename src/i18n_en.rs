@@ -467,4 +467,11 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("La note et le statut de la version sont gardés.", "The version's note and status are kept."),
     ("Effacer tout", "Delete all"),
     ("Réinitialiser tout", "Reset all"),
+    ("Parade", "Parade"),
+    ("Waveform", "Waveform"),
+    ("Vecteurscope", "Vectorscope"),
+    ("Histogramme", "Histogram"),
+    ("Aucune image", "No image"),
+    ("Scopes", "Scopes"),
+    ("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée", "Scopes: RGB parade, waveform, vectorscope, histogram of the displayed image"),
 ];

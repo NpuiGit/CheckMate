@@ -9,6 +9,9 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Scopes** : nouveau bouton sous la pipette. Il ouvre une fenêtre façon DaVinci Resolve avec parade RVB, waveform, vecteurscope (cibles à 75 %, ligne des tons chair) et histogramme, sur 1, 2 ou 4 panneaux (menu de chaque panneau pour choisir le scope). Ils lisent l'image affichée (B en mode B, sinon A), après conversion couleur et correction, en niveaux 0-1023.
+- Le bouton afficher / masquer les annotations est passé au-dessus du bouton Annuler.
+
 - **Barre d'outils des annotations** : l'outil Texte rejoint le bouton Rectangle / Ellipse / Flèche (clic long ou clic droit pour choisir ; T reste le raccourci). Frame annotée précédente / suivante sur une seule ligne, en deux demi-boutons. Clic droit (ou clic long) sur la corbeille : « Effacer toutes les annotations » de la version, avec sa propre icône et une confirmation (la note et le statut sont gardés). La couleur des annotations se choisit dans une palette de 30 couleurs.
 - **Correction couleur** : un petit bouton par ligne remet ce réglage seul à sa valeur par défaut ; le bouton du bas s'appelle « Réinitialiser tout ».
 

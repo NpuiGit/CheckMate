@@ -17,6 +17,7 @@ mod movie;
 mod pipeline;
 mod readers;
 mod scanner;
+mod scopes;
 mod settings;
 mod settings_ui;
 mod timeline;

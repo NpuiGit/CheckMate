@@ -177,6 +177,16 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[t[0], t[1], t[2], t[3], t[0]], 4.5);
             line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
         }
+        "scope" => {
+            // écran de waveform : cadre et trace
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 12.0), map(r, 56.0, 52.0)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
+        }
         "zebra" => {
             // cadre et bandes diagonales (zébras d'appareil photo)
             let (a, b) = (10.0f32, 54.0f32);

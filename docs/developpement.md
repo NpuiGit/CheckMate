@@ -60,6 +60,7 @@ build.rs          ressources Windows (icône, pile)
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg ; son via cpal |
 | `cache.rs` | cache mémoire des frames décodées, fils de décodage, budget mémoire |
 | `color.rs` | couleur OCIO / ACES précalculée (`assets/ocio_bake.bin`) |
+| `scopes.rs` | scopes (parade, waveform, vecteurscope, histogramme) calculés sur le processeur à partir de l'image affichée échantillonnée |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | rendu du viewer sur la carte graphique, conversions YUV / RGB, zébras ; correction couleur dans le shader (`grade`), même calcul sur le processeur dans `color::Grade` (copie, export) |
 | `timeline.rs` | barre de temps |
 | `annotations.rs`, `export.rs` | annotations par frame, notes, export de la review |
