@@ -5,7 +5,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Lecture", "Playback"),
     ("Profil par défaut : modifiable. En cas de mauvaise manipulation, on peut revenir à la configuration d'origine.", "Default profile: editable. If something goes wrong, you can go back to the original configuration."),
     ("Restaurer la configuration par défaut", "Restore default configuration"),
-    ("Remet le profil MTC tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)", "Resets the MTC profile as shipped with CheckMate (then click Apply)"),
+    ("Remet le profil par défaut tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)", "Resets the default profile as shipped with CheckMate (then click Apply)"),
     ("Configuration par défaut rétablie : cliquez Appliquer pour l'utiliser.", "Default configuration restored: click Apply to use it."),
     ("Réglages", "Settings"),
     ("Général", "General"),
