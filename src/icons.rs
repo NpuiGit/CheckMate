@@ -44,6 +44,11 @@ fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
     png_tex(ctx, &TEX, "ic_export", include_bytes!("../assets/ic_export.png"))
 }
 
+fn grade_tex(ctx: &egui::Context) -> egui::TextureHandle {
+    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
+    png_tex(ctx, &TEX, "ic_colorcorrection", include_bytes!("../assets/ic_colorcorrection.png"))
+}
+
 fn pipette_tex(ctx: &egui::Context) -> egui::TextureHandle {
     static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
     png_tex(ctx, &TEX, "ic_pipette", include_bytes!("../assets/ic_pipette.png"))
@@ -218,11 +223,8 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             }
         }
         "grade" => {
-            // three sliders (color correction settings)
-            for (y, k) in [(16.0f32, 40.0f32), (32.0, 22.0), (48.0, 34.0)] {
-                line(&[(8.0, y), (56.0, y)], 4.0);
-                p.circle_filled(map(r, k, y), 6.5 * s, fg);
-            }
+            // supplied icon (assets/ic_colorcorrection.svg, rendered as white PNG) tinted like the others
+            draw_tex(p, r, &grade_tex(p.ctx()), fg);
         }
         "info" => {
             p.circle_stroke(map(r, 32.0, 32.0), 24.0 * s, Stroke::new(4.0 * s, fg));

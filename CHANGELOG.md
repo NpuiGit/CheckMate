@@ -17,7 +17,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   shown together with the highlight ones; two boxes in the button's right-click menu turn each kind on or off.
   Solid mode: fuchsia highlights, cyan blacks. The color correction no longer changes what the zebras mark.
 - Toolbar: the previous / next annotated frame half-buttons are centered like the other buttons.
-- New colour-picker icon in the right toolbar (drawn by the maintainer).
+- New colour-picker and color-correction icons in the right toolbar (drawn by the maintainer).
 - File > Open: the file dialog now lists Radiance `.hdr` images (they could already be opened from the browser
   and by drag and drop).
 
