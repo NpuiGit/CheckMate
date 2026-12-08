@@ -7,7 +7,7 @@
 | `.github/workflows/ci.yml` | every PR; push to `main` that changes `Cargo.lock` or `ci.yml`; manual | one **CI** job: format, clippy (Linux and Windows), tests; on demand, the Windows exe |
 | `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
 | `.github/workflows/dev-build.yml` | PR with the `dev-build` label (every push), PR closed | Windows dev build of the PR, launched from CheckMate (see below) |
-| `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies |
+| `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies (Rust: minor / patch only, breaking upgrades by hand) |
 
 ### The CI job
 
