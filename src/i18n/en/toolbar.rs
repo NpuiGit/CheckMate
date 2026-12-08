@@ -61,4 +61,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Zébras : aplat fuchsia sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur", "Zebras: solid fuchsia on areas whose value is above 1 — right-click to choose zebras or solid colour"),
     ("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur", "Zebras: animated stripes on areas whose value is above 1 — right-click to choose zebras or solid colour"),
     ("Zébras animés", "Animated zebras"),
+    ("format", "format"),
 ];

@@ -9,6 +9,7 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- Interface en anglais : la fenêtre de copie après un glisser vers l'Explorateur (« Média à copier », dossier de dépôt) et deux messages restaient en français.
 ## [0.5.2]
 
 - **Mises à jour depuis l'application** : CheckMate cherche au lancement s'il existe une version plus récente sur GitHub ; si oui, un bouton « ⬆ CheckMate X.Y.Z disponible » apparaît à droite de la barre de menus. La fenêtre Mise à jour montre les notes de version, télécharge l'installateur (empreinte vérifiée) puis, sur « Installer et redémarrer », ferme CheckMate, installe et le relance. Aussi par **Aide > Rechercher une mise à jour…**.

@@ -49,4 +49,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("  —  {} vide(s)/corrompue(s)", "  —  {} empty/corrupt"),
     ("(sans suffixe)", "(no suffix)"),
     ("Remplacer A, garder B (Maj+double-clic)", "Replace A, keep B (Shift+double-click)"),
+    ("Média à copier", "Media to copy"),
+    ("Dossier de dépôt non trouvé : choisissez le dossier après le média.", "Drop folder not found: choose the folder after the media."),
+    ("Dossier où copier le média", "Folder to copy the media into"),
 ];

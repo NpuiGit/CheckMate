@@ -155,7 +155,9 @@ Les traductions sont rangées par zone, pour que deux PR n'ajoutent pas leurs li
 | `general.rs` | textes communs à plusieurs zones, menus, raccourcis, dialogues |
 
 Une nouvelle zone peut avoir sa table : un fichier de plus dans `src/i18n/en/`, ajouté à `TABLES` dans
-`src/i18n/en/mod.rs`. Un test vérifie qu'une même clé n'est pas dans deux tables.
+`src/i18n/en/mod.rs`. Deux tests vérifient les tables : une même clé n'est pas dans deux tables, et chaque `tr("…")` écrit dans le
+code a sa traduction (un texte français retouché sans retoucher sa clé fait échouer `cargo test`). Les textes
+passés à `tr` par une variable (tableaux `MODES`, `STATUSES`…) ne sont pas vérifiés.
 
 ## Données utilisateur
 
