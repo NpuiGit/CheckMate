@@ -62,8 +62,8 @@ Rules:
 - `vX.Y.Z`, identical to `version` in `Cargo.toml`, only on `main`.
 - Set **only by the maintainer or a collaborator in charge of releases** (Paul), or by an agent one of them drives
   live and explicitly asks to (never in a PR nor by an autonomous agent): they trigger the Release.
-- Protected by a ruleset: only the maintainer (admin) and the Release workflow can create a `v*` tag, so a
-  collaborator goes through **Actions > Release > Run workflow**. Nobody moves or deletes a published tag.
+- Protected by a ruleset: nobody but the maintainer (admin) can move or delete a published `v*` tag; anyone
+  with write access (and the Release workflow) can create one.
 - Urgent fix: `fix/…` branch → PR to `main` → version `X.Y.Z+1`. No maintenance branch for old versions.
 
 See [releasing.md](releasing.md).

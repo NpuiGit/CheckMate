@@ -105,11 +105,12 @@ Change them there first (through a PR), then re-import them.
   approval by ticking "Merge without waiting for requirements to be met", but cannot push to `main` directly.
   An agent never uses this bypass (see AGENTS.md).
 
-**`v*` tags** ([tags.json](../.github/rulesets/tags.json)): creating, moving and deleting are forbidden except for
-the admin role (Npui) and **GitHub Actions**. A collaborator with write access (Paul) therefore releases through
-**Actions > Release > Run workflow**: the workflow creates the tag (see [releasing.md](releasing.md)). A personal
-repository doesn't accept a named account in the bypass list: for Paul to push a tag by hand too, the repository
-would have to move to a (free) GitHub organization where he can be admin or in an allowed team.
+**`v*` tags** ([tags.json](../.github/rulesets/tags.json)): moving, deleting and force-pushing a published tag
+are forbidden except for the admin role (Npui). Creating a tag stays open to anyone with write access (Npui, Paul)
+and to the Release workflow, which creates the tag on **Actions > Release > Run workflow** (see
+[releasing.md](releasing.md)). A personal repository accepts neither a named account nor GitHub Actions in the
+bypass list ("invalid actor" on import): restricting creation would block the Release workflow and Paul. To restrict
+it, the repository would have to move to a (free) GitHub organization.
 
 ### Setup (once, by the maintainer)
 
