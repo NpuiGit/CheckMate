@@ -11,6 +11,9 @@ Entries up to 0.5.4 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- Installer: the `examples\` folder now holds a single example pipeline profile (`example_other_studio.json`);
+  `example_pipeline_profile.json`, an exact copy of it, is removed.
+
 ## [0.5.4]
 
 - **Updates without a GitHub token**: the repository is public, so checking for and downloading updates and dev
