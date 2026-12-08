@@ -1,13 +1,13 @@
 //! Scopes (façon DaVinci Resolve) : parade RVB, waveform, vecteurscope, histogramme.
 //! Calculés sur le processeur à partir de l'image affichée (valeurs écran 0..1, après conversion couleur et
-//! correction), échantillonnée à 512 px de large au plus. Recalculés seulement quand l'image ou la couleur change.
+//! correction), échantillonnée (512 colonnes × 720 lignes au plus). Recalculés seulement quand l'image ou la couleur change.
 
 use crate::app::{App, Mode};
 use crate::color::config;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
 use rayon::prelude::*;
 
-/// Largeur maximale de l'échantillonnage (colonnes du waveform).
+/// Largeur maximale de l'échantillonnage (colonnes du waveform) ; hauteur : 720 lignes au plus.
 const SAMPLE_W: u32 = 512;
 /// Hauteur des waveforms et taille du vecteurscope (niveaux).
 const LEVELS: usize = 256;
@@ -92,7 +92,8 @@ fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
     let grade = app.grade_for(which);
     let key = format!("{:p}|{:p}|{:?}|{which}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
     let w = fr.w.clamp(1, SAMPLE_W);
-    let h = ((fr.h as f32 * w as f32 / fr.w as f32).round() as u32).max(1);
+    // verticalement plus de points que la largeur (traces denses comme dans Resolve), 720 lignes au plus
+    let h = fr.h.clamp(1, 720);
     let cfg = config();
     let px: Vec<[f32; 3]> = (0..h)
         .into_par_iter()
@@ -120,44 +121,78 @@ fn density(count: u32, norm: f32) -> f32 {
     ((1.0 + count as f32).ln() / norm).min(1.0)
 }
 
-/// Waveform (RVB superposés) ou parade (R, V, B côte à côte) : une colonne par colonne d'image.
+/// Niveaux verticaux des waveforms (finesse des traces).
+const WF_LEVELS: usize = 512;
+
+/// Waveform façon Resolve : chaque pixel de l'image est reporté dans sa colonne, à la hauteur de sa valeur
+/// (0-1023). En RVB superposé, chaque composante trace dans sa couleur et les traces s'additionnent : là où
+/// R, V et B se recouvrent, la trace est blanche. En parade, R, V et B sont côte à côte, chacun sur un tiers
+/// de la largeur. La luminosité d'une case croît avec le nombre de pixels qui y tombent puis sature, pour que
+/// les zones peu peuplées restent lisibles (comme le réglage de luminosité des scopes de Resolve).
 fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     let w = s.w;
-    let mut counts = vec![[0u32; 3]; w * LEVELS];
+    let lv = WF_LEVELS;
+    let lvl = |v: f32| ((v * (lv - 1) as f32).round() as usize).min(lv - 1);
+    let mut raw = vec![[0f32; 3]; w * lv];
     for y in 0..s.h {
         for x in 0..w {
             let p = s.px[y * w + x];
             for (k, v) in p.iter().enumerate() {
                 let col = if parade { (k * w + x) / 3 } else { x };
-                counts[(LEVELS - 1 - level(*v)) * w + col][k] += 1;
+                raw[(lv - 1 - lvl(*v)) * w + col][k] += 1.0;
             }
         }
     }
-    let norm = (1.0 + s.h as f32 / 6.0).ln().max(1.0);
-    let mut img = egui::ColorImage::filled([w, LEVELS], Color32::TRANSPARENT);
+    // léger flou vertical [1 2 1] / 4 (deux passes) : une image 8 bits n'a que 256 valeurs, sans flou les
+    // traces seraient rayées d'une ligne vide sur deux
+    for _ in 0..2 {
+        let src = raw.clone();
+        for row in 0..lv {
+            let (up, dn) = (row.saturating_sub(1), (row + 1).min(lv - 1));
+            for x in 0..w {
+                for k in 0..3 {
+                    raw[row * w + x][k] = (src[up * w + x][k] + 2.0 * src[row * w + x][k] + src[dn * w + x][k]) / 4.0;
+                }
+            }
+        }
+    }
+    let counts = raw;
+    // saturation quand ~1,5 % des pixels d'une colonne tombent dans la même case (×3 en parade : colonnes
+    // regroupées par trois)
+    let per_col = s.h as f32 * if parade { 3.0 } else { 1.0 };
+    let k = 1.0 / (0.04 * per_col).max(1.0);
+    let glow = |c: f32| (1.0 - (-c * k * 1.6).exp()).powf(0.8);
+    // couleur de chaque composante (additive)
+    const TINT: [[f32; 3]; 3] = [[1.0, 0.18, 0.15], [0.15, 1.0, 0.2], [0.2, 0.35, 1.0]];
+    let mut img = egui::ColorImage::filled([w, lv], Color32::TRANSPARENT);
+    let px = img.pixels_mut();
     for (i, c) in counts.iter().enumerate() {
-        if c[0] + c[1] + c[2] == 0 {
+        if c[0] + c[1] + c[2] < 1e-3 {
             continue;
         }
-        let d = [density(c[0], norm), density(c[1], norm), density(c[2], norm)];
-        let rgb = if parade {
-            // une seule composante par colonne : sa couleur propre
-            let k = (i % w) * 3 / w;
-            let v = d[k];
-            match k {
-                0 => [v, v * 0.25, v * 0.25],
-                1 => [v * 0.25, v, v * 0.25],
-                _ => [v * 0.3, v * 0.35, v],
+        let mut rgb = [0f32; 3];
+        if parade {
+            let ch = (i % w) * 3 / w;
+            let v = glow(c[ch]);
+            // cœur blanchi quand la trace est dense, comme dans Resolve
+            for j in 0..3 {
+                rgb[j] = v * (TINT[ch][j] + (1.0 - TINT[ch][j]) * v * v * 0.6);
             }
         } else {
-            d
-        };
+            for ch in 0..3 {
+                let v = glow(c[ch]);
+                for j in 0..3 {
+                    rgb[j] += v * TINT[ch][j];
+                }
+            }
+        }
+        let rgb = rgb.map(|v| v.min(1.0));
         let a = rgb[0].max(rgb[1]).max(rgb[2]);
-        img.pixels_mut()[i] = Color32::from_rgba_unmultiplied(
-            (rgb[0] * 255.0) as u8,
-            (rgb[1] * 255.0) as u8,
-            (rgb[2] * 255.0) as u8,
-            (a.sqrt() * 255.0) as u8,
+        px[i] = Color32::from_rgba_unmultiplied(
+            (rgb[0] / a.max(1e-6) * 255.0) as u8,
+            (rgb[1] / a.max(1e-6) * 255.0) as u8,
+            (rgb[2] / a.max(1e-6) * 255.0) as u8,
+            (a * 255.0) as u8,
         );
     }
     img
