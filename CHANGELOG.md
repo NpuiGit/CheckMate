@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+## [0.5.1]
+
 - **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.
 - **Zébras** : nouveau bouton sous la pipette. Il marque de bandes animées les zones dont une valeur dépasse 1 (valeur linéaire de l'image, après correction couleur). Clic droit sur le bouton : zébras animés ou aplat de couleur fuchsia.
 - **Correction couleur** : nouveau bouton au-dessus de la pipette. Sa fenêtre règle saturation, contraste, gamma, gain, offset et teinte (vert ↔ magenta), sur A, B ou les deux (cases à cocher), avec un bouton Réinitialiser. Bouton éteint : les réglages sont gardés mais plus appliqués ; rallumé, ils reviennent. La copie d'image (Ctrl+C) suit l'affichage, et l'export vidéo propose une case « Appliquer la correction couleur ».

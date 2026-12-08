@@ -1,6 +1,6 @@
 [package]
 name = "checkmate"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "CheckMate : lecteur de vérification des sorties par département"
 build = "build.rs"
