@@ -438,6 +438,7 @@ impl App {
             },
         };
         app.select_pipeline(Path::new(""));
+        crate::updater::forget_legacy_token();
         crate::updater_ui::check_at_startup(&app, &app.ctx);
         if !root.is_empty() {
             app.scan_root();

@@ -1,8 +1,8 @@
 //! Mises à jour depuis les Releases GitHub du dépôt.
 //!
-//! Le dépôt est privé : l'API demande un jeton personnel (fine-grained, lecture seule sur ce dépôt), saisi par
-//! chaque utilisateur dans Réglages > Général et rangé dans le Gestionnaire d'identification de Windows. Le
-//! jeton n'est jamais compilé dans l'exe. Sans jeton, la recherche marche quand même si le dépôt est public.
+//! Le dépôt est public : l'API est lue sans jeton (60 requêtes par heure et par adresse IP, largement assez pour
+//! une recherche au lancement). Les anciennes versions rangeaient un jeton personnel : `forget_legacy_token`
+//! l'efface.
 //!
 //! Tout le réseau passe par des tâches de fond : l'interface lit l'état partagé (`Etat`) à chaque image.
 //! L'installation lance l'installateur NSIS en silencieux (`/S /RELAUNCH /D=dossier`), puis ferme CheckMate :
@@ -106,7 +106,7 @@ pub struct Release {
     pub notes: String,
     pub page: String,
     pub prerelease: bool,
-    /// URL API de l'installateur (`/releases/assets/<id>`), lue avec `Accept: application/octet-stream`
+    /// lien public de l'installateur (`browser_download_url`) : hors quota de l'API
     pub asset_url: String,
     pub asset_name: String,
     pub size: u64,
@@ -142,7 +142,7 @@ pub fn pick_release(list: &Value, include_pre: bool) -> Option<Release> {
                 notes: r["body"].as_str().unwrap_or("").replace("\r\n", "\n"),
                 page: r["html_url"].as_str().unwrap_or("").to_string(),
                 prerelease,
-                asset_url: asset["url"].as_str()?.to_string(),
+                asset_url: asset["browser_download_url"].as_str()?.to_string(),
                 asset_name: asset["name"].as_str()?.to_string(),
                 size: asset["size"].as_u64().unwrap_or(0),
                 sha256: asset["digest"]
@@ -264,37 +264,55 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-pub fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
-    let mut req = agent().get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28");
-    let token = token::read();
-    if let Some(j) = &token {
-        req = req.header("Authorization", &format!("Bearer {j}"));
-    }
-    let resp = req.call().map_err(|e| crate::tf!("GitHub injoignable : {e}", "Cannot reach GitHub: {e}"))?;
-    match resp.status().as_u16() {
-        200..=299 => Ok(resp),
-        401 => {
-            Err(crate::i18n::tr("Jeton GitHub refusé (expiré ou révoqué) : changez-le dans Réglages > Général.").into())
+/// Requête GET vers GitHub, sans jeton ; seules les erreurs de réseau sont des erreurs ici.
+fn send(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
+    agent()
+        .get(url)
+        .header("Accept", accept)
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .call()
+        .map_err(|e| crate::tf!("GitHub injoignable : {e}", "Cannot reach GitHub: {e}"))
+}
+
+/// Message pour un code de réponse en erreur.
+fn status_error(status: u16) -> String {
+    match status {
+        // sans jeton, GitHub limite les requêtes par adresse IP (partagée par tout un studio derrière un proxy)
+        403 | 429 => {
+            crate::i18n::tr("GitHub limite les requêtes de cette adresse IP pour l'instant : réessayez dans une heure.")
+                .into()
         }
-        // dépôt privé vu sans jeton, ou par un jeton qui n'a pas accès au dépôt
-        403 | 404 if token.is_none() => {
-            Err(crate::i18n::tr("Jeton GitHub nécessaire (dépôt privé) : ajoutez-le dans Réglages > Général.").into())
-        }
-        403 | 404 => Err(crate::i18n::tr(
-            "Ce jeton GitHub n'a pas accès au dépôt CheckMate (droits « Contents » et « Actions » en lecture sur NpuiGit/CheckMate).",
-        )
-        .into()),
-        s => Err(crate::tf!("Réponse inattendue de GitHub ({s})", "Unexpected response from GitHub ({s})")),
+        404 => crate::i18n::tr("Introuvable sur GitHub (404).").into(),
+        s => crate::tf!("Réponse inattendue de GitHub ({s})", "Unexpected response from GitHub ({s})"),
     }
 }
 
-fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
-    let url = format!("{API}/repos/{REPO}/releases?per_page=30");
-    let text = request(&url, "application/vnd.github+json")?
+/// Requête GET vers GitHub ; les erreurs sont des messages prêts à afficher.
+pub fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let resp = send(url, accept)?;
+    match resp.status().as_u16() {
+        200..=299 => Ok(resp),
+        s => Err(status_error(s)),
+    }
+}
+
+/// Lit une réponse JSON de l'API GitHub ; `None` si la ressource n'existe pas (404).
+pub fn get_json(url: &str) -> Result<Option<Value>, String> {
+    let mut resp = send(url, "application/vnd.github+json")?;
+    match resp.status().as_u16() {
+        200..=299 => {}
+        404 => return Ok(None),
+        s => return Err(status_error(s)),
+    }
+    let text = resp
         .body_mut()
         .read_to_string()
         .map_err(|e| crate::tf!("Lecture de la réponse de GitHub : {e}", "Reading GitHub's response: {e}"))?;
-    let list: Value = serde_json::from_str(&text).map_err(|e| format!("JSON : {e}"))?;
+    serde_json::from_str(&text).map(Some).map_err(|e| format!("JSON : {e}"))
+}
+
+fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
+    let list = get_json(&format!("{API}/repos/{REPO}/releases?per_page=30"))?.ok_or_else(|| status_error(404))?;
     Ok(pick_release(&list, include_pre))
 }
 
@@ -323,7 +341,7 @@ pub struct Expected {
 }
 
 /// Télécharge `url` dans `path` (via `path.part`, renommé à la fin) et vérifie l'empreinte.
-/// GitHub redirige vers un stockage signé ; ureq n'y renvoie pas l'en-tête Authorization.
+/// GitHub redirige vers son stockage de fichiers (`*.githubusercontent.com`).
 pub fn download_to(
     url: &str,
     accept: &str,
@@ -400,104 +418,20 @@ pub fn launch_installer(installer: &Path) -> Result<(), String> {
         .map_err(|e| crate::tf!("Lancement de l'installateur : {e}", "Starting the installer: {e}"))
 }
 
-// ====================================================================== jeton
+// ====================================================================== ancien jeton
 
-/// Jeton GitHub de l'utilisateur. Windows : Gestionnaire d'identification (« CheckMate/github »).
-/// Ailleurs (développement) : fichier `github_token` dans le dossier de données, lisible par son seul propriétaire.
-pub mod token {
+/// Efface le jeton GitHub rangé par les versions qui en demandaient un (dépôt encore privé) : il ne sert plus.
+/// Windows : Gestionnaire d'identification (« CheckMate/github »). Ailleurs : fichier `github_token`.
+pub fn forget_legacy_token() {
     #[cfg(windows)]
-    mod imp {
-        use windows::core::{PCWSTR, PWSTR};
-        use windows::Win32::Security::Credentials::{
-            CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE,
-            CRED_TYPE_GENERIC,
-        };
-
-        fn target() -> Vec<u16> {
-            "CheckMate/github".encode_utf16().chain(Some(0)).collect()
-        }
-
-        pub fn read() -> Option<String> {
-            let target = target();
-            let mut p: *mut CREDENTIALW = std::ptr::null_mut();
-            unsafe {
-                CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut p).ok()?;
-                let c = &*p;
-                let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
-                CredFree(p as *const _);
-                String::from_utf8(bytes).ok()
-            }
-        }
-
-        pub fn write(j: &str) -> Result<(), String> {
-            let mut target = target();
-            let mut user: Vec<u16> = "CheckMate".encode_utf16().chain(Some(0)).collect();
-            let mut blob = j.as_bytes().to_vec();
-            let c = CREDENTIALW {
-                Flags: CRED_FLAGS(0),
-                Type: CRED_TYPE_GENERIC,
-                TargetName: PWSTR(target.as_mut_ptr()),
-                CredentialBlobSize: blob.len() as u32,
-                CredentialBlob: blob.as_mut_ptr(),
-                Persist: CRED_PERSIST_LOCAL_MACHINE,
-                UserName: PWSTR(user.as_mut_ptr()),
-                ..Default::default()
-            };
-            unsafe { CredWriteW(&c, 0) }.map_err(|e| e.to_string())
-        }
-
-        pub fn delete() {
-            let target = target();
-            unsafe {
-                let _ = CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None);
-            }
-        }
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
+        let target: Vec<u16> = "CheckMate/github".encode_utf16().chain(Some(0)).collect();
+        // absent (cas normal) : erreur ignorée
+        let _ = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };
     }
-
-    #[cfg(not(windows))]
-    mod imp {
-        fn file() -> std::path::PathBuf {
-            crate::annotations::data_dir().join("github_token")
-        }
-        pub fn read() -> Option<String> {
-            std::fs::read_to_string(file()).ok()
-        }
-        pub fn write(j: &str) -> Result<(), String> {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let f = file();
-            if let Some(d) = f.parent() {
-                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-            }
-            let mut o = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&f)
-                .map_err(|e| e.to_string())?;
-            o.write_all(j.as_bytes()).map_err(|e| e.to_string())
-        }
-        pub fn delete() {
-            let _ = std::fs::remove_file(file());
-        }
-    }
-
-    pub fn read() -> Option<String> {
-        imp::read().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-    }
-    pub fn write(j: &str) -> Result<(), String> {
-        imp::write(j.trim())
-    }
-    pub fn delete() {
-        imp::delete()
-    }
-    /// Fin du jeton enregistré (« …ab12 »), pour montrer lequel est en place sans l'afficher.
-    pub fn preview() -> Option<String> {
-        let j = read()?;
-        let tail: String = j.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
-        Some(format!("…{tail}"))
-    }
+    let _ = std::fs::remove_file(crate::annotations::data_dir().join("github_token"));
 }
 
 #[cfg(test)]
@@ -530,7 +464,7 @@ mod tests {
             .map(|n| {
                 serde_json::json!({
                     "name": n, "size": 42,
-                    "url": format!("https://api.github.com/repos/x/y/releases/assets/{tag}"),
+                    "browser_download_url": format!("https://github.com/x/y/releases/download/{tag}/{n}"),
                     "digest": "sha256:ABCDEF"
                 })
             })
@@ -556,6 +490,7 @@ mod tests {
         assert_eq!(r.notes, "notes\nici");
         assert_eq!(r.sha256.as_deref(), Some("abcdef"));
         assert_eq!(r.size, 42);
+        assert_eq!(r.asset_url, "https://github.com/x/y/releases/download/v0.5.2/CheckMate_v0.5.2_Setup.exe");
         let r = pick_release(&list, true).unwrap();
         assert_eq!(r.version, v("0.6.0-beta.1"));
         assert!(r.prerelease);

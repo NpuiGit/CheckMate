@@ -1,7 +1,8 @@
 # Build de dev d'une PR : exe Windows compilé à chaque push d'une PR qui porte l'étiquette « dev-build ».
 # CheckMate le liste dans Aide > Builds de dev… et le lance à côté de la version installée (voir docs/ci-cd.md).
-# L'artefact « checkmate-dev-pr<N> » contient checkmate.exe et dev-build.json ; il est supprimé à la fermeture
-# de la PR, sinon au bout de 14 jours.
+# Le build est publié en fichier « checkmate-dev-pr<N>.zip » (checkmate.exe et dev-build.json) de la préversion
+# « dev-builds », lisible sans jeton puisque le dépôt est public ; l'étiquette du fichier donne la branche et
+# le commit (« feat/x @ <sha> »). Le fichier est remplacé à chaque push et supprimé à la fermeture de la PR.
 name: Dev build
 
 on:
@@ -59,27 +60,59 @@ jobs:
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
           cat dev/dev-build.json
+      # artefact de passage vers la tâche de publication
       - uses: actions/upload-artifact@v7
         with:
           name: checkmate-dev-pr${{ github.event.pull_request.number }}
           path: dev/
-          retention-days: 14
-          # une seule version par PR : le build précédent est remplacé
+          retention-days: 1
           overwrite: true
+
+  # Publication dans la préversion dev-builds : tâche à part, la seule qui peut écrire dans le dépôt, et qui
+  # n'exécute aucun code de la PR. Une PR venue d'un fork n'a pas ce droit : pas de build de dev pour elle.
+  publish:
+    name: Publication du build de dev
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: "${{ github.event.pull_request.head.ref }} @ ${{ github.event.pull_request.head.sha }}"
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n "checkmate-dev-pr$PR" -D dev
+          (cd dev && zip -q -r "../checkmate-dev-pr$PR.zip" .)
+          # la préversion est créée au premier build ; deux PR peuvent tenter de la créer en même temps
+          if ! gh release view dev-builds >/dev/null 2>&1; then
+            gh release create dev-builds --prerelease --latest=false --target "$MAIN" --title "Builds de dev" \
+              --notes "Builds Windows des PR qui portent l'étiquette dev-build, pour Aide > Builds de dev… dans CheckMate. Ce ne sont pas des versions : ne pas les installer." \
+              || gh release view dev-builds >/dev/null
+          fi
+          # --clobber : le build précédent de la PR est remplacé
+          gh release upload dev-builds "checkmate-dev-pr$PR.zip#$LABEL" --clobber
 
   # PR fermée ou fusionnée : son build de dev disparaît de la liste
   cleanup:
     name: Suppression du build de dev
-    if: github.event.action == 'closed'
+    if: >-
+      github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
-      actions: write
+      contents: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          NAME: checkmate-dev-pr${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          NAME: checkmate-dev-pr${{ github.event.pull_request.number }}.zip
         run: |
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '.artifacts[].id'); do
-            echo "suppression de l'artefact $id"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-          done
+          # PR sans build de dev, ou pas encore de préversion dev-builds : rien à supprimer
+          if gh release view dev-builds --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$NAME"; then
+            gh release delete-asset dev-builds "$NAME" -y
+          fi
