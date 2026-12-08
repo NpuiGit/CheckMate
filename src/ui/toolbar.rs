@@ -217,9 +217,9 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
         }
         let tip = if app.view.zebra_style == 1 {
-            crate::i18n::tr("Zébras : bandes animées sur les zones écrêtées par l'écran, blanches sur les hautes lumières, cyan sur les noirs — clic droit pour choisir zébras ou aplats de couleur")
+            crate::i18n::tr("Zébras : bandes animées là où l'image est écrêtée aux bornes de son colorspace d'entrée, blanches sur les hautes lumières, cyan sur les noirs — clic droit pour choisir zébras ou aplats de couleur")
         } else {
-            crate::i18n::tr("Zébras : aplat fuchsia sur les hautes lumières écrêtées, cyan sur les noirs écrêtés — clic droit pour choisir zébras ou aplats de couleur")
+            crate::i18n::tr("Zébras : aplat fuchsia là où les hautes lumières sont écrêtées aux bornes du colorspace d'entrée, cyan sur les noirs écrêtés — clic droit pour choisir zébras ou aplats de couleur")
         };
         let r = icons::button(ui, "zebra", s, app.view.zebra_on, tip);
         if r.clicked() {

@@ -14,10 +14,11 @@ struct Slot {
     m2: mat3x3<f32>,
     size: vec2<f32>,   // texture size (pixels)
     lut_n: f32,
-    _pad: f32,
+    z_lo: f32,         // zebras: input color space range (encoded values), clipped at or below z_lo
+
     rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
     cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
-    cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), -
+    cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), zebras: clipped at or above this value
 };
 
 struct Params {
@@ -41,7 +42,7 @@ struct Params {
     opacity: f32,
     tint: vec4<f32>,
     bg: vec4<f32>,
-    zebra: u32,             // 0 none, 1 animated zebras, 2 solid fuchsia: values above 1
+    zebra: u32,             // 0 none, 1 animated zebras, 2 solid colours: clipped values
     time: f32,              // seconds (zebra animation)
 };
 
@@ -197,20 +198,20 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     } else {
         if (which == 0u) { raw = textureSampleLevel(tex_a, samp, uv, 0.0); } else { raw = textureSampleLevel(tex_b, samp, uv, 0.0); }
     }
-    let d = convert(s, which, raw.rgb);
-    let c = clamp(d, vec3<f32>(0.0), vec3<f32>(1.0));
-    return zebra(d, view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
+    let c = clamp(convert(s, which, raw.rgb), vec3<f32>(0.0), vec3<f32>(1.0));
+    // zebras: a component on a bound of the input color space (the file's values, before any conversion)
+    let eps = 1e-5;
+    let high = any(raw.rgb >= vec3<f32>(s.cc1.w - eps)) || any(raw.rgb != raw.rgb);
+    let low = any(raw.rgb <= vec3<f32>(s.z_lo + eps));
+    return zebra(high, low, view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
 }
 
-// Zebras on the values the display clips, i.e. after the input colour space, the correction and the view:
-// highlights where a component reaches the display maximum (1), shadows where every component is at the
-// display black (0 or below). The thresholds sit half a 10-bit code inside the range.
-fn zebra(d: vec3<f32>, c: vec4<f32>) -> vec4<f32> {
+// Zebras on clipped values: highlights (a component at the top of the input color space) and blacks
+// (a component at its bottom), both at once.
+fn zebra(high: bool, low: bool, c: vec4<f32>) -> vec4<f32> {
     if (P.zebra == 0u || P.mode == 3u) {
         return c;
     }
-    let high = max(max(d.r, d.g), d.b) >= 1.0 - 0.5 / 1023.0;
-    let low = max(max(d.r, d.g), d.b) <= 0.5 / 1023.0;
     if (!high && !low) {
         return c;
     }

@@ -396,6 +396,17 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     put_f32(b, o + 128, w);
     put_f32(b, o + 132, h);
     put_f32(b, o + 136, lut_n);
+    // zebras: range of the input color space; an integer file (8-bit, video) can't go past 0..1
+    let int_file = s.frame.as_ref().is_some_and(|f| f.baked || matches!(f.pixels, Pixels::U8(_) | Pixels::Yuv(_)));
+    let (z_lo, z_hi) = if s.frame.as_ref().is_some_and(|f| f.baked) {
+        (0.0, 1.0)
+    } else if int_file {
+        (t.zebra_lo.max(0.0), t.zebra_hi.min(1.0))
+    } else {
+        (t.zebra_lo, t.zebra_hi)
+    };
+    put_f32(b, o + 140, z_lo);
+    put_f32(b, o + 188, z_hi);
     for k in 0..4 {
         put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
