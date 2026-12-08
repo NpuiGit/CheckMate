@@ -21,6 +21,9 @@ pub struct ViewState {
     pub zebra_on: bool,
     /// 1 animated zebras, 2 solid fuchsia (right-click the button)
     pub zebra_style: u8,
+    /// zebras on clipped highlights / clipped blacks (right-click menu)
+    pub zebra_high: bool,
+    pub zebra_low: bool,
     pub drag: Option<&'static str>,
     pub shown: [Option<Arc<Frame>>; 2],
     /// viewer area on screen (points), for the viewport copy

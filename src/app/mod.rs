@@ -242,6 +242,8 @@ impl App {
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
+        let l_zebra_high = settings.get_bool("view/zebra_high", true);
+        let l_zebra_low = settings.get_bool("view/zebra_low", true);
         let l_cc = crate::color::Grade {
             saturation: settings.get_f64("cc/saturation", 1.0) as f32,
             contrast: settings.get_f64("cc/contrast", 1.0) as f32,
@@ -388,6 +390,8 @@ impl App {
                 show_tc: l_show_tc,
                 zebra_on: false,
                 zebra_style: l_zebra_style,
+                zebra_high: l_zebra_high,
+                zebra_low: l_zebra_low,
                 drag: None,
                 shown: [None, None],
                 rect: egui::Rect::NOTHING,
