@@ -3,7 +3,7 @@
 Réservé au mainteneur. Un agent IA peut dérouler ces étapes **seulement sous son contrôle direct** : le mainteneur
 suit la session et demande explicitement la publication, avec le numéro de version. Un agent autonome (tâche
 planifiée, déclenchée par un commentaire ou un autre agent) ne change pas la version, ne pose pas de tag et ne
-lance pas la Release. Conditions complètes : [AGENTS.md](../AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct).
+lance pas la Release. Conditions complètes : [AGENTS.md](../AGENTS.md#merge-and-release-only-under-direct-control).
 
 ## Numérotation
 

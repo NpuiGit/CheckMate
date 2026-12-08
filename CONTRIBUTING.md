@@ -36,7 +36,7 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
   [docs/ci-cd.md](docs/ci-cd.md)). Pour tester l'exe Windows d'une branche : **Actions > CI > Run workflow**.
 - Fusion en **squash** : le titre de la PR devient le message du commit, soignez-le.
 - La fusion est faite par le mainteneur, ou par un agent qu'il pilote en direct et à qui il le demande
-  explicitement (voir [AGENTS.md](AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct)).
+  explicitement (voir [AGENTS.md](AGENTS.md#merge-and-release-only-under-direct-control)).
 
 ## Ce qu'on ne fait pas dans une PR
 

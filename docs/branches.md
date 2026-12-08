@@ -45,7 +45,7 @@ Règles :
 - Pas de force-push sur une branche dont la PR est en relecture, sauf accord de la personne qui relit.
 - La branche est supprimée après la fusion (réglage automatique du dépôt).
 - La fusion est faite par le mainteneur, ou par un agent sous son contrôle direct qui en a reçu la demande
-  explicite (conditions dans [AGENTS.md](../AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct)).
+  explicite (conditions dans [AGENTS.md](../AGENTS.md#merge-and-release-only-under-direct-control)).
 
 ## Commits
 
