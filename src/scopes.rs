@@ -1,15 +1,15 @@
-//! Scopes (façon DaVinci Resolve) : parade RVB, waveform, vecteurscope, histogramme.
-//! Calculés sur le processeur à partir de l'image affichée (valeurs écran 0..1, après conversion couleur et
-//! correction), échantillonnée (512 colonnes × 720 lignes au plus). Recalculés seulement quand l'image ou la couleur change.
+//! Scopes (DaVinci Resolve-style): RGB parade, waveform, vectorscope, histogram.
+//! Computed on the CPU from the displayed image (display values 0..1, after color conversion and
+//! correction), sampled (512 columns × 720 rows at most). Recomputed only when the image or the color changes.
 
 use crate::app::{App, Mode};
 use crate::color::config;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
 use rayon::prelude::*;
 
-/// Largeur maximale de l'échantillonnage (colonnes du waveform) ; hauteur : 720 lignes au plus.
+/// Maximum sampling width (waveform columns); height: 720 rows at most.
 const SAMPLE_W: u32 = 512;
-/// Hauteur des waveforms et taille du vecteurscope (niveaux).
+/// Waveform height and vectorscope size (levels).
 const LEVELS: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,7 +38,7 @@ impl Kind {
     }
 }
 
-/// Valeurs écran échantillonnées de l'image affichée.
+/// Sampled display values of the displayed image.
 struct Samples {
     w: usize,
     h: usize,
@@ -46,12 +46,12 @@ struct Samples {
 }
 
 pub struct ScopesWin {
-    /// nombre de panneaux : 1, 2 ou 4
+    /// number of panels: 1, 2 or 4
     layout: usize,
     kinds: [Kind; 4],
     key: String,
     samples: Option<Samples>,
-    /// textures par type (recréées quand les échantillons changent)
+    /// textures per type (recreated when the samples change)
     tex: [Option<egui::TextureHandle>; 4],
     tex_key: [String; 4],
     hist: Option<[Vec<f32>; 3]>,
@@ -76,7 +76,7 @@ impl ScopesWin {
     }
 }
 
-/// Slot analysé : celui qu'on voit (B en mode B, sinon A).
+/// Analyzed slot: the one seen (B in B mode, otherwise A).
 fn source_slot(app: &App) -> usize {
     if app.cmp.mode == Mode::B && app.b.is_some() {
         1
@@ -92,7 +92,7 @@ fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
     let grade = app.grade_for(which);
     let key = format!("{:p}|{:p}|{:?}|{which}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
     let w = fr.w.clamp(1, SAMPLE_W);
-    // verticalement plus de points que la largeur (traces denses comme dans Resolve), 720 lignes au plus
+    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
     let h = fr.h.clamp(1, 720);
     let cfg = config();
     let px: Vec<[f32; 3]> = (0..h)
@@ -116,19 +116,19 @@ fn level(v: f32) -> usize {
     ((v * (LEVELS - 1) as f32).round() as usize).min(LEVELS - 1)
 }
 
-/// Intensité d'une case selon son nombre de points (échelle logarithmique).
+/// Intensity of a bin according to its point count (log scale).
 fn density(count: u32, norm: f32) -> f32 {
     ((1.0 + count as f32).ln() / norm).min(1.0)
 }
 
-/// Niveaux verticaux des waveforms (finesse des traces).
+/// Vertical waveform levels (trace fineness).
 const WF_LEVELS: usize = 512;
 
-/// Waveform façon Resolve : chaque pixel de l'image est reporté dans sa colonne, à la hauteur de sa valeur
-/// (0-1023). En RVB superposé, chaque composante trace dans sa couleur et les traces s'additionnent : là où
-/// R, V et B se recouvrent, la trace est blanche. En parade, R, V et B sont côte à côte, chacun sur un tiers
-/// de la largeur. La luminosité d'une case croît avec le nombre de pixels qui y tombent puis sature, pour que
-/// les zones peu peuplées restent lisibles (comme le réglage de luminosité des scopes de Resolve).
+/// Resolve-style waveform: each image pixel is plotted in its column, at the height of its value
+/// (0-1023). In overlaid RGB, each component plots in its color and the traces add up: where
+/// R, G and B overlap, the trace is white. In parade, R, G and B are side by side, each on a third
+/// of the width. A bin's brightness grows with the number of pixels landing in it, then saturates, so that
+/// sparse areas stay readable (like the brightness setting of Resolve's scopes).
 fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     let w = s.w;
     let lv = WF_LEVELS;
@@ -143,8 +143,8 @@ fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
             }
         }
     }
-    // léger flou vertical [1 2 1] / 4 (deux passes) : une image 8 bits n'a que 256 valeurs, sans flou les
-    // traces seraient rayées d'une ligne vide sur deux
+    // slight vertical blur [1 2 1] / 4 (two passes): an 8-bit image only has 256 values, without blur the
+    // traces would be striped with an empty row every other row
     for _ in 0..2 {
         let src = raw.clone();
         for row in 0..lv {
@@ -157,12 +157,12 @@ fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
         }
     }
     let counts = raw;
-    // saturation quand ~1,5 % des pixels d'une colonne tombent dans la même case (×3 en parade : colonnes
-    // regroupées par trois)
+    // saturation when ~1.5 % of a column's pixels land in the same bin (×3 in parade: columns
+    // grouped by three)
     let per_col = s.h as f32 * if parade { 3.0 } else { 1.0 };
     let k = 1.0 / (0.04 * per_col).max(1.0);
     let glow = |c: f32| (1.0 - (-c * k * 1.6).exp()).powf(0.8);
-    // couleur de chaque composante (additive)
+    // color of each component (additive)
     const TINT: [[f32; 3]; 3] = [[1.0, 0.18, 0.15], [0.15, 1.0, 0.2], [0.2, 0.35, 1.0]];
     let mut img = egui::ColorImage::filled([w, lv], Color32::TRANSPARENT);
     let px = img.pixels_mut();
@@ -174,7 +174,7 @@ fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
         if parade {
             let ch = (i % w) * 3 / w;
             let v = glow(c[ch]);
-            // cœur blanchi quand la trace est dense, comme dans Resolve
+            // whitened core when the trace is dense, like in Resolve
             for j in 0..3 {
                 rgb[j] = v * (TINT[ch][j] + (1.0 - TINT[ch][j]) * v * v * 0.6);
             }
@@ -198,7 +198,7 @@ fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     img
 }
 
-/// Cb, Cr (Rec.709) d'une valeur écran, dans -0.5..0.5.
+/// Cb, Cr (Rec.709) of a display value, in -0.5..0.5.
 fn cbcr(p: [f32; 3]) -> (f32, f32) {
     let y = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
     ((p[2] - y) / 1.8556, (p[0] - y) / 1.5748)
@@ -217,7 +217,7 @@ fn vector_image(s: &Samples) -> egui::ColorImage {
             col[y * n + x][k] += p[k];
         }
     }
-    // chaque point s'étale sur 5×5 cases : visible même quand le vecteurscope est affiché en petit
+    // each point spreads over 5×5 bins: visible even when the vectorscope is shown small
     let mut spread = vec![0u32; n * n];
     let mut scol = vec![[0f32; 3]; n * n];
     for y in 0..n {
@@ -250,7 +250,7 @@ fn vector_image(s: &Samples) -> egui::ColorImage {
             continue;
         }
         let d = density(c, norm);
-        // blanc teinté par la couleur moyenne des points
+        // white tinted by the points' average color
         let m = col[i].map(|v| v / c as f32);
         let rgb = m.map(|v| (0.55 + 0.45 * v) * d);
         img.pixels_mut()[i] = Color32::from_rgba_unmultiplied(
@@ -271,14 +271,14 @@ fn histogram(s: &Samples) -> [Vec<f32>; 3] {
         }
     }
     for c in h.iter_mut() {
-        // léger lissage [1 2 1] : évite le peigne des images 8 bits rééchantillonnées
+        // slight [1 2 1] smoothing: avoids the comb of resampled 8-bit images
         let src = c.clone();
         for i in 0..LEVELS {
             let a = src[i.saturating_sub(1)];
             let b = src[(i + 1).min(LEVELS - 1)];
             c[i] = (a + 2.0 * src[i] + b) / 4.0;
         }
-        // normalisé sur le 99e centile des cases (un pic isolé n'écrase pas le reste)
+        // normalized on the 99th percentile of bins (an isolated peak doesn't crush the rest)
         let mut v: Vec<f32> = c.clone();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let top = v[(LEVELS * 99) / 100].max(1.0);
@@ -292,7 +292,7 @@ fn histogram(s: &Samples) -> [Vec<f32>; 3] {
 const GRID: Color32 = Color32::from_rgb(120, 95, 45);
 const LABEL: Color32 = Color32::from_rgb(220, 170, 80);
 
-/// Graduations 0..1023 (axe vertical) à gauche du tracé.
+/// 0..1023 graduations (vertical axis) left of the plot.
 fn draw_levels_axis(p: &egui::Painter, r: Rect) {
     for i in 0..=8 {
         let v = i as f32 / 8.0;
@@ -316,7 +316,7 @@ fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32) {
             Stroke::new(1.0, GRID),
         );
     }
-    // cibles à 75 % : R, Mg, B, Cy, V, J
+    // 75 % targets: R, Mg, B, Cy, G, Yl
     for (name, rgb) in [
         ("R", [0.75, 0.0, 0.0]),
         ("Mg", [0.75, 0.0, 0.75]),
@@ -335,7 +335,7 @@ fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32) {
         }
         p.text(pos2(q.x + b + 2.0, q.y + b), Align2::LEFT_TOP, name, FontId::proportional(10.0), LABEL);
     }
-    // ligne des tons chair (≈ 123°)
+    // skin tone line (≈ 123°)
     let a = 123f32.to_radians();
     p.line_segment([c, pos2(c.x + a.cos() * rad, c.y - a.sin() * rad)], Stroke::new(1.0, GRID.gamma_multiply(0.7)));
 }
@@ -365,7 +365,7 @@ impl ScopesWin {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 3.0, Color32::from_rgb(14, 14, 16));
-        // titre : menu du type de scope
+        // title: scope type menu
         let title = Rect::from_min_size(rect.min, vec2(rect.width(), 24.0));
         p.rect_filled(title, 3.0, Color32::from_rgb(30, 31, 36));
         let mut k = self.kinds[idx];
@@ -453,7 +453,7 @@ impl ScopesWin {
                         pts.push(pos2(area.left() + area.width() * i as f32 / (n - 1) as f32, base - v * hh));
                     }
                     pts.push(pos2(area.right(), base));
-                    // remplissage colonne par colonne (forme non convexe)
+                    // filled column by column (non-convex shape)
                     let dx = area.width() / (n - 1) as f32;
                     for (i, v) in h[k].iter().enumerate() {
                         let x = area.left() + dx * i as f32;
@@ -470,10 +470,10 @@ impl ScopesWin {
     }
 }
 
-/// Fenêtre des scopes (bouton de la barre d'outils).
+/// Scopes window (toolbar button).
 pub fn window(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.scopes_win.take() else { return };
-    // échantillons de l'image affichée, recalculés si elle a changé
+    // samples of the displayed image, recomputed if it changed
     let which = source_slot(app);
     match sample(app, which) {
         Some((key, s)) if key != w.key => {

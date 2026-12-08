@@ -1,10 +1,10 @@
-//! Mise en forme des images sur la carte graphique, avant affichage :
+//! Shaping images on the GPU, before display:
 //!
-//! - vidéo YUV 8 bits (4:2:0 / 4:2:2 / 4:4:4) -> RGBA 8 bits (même calcul que `Yuv::to_rgba`) ;
-//! - EXR sans alpha gardé en RGB demi-flottant dans le cache -> RGBA demi-flottant.
+//! - 8-bit YUV video (4:2:0 / 4:2:2 / 4:4:4) -> 8-bit RGBA (same math as `Yuv::to_rgba`);
+//! - EXR without alpha kept as half-float RGB in the cache -> half-float RGBA.
 //!
-//! Le processeur n'a plus rien à convertir à chaque image affichée. Sans compute shader (OpenGL),
-//! ou pour une image trop grande pour un tampon, l'appelant convertit sur le processeur comme avant.
+//! The CPU no longer has anything to convert for each displayed image. Without a compute shader (OpenGL),
+//! or for an image too large for a buffer, the caller converts on the CPU as before.
 
 use crate::readers::{Frame, Pixels};
 use eframe::egui_wgpu::wgpu;
@@ -38,7 +38,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
     let y0 = u32(y0f);
     let x1 = min(x0 + 1u, u.cw - 1u);
     let y1 = min(y0 + 1u, u.ch - 1u);
-    // chrominance : verticale puis horizontale, centrée sur 128 (comme le calcul sur processeur)
+    // chroma: vertical then horizontal, centered on 128 (like the CPU math)
     let ua0 = (byte(u.uoff + y0 * u.cw + x0) + (byte(u.uoff + y1 * u.cw + x0) - byte(u.uoff + y0 * u.cw + x0)) * fy - 128.0) * 255.0;
     let ub0 = (byte(u.uoff + y0 * u.cw + x1) + (byte(u.uoff + y1 * u.cw + x1) - byte(u.uoff + y0 * u.cw + x1)) * fy - 128.0) * 255.0;
     let va0 = (byte(u.voff + y0 * u.cw + x0) + (byte(u.voff + y1 * u.cw + x0) - byte(u.voff + y0 * u.cw + x0)) * fy - 128.0) * 255.0;
@@ -86,7 +86,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 struct Pass {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
-    /// un jeu par slot (A, B) : les deux conversions d'une même image d'interface ne se marchent pas dessus
+    /// one set per slot (A, B): the two conversions of the same interface frame don't step on each other
     params: [wgpu::Buffer; 2],
     src: [Option<wgpu::Buffer>; 2],
 }
@@ -161,7 +161,7 @@ fn make_pass(device: &wgpu::Device, label: &str, code: &str, format: wgpu::Textu
     Pass { pipeline, layout, params, src: [None, None] }
 }
 
-/// Octets regroupés par 4 (le tampon de stockage se lit en u32).
+/// Bytes grouped by 4 (the storage buffer is read as u32).
 fn padded(mut v: Vec<u8>) -> Vec<u8> {
     while !v.len().is_multiple_of(4) {
         v.push(0);
@@ -170,7 +170,7 @@ fn padded(mut v: Vec<u8>) -> Vec<u8> {
 }
 
 impl Unpacker {
-    /// None si la carte (ou le pilote, ex. OpenGL) ne gère pas les compute shaders.
+    /// None if the GPU (or the driver, e.g. OpenGL) doesn't support compute shaders.
     pub fn new(device: &wgpu::Device, adapter: &wgpu::Adapter) -> Option<Unpacker> {
         if !adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS) {
             return None;
@@ -186,13 +186,13 @@ impl Unpacker {
         })
     }
 
-    /// Format de texture d'une image : RGBA 8 bits ou RGBA demi-flottant.
+    /// Texture format of an image: 8-bit RGBA or half-float RGBA.
     pub fn handles(f: &Frame) -> bool {
         matches!(f.pixels, Pixels::Yuv(_) | Pixels::Rgb16(_))
     }
 
-    /// Enregistre la conversion de `f` vers `target` (taille f.w × f.h, usage STORAGE_BINDING).
-    /// Renvoie false si l'image ne passe pas (trop grande) : convertir sur le processeur.
+    /// Records the conversion of `f` to `target` (size f.w × f.h, STORAGE_BINDING usage).
+    /// Returns false if the image doesn't fit (too large): convert on the CPU.
     pub fn run(
         &mut self,
         device: &wgpu::Device,
@@ -271,7 +271,7 @@ impl Unpacker {
     }
 }
 
-/// RGB demi-flottant -> RGBA (alpha 1), sur le processeur (repli).
+/// Half-float RGB -> RGBA (alpha 1), on the CPU (fallback).
 pub fn rgb16_to_rgba(v: &[u16]) -> Vec<u16> {
     let one = half::f16::ONE.to_bits();
     let mut out = Vec::with_capacity(v.len() / 3 * 4);

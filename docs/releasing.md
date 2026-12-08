@@ -42,7 +42,7 @@ The `.github/workflows/release.yml` workflow:
 - checks that the commit is on `main` and that the `Cargo.toml` version matches the tag;
 - builds `CheckMate.exe` for Windows (`x86_64-pc-windows-gnu`, embedded icon);
 - downloads ffmpeg (BtbN **GPL shared** build, with libx264);
-- assembles the installer with `packaging/assembler.sh` (NSIS) and publishes the `CheckMate X.Y.Z` Release, with
+- assembles the installer with `packaging/assemble.sh` (NSIS) and publishes the `CheckMate X.Y.Z` Release, with
   the `## [X.Y.Z]` section of `CHANGELOG.md` as notes. Re-run on an existing tag, it replaces the installer and
   the notes. A tag with a suffix (`vX.Y.Z-beta.N`) is published as a *pre-release*.
 
@@ -53,14 +53,14 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
 
 ## The installer
 
-`CheckMate_vX.Y.Z_Setup.exe`, the Release's only file. Script: `packaging/installateur/checkmate.nsi`.
+`CheckMate_vX.Y.Z_Setup.exe`, the Release's only file. Script: `packaging/installer/checkmate.nsi`.
 
 - **Per-user** install, no admin rights: `%LOCALAPPDATA%\Programs\CheckMate` by default, listed in "Installed
   apps" (key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CheckMate`).
 - Components: **Start menu** shortcut (ticked by default) and **Desktop** (unticked). On update, existing
   shortcuts are kept, and unticked ones are removed.
 - Update over an existing install: the installer waits for CheckMate to close, empties `ffmpeg\`, `docs\` and
-  `exemples\`, then copies everything again.
+  `examples\`, then copies everything again.
 - Uninstall: removes the installed files and shortcuts; never `%APPDATA%\CheckMate` (user data).
 - Language: French if Windows is in French, English otherwise.
 - Command line: `/S` (silent), `/DESKTOP`, `/NOSTARTMENU`, `/RELAUNCH` (restarts CheckMate at the end),
@@ -72,7 +72,7 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
 |---|---|
 | `CheckMate.exe` | `cargo build --release --target x86_64-pc-windows-gnu` |
 | `README.md`, `README.fr.md`, `CHANGELOG.md`, `docs\usage.md`, `docs\usage.fr.md` | repository |
-| `exemples\` | `packaging/exemples/` (example pipeline profiles) |
+| `examples\` | `packaging/examples/` (example pipeline profiles) |
 | `ffmpeg\` | ffmpeg.exe, ffprobe.exe and their DLLs, `LICENSE.txt` (not versioned here: heavy binaries) |
 | `Uninstall.exe` | created by the installer |
 
@@ -83,5 +83,5 @@ WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-wind
 ```
 
 ```bash
-packaging/assembler.sh X.Y.Z target/x86_64-pc-windows-gnu/release/checkmate.exe path/to/ffmpeg/bin
+packaging/assemble.sh X.Y.Z target/x86_64-pc-windows-gnu/release/checkmate.exe path/to/ffmpeg/bin
 ```

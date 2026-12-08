@@ -1,27 +1,27 @@
-//! Disposition de la fenêtre et session (réglages mémorisés, reprise au lancement).
+//! Window layout and session (persisted settings, restore at launch).
 
 use super::*;
 
-/// Disposition : panneaux affichés, largeurs, plein écran, géométrie de la fenêtre.
+/// Layout: panels shown, widths, full screen, window geometry.
 pub struct Layout {
     pub show_browser: bool,
     pub show_notes: bool,
     pub show_annot_bar: bool,
-    /// viewer en plein écran : fenêtre en plein écran, panneaux et barres masqués (non mémorisé)
+    /// full-screen viewer: window full screen, panels and bars hidden (not remembered)
     pub viewer_full: bool,
-    /// largeur des panneaux navigateur / notes (mémorisée)
+    /// width of the browser / notes panels (remembered)
     pub browser_w: f32,
     pub notes_w: f32,
-    /// géométrie de la fenêtre (position, taille intérieure, maximisée), mémorisée à la fermeture
+    /// window geometry (position, inner size, maximized), remembered on close
     pub win_geom: Option<([f32; 2], [f32; 2], bool)>,
     pub a_drop_rect: Option<egui::Rect>,
-    /// cadre B de l'en-tête (zone de dépôt « B »), mis à jour à chaque image
+    /// header's B frame ("B" drop zone), updated every frame
     pub b_drop_rect: Option<egui::Rect>,
 }
 
 impl App {
     // ============================================================ session
-    /// Disposition de l'interface : panneaux, largeurs, arborescence, fenêtre.
+    /// Interface layout: panels, widths, tree, window.
     pub fn save_layout(&mut self) {
         let st = &mut self.settings;
         st.set("layout/browser", self.layout.show_browser);

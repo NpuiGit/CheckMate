@@ -1,10 +1,10 @@
-//! Viewer : zoom, pan, wipe, interactions et dessin des annotations.
+//! Viewer: zoom, pan, wipe, interactions and annotation drawing.
 
 use super::*;
 
 // ====================================================================== viewer
 pub(super) fn content_size(app: &App) -> Vec2 {
-    // espace d'affichage : A désanamorphosée (largeur × pixel aspect ratio)
+    // display space: A desqueezed (width × pixel aspect ratio)
     let (w, h) = app.base_size();
     vec2(w, h)
 }
@@ -67,7 +67,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
-    // images de la frame courante
+    // current frame images
     let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
     let b_frame = f + app.b_offset();
@@ -107,7 +107,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         }
         (0, vps[0])
     };
-    // ---------------------------------------------------------------- souris
+    // ---------------------------------------------------------------- mouse
     let ctx = ui.ctx().clone();
     if resp.hovered() {
         let (scroll, zd, hover) = ctx.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
@@ -229,7 +229,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if app.annot.tool.is_some() && resp.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
-    // pipette
+    // color picker
     if app.probe.on {
         if let Some(hp) = resp.hover_pos() {
             let (vi, vp) = vp_at(hp);
@@ -243,13 +243,13 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 let (_, n) = wipe_dir(app);
                 which = if (ip[0] - wipe_c[0]) * n.x + (ip[1] - wipe_c[1]) * n.y > 0.0 { 0 } else { 1 };
             }
-            // coordonnées d'affichage -> pixels du fichier (place du slot, pixel aspect ratio)
+            // display coordinates -> file pixels (slot place, pixel aspect ratio)
             let to_file = |which: usize| -> Option<(f32, f32, usize)> {
                 let f = app.view.shown[which].as_ref()?;
                 let r = app.slot_rect(which);
                 Some(((ip[0] - r[0]) * f.w as f32 / r[2], (ip[1] - r[1]) * f.h as f32 / r[3], which))
             };
-            // superposition / différence : A et B sont au même endroit, on donne les deux
+            // overlay / difference: A and B are at the same place, give both
             let both = matches!(app.cmp.mode, Mode::Overlay | Mode::Diff) && app.view.shown[1].is_some();
             let pts: Vec<(f32, f32, usize)> = if both {
                 [0, 1].into_iter().filter_map(to_file).collect()
@@ -273,11 +273,11 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     } else {
         app.probe.loupe = None;
     }
-    // ---------------------------------------------------------------- rendu GPU
+    // ---------------------------------------------------------------- GPU rendering
     let ppp = ctx.pixels_per_point();
     let tr = |which: usize| -> Arc<crate::color::ColorTransform> {
         let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        // cache 8 bits : image déjà convertie, le GPU l'affiche telle quelle
+        // 8-bit cache: image already converted, the GPU shows it as is
         let baked = app.view.shown[which].as_ref().map(|f| f.baked).unwrap_or(false);
         cl.filter(|_| !baked)
             .map(|c| c.transform.clone())
@@ -292,7 +292,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     };
     let zebra = if app.view.zebra_on { app.view.zebra_style as u32 } else { 0 };
     if zebra == 1 {
-        // zébras animés : environ 30 images/s
+        // animated zebras: about 30 frames/s
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
     let time = (ctx.input(|i| i.time) % 3600.0) as f32;
@@ -345,7 +345,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         let cb = ViewerCallback { index: i, rect_px: [vp.min.x * ppp, vp.min.y * ppp], a: slot(0), b: slot(1), p };
         painter.add(egui_wgpu::Callback::new_paint_callback(*vp, cb));
     }
-    // ---------------------------------------------------------------- superpositions
+    // ---------------------------------------------------------------- overlays
     let shapes: Vec<Shape> = if app.annot.show {
         let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f).to_vec()).unwrap_or_default();
         if let Some(d) = &app.annot.draft {
@@ -392,7 +392,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 );
             }
         }
-        // noms des AOV sur la mosaïque ContactSheet
+        // AOV names on the ContactSheet mosaic
         let is_cs = |w: usize| {
             let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
             c.map(|c| c.layer.as_deref() == Some(crate::readers::CONTACT)).unwrap_or(false)
@@ -441,7 +441,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Nom de chaque AOV en haut à gauche de sa vignette (même grille que `readers::contact_f32`).
+/// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).
 pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
     let n = c.layers.len();
@@ -468,7 +468,7 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     }
 }
 
-/// Dessine les annotations ; `map` convertit les coordonnées image en écran ; `k` = échelle des épaisseurs.
+/// Draws the annotations; `map` converts image coordinates to screen; `k` = width scale.
 pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -> Pos2, k: f32) {
     for s in shapes {
         let [r, g, b] = parse_color(&s.color);

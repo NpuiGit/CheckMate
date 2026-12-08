@@ -1,8 +1,8 @@
-# Build de dev d'une PR : exe Windows compilé à chaque push d'une PR qui porte l'étiquette « dev-build ».
-# CheckMate le liste dans Aide > Builds de dev… et le lance à côté de la version installée (voir docs/ci-cd.md).
-# Le build est publié en fichier « checkmate-dev-pr<N>.zip » (checkmate.exe et dev-build.json) de la préversion
-# « dev-builds », lisible sans jeton puisque le dépôt est public ; l'étiquette du fichier donne la branche et
-# le commit (« feat/x @ <sha> »). Le fichier est remplacé à chaque push et supprimé à la fermeture de la PR.
+# PR dev build: Windows exe built on every push of a PR that carries the "dev-build" label.
+# CheckMate lists it in Help > Dev builds… and runs it next to the installed version (see docs/ci-cd.md).
+# The build is published as file "checkmate-dev-pr<N>.zip" (checkmate.exe and dev-build.json) of the
+# "dev-builds" pre-release, readable without a token since the repo is public; the file's label gives the branch
+# and commit ("feat/x @ <sha>"). The file is replaced on every push and deleted when the PR closes.
 name: Dev build
 
 on:
@@ -12,14 +12,14 @@ on:
 permissions:
   contents: read
 
-# un nouveau push annule la compilation en cours de la même PR
+# a new push cancels the running build of the same PR
 concurrency:
   group: dev-build-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Exe Windows (dev)
+    name: Windows exe (dev)
     if: >-
       github.event.action != 'closed'
       && contains(github.event.pull_request.labels.*.name, 'dev-build')
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # le commit de la branche, pas sa fusion avec main : c'est ce qui est affiché dans CheckMate
+      # the branch commit, not its merge with main: that's what CheckMate shows
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -39,15 +39,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
-      - name: Compiler CheckMate.exe
+      - name: Build CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
-          # lus à la compilation (option_env!) : CheckMate se sait build de dev et l'affiche
+          # read at compile time (option_env!): CheckMate knows it's a dev build and shows it
           CHECKMATE_DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
           CHECKMATE_DEV_SHA: ${{ github.event.pull_request.head.sha }}
           CHECKMATE_DEV_PR: ${{ github.event.pull_request.number }}
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
-      - name: Description du build
+      - name: Build description
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           SHA: ${{ github.event.pull_request.head.sha }}
@@ -60,7 +60,7 @@ jobs:
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
           cat dev/dev-build.json
-      # artefact de passage vers la tâche de publication
+      # hand-off artifact for the publish job
       - uses: actions/upload-artifact@v7
         with:
           name: checkmate-dev-pr${{ github.event.pull_request.number }}
@@ -68,10 +68,10 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # Publication dans la préversion dev-builds : tâche à part, la seule qui peut écrire dans le dépôt, et qui
-  # n'exécute aucun code de la PR. Une PR venue d'un fork n'a pas ce droit : pas de build de dev pour elle.
+  # Publishing to the dev-builds pre-release: a separate job, the only one that can write to the repo, and it
+  # runs no PR code. A PR from a fork doesn't have that right: no dev build for it.
   publish:
-    name: Publication du build de dev
+    name: Publish the dev build
     needs: build
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -88,18 +88,18 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" -n "checkmate-dev-pr$PR" -D dev
           (cd dev && zip -q -r "../checkmate-dev-pr$PR.zip" .)
-          # la préversion est créée au premier build ; deux PR peuvent tenter de la créer en même temps
+          # the pre-release is created on the first build; two PRs may try to create it at the same time
           if ! gh release view dev-builds >/dev/null 2>&1; then
-            gh release create dev-builds --prerelease --latest=false --target "$MAIN" --title "Builds de dev" \
-              --notes "Builds Windows des PR qui portent l'étiquette dev-build, pour Aide > Builds de dev… dans CheckMate. Ce ne sont pas des versions : ne pas les installer." \
+            gh release create dev-builds --prerelease --latest=false --target "$MAIN" --title "Dev builds" \
+              --notes "Windows builds of PRs that carry the dev-build label, for Help > Dev builds… in CheckMate. These are not releases: don't install them." \
               || gh release view dev-builds >/dev/null
           fi
-          # --clobber : le build précédent de la PR est remplacé
+          # --clobber: the PR's previous build is replaced
           gh release upload dev-builds "checkmate-dev-pr$PR.zip#$LABEL" --clobber
 
-  # PR fermée ou fusionnée : son build de dev disparaît de la liste
+  # PR closed or merged: its dev build leaves the list
   cleanup:
-    name: Suppression du build de dev
+    name: Delete the dev build
     if: >-
       github.event.action == 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -112,7 +112,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NAME: checkmate-dev-pr${{ github.event.pull_request.number }}.zip
         run: |
-          # PR sans build de dev, ou pas encore de préversion dev-builds : rien à supprimer
+          # PR without a dev build, or no dev-builds pre-release yet: nothing to delete
           if gh release view dev-builds --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$NAME"; then
             gh release delete-asset dev-builds "$NAME" -y
           fi

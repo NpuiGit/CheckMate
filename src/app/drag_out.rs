@@ -1,33 +1,33 @@
-//! Glisser d'une version vers l'extérieur (Explorateur).
+//! Dragging a version outside (Explorer).
 
 use super::*;
 
-/// Glisser en cours d'une version du navigateur.
+/// Drag in progress of a browser version.
 pub struct DragOut {
     pub version: Version,
-    /// médias de la version (séquences d'images, films)
+    /// media of the version (image sequences, movies)
     pub items: Vec<Arc<Sequence>>,
     pub sel: usize,
-    /// ligne d'où part le glisser (pour placer le choix du média) ; pas encore lue
+    /// row the drag starts from (to place the media choice); not read yet
     #[allow(dead_code)]
     pub origin: egui::Rect,
 }
 
-/// Version glissée vers l'Explorateur, en attente du choix du média (après le lâcher).
+/// Version dragged to Explorer, waiting for the media choice (after the drop).
 pub struct DragChoice {
     pub version: Version,
     pub items: Vec<Arc<Sequence>>,
-    /// dossier de dépôt trouvé sous le curseur
+    /// drop folder found under the cursor
     pub dest: Option<PathBuf>,
 }
 
-/// Glisser d'une version vers l'extérieur (Explorateur).
+/// Dragging a version outside (Explorer).
 pub struct DragOutState {
-    /// glisser d'une version du navigateur vers l'extérieur (Explorateur)
+    /// drag of a browser version outside (Explorer)
     pub current: Option<DragOut>,
     pub choice: Option<DragChoice>,
-    /// erreurs des copies lancées après un glisser vers l'Explorateur (affichées par l'interface)
+    /// errors of copies started after a drag to Explorer (shown by the interface)
     pub copy_errors: Arc<parking_lot::Mutex<Vec<String>>>,
-    /// relâcher le bouton de la souris côté egui après un glisser système (DoDragDrop avale le relâchement)
+    /// release the mouse button on the egui side after a system drag (DoDragDrop swallows the release)
     pub fake_release: bool,
 }

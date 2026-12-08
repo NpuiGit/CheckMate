@@ -1,10 +1,10 @@
-//! Navigateur : scan de la racine, shots, versions, validation manuelle, filtre des départements.
+//! Browser: root scan, shots, versions, manual validation, department filter.
 
 use super::*;
 
-/// Filtre des départements lu dans les réglages : (départements cochés, filtre actif).
-/// Premier lancement : tous les départements sont cochés. Un département apparu depuis le dernier
-/// enregistrement du filtre (ex. « edit_cut ») arrive coché lui aussi.
+/// Department filter read from settings: (ticked departments, filter active).
+/// First launch: every department is ticked. A department that appeared since the filter was last
+/// saved (e.g. "edit_cut") arrives ticked too.
 pub(super) fn filter_from_settings(settings: &Settings, depts: &[String]) -> (HashSet<String>, bool) {
     let saved = settings.get_str("filter/depts", "__all__");
     let mut set: HashSet<String> = if saved == "__all__" {
@@ -13,7 +13,7 @@ pub(super) fn filter_from_settings(settings: &Settings, depts: &[String]) -> (Ha
         saved.split(',').filter(|s| depts.iter().any(|d| d == s)).map(String::from).collect()
     };
     if saved != "__all__" {
-        // réglages d'avant « filter/known » : seuls les départements ajoutés depuis sont nouveaux
+        // settings from before "filter/known": only departments added since then are new
         let known = settings.get_str("filter/known", "");
         let new = |d: &String| {
             if known.is_empty() {
@@ -34,7 +34,7 @@ pub enum Selection {
     Version(String, String),
 }
 
-/// Navigateur : racine, shots, arbre déplié, sélection, filtres.
+/// Browser: root, shots, expanded tree, selection, filters.
 pub struct BrowserState {
     pub root_text: String,
     pub shots: Vec<Shot>,
@@ -49,13 +49,13 @@ pub struct BrowserState {
     pub filter_text: String,
     pub dept_filter: HashSet<String>,
     pub filter_active: bool,
-    /// n° du dernier scan de la racine (les résultats d'un scan plus ancien sont ignorés)
+    /// number of the last root scan (results of an older scan are ignored)
     pub scan_gen: u64,
     pub scan_keep_expanded: HashSet<String>,
 }
 
 impl App {
-    // ============================================================ navigateur
+    // ============================================================ browser
     pub fn shot(&self, name: &str) -> Option<&Shot> {
         self.browser.shots.iter().find(|s| s.name == name)
     }
@@ -66,7 +66,7 @@ impl App {
         self.shot(shot)?.find_version(key)
     }
 
-    /// Choisit le profil pipeline : fichier posé à la racine du projet, sinon profil choisi dans les réglages.
+    /// Picks the pipeline profile: file at the project root, otherwise the profile chosen in settings.
     pub fn select_pipeline(&mut self, root: &Path) {
         let named = || {
             let saved = self.settings.get_str("pipeline/active", pipeline::BUILTIN_NAME);
@@ -99,7 +99,7 @@ impl App {
         };
         pipeline::set_current(p);
         self.pipe_source = src;
-        // filtre des départements : relu pour la liste de départements du profil
+        // department filter: re-read for the profile's department list
         let depts = pipeline::current().dept_names();
         let (f, active) = filter_from_settings(&self.settings, &depts);
         self.browser.dept_filter = f;
@@ -116,7 +116,7 @@ impl App {
         }
     }
 
-    /// Textes calculés (messages, provenance du profil) refaits après un changement de langue.
+    /// Computed texts (messages, profile origin) redone after a language change.
     pub fn refresh_texts(&mut self) {
         let root = self.browser.root_text.trim().trim_matches('"').to_string();
         self.select_pipeline(Path::new(&root));
@@ -132,7 +132,7 @@ impl App {
         }
         self.select_pipeline(Path::new(&root));
         self.settings.set("root", root.clone());
-        // la liste des shots se lit en tâche de fond : l'interface ne gèle pas sur un serveur lent
+        // the shot list is read in the background: the interface doesn't freeze on a slow server
         if self.browser.scan_gen == 0 || !self.browser.shots.is_empty() {
             self.browser.scan_keep_expanded = self.browser.expanded.clone();
         }
@@ -201,7 +201,7 @@ impl App {
         for k in keys {
             self.after_version_scanned(&name, &k);
         }
-        // scan des versions en tâche de fond (6 à la fois)
+        // version scan in the background (6 at a time)
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         let shot_name = name.clone();
@@ -219,7 +219,7 @@ impl App {
         });
     }
 
-    /// (version précédente, suivante) du même département, même sous-dossier et même branche.
+    /// (previous, next) version of the same department, same sub-folder and same branch.
     pub(super) fn dept_neighbours(shot: &Shot, v: &Version) -> (Option<Version>, Option<Version>) {
         let Some(d) = shot.dept(&v.dept) else { return (None, None) };
         if v.is_loose_movie {
@@ -239,7 +239,7 @@ impl App {
         self.shot(&v.shot).and_then(|s| Self::dept_neighbours(s, v).0)
     }
 
-    // ============================================================ validation manuelle
+    // ============================================================ manual validation
     pub(super) fn validated_list(&self) -> Vec<String> {
         self.settings
             .get_value("validated_versions")
@@ -253,7 +253,7 @@ impl App {
         let k = path.to_string_lossy().to_string();
         self.validated_list().contains(&k)
     }
-    /// Valide (vert, avertissement ignoré) ou dé-valide une version ; mémorisé entre deux lancements.
+    /// Validates (green, warning ignored) or un-validates a version; remembered between launches.
     pub fn set_validated(&mut self, shot: &str, key: &str, on: bool) {
         let Some(path) = self.shot(shot).and_then(|s| s.find_version(key)).map(|v| v.path.clone()) else { return };
         let k = path.to_string_lossy().to_string();
@@ -277,7 +277,7 @@ impl App {
         }
     }
 
-    /// Compare la plage de frames avec la version précédente uniquement. Retourne true si changé.
+    /// Compares the frame range with the previous version only. Returns true if changed.
     pub(super) fn check_range(&mut self, shot: &str, key: &str) -> bool {
         let Some(s) = self.shot(shot) else { return false };
         let Some(v) = s.find_version(key) else { return false };

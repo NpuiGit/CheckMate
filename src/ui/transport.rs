@@ -1,8 +1,8 @@
-//! Barre de lecture, son et texte d'état.
+//! Playback bar, sound and status text.
 
 use super::*;
 
-// ====================================================================== barre de lecture
+// ====================================================================== playback bar
 pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
     if let Some(f) = app.timeline.ui(ui) {
         if f != app.play.frame {
@@ -89,7 +89,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // cache + mémoire toujours entiers et tout à droite ; le reste est tronqué si la place manque
+            // cache + memory always whole and on the far right; the rest is truncated if room runs out
             let (left, right, tip) = status_text(app);
             ui.add(egui::Label::new(right)).on_hover_text(tip.clone());
             if !left.is_empty() {
@@ -103,7 +103,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// Son : marche / arrêt, piste A ou B, volume (seulement si un média chargé a du son).
+/// Sound: on / off, A or B track, volume (only if a loaded media has sound).
 pub(super) fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
     let has = |c: Option<&crate::app::ClipState>| {
         c.and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false)
@@ -172,7 +172,7 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
     let n = app.timeline.cached.len();
-    // la mémoire reste toujours tout à droite : les infos variables (chargement, fps, manquantes) viennent avant
+    // memory always stays on the far right: variable info (loading, fps, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();
     if let Some(tp) = app.cache.throughput() {

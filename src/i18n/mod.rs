@@ -1,6 +1,6 @@
-//! Langue de l'interface : français (par défaut) ou anglais.
-//! Les textes sont écrits en français dans le code ; `tr` donne la traduction anglaise (tables de `i18n/en/`, une par zone),
-//! et `tf!` choisit entre deux gabarits de `format!`.
+//! Interface language: French (default) or English.
+//! Strings are written in French in the code; `tr` gives the English translation (tables in `i18n/en/`, one per area),
+//! and `tf!` picks between two `format!` templates.
 
 mod en;
 
@@ -32,7 +32,7 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
     T.get_or_init(|| en::TABLES.iter().flat_map(|t| t.iter().copied()).collect())
 }
 
-/// Texte dans la langue choisie (le français sert de clé).
+/// Text in the chosen language (French is the key).
 pub fn tr(s: &'static str) -> &'static str {
     if !en() {
         return s;
@@ -40,7 +40,7 @@ pub fn tr(s: &'static str) -> &'static str {
     table().get(s).copied().unwrap_or(s)
 }
 
-/// `tf!("gabarit français {}", "English template {}", args…)`
+/// `tf!("French template {}", "English template {}", args…)`
 #[macro_export]
 macro_rules! tf {
     ($fr:literal, $en:literal $(, $a:expr)* $(,)?) => {

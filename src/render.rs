@@ -1,6 +1,6 @@
-//! Rendu de la vue sur le processeur (export de la review, copie, export vidéo), avec exactement la même
-//! conversion couleur que l'affichage, et dessin des annotations et du n° de frame sur l'image de sortie.
-//! Ne dépend pas de l'interface : la vue à rendre est décrite par un `Snap`.
+//! CPU rendering of the view (review export, copy, video export), with exactly the same
+//! color conversion as the display, and annotations and frame number drawn on the output image.
+//! Doesn't depend on the interface: the view to render is described by a `Snap`.
 
 use crate::annotations::{parse_color, Shape};
 use crate::color::{config, ColorTransform, Grade};
@@ -8,8 +8,8 @@ use crate::readers::Frame;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-/// Image convertie pour l'écran : RGBA flottant 0..1 (alpha source conservé), redimensionnée à w×h,
-/// placée dans `rect` [x, y, largeur, hauteur] (noir autour).
+/// Image converted for the display: float RGBA 0..1 (source alpha kept), resized to w×h,
+/// placed in `rect` [x, y, width, height] (black around it).
 fn display_rgba(
     t: &Arc<ColorTransform>,
     grade: Option<&Grade>,
@@ -40,7 +40,7 @@ fn display_rgba(
     out
 }
 
-/// Mode d'affichage : une source seule ou une comparaison A / B.
+/// Display mode: a single source or an A / B comparison.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     A,
@@ -77,20 +77,20 @@ fn matte(p: &[f32; 4], mask: u32, varies: bool) -> f32 {
     (0..4).filter(|i| mask & (1 << i) != 0).map(|i| p[i]).fold(0.0, f32::max)
 }
 
-/// Instantané de la vue (modes, réglages couleur, place des slots) : permet de rendre hors du fil de l'interface.
+/// Snapshot of the view (modes, color settings, slot placement): allows rendering off the interface thread.
 #[derive(Clone)]
 pub struct Snap {
-    /// conversion couleur de A et de B (None = slot absent)
+    /// color conversion of A and B (None = slot absent)
     pub tr: [Option<Arc<ColorTransform>>; 2],
-    /// correction couleur de A et de B (None = aucune)
+    /// color correction of A and B (None = none)
     pub grade: [Option<Grade>; 2],
     pub mode: Mode,
-    /// taille d'affichage de référence (A désanamorphosée) et place de B dedans
+    /// reference display size (A desqueezed) and B's place within it
     pub base: (f32, f32),
     pub slot_b: [f32; 4],
     pub mask: u32,
     pub from_b: bool,
-    /// couleur du matte (r, g, b)
+    /// matte color (r, g, b)
     pub tint: [u8; 3],
     pub wipe_pos: Option<[f32; 2]>,
     pub wipe_angle: f32,
@@ -100,7 +100,7 @@ pub struct Snap {
 }
 
 impl Snap {
-    /// Taille de sortie « originale » : espace d'affichage (doublé en largeur en côte à côte).
+    /// "Original" output size: display space (doubled in width in side by side).
     pub fn native_size(&self) -> (u32, u32) {
         let (w, h) = (self.base.0.round().max(1.0) as u32, self.base.1.round().max(1.0) as u32);
         if self.mode == Mode::B {
@@ -112,11 +112,11 @@ impl Snap {
         }
     }
 
-    /// Facteur image de référence -> sortie et décalage du panneau de chaque annotation (côte à côte : panneau A).
+    /// Reference image -> output factor and panel offset of each annotation (side by side: A panel).
     pub fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
         let pw = if self.mode == Mode::Side { out_w as f32 / 2.0 } else { out_w as f32 };
         if self.mode == Mode::B {
-            // B seule : l'image de référence est la place de B
+            // B alone: the reference image is B's place
             let k = pw / self.slot_b[2];
             return (
                 k,
@@ -128,7 +128,7 @@ impl Snap {
         (pw / self.base.0, out_h as f32 / self.base.1, 0.0, 0.0)
     }
 
-    /// Rend la vue à la taille w×h (RGBA 8 bits opaque). `fa` / `fb` : images de A et de B pour cette frame.
+    /// Renders the view at w×h (opaque 8-bit RGBA). `fa` / `fb`: A and B images for this frame.
     pub fn render(
         &self,
         fa: Option<&Frame>,
@@ -227,7 +227,7 @@ impl Snap {
             }
             o[3] = 255;
         });
-        // contour du matte (styles « + contour » et « contour seul »)
+        // matte outline ("+ outline" and "outline only" styles)
         if mode == Mode::Overlay && (ov_style == 1 || ov_style == 2) {
             let src = if from_b { &pb } else { &pa };
             if let Some(src) = src {
@@ -253,7 +253,7 @@ impl Snap {
         if !side {
             return Some((w, h, rgb));
         }
-        // côte à côte : A à gauche, B à droite (même place que dans le viewer)
+        // side by side: A on the left, B on the right (same place as in the viewer)
         let pb2: Vec<u8> = match &pb {
             Some(v) => v
                 .iter()
@@ -270,7 +270,7 @@ impl Snap {
             row[..w as usize * 4].copy_from_slice(&rgb[y * w as usize * 4..(y + 1) * w as usize * 4]);
             row[w as usize * 4..].copy_from_slice(&pb2[y * w as usize * 4..(y + 1) * w as usize * 4]);
         }
-        // fine séparation entre les deux images
+        // thin separator between the two images
         for y in 0..h as usize {
             for dx in [w as usize - 1, w as usize] {
                 let j = (y * ow as usize + dx) * 4;
@@ -281,7 +281,7 @@ impl Snap {
     }
 }
 
-/// Cartouche du n° de frame en haut à gauche (comme le viewer) : grand texte + compteur en dessous.
+/// Frame number label at the top left (like the viewer): large text + counter below.
 pub fn draw_frame_info(pix: &mut tiny_skia::Pixmap, font: &ab_glyph::FontVec, big: &str, small: &str) {
     let k = (pix.width() as f32 / 1600.0).max(0.6);
     let (x, y) = (10.0 * k, 10.0 * k);
@@ -309,7 +309,7 @@ fn fill_rect(pix: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32, c: [u8
     }
 }
 
-/// Annotations d'une frame dessinées sur l'image de sortie (coordonnées de l'image de référence).
+/// Annotations of a frame drawn on the output image (reference image coordinates).
 pub fn draw_annotations(
     pix: &mut tiny_skia::Pixmap,
     shapes: &[Shape],
@@ -328,7 +328,7 @@ pub fn draw_annotations(
     draw_shapes(pix, &moved, kx.max(0.25), font);
 }
 
-/// Police partagée (chargée une seule fois).
+/// Shared font (loaded only once).
 pub fn font_pub() -> Option<&'static ab_glyph::FontVec> {
     static F: std::sync::OnceLock<Option<ab_glyph::FontVec>> = std::sync::OnceLock::new();
     F.get_or_init(font).as_ref()
@@ -374,7 +374,7 @@ fn draw_text(
         }
     };
     let o = (size / 12.0).max(1.0).round() as i32;
-    // contour noir puis texte
+    // black outline then text
     for pass in 0..2 {
         let mut cx = x;
         let base = y - sf.descent();

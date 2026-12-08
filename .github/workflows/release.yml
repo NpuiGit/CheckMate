@@ -1,9 +1,9 @@
-# Compile CheckMate pour Windows et publie une Release GitHub à chaque tag vX.Y.Z.
-# Livrable unique : l'installateur CheckMate_vX.Y.Z_Setup.exe (NSIS, installation pour l'utilisateur,
-# raccourcis menu Démarrer / Bureau au choix), assemblé par packaging/assembler.sh.
-# Les notes de version sont la section « ## [X.Y.Z] » de CHANGELOG.md (voir docs/releasing.md).
-# Un tag avec suffixe (vX.Y.Z-beta.N) publie une préversion : proposée seulement aux utilisateurs qui ont coché
-# « Proposer aussi les préversions » dans CheckMate, jamais marquée « Latest ».
+# Builds CheckMate for Windows and publishes a GitHub Release on each vX.Y.Z tag.
+# Single deliverable: the CheckMate_vX.Y.Z_Setup.exe installer (NSIS, per-user install,
+# optional Start menu / Desktop shortcuts), assembled by packaging/assemble.sh.
+# Release notes are the "## [X.Y.Z]" section of CHANGELOG.md (see docs/releasing.md).
+# A tag with a suffix (vX.Y.Z-beta.N) publishes a pre-release: offered only to users who ticked
+# "Also offer pre-releases" in CheckMate, never marked "Latest".
 name: Release
 
 on:
@@ -12,14 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag à publier (ex. v0.4.10) ; créé sur la branche choisie s'il n'existe pas"
+        description: "Tag to publish (e.g. v0.4.10); created on the chosen branch if it doesn't exist"
         required: true
 
 permissions:
   contents: write
 
 env:
-  # build FFmpeg BtbN GPL shared (avec libx264), comme dans les zips livrés
+  # BtbN FFmpeg GPL shared build (with libx264)
   FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
 
 jobs:
@@ -33,28 +33,28 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      # sur un tag : le commit tagué ; lancé à la main : la branche choisie, qui doit être main (le tag est créé à la publication)
+      # on a tag: the tagged commit; run by hand: the chosen branch, which must be main (the tag is created on publish)
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Vérifier que le commit est sur main
+      - name: Check the commit is on main
         run: |
           git fetch -q origin main
           git merge-base --is-ancestor HEAD origin/main || {
-            echo "::error::Une version se publie depuis un commit de main (voir docs/branches.md)"; exit 1; }
+            echo "::error::A version is published from a main commit (see docs/branches.md)"; exit 1; }
 
-      - name: Vérifier la version de Cargo.toml
+      - name: Check the Cargo.toml version
         run: |
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           if [ "$V" != "${{ steps.tag.outputs.version }}" ]; then
-            echo "::error::Cargo.toml indique $V mais le tag est ${{ steps.tag.outputs.tag }}"; exit 1
+            echo "::error::Cargo.toml says $V but the tag is ${{ steps.tag.outputs.tag }}"; exit 1
           fi
 
-      - name: Outils de compilation Windows
+      - name: Windows build tools
         run: |
           sudo apt-get update -q
-          # seulement la chaîne x86_64 (gcc + binutils, dont windres), comme la CI : voir docs/ci-cd.md
+          # only the x86_64 toolchain (gcc + binutils, including windres), like CI: see docs/ci-cd.md
           sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
           rustup target add x86_64-pc-windows-gnu
 
@@ -66,25 +66,25 @@ jobs:
             target
           key: cargo-win-${{ hashFiles('Cargo.lock') }}
 
-      - name: Compiler CheckMate.exe
+      - name: Build CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --release --target x86_64-pc-windows-gnu
 
-      - name: ffmpeg (build BtbN)
+      - name: ffmpeg (BtbN build)
         run: |
           curl -sSL -o ffmpeg.zip "$FFMPEG_URL"
           unzip -q ffmpeg.zip -d ffmpeg_x
           F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
           cp "$F"/LICENSE.txt "$F"/bin/ 2>/dev/null || true
 
-      - name: Assembler l'installateur
+      - name: Assemble the installer
         run: |
           F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
-          packaging/assembler.sh "${{ steps.tag.outputs.version }}" \
+          packaging/assemble.sh "${{ steps.tag.outputs.version }}" \
             target/x86_64-pc-windows-gnu/release/checkmate.exe "$F/bin"
 
-      - name: Notes de version (section « ## [X.Y.Z] » de CHANGELOG.md)
+      - name: Release notes ("## [X.Y.Z]" section of CHANGELOG.md)
         run: |
           V=${{ steps.tag.outputs.version }}
           awk -v h="## [$V]" '
@@ -93,15 +93,15 @@ jobs:
             on {print}
           ' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::warning::Pas de section « ## [$V] » dans CHANGELOG.md"
+            echo "::warning::No \"## [$V]\" section in CHANGELOG.md"
             echo "Version $V." > notes.md
           fi
           echo "" >> notes.md
           echo "---" >> notes.md
-          echo "Télécharger **CheckMate_v${V}_Setup.exe** ci-dessous et le lancer (pas de droits administrateur nécessaires). Pour mettre à jour, lancer l'installateur de la nouvelle version par-dessus." >> notes.md
+          echo "Download **CheckMate_v${V}_Setup.exe** below and run it (no admin rights needed). To update, run the new version's installer over the old one." >> notes.md
           cat notes.md
 
-      - name: Publier la release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
