@@ -3,20 +3,43 @@
 Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changements de chaque version sont dans
 [CHANGELOG.md](../CHANGELOG.md).
 
+![Fenêtre principale : navigateur à gauche, viewer en split A / B au centre, outils à droite, notes de review](images/comparaison-split.png)
+
+De gauche à droite : le **navigateur** du projet, le **viewer** (A / B, mode de comparaison, barre de temps
+et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipette, zébras, infos, export) et
+les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
+démonstration.
+
 ## Fonctions
+
+<img src="images/navigateur.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
 
 - Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
 - Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
+
+<br clear="right">
+
+![Roto chargée en A, plate mise en B automatiquement : superposition en matte coloré + contour](images/roto-superposition.png)
+
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Zébras (bouton sous la pipette) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Réinitialiser remet tout par défaut. Suivie par Ctrl+C ; case dans l'export vidéo.
+
+  ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/correction-couleur.png)
+
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
 - Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
+
+  ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
+
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
+
+  ![Fenêtre d'export vidéo : aperçu, plage, taille, cadence, format, incrustations, couleur, son](images/export-video.png)
+
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
 - Mises à jour : voir ci-dessous.
@@ -60,6 +83,8 @@ Un profil décrit comment lire un projet :
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
 - Profil intégré MTC : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil MTC déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
+
+![Réglages > Pipeline : profil MTC, arborescence, nomenclature et départements](images/profil-pipeline.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
