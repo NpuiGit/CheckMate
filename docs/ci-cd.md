@@ -6,6 +6,7 @@
 |---|---|---|
 | `.github/workflows/ci.yml` | chaque PR ; push sur `main` qui change `Cargo.lock` ou `ci.yml` ; manuel | une tâche **CI** : format, clippy (Linux et Windows), tests ; à la demande, l'exe Windows |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (ou `vX.Y.Z-beta.N` : pre-release), manuel | publie la Release (voir [publication.md](publication.md)) |
+| `.github/workflows/dev-build.yml` | PR avec l'étiquette `dev-build` (chaque push), fermeture de PR | build de dev Windows de la PR, lancé depuis CheckMate (voir ci-dessous) |
 | `.github/dependabot.yml` | chaque mois | PR de mise à jour des actions et des dépendances Rust |
 
 ### La tâche CI
@@ -40,6 +41,22 @@ Pour l'obtenir : **Actions > CI > Run workflow**, choisir la branche. La tâche 
 `CheckMate.exe` (profil `ci` : comme `release`, sans LTO), le joint en artefact `CheckMate-exe-<commit>` pendant
 7 jours (à poser à la place de `CheckMate.exe` dans une installation) et vérifie que le script de l'installateur
 compile. La Release, elle, compile toujours l'exe complet.
+
+### Builds de dev des PR
+
+Pour essayer une PR dans CheckMate avant de la fusionner : lui mettre l'étiquette **`dev-build`** (à créer une
+fois dans le dépôt). Le workflow **Dev build** compile alors l'exe Windows de la branche (le commit de la
+branche, pas sa fusion avec `main`) à l'étiquetage puis à chaque push, et le joint en artefact
+`checkmate-dev-pr<N>` (`checkmate.exe` + `dev-build.json`) pendant 14 jours ; le build suivant remplace le
+précédent. À la fermeture de la PR, l'artefact est supprimé. Sans l'étiquette, rien n'est compilé.
+
+Dans CheckMate, **Aide > Builds de dev…** liste ces artefacts (une ligne par PR : branche, commit, date), les
+télécharge dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et les lance **à côté** de la version installée, avec son
+ffmpeg (variable `CHECKMATE_FFMPEG_DIR`). Le build connaît sa branche, son commit et sa PR
+(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, lus à la compilation) et les affiche dans son
+titre. Le jeton GitHub doit avoir le droit **Actions : lecture**. Le téléchargement passe par
+`productionresultssa*.blob.core.windows.net` (stockage des artefacts GitHub) : un pare-feu de studio doit le laisser
+passer.
 
 ### Vitesse
 

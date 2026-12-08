@@ -505,6 +505,8 @@ pub struct App {
     pub settings_win: Option<crate::settings_ui::SettingsWin>,
     /// mises à jour depuis GitHub (recherche et téléchargement en tâche de fond)
     pub updater: crate::updater::Updater,
+    /// builds de dev des PR (liste, téléchargement, lancement à côté)
+    pub dev_builds: crate::dev_builds::DevBuilds,
     /// profil pipeline en service et sa provenance (affiché dans les réglages)
     pub pipe_source: String,
     pub file_prompt: Option<String>,
@@ -709,6 +711,7 @@ impl App {
             root_prompt: None,
             settings_win: None,
             updater: Default::default(),
+            dev_builds: Default::default(),
             pipe_source: String::new(),
             file_prompt: None,
             export_prompt: None,
@@ -1331,7 +1334,7 @@ impl App {
         if !(self.first..=self.last).contains(&self.frame) {
             self.frame = self.first;
         }
-        self.last_title = format!("{APP_NAME} {VERSION} — {title}");
+        self.last_title = format!("{APP_NAME} {} — {title}", crate::dev_builds_ui::version_label());
         if auto_b {
             self.auto_pair(v);
         }

@@ -8,8 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+/// Dossier de ffmpeg imposé (build de dev lancé depuis CheckMate : il n'a pas de ffmpeg à côté de son exe).
+pub const FFMPEG_DIR_VAR: &str = "CHECKMATE_FFMPEG_DIR";
+
 pub fn tool_path(name: &str) -> PathBuf {
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    if let Some(dir) = std::env::var_os(FFMPEG_DIR_VAR) {
+        let cand = PathBuf::from(dir).join(&exe);
+        if cand.exists() {
+            return cand;
+        }
+    }
     if let Ok(me) = std::env::current_exe() {
         if let Some(dir) = me.parent() {
             for cand in [dir.join("ffmpeg").join(&exe), dir.join(&exe), dir.join("ffmpeg").join("bin").join(&exe)] {

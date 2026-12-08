@@ -31,6 +31,8 @@ log = "0.4"
 # mises à jour depuis GitHub : TLS du système (SChannel sous Windows, OpenSSL ailleurs)
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 sha2 = "0.10"
+# builds de dev : artefacts GitHub Actions (zip), décompression deflate en Rust pur
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.18"
