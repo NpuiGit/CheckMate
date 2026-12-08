@@ -6,4 +6,4 @@
   Release, lançable en local).
 - `exemples/` : profils pipeline d'exemple (installés dans `exemples\`).
 
-Détails de l'installateur et procédure de publication : [docs/publication.md](../docs/publication.md).
+Détails de l'installateur et procédure de publication : [docs/releasing.md](../docs/releasing.md).

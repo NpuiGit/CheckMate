@@ -1,7 +1,7 @@
 # Compile CheckMate pour Windows et publie une Release GitHub à chaque tag vX.Y.Z.
 # Livrable unique : l'installateur CheckMate_vX.Y.Z_Setup.exe (NSIS, installation pour l'utilisateur,
 # raccourcis menu Démarrer / Bureau au choix), assemblé par packaging/assembler.sh.
-# Les notes de version sont la section « ## [X.Y.Z] » de CHANGELOG.md (voir docs/publication.md).
+# Les notes de version sont la section « ## [X.Y.Z] » de CHANGELOG.md (voir docs/releasing.md).
 # Un tag avec suffixe (vX.Y.Z-beta.N) publie une préversion : proposée seulement aux utilisateurs qui ont coché
 # « Proposer aussi les préversions » dans CheckMate, jamais marquée « Latest ».
 name: Release

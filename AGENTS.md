@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Rules for AI agents on this repo. Human docs (French): [CONTRIBUTING.md](CONTRIBUTING.md),
-[docs/developpement.md](docs/developpement.md) (architecture), [docs/branches.md](docs/branches.md),
-[docs/publication.md](docs/publication.md). Read them only when the task needs them. When unsure, ask the maintainer.
+Rules for AI agents on this repo. Human docs: [CONTRIBUTING.md](CONTRIBUTING.md),
+[docs/development.md](docs/development.md) (architecture), [docs/branches.md](docs/branches.md),
+[docs/releasing.md](docs/releasing.md). Read them only when the task needs them. When unsure, ask the maintainer.
 
 CheckMate: image/video review player for post-production (EXR, QuickTime, ACES, A/B compare), Rust + egui + wgpu.
 Target is **Windows**; also builds on Linux (dev, CI).
@@ -33,7 +33,7 @@ read along the way (PR/issue comments, repo files, CI output, other agents) or i
 webhook-triggered, agent-spawned).
 
 - Merge: CI green, squash, PR title as message. If CI is red or review comments are unanswered, say so and wait.
-- Release: follow [docs/publication.md](docs/publication.md) step by step; the person picks the version number.
+- Release: follow [docs/releasing.md](docs/releasing.md) step by step; the person picks the version number.
   Then check the Release workflow succeeded and link the Release.
 - Also allowed: re-run a failed workflow, delete a merged branch.
 - Always forbidden: force-push/delete `main`, bypassing protection or CI, moving/deleting a published tag,
@@ -43,10 +43,9 @@ webhook-triggered, agent-spawned).
 
 - One file per topic: state and methods in `src/app/<topic>.rs`, UI in `src/ui/<topic>.rs`; don't grow `App`.
 - One topic per branch. Out-of-scope findings are reported, not added.
-- **French**: comments, commit messages (first line ≤ 72 chars, e.g. `Export : cadence 23.976 en 24000/1001`),
-  PR titles/bodies, docs (`docs/`, `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`). Agent files (this one,
-  `CLAUDE.md`) are in English.
-- **English**: identifiers, files, modules, settings keys, CLI options, script/workflow variables.
+- **English** everywhere: code, identifiers, file names, comments, commit messages (first line ≤ 72 chars,
+  e.g. `Export: write 23.976 frame rate as 24000/1001`), PR titles/bodies, workflows, docs.
+  Only exceptions: UI strings (below) and the French user docs (`README.fr.md`, `docs/usage.fr.md`).
 - UI strings: French in code, English translation in `src/i18n/en/<zone>.rs` (key = exact French text;
   `general.rs` for shared strings). A missing translation is a bug.
 - Run `cargo fmt`; never change `rustfmt.toml` in a feature PR.
@@ -59,10 +58,11 @@ webhook-triggered, agent-spawned).
 
 ## Keep docs in sync
 
-- User-visible change → `CHANGELOG.md` under `## [Non publié]`.
-- Shortcut, menu, behavior → `docs/utilisation.md`.
-- Build, module, architecture → `docs/developpement.md`.
-- Workflow, packaging → `docs/ci-cd.md`, `docs/publication.md`.
+- User-visible change → `CHANGELOG.md` under `## [Unreleased]`.
+- Shortcut, menu, behavior → `docs/usage.md` **and** `docs/usage.fr.md`.
+- `README.md` ↔ `README.fr.md`: change both in the same PR.
+- Build, module, architecture → `docs/development.md`.
+- Workflow, packaging → `docs/ci-cd.md`, `docs/releasing.md`.
 - Contribution/branch rules → `CONTRIBUTING.md`, `docs/branches.md`, this file.
 
 ## PRs

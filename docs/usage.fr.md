@@ -1,9 +1,11 @@
 # Guide d'utilisation
 
-Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changements de chaque version sont dans
-[CHANGELOG.md](../CHANGELOG.md).
+[English](usage.md) | **Français**
 
-![Fenêtre principale : navigateur à gauche, viewer en split A / B au centre, outils à droite, notes de review](images/comparaison-split.png)
+Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changements de chaque version sont dans
+[CHANGELOG.md](../CHANGELOG.md) (en anglais).
+
+![Fenêtre principale : navigateur à gauche, viewer en split A / B au centre, outils à droite, notes de review](images/compare-split.png)
 
 De gauche à droite : le **navigateur** du projet, le **viewer** (A / B, mode de comparaison, barre de temps
 et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipette, zébras, infos, export) et
@@ -12,7 +14,7 @@ démonstration.
 
 ## Fonctions
 
-<img src="images/navigateur.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
+<img src="images/browser.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
 
 - Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
@@ -21,7 +23,7 @@ démonstration.
 
 <br clear="right">
 
-![Roto chargée en A, plate mise en B automatiquement : superposition en matte coloré + contour](images/roto-superposition.png)
+![Roto chargée en A, plate mise en B automatiquement : superposition en matte coloré + contour](images/roto-overlay.png)
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
@@ -31,7 +33,7 @@ démonstration.
 - Zébras (bouton sous les scopes) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 
-  ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/correction-couleur.png)
+  ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
 - Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
@@ -86,7 +88,7 @@ Un profil décrit comment lire un projet :
 - Profil intégré « CheckMate » : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil par défaut déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
-![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/profil-pipeline.png)
+![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/pipeline-profile.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.

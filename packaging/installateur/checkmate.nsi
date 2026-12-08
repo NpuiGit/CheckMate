@@ -236,6 +236,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\docs"
   RMDir /r "$INSTDIR\exemples"
   Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\README.fr.md"
   Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\Uninstall.exe"
   ; non récursif : un dossier où l'utilisateur a ajouté des fichiers est laissé en place

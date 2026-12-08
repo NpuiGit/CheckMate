@@ -1,0 +1,206 @@
+# Development
+
+## Prerequisites
+
+- Stable Rust (`rustup`), edition 2021.
+- To build the Windows exe from Linux: `rustup target add x86_64-pc-windows-gnu` and the packages
+  `gcc-mingw-w64-x86-64` and `binutils-mingw-w64-x86-64` (or any `mingw-w64`).
+- To run from source: `ffmpeg` and `ffprobe` in the `PATH` (or in an `ffmpeg/` folder next to the executable)
+  for QuickTimes and video export.
+
+## Build and test
+
+```bash
+cargo build --release                       # dev machine (Linux or Windows)
+cargo test                                  # unit tests (color, scan, pipeline, YUV conversion)
+cargo run --release                         # run CheckMate
+```
+
+Windows exe from Linux (what CI and Release do):
+
+```bash
+WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu
+```
+
+`WINDRES` embeds the `assets/checkmate.ico` icon; the MinGW linker is set in `.cargo/config.toml`.
+`build.rs` also raises the main thread's stack to 16 MB on Windows.
+
+Code quality (blocking in CI, see [ci-cd.md](ci-cd.md)):
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+Style is set by `rustfmt.toml` (120-column lines) and all code complies: run `cargo fmt` before committing.
+
+## Repository layout
+
+```
+src/              Rust code (one module per topic, see below)
+assets/           icons, logo, pre-baked color table (ocio_bake.bin), embedded in the exe
+packaging/        Windows installer (NSIS), assembly script, example pipeline profiles
+docs/             documentation (screenshots in docs/images/)
+tools/            helper scripts (demo project for screenshots)
+.github/          CI, Release, PR template, Dependabot, CODEOWNERS
+build.rs          Windows resources (icon, stack)
+```
+
+## Code architecture
+
+| Module | Role |
+|---|---|
+| `main.rs` | entry point, eframe / wgpu window, log and crash capture |
+| `app/` | application state and logic, one topic per file (see below) |
+| `ui/` | interface, one area per file (see below) |
+| `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
+| `scanner.rs` | reads the project tree and detects sequences (in the background) |
+| `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
+| `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
+| `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
+| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
+| `color.rs` | pre-baked OCIO / ACES color (`assets/ocio_bake.bin`) |
+| `scopes.rs` | scopes (parade, waveform, vectorscope, histogram) computed on the CPU from the sampled displayed image |
+| `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
+| `timeline.rs` | timeline |
+| `annotations.rs` | per-frame annotations, notes, status |
+| `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
+| `export_ui.rs` | video export (window and ffmpeg encoding) |
+| `dragout.rs` | dragging a media file to Windows Explorer |
+| `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS), token, download, installer; window and settings |
+| `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: GitHub Actions artifacts, download, side-by-side launch; Help > Dev builds window |
+| `icons.rs` | vector icons |
+| `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
+
+Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
+neither egui nor `App`: they get what they need as parameters (e.g. a `Snap` for `render`, a wake-up function for
+the cache). Keep them that way: it lets them be tested alone and, later, moved into a library.
+
+### Application state (`src/app/`)
+
+`App` (in `app/mod.rs`) holds the shared state: settings, cache, annotations, `a` / `b` clips, background task
+channel (`poll_background`), open windows. The rest is grouped by topic, in an `App` field whose struct is
+defined alongside the `App` methods that handle it:
+
+| File | `App` field | Contents |
+|---|---|---|
+| `browser.rs` | `browser: BrowserState` | root scan, shots, expanded tree, selection, filters, validation |
+| `drag_out.rs` | `dragout: DragOutState` | dragging a version to Explorer |
+| `media.rs` | — | background sequence preparation, loading a version, pending opens |
+| `meta.rs` | `meta: MediaInfo` | info and metadata windows |
+| `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline |
+| `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
+| `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
+| `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
+| `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
+| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes |
+| `probe.rs` | `probe: Probe` | color picker and loupe |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
+| `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
+| `diagnostic.rs` | — | speed diagnostic |
+
+As in `ui/`, each file starts with `use super::*;`; internal methods are `pub(super)`.
+
+### Adding a feature
+
+A new feature preferably goes in its own files rather than existing ones:
+
+- its state in its own struct, added as an `App` field (like `updater` or `probe`), with its methods in
+  `src/app/<topic>.rs`, or in a separate module like `updater.rs` if it barely depends on the rest;
+- its interface in `src/ui/<topic>.rs` (or a `<topic>_ui.rs` for a separate window), called from `ui::draw` or
+  the toolbar;
+- its translations in its area's table under `src/i18n/en/`, or in a table of its own.
+
+That way a PR mostly touches its own files, and two open branches get in each other's way less.
+
+### Interface (`src/ui/`)
+
+`ui/mod.rs` holds the overall layout (`draw`) and shared constants (colors, `SEP`…). Each interface area has its
+own file:
+
+| File | Area |
+|---|---|
+| `browser.rs` | browser: shot / department / version tree, filters, details |
+| `drag_out.rs` | dragging a version to Explorer, media choice |
+| `drop.rs` | files dropped on the window |
+| `menus.rs` | menu bar, folder and file pickers |
+| `shortcuts.rs` | keyboard shortcuts |
+| `header.rs` | A / B header (slot blocks) |
+| `compare.rs` | comparison bar |
+| `transport.rs` | playback bar, sound, status text |
+| `toolbar.rs` | right-hand toolbar and its menus |
+| `overlays.rs` | info, metadata and color correction windows |
+| `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
+| `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
+| `notes.rs` | notes panel |
+| `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
+
+Each submodule starts with `use super::*;` and so sees the imports and constants of `ui/mod.rs`; its functions
+are `pub(super)` (visible throughout `ui`), or `pub` if another module of the application uses them.
+A new interface area goes in a new file rather than at the end of an existing one.
+
+Comments and commit messages are in English.
+
+## Interface text
+
+Interface strings are written **in French** directly in the code. Each new string must have its English
+translation in `src/i18n/en/` (the key is the exact French text). `tr("…")` returns the translation, `tf!`
+picks between two `format!` templates.
+
+Translations are grouped by area, so two PRs don't add their lines in the same place:
+
+| Table | Area |
+|---|---|
+| `browser.rs` | browser, drag to Explorer |
+| `header.rs` | A / B header, comparison, color (input, view, display, AOV) |
+| `playback.rs` | playback bar, sound, timeline |
+| `viewer.rs` | viewer, HUD, color picker, loupe |
+| `toolbar.rs` | right-hand toolbar, info / metadata / color correction windows, annotations, notes |
+| `settings.rs`, `export.rs`, `updater.rs`, `dev_builds.rs` | Settings, Export, Update, Dev builds windows |
+| `general.rs` | strings shared by several areas, menus, shortcuts, dialogs |
+
+A new area can have its own table: one more file in `src/i18n/en/`, added to `TABLES` in `src/i18n/en/mod.rs`.
+Two tests check the tables: no key is in two tables, and every `tr("…")` written in the code has its
+translation (a French string edited without editing its key makes `cargo test` fail). Strings passed to `tr`
+through a variable (`MODES`, `STATUSES` arrays…) are not checked.
+
+## User data
+
+Everything CheckMate stores is in `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` outside Windows):
+`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. The GitHub token for updates is in
+the Windows Credential Manager (outside Windows: `github_token` file, mode 600). The annotation format is the
+one from CheckMate 0.1: don't break it without a migration.
+
+## Documentation screenshots
+
+Screenshots for `README.md` and `docs/usage.md` are in `docs/images/`, taken in the French interface, window
+1600 × 950, on a demo project (synthetic images, default profile, never real project media) created by
+`tools/demo_project.py` (Python 3 with numpy and Pillow):
+
+```bash
+python3 tools/demo_project.py /projects/PUB_DEMO
+```
+
+Screenshots can be redone on Linux without a display: virtual X server (`Xvfb :99 -screen 0 1600x950x24`),
+software rendering (Mesa llvmpipe), `CHECKMATE_NOVSYNC=1` (otherwise the image doesn't refresh under Xvfb), an
+empty `HOME` to start from default settings, then `xdotool` to click and `import -window root` to capture.
+Then compress with `pngquant`. Redo the ones that change when the interface evolves.
+
+## Documentation languages
+
+English is the default. The user-facing docs also exist in French: `README.fr.md` and `docs/usage.fr.md`.
+A PR that changes `README.md` or `docs/usage.md` updates the French file in the same PR (and vice versa).
+The other docs are English only.
+
+## Color
+
+`assets/ocio_bake.bin` holds the pre-baked ACES studio OCIO config (ACES 2.0) (PyOpenColorIO 2.6), plus the
+"ACES 1.0 - SDR Video" view taken from the ACES 1.3 studio-config and a direct "sRGB" view (display curve on the
+linear input values). Don't edit this file by hand: regenerate it with
+
+```bash
+pip install opencolorio numpy
+python tools/bake_ocio.py assets/ocio_bake.bin
+```
+
+The script prints the difference from OCIO for each input / display / view combination (in levels out of 255).

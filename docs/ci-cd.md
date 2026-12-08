@@ -2,106 +2,104 @@
 
 ## Workflows
 
-| Fichier | Déclencheur | Ce qu'il fait |
+| File | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | chaque PR ; push sur `main` qui change `Cargo.lock` ou `ci.yml` ; manuel | une tâche **CI** : format, clippy (Linux et Windows), tests ; à la demande, l'exe Windows |
-| `.github/workflows/release.yml` | tag `vX.Y.Z` (ou `vX.Y.Z-beta.N` : pre-release), manuel | publie la Release (voir [publication.md](publication.md)) |
-| `.github/workflows/dev-build.yml` | PR avec l'étiquette `dev-build` (chaque push), fermeture de PR | build de dev Windows de la PR, lancé depuis CheckMate (voir ci-dessous) |
-| `.github/dependabot.yml` | chaque mois | PR de mise à jour des actions et des dépendances Rust |
+| `.github/workflows/ci.yml` | every PR; push to `main` that changes `Cargo.lock` or `ci.yml`; manual | one **CI** job: format, clippy (Linux and Windows), tests; on demand, the Windows exe |
+| `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
+| `.github/workflows/dev-build.yml` | PR with the `dev-build` label (every push), PR closed | Windows dev build of the PR, launched from CheckMate (see below) |
+| `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies |
 
-### La tâche CI
+### The CI job
 
-Une seule tâche, environ **1 minute** avec le cache, dans cet ordre :
+A single job, about **1 minute** with the cache, in this order:
 
-1. `cargo fmt --check` (réglages dans `rustfmt.toml`) ;
-2. `cargo clippy --locked --all-targets -- -D warnings` : aucun avertissement accepté ; les lints écartés pour tout
-   le dépôt sont dans `[lints.clippy]` de `Cargo.toml` ;
-3. la même chose avec `--target x86_64-pc-windows-gnu` : vérifie le code `#[cfg(windows)]` **sans installer
-   MinGW** (clippy n'édite pas les liens) ;
+1. `cargo fmt --check` (settings in `rustfmt.toml`);
+2. `cargo clippy --locked --all-targets -- -D warnings`: no warning allowed; lints disabled for the whole repo are
+   in `[lints.clippy]` of `Cargo.toml`;
+3. the same with `--target x86_64-pc-windows-gnu`: checks the `#[cfg(windows)]` code **without installing
+   MinGW** (clippy doesn't link);
 4. `cargo test --locked`.
 
-`--locked` : une PR qui ajoute une dépendance doit aussi committer `Cargo.lock`.
+`--locked`: a PR that adds a dependency must also commit `Cargo.lock`.
 
-Tout tourne avec une **version fixe de Rust** (`RUST_VERSION` en tête de `ci.yml`) : une sortie de Rust apporte
-de nouveaux lints et ne doit pas casser `main`. Pour la monter : changer `RUST_VERSION`, lancer
-`cargo +<version> clippy --all-targets -- -D warnings`, corriger, le tout dans une PR `chore/`.
+Everything runs on a **pinned Rust version** (`RUST_VERSION` at the top of `ci.yml`): a new Rust release brings
+new lints and must not break `main`. To bump it: change `RUST_VERSION`, run
+`cargo +<version> clippy --all-targets -- -D warnings`, fix, all in a `chore/` PR.
 
-Même vérification en local, avant de pousser :
+Same check locally, before pushing:
 
 ```bash
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings && cargo test
 ```
 
-(une fois : `rustup target add x86_64-pc-windows-gnu`, MinGW n'est pas nécessaire.)
+(once: `rustup target add x86_64-pc-windows-gnu`; MinGW isn't needed.)
 
-### Exe Windows à tester
+### Windows exe for testing
 
-Il n'est plus compilé à chaque PR (l'installation de MinGW par `apt-get` prenait parfois plus de 20 minutes).
-Pour l'obtenir : **Actions > CI > Run workflow**, choisir la branche. La tâche **Exe Windows** compile
-`CheckMate.exe` (profil `ci` : comme `release`, sans LTO), le joint en artefact `CheckMate-exe-<commit>` pendant
-7 jours (à poser à la place de `CheckMate.exe` dans une installation) et vérifie que le script de l'installateur
-compile. La Release, elle, compile toujours l'exe complet.
+It's no longer built on every PR (installing MinGW with `apt-get` sometimes took over 20 minutes).
+To get it: **Actions > CI > Run workflow**, pick the branch. The **Windows exe** job builds `CheckMate.exe`
+(`ci` profile: like `release`, without LTO), attaches it as artifact `CheckMate-exe-<commit>` for 7 days (to drop
+in place of `CheckMate.exe` in an installation) and checks that the installer script compiles. The Release
+always builds the full exe.
 
-### Builds de dev des PR
+### PR dev builds
 
-Pour essayer une PR dans CheckMate avant de la fusionner : lui mettre l'étiquette **`dev-build`** (à créer une
-fois dans le dépôt). Le workflow **Dev build** compile alors l'exe Windows de la branche (le commit de la
-branche, pas sa fusion avec `main`) à l'étiquetage puis à chaque push, et le joint en artefact
-`checkmate-dev-pr<N>` (`checkmate.exe` + `dev-build.json`) pendant 14 jours ; le build suivant remplace le
-précédent. À la fermeture de la PR, l'artefact est supprimé. Sans l'étiquette, rien n'est compilé.
+To try a PR in CheckMate before merging it: give it the **`dev-build`** label (create it once in the repo). The
+**Dev build** workflow then builds the branch's Windows exe (the branch commit, not its merge with `main`) when
+labeled and on every push, and attaches it as artifact `checkmate-dev-pr<N>` (`checkmate.exe` +
+`dev-build.json`) for 14 days; each build replaces the previous one. When the PR closes, the artifact is
+deleted. Without the label, nothing is built.
 
-Dans CheckMate, **Aide > Builds de dev…** liste ces artefacts (une ligne par PR : branche, commit, date), les
-télécharge dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et les lance **à côté** de la version installée, avec son
-ffmpeg (variable `CHECKMATE_FFMPEG_DIR`). Le build connaît sa branche, son commit et sa PR
-(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, lus à la compilation) et les affiche dans son
-titre. Le jeton GitHub doit avoir le droit **Actions : lecture**. Le téléchargement passe par
-`productionresultssa*.blob.core.windows.net` (stockage des artefacts GitHub) : un pare-feu de studio doit le laisser
-passer.
+In CheckMate, **Help > Dev builds…** lists these artifacts (one row per PR: branch, commit, date), downloads them
+to `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` and launches them **next to** the installed version, with its ffmpeg
+(`CHECKMATE_FFMPEG_DIR` variable). The build knows its branch, commit and PR (`CHECKMATE_DEV_BRANCH`,
+`CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, read at compile time) and shows them in its title. The GitHub token
+needs the **Actions: read** permission. Downloads go through `productionresultssa*.blob.core.windows.net`
+(GitHub artifact storage): a studio firewall must allow it.
 
-### Vitesse
+### Speed
 
-- **Cache** `Swatinem/rust-cache` : `main` écrit le cache lu par toutes les PR. Une PR qui change `Cargo.lock`
-  recompile ses dépendances au premier push et écrit son propre cache, lu par ses pushs suivants (rien n'est
-  écrit quand le cache restauré correspondait déjà).
-- **opt-level 0** : le projet compile les dépendances en opt-level 3 en local (`[profile.dev.package."*"]`)
-  pour que l'appli de développement reste fluide ; la CI le remet à 0 (ajouté à `.cargo/config.toml` dans la tâche).
-  Les tests durent une seconde, la compilation à froid est environ 3 fois plus courte, et clippy et les tests
-  partagent les build scripts et proc-macros.
-- Un nouveau push sur une PR annule la CI en cours.
-- Pas d'infos de débogage (`CARGO_PROFILE_DEV_DEBUG=0`).
-- Plus de tâche séparée par vérification : une seule installation de Rust et un seul cache.
+- **Cache** `Swatinem/rust-cache`: `main` writes the cache read by every PR. A PR that changes `Cargo.lock`
+  rebuilds its dependencies on its first push and writes its own cache, read by its later pushes (nothing is
+  written when the restored cache already matched).
+- **opt-level 0**: the project builds dependencies at opt-level 3 locally (`[profile.dev.package."*"]`) so the
+  dev app stays smooth; CI sets it back to 0 (appended to `.cargo/config.toml` in the job). Tests take one
+  second, a cold build is about 3× shorter, and clippy and the tests share build scripts and proc-macros.
+- A new push on a PR cancels the running CI.
+- No debug info (`CARGO_PROFILE_DEV_DEBUG=0`).
+- No separate job per check: a single Rust install and a single cache.
 
-### Quand la CI tourne (le moins souvent possible)
+### When CI runs (as rarely as possible)
 
-- **PR** : toujours, mais si elle ne touche que la doc (`*.md`, `docs/`) ou seulement les lignes `version = …` de
-  `Cargo.toml` / `Cargo.lock` (PR `chore/version-X.Y.Z`), la première étape le détecte et saute tout le reste :
-  quelques secondes, et `CI` compte comme réussie pour la vérification obligatoire (un filtre `paths` sur le
-  déclencheur la laisserait en attente).
-- **`main`** : seulement quand `Cargo.lock` ou `ci.yml` change, pour réécrire le cache. Le code a déjà été vérifié
-  par la PR ; un changement de version de CheckMate ne change pas la clé du cache (`rust-cache` l'ignore).
-- **Release** : sa propre compilation de l'exe, rien de plus.
+- **PR**: always, but if it only touches docs (`*.md`, `docs/`) or only the `version = …` lines of
+  `Cargo.toml` / `Cargo.lock` (`chore/version-X.Y.Z` PR), the first step detects it and skips the rest: a few
+  seconds, and `CI` counts as passed for the required check (a `paths` filter on the trigger would leave it
+  pending).
+- **`main`**: only when `Cargo.lock` or `ci.yml` changes, to rewrite the cache. The code was already checked by
+  the PR; a CheckMate version bump doesn't change the cache key (`rust-cache` ignores it).
+- **Release**: its own exe build, nothing more.
 
-Pour une version : la PR de fonctionnalité (1 CI), la PR de version (rien), les fusions sur `main` (rien, sauf
-nouvelle dépendance), le tag (la Release).
+For one version: the feature PR (1 CI), the version PR (nothing), merges to `main` (nothing, unless a new
+dependency), the tag (the Release).
 
-## Protection de `main`
+## `main` protection
 
-Réglée pour une petite équipe (2 ou 3 personnes) qui veut itérer vite. À régler une fois par le mainteneur
-(**Settings > Branches**) :
+Set up for a small team (2 or 3 people) that wants to iterate fast. Configured once by the maintainer
+(**Settings > Branches**):
 
-- Pull request obligatoire avant fusion, **sans approbation obligatoire** : une relecture se demande quand elle
-  est utile, elle ne bloque pas chaque correctif.
-- Une seule vérification obligatoire : **`CI`**. Branche **pas** obligatoirement à jour avant fusion (pas de
-  cascade de « Update branch » + nouvelle CI quand plusieurs PR fusionnent le même jour) : la CI de `main`
-  attrape le cas rare où deux PR compatibles séparément ne le sont pas ensemble.
-- Historique linéaire ; force-push et suppression interdits.
+- Pull request required before merging, **no required approval**: ask for a review when it's useful; it doesn't
+  block every fix.
+- A single required check: **`CI`**. Branch **not** required to be up to date before merging (no cascade of
+  "Update branch" + new CI when several PRs merge the same day): CI on `main` catches the rare case where two PRs
+  that pass separately don't pass together.
+- Linear history; force-push and deletion forbidden.
 
-Réglages du dépôt (**Settings > General > Pull Requests**) :
+Repository settings (**Settings > General > Pull Requests**):
 
-- autoriser uniquement **Squash merging** (titre et description de la PR comme message) ;
+- allow only **Squash merging** (PR title and description as message);
 - **Automatically delete head branches**.
 
-Même chose en ligne de commande (à lancer par le mainteneur, avec `gh` connecté) :
+Same from the command line (run by the maintainer, with `gh` logged in):
 
 ```bash
 gh api -X PATCH repos/NpuiGit/CheckMate -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
@@ -121,5 +119,4 @@ gh api -X PUT repos/NpuiGit/CheckMate/branches/main/protection --input - <<'EOF'
 EOF
 ```
 
-Un agent piloté en direct par le mainteneur peut fusionner à sa demande ; la protection s'applique à lui comme à
-un humain.
+An agent driven live by the maintainer can merge on request; protection applies to it as to a human.

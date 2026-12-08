@@ -1,0 +1,134 @@
+# User guide
+
+**English** | [Français](usage.fr.md)
+
+This guide describes CheckMate as of the latest version. Changes in each version are in
+[CHANGELOG.md](../CHANGELOG.md). Screenshots show the French interface.
+
+![Main window: browser on the left, A / B split viewer in the center, tools on the right, review notes](images/compare-split.png)
+
+From left to right: the project **browser**, the **viewer** (A / B, comparison mode, timeline and playback at
+the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, export) and the
+**review notes** of the displayed version. Screenshots in this guide are taken on a demo project.
+
+## Features
+
+<img src="images/browser.png" width="320" align="right" alt="Browser: shots, departments, versions and status badges">
+
+- Browser: project root, shot filter ("20" → 0020, 0120), department filter (funnel: click = on / off, right-click = choose), status badges (green OK, orange missing frames or range different from the previous version, red unreadable), folders outside the naming convention.
+- Double-click: play in A. **Ctrl+double-click**: play in B. Right-click: play in A / B, open folder, copy path.
+- Roto loaded in A: the plate (lab) is put in B as an overlay; paint: plate in B as a split.
+- A/B comparison: A, B, side by side, split (rotatable line: drag the line, the yellow handle rotates it, Shift = 15° steps), difference (gain), overlay (colored matte, + outline, outline only, cutout, alpha only, blend; choice of R G B A channels).
+
+<br clear="right">
+
+![Roto loaded in A, plate put in B automatically: colored matte + outline overlay](images/roto-overlay.png)
+
+- Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
+- AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
+- Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
+- Color picker (P): floating-point source value + displayed value.
+- Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image.
+- Zebras (button below the scopes): animated stripes on areas where a value is above 1 (linear value, after color correction); right-click the button to switch to solid fuchsia. No effect in difference mode.
+- Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
+
+  ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
+
+- Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one.
+
+  ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
+
+- Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
+
+  ![Video export window: preview, range, size, frame rate, format, burn-ins, color, sound](images/export-video.png)
+
+- Session: the last shot / version / mode / frame are reopened at launch.
+- Cache > Speed diagnostic: measures network / decoding to find the bottleneck.
+- Updates: see below.
+
+## Updates
+
+At launch, CheckMate checks GitHub for a new version (in the background; nothing is installed without asking).
+If it finds one, a **⬆ CheckMate X.Y.Z available** button appears on the right of the menu bar.
+**Help > Check for updates…** opens the same window: release notes, **Download**, then **Install and restart**
+(CheckMate closes, the installer silently replaces the files and restarts it; session and settings are kept).
+Only a copy set up by the installer can update itself this way.
+
+The repository is private: you need a personal **GitHub token**, entered in **Settings > General > Updates**.
+
+1. On GitHub: *Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
+   token* ("Create a token" link in Settings).
+2. *Repository access*: **Only select repositories** > `NpuiGit/CheckMate`.
+3. *Permissions*: **Contents: Read-only** and **Actions: Read-only** (for dev builds), nothing else.
+   Choose an expiration date.
+4. Paste the token in CheckMate, then **Save**. It is stored in the Windows Credential Manager
+   ("CheckMate/github"), not in `settings.json`; **Delete** erases it.
+
+In the same section: check at launch (on by default) and **Also offer pre-releases (beta)** (`X.Y.Z-beta.N`
+versions, published before the final version).
+
+### Dev builds
+
+**Help > Dev builds…** lists open PRs that have a Windows build (`dev-build` label on GitHub): branch, PR number,
+commit, date. **Download and launch** runs that build **next to** the installed version, which is left
+untouched; the copy stays on the machine (`%LOCALAPPDATA%\CheckMate\dev\`) for later launches. If the PR got a
+newer build, **Update and launch** replaces it. **Delete** removes the copy. A dev build shows its branch and
+commit in the window title and in About. It shares settings and annotations with the installed version: it can
+change them.
+
+## Pipeline profiles
+
+A profile describes how to read a project:
+
+- **Department path** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}` (default), `shots/{shot}/{dept}`…
+- **Version names** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange).
+- **Departments** (display order): display name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), department-specific naming.
+- Built-in "CheckMate" profile: animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto. A department added to the built-in profile in a new version is added once to the already-saved default profile; if you delete it afterwards, it does not come back.
+- **Default plate**: sub-folder order (graded, (root), flat…), image / video **extensions** and preferred format.
+
+![Settings > Pipeline: default profile, folder tree, naming and departments](images/pipeline-profile.png)
+
+Management: *Duplicate* the built-in profile to create your own; *Apply* saves it and rescans the project.
+*Export / Import* exchanges a profile (.json) between machines or studios.
+*Save into the project* writes `checkmate_pipeline.json` at the project root: this file takes priority, so every
+machine that opens this project uses the same profile with no setup.
+This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| Space | play / pause |
+| ← → (Shift: ×10) | previous / next frame |
+| Home / End | first / last frame |
+| I / O, Alt+X | loop in / out point, clear |
+| Mouse wheel | zoom under the cursor |
+| Middle click / Alt+click / drag | pan the image |
+| F, double-click | fit to window |
+| 1 / 2 | zoom 100 % / 200 % |
+| Ctrl+1…6 | A, B, side by side, split, difference, overlay |
+| ↑ / ↓ | next / previous B version |
+| E R W D T | ellipse, rectangle, arrow, freehand, text (Esc: navigate) |
+| A | channels: RGB → A → checkerboard to view A → RGB |
+| Ctrl+Z | undo the last annotation |
+| Ctrl+C | copy the displayed image to the clipboard (not in a text field) |
+| [ / ] | previous / next annotated frame |
+| P | color picker |
+| H | on-screen info: without plate info → all hidden → all shown |
+| Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit |
+| Ctrl+, | settings |
+
+## Data stored on the machine
+
+Everything is in `%APPDATA%\CheckMate\` (never on the project server):
+
+| Item | Location |
+|---|---|
+| Settings, layout, session | `settings.json` |
+| Annotations, notes and statuses | `annotations\` |
+| This machine's pipeline profiles | `pipelines\` |
+| Error / crash log | `checkmate.log`, `crash.log` |
+| GitHub token (updates) | Windows Credential Manager, "CheckMate/github" |
+
+A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.

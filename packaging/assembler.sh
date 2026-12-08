@@ -29,9 +29,9 @@ D=dist/CheckMate
 rm -rf dist
 mkdir -p "$D/ffmpeg"
 cp "$EXE" "$D/CheckMate.exe"
-cp README.md CHANGELOG.md "$D/"
+cp README.md README.fr.md CHANGELOG.md "$D/"
 mkdir -p "$D/docs"
-cp docs/utilisation.md "$D/docs/"
+cp docs/usage.md docs/usage.fr.md "$D/docs/"
 cp -r packaging/exemples "$D/exemples"
 cp "$FF"/*.exe "$FF"/*.dll "$D/ffmpeg/" 2>/dev/null || cp "$FF"/*.exe "$D/ffmpeg/"
 cp "$FF/LICENSE.txt" "$D/ffmpeg/" 2>/dev/null || echo "avertissement : pas de LICENSE.txt pour ffmpeg" >&2
