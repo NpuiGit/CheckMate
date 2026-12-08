@@ -63,13 +63,19 @@ build.rs          ressources Windows (icône, pile)
 | `color.rs` | couleur OCIO / ACES précalculée (`assets/ocio_bake.bin`) |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | rendu du viewer sur la carte graphique, conversions YUV / RGB, zébras ; correction couleur dans le shader (`grade`), même calcul sur le processeur dans `color::Grade` (copie, export) |
 | `timeline.rs` | barre de temps |
-| `annotations.rs`, `export.rs` | annotations par frame, notes, export de la review |
+| `annotations.rs` | annotations par frame, notes, statut |
+| `render.rs` | rendu de la vue sur le processeur (modes A / B, superposition), annotations et n° de frame dessinés sur l'image : copie, export de la review, export vidéo |
 | `export_ui.rs` | export vidéo (fenêtre et encodage ffmpeg) |
 | `dragout.rs` | glisser un média vers l'Explorateur Windows |
 | `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
 | `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
 | `i18n/` | langue de l'interface (`tr`, `tf!`) ; traductions anglaises dans `i18n/en/`, une table par zone |
+
+Les modules de données (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`)
+ne dépendent ni d'egui ni de `App` : ils reçoivent ce dont ils ont besoin en paramètre (par exemple un `Snap`
+pour `render`, une fonction de réveil pour le cache). Gardez-les ainsi : c'est ce qui permet de les tester
+seuls et, plus tard, de les sortir dans une bibliothèque.
 
 ### L'état de l'application (`src/app/`)
 
@@ -90,6 +96,7 @@ structure est définie avec les méthodes de `App` qui s'en occupent :
 | `sound.rs` | `audio: AudioState` | pistes son, source, volume |
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | outils d'annotation, formes, notes |
 | `probe.rs` | `probe: Probe` | pipette et loupe |
+| `review.rs` | — | vue actuelle décrite pour `render` (`snap`), images de A / B, copie de la vue, export de la review |
 | `session.rs` | `layout: Layout` | panneaux, largeurs, plein écran ; session mémorisée et reprise |
 | `diagnostic.rs` | — | diagnostic de vitesse |
 

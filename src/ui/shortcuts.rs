@@ -58,7 +58,7 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         i.events.len() != n
     }) || pressed(Key::C, Modifiers::COMMAND);
     if copy && app.a.is_some() {
-        crate::export::copy_view(app, &ctx);
+        app.copy_view(&ctx);
     }
     for (i, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
         if pressed(k, Modifiers::COMMAND) {

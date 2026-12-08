@@ -134,7 +134,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 app.annot.draft = Some(Shape {
                     kind: t.into(),
                     pts: vec![ip, ip],
-                    color: color_hex(app.annot.color),
+                    color: color_hex([app.annot.color.r(), app.annot.color.g(), app.annot.color.b()]),
                     width: app.annot.pen_width,
                     text: None,
                     size: None,
@@ -471,7 +471,8 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
 /// Dessine les annotations ; `map` convertit les coordonnées image en écran ; `k` = échelle des épaisseurs.
 pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -> Pos2, k: f32) {
     for s in shapes {
-        let col = parse_color(&s.color);
+        let [r, g, b] = parse_color(&s.color);
+        let col = Color32::from_rgb(r, g, b);
         let w = s.width * k;
         let st = Stroke::new(w, col);
         let pts: Vec<Pos2> = s.pts.iter().map(|q| map(*q)).collect();

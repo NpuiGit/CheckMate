@@ -121,7 +121,7 @@ pub(super) fn pick_export(app: &mut App) {
     #[cfg(windows)]
     {
         if let Some(d) = rfd::FileDialog::new().set_title("Dossier d'export de la review").pick_folder() {
-            crate::export::export_review(app, &d);
+            app.export_review(&d);
         }
     }
     #[cfg(not(windows))]
