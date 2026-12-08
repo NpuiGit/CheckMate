@@ -1,0 +1,21 @@
+name: Idea / better tool
+description: An open idea, or a better library or tool that could replace something we use
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: What could be done differently, or which tool or crate could replace the current one?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it would be better
+      description: Speed, quality, maintenance, licence, size of the install. Links welcome.
+  - type: textarea
+    id: cost
+    attributes:
+      label: Cost and risks
+      description: What would change or break (dependencies, user data, build)?

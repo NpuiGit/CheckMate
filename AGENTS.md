@@ -43,7 +43,8 @@ webhook-triggered, agent-spawned).
 ## Code
 
 - One file per topic: state and methods in `src/app/<topic>.rs`, UI in `src/ui/<topic>.rs`; don't grow `App`.
-- One topic per branch. Out-of-scope findings are reported, not added.
+- One topic per branch. Out-of-scope findings are reported, not added; the maintainer files them as issues
+  (see [CONTRIBUTING.md](CONTRIBUTING.md#issues-todo-and-ideas)). Open an issue yourself only when asked.
 - **English** everywhere: code, identifiers, file names, comments, commit messages (first line ≤ 72 chars,
   e.g. `Export: write 23.976 frame rate as 24000/1001`), PR titles/bodies, workflows, docs.
   Only exceptions: UI strings (below) and the French user docs (`README.fr.md`, `docs/usage.fr.md`).
