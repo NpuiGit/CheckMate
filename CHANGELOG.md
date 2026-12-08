@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Ctrl+C** copie l'image affichée dans le presse-papiers (comme le bouton Copier), sauf quand on écrit dans un champ texte.
+
 ## [0.5.0]
 
 - **Installateur** : CheckMate est désormais livré sous forme d'installateur, `CheckMate_vX.Y.Z_Setup.exe`, à la place du zip. Il installe pour l'utilisateur seul, sans droits administrateur (`%LOCALAPPDATA%\Programs\CheckMate`), propose un raccourci dans le menu Démarrer et sur le Bureau, met à jour par-dessus une installation existante et se désinstalle depuis « Applications installées ». Réglages, annotations et profils (`%APPDATA%\CheckMate`) sont conservés. Installation silencieuse possible (`/S`, voir le README).

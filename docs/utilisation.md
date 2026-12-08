@@ -47,6 +47,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | E R W D T | ellipse, rectangle, flèche, main levée, texte (Échap : naviguer) |
 | A | canaux : RVB → A → damier pour visualiser A → RVB |
 | Ctrl+Z | annuler la dernière annotation |
+| Ctrl+C | copier l'image affichée dans le presse-papiers (pas dans un champ texte) |
 | [ / ] | frame annotée précédente / suivante |
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
