@@ -135,9 +135,18 @@ fn disp_curve(s: Slot, v: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
+// infinite or NaN (exponent bits all set): tested on the bits, compilers may fold x != x away
+fn non_finite(x: f32) -> bool {
+    return (bitcast<u32>(x) & 0x7f800000u) == 0x7f800000u;
+}
+
 // color correction (same math as Grade::apply in color.rs) on the linear input values
 fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     if (s.cc1.z < 0.5) {
+        return rgb;
+    }
+    // infinite / NaN values (AOV backgrounds) are left as they are
+    if (non_finite(rgb.r) || non_finite(rgb.g) || non_finite(rgb.b)) {
         return rgb;
     }
     let pivot = 0.18;
@@ -149,7 +158,8 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
         }
     }
     let t = s.cc1.y;
-    v = v * vec3<f32>(exp2(t * 0.25), exp2(-t * 0.5), exp2(t * 0.25));
+    // bounded (GRADE_LIMIT) so that the saturation never computes inf - inf
+    v = clamp(v * vec3<f32>(exp2(t * 0.25), exp2(-t * 0.5), exp2(t * 0.25)), vec3<f32>(-1e18), vec3<f32>(1e18));
     let l = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }

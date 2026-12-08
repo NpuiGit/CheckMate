@@ -2,7 +2,7 @@
 //! The rendering itself is in `crate::render`; here, the current view is described and the images fetched.
 
 use super::*;
-use crate::render::{draw_annotations, draw_frame_info, draw_shapes, font_pub};
+use crate::render::{draw_annotations, draw_frame_info, font_pub};
 
 impl App {
     /// Frame of a clip: from the cache, otherwise read from disk (or decoded from the QuickTime).
@@ -110,9 +110,7 @@ impl App {
         if w == 0 || h == 0 {
             return;
         }
-        ctx.copy_image(img);
-        self.toast =
-            Some((crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"), std::time::Instant::now()));
+        self.put_in_clipboard(ctx, img, false);
     }
 
     /// Copies the displayed image at 100 % (whole image whatever the zoom; comparison mode, annotations,
@@ -134,7 +132,7 @@ impl App {
         if self.annot.show {
             if let Some(path) = self.notes_path() {
                 let shapes = self.store.notes(&path).shapes(f).to_vec();
-                draw_annotations(&mut pix, &shapes, snap.shape_map(w, h), fnt);
+                draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
             }
         }
         if let Some(fo) = fnt {
@@ -142,9 +140,29 @@ impl App {
             draw_frame_info(&mut pix, fo, &big, &small);
         }
         let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], pix.data());
+        self.put_in_clipboard(ctx, img, true);
+    }
+
+    /// Puts an image in the clipboard as an 8-bit PNG of at most 5 MB (shrunk if needed, so that it can
+    /// be pasted into Discord & co) and says so.
+    fn put_in_clipboard(&mut self, ctx: &egui::Context, img: egui::ColorImage, full: bool) {
+        let [w0, h0] = img.resolution();
+        let (img, shrunk) = super::clipboard::fit(img, super::clipboard::MAX_BYTES);
+        let [w, h] = img.resolution();
         ctx.copy_image(img);
-        self.toast =
-            Some((crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"), std::time::Instant::now()));
+        let msg = match (full, shrunk) {
+            (false, false) => crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"),
+            (true, false) => crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"),
+            (false, true) => crate::tf!(
+                "Viewport copié en {w} × {h} (réduit de {w0} × {h0} pour rester sous 5 Mo)",
+                "Viewport copied at {w} × {h} (shrunk from {w0} × {h0} to stay under 5 MB)"
+            ),
+            (true, true) => crate::tf!(
+                "Image copiée en {w} × {h} (réduite de {w0} × {h0} pour rester sous 5 Mo)",
+                "Image copied at {w} × {h} (shrunk from {w0} × {h0} to stay under 5 MB)"
+            ),
+        };
+        self.toast = Some((msg, std::time::Instant::now()));
     }
 
     /// Review export: one PNG per annotated frame (current view + annotations) and notes.txt.
@@ -175,7 +193,10 @@ impl App {
             let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
                 continue;
             };
-            draw_shapes(&mut pix, shapes, (w as f32 / 1600.0).max(1.0), font);
+            // same place as in the viewer: B alone is reframed, side by side draws on both halves
+            let maps = self.snap(self.cmp.mode).shape_maps(w, h);
+            let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
+            draw_annotations(&mut pix, shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font);
             let p = out.join(format!("{}.{:04}.png", v.name, f));
             let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec()).unwrap();
             match image::DynamicImage::ImageRgba8(img).to_rgb8().save(&p) {

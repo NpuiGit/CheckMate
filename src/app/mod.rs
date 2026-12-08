@@ -21,6 +21,7 @@ use std::time::Instant;
 
 mod annot;
 mod browser;
+mod clipboard;
 mod colors;
 mod compare;
 mod diagnostic;
@@ -416,6 +417,7 @@ impl App {
                 shape_kind: l_shape_kind,
                 text_prompt: None,
                 draft: None,
+                draft_vp: 0,
                 confirm_clear_all: false,
             },
             notes: NotesState { text: String::new(), dirty: None },

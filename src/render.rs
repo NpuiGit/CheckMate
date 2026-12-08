@@ -112,8 +112,19 @@ impl Snap {
         }
     }
 
-    /// Reference image -> output factor and panel offset of each annotation (side by side: A panel).
-    pub fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
+    /// Reference image -> output factor and offset of the annotations, once per panel: side by side, they
+    /// are drawn on A's half and on B's half, like in the viewer.
+    pub fn shape_maps(&self, out_w: u32, out_h: u32) -> Vec<(f32, f32, f32, f32)> {
+        let m = self.shape_map(out_w, out_h);
+        if self.mode == Mode::Side {
+            vec![m, (m.0, m.1, m.2 + out_w as f32 / 2.0, m.3)]
+        } else {
+            vec![m]
+        }
+    }
+
+    /// Reference image -> output factor and offset of the annotations (side by side: A panel).
+    fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
         let pw = if self.mode == Mode::Side { out_w as f32 / 2.0 } else { out_w as f32 };
         if self.mode == Mode::B {
             // B alone: the reference image is B's place
@@ -310,22 +321,26 @@ fn fill_rect(pix: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32, c: [u8
 }
 
 /// Annotations of a frame drawn on the output image (reference image coordinates).
+/// `maps`: one (factor x, factor y, offset x, offset y) per panel (`Snap::shape_maps`); `k`: line width
+/// scale (None = the x factor).
 pub fn draw_annotations(
     pix: &mut tiny_skia::Pixmap,
     shapes: &[Shape],
-    map: (f32, f32, f32, f32),
+    maps: &[(f32, f32, f32, f32)],
+    k: Option<f32>,
     font: Option<&ab_glyph::FontVec>,
 ) {
-    let (kx, ky, ox, oy) = map;
-    let moved: Vec<Shape> = shapes
-        .iter()
-        .map(|s| {
-            let mut s = s.clone();
-            s.pts = s.pts.iter().map(|p| [p[0] * kx + ox, p[1] * ky + oy]).collect();
-            s
-        })
-        .collect();
-    draw_shapes(pix, &moved, kx.max(0.25), font);
+    for &(kx, ky, ox, oy) in maps {
+        let moved: Vec<Shape> = shapes
+            .iter()
+            .map(|s| {
+                let mut s = s.clone();
+                s.pts = s.pts.iter().map(|p| [p[0] * kx + ox, p[1] * ky + oy]).collect();
+                s
+            })
+            .collect();
+        draw_shapes(pix, &moved, k.unwrap_or(kx).max(0.25), font);
+    }
 }
 
 /// Shared font (loaded only once).

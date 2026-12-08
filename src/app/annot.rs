@@ -12,6 +12,8 @@ pub struct AnnotTools {
     pub shape_kind: &'static str,
     pub text_prompt: Option<([f32; 2], String)>,
     pub draft: Option<Shape>,
+    /// side by side: half (0 A, 1 B) where the shape in progress started; it stays there until released
+    pub draft_vp: usize,
     /// "delete all annotations" confirmation request (trash menu)
     pub confirm_clear_all: bool,
 }

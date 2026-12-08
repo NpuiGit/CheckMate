@@ -11,6 +11,18 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Zebras**: touching the color correction no longer puts zebras on most of the image. The correction
+  overwrote the highlight threshold of the zebras; they now look only at the file's values, whatever the
+  correction.
+- **Color correction**: infinite or NaN values (often the background of depth or position AOVs) are left
+  untouched, and very large values no longer turn into NaN: such backgrounds no longer change colour as soon
+  as a slider moves. Offset still lifts a black background, as in Nuke.
+- **Copy** (Ctrl+C, Ctrl+Shift+C): the clipboard image is an opaque 8-bit PNG of at most 5 MB, so it can be
+  pasted into Discord. A larger one (noisy 4K EXR...) is shrunk until it fits; the message gives the size.
+- **Annotations side by side**: shapes drawn on the B half land where they are drawn. Annotations are now shown
+  on both halves (same place on A and B), in the viewer, the copy and the exports; a stroke stays in the half
+  where it started.
+
 ## [0.5.6]
 
 - **Copy**: Ctrl+C now copies the viewport as it is on screen, zoom and pan included. Ctrl+Shift+C copies the

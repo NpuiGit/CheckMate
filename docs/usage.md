@@ -35,7 +35,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one.
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, the annotations are shown on both halves, at the same place on A and B.
 
   ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
 
@@ -114,6 +114,8 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | H | on-screen info: without plate info → all hidden → all shown |
 | Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit |
 | Ctrl+, | settings |
+
+Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size.
 
 ## Data stored on the machine
 
