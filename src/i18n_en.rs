@@ -460,4 +460,11 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Zébras : aplat fuchsia sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur", "Zebras: solid fuchsia on areas whose value is above 1 — right-click to choose zebras or solid colour"),
     ("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur", "Zebras: animated stripes on areas whose value is above 1 — right-click to choose zebras or solid colour"),
     ("Zébras animés", "Animated zebras"),
+    ("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations", "Delete this frame's annotations — hold the click (or right-click) to delete all annotations"),
+    ("Effacer cette frame", "Delete this frame"),
+    ("Effacer toutes les annotations", "Delete all annotations"),
+    ("Couleurs", "Colours"),
+    ("La note et le statut de la version sont gardés.", "The version's note and status are kept."),
+    ("Effacer tout", "Delete all"),
+    ("Réinitialiser tout", "Reset all"),
 ];

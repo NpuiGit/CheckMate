@@ -456,6 +456,8 @@ pub struct App {
     /// afficher un timecode à la place du n° de frame
     pub show_tc: bool,
     pub probe_on: bool,
+    /// demande de confirmation « effacer toutes les annotations » (menu de la corbeille)
+    pub confirm_clear_all: bool,
     /// zébras sur les valeurs au-dessus de 1
     pub zebra_on: bool,
     /// 1 zébras animés, 2 aplat fuchsia (clic droit sur le bouton)
@@ -570,6 +572,7 @@ impl App {
         let l_shape_kind = match settings.get_str("view/shape", "rect").as_str() {
             "ellipse" => "ellipse",
             "arrow" => "arrow",
+            "text" => "text",
             _ => "rect",
         };
         let l_loop_mode = settings.get_i64("play/loop_mode", 1).clamp(0, 2) as u8;
@@ -670,6 +673,7 @@ impl App {
             hud_info: l_hud_info,
             show_tc: l_show_tc,
             probe_on: false,
+            confirm_clear_all: false,
             zebra_on: false,
             zebra_style: l_zebra_style,
             cc_on: false,
@@ -2331,6 +2335,16 @@ impl App {
         let f = self.frame;
         let n = self.store.notes(&p);
         n.clear(f);
+        self.timeline.annotated = n.frames.keys().copied().collect();
+    }
+    /// Efface les annotations de toutes les frames de la version (la note et le statut restent).
+    pub fn clear_all_shapes(&mut self) {
+        let Some(p) = self.notes_path() else { return };
+        let n = self.store.notes(&p);
+        if !n.frames.is_empty() {
+            n.frames.clear();
+            n.save();
+        }
         self.timeline.annotated = n.frames.keys().copied().collect();
     }
     pub fn jump_annot(&mut self, d: i64) {

@@ -413,7 +413,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     for (k, t) in [(Key::E, "ellipse"), (Key::R, "rect"), (Key::W, "arrow"), (Key::D, "free"), (Key::T, "text")] {
         if pressed(k, none) {
             app.tool = Some(t);
-            if t == "rect" || t == "ellipse" || t == "arrow" {
+            if t == "rect" || t == "ellipse" || t == "arrow" || t == "text" {
                 app.shape_kind = t;
             }
         }
@@ -2258,6 +2258,91 @@ fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         });
 }
 
+/// Couleurs proposées pour les annotations (5 lignes de 6).
+const ANNOT_PALETTE: [u32; 30] = [
+    0x000000, 0xFFFFFF, 0xD1D3D4, 0xA7A9AC, 0x808285, 0x58595B, //
+    0xB31564, 0xE61B1B, 0xFF5500, 0xFFAA00, 0xFFCE00, 0xFFE600, //
+    0xA2E61B, 0x26E600, 0x008055, 0x00AACC, 0x004DE6, 0x3D00B8, //
+    0x6600CC, 0x600080, 0xF7D7C4, 0xBB9167, 0x8E562E, 0x613D30, //
+    0xFF80FF, 0xFFC680, 0xFFFF80, 0x80FF9E, 0x80D4FF, 0xB8B0FF,
+];
+
+fn rgb_hex(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// Pastille de couleur des annotations : un clic ouvre une palette de couleurs prédéfinies.
+fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::click());
+    let resp = resp.on_hover_text(crate::i18n::tr("Couleur des annotations"));
+    ui.painter().rect(rect, 3.0, app.annot_color, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+    egui::Popup::menu(&resp)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(egui::RectAlign::LEFT_START)
+        .show(|ui| {
+            ui.label(RichText::new(crate::i18n::tr("Couleurs")).color(Color32::WHITE).strong());
+            ui.add_space(4.0);
+            let cell = 26.0;
+            for row in ANNOT_PALETTE.chunks(6) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for &v in row {
+                        let c = rgb_hex(v);
+                        let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
+                        let cur = app.annot_color == c;
+                        let stroke = if cur {
+                            Stroke::new(2.0, Color32::WHITE)
+                        } else if resp.hovered() {
+                            Stroke::new(1.5, Color32::from_gray(200))
+                        } else {
+                            Stroke::new(1.0, Color32::from_gray(70))
+                        };
+                        ui.painter().rect(r, 2.0, c, stroke, egui::StrokeKind::Inside);
+                        if resp.clicked() {
+                            app.annot_color = c;
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+}
+
+/// Confirmation de « Effacer toutes les annotations » (menu de la corbeille).
+fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
+    let n = app.notes_path().map(|p| app.store.notes(&p).frames.len()).unwrap_or(0);
+    egui::Area::new(egui::Id::unique("confirm_clear_all"))
+        .order(egui::Order::Foreground)
+        .pivot(Align2::RIGHT_CENTER)
+        .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(10).show(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::tf!(
+                        "Effacer les annotations des {n} frames annotées de cette version ?",
+                        "Delete the annotations of the {n} annotated frames of this version?"
+                    ))
+                    .color(Color32::WHITE),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::tr("La note et le statut de la version sont gardés."))
+                        .color(Color32::from_gray(170)),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(n > 0, egui::Button::new(crate::i18n::tr("Effacer tout"))).clicked() {
+                        app.clear_all_shapes();
+                        app.confirm_clear_all = false;
+                    }
+                    if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        app.confirm_clear_all = false;
+                    }
+                });
+            });
+        });
+}
+
 /// Fenêtre de correction couleur (même style que les infos générales), à gauche du bouton.
 fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     egui::Area::new(egui::Id::unique("color_correction"))
@@ -2285,27 +2370,37 @@ fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                     });
                     ui.add_space(4.0);
                     let g = &mut app.cc;
-                    egui::Grid::new("cc_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                        let rows: [(&str, &mut f32, std::ops::RangeInclusive<f32>); 6] = [
-                            (crate::i18n::tr("Saturation"), &mut g.saturation, 0.0..=3.0),
-                            (crate::i18n::tr("Contraste"), &mut g.contrast, 0.25..=3.0),
-                            (crate::i18n::tr("Gamma"), &mut g.gamma, 0.2..=4.0),
-                            (crate::i18n::tr("Gain"), &mut g.gain, 0.0..=8.0),
-                            (crate::i18n::tr("Offset"), &mut g.offset, -0.5..=0.5),
-                            (crate::i18n::tr("Teinte (vert ↔ magenta)"), &mut g.tint, -1.0..=1.0),
+                    let def = crate::color::Grade::default();
+                    egui::Grid::new("cc_grid").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+                        let rows: [(&str, &mut f32, f32, std::ops::RangeInclusive<f32>); 6] = [
+                            (crate::i18n::tr("Saturation"), &mut g.saturation, def.saturation, 0.0..=3.0),
+                            (crate::i18n::tr("Contraste"), &mut g.contrast, def.contrast, 0.25..=3.0),
+                            (crate::i18n::tr("Gamma"), &mut g.gamma, def.gamma, 0.2..=4.0),
+                            (crate::i18n::tr("Gain"), &mut g.gain, def.gain, 0.0..=8.0),
+                            (crate::i18n::tr("Offset"), &mut g.offset, def.offset, -0.5..=0.5),
+                            (crate::i18n::tr("Teinte (vert ↔ magenta)"), &mut g.tint, def.tint, -1.0..=1.0),
                         ];
-                        for (label, v, range) in rows {
+                        for (label, v, d, range) in rows {
                             ui.label(RichText::new(label).color(Color32::from_gray(200)));
                             changed |= ui
                                 .add(egui::Slider::new(v, range).max_decimals(3).clamping(egui::SliderClamping::Never))
                                 .changed();
+                            // petit bouton : remet cette ligne seule à sa valeur par défaut
+                            let tip = crate::tf!("Réinitialiser {} ({})", "Reset {} ({})", label.to_lowercase(), d);
+                            let r = ui
+                                .add_enabled_ui(*v != d, |ui| icons::button(ui, "reset", vec2(20.0, 20.0), false, &tip))
+                                .inner;
+                            if r.clicked() {
+                                *v = d;
+                                changed = true;
+                            }
                             ui.end_row();
                         }
                     });
                     ui.add_space(6.0);
                     let neutral = app.cc.is_identity();
                     if ui
-                        .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser")))
+                        .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser tout")))
                         .on_hover_text(crate::i18n::tr("Remet toutes les valeurs par défaut"))
                         .clicked()
                     {
@@ -2334,13 +2429,13 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "hand", s, app.tool.is_none(), crate::i18n::tr("Naviguer (Échap)")).clicked() {
             app.tool = None;
         }
-        for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("text", crate::i18n::tr("Texte (T)")), ("shape", "")] {
+        for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("shape", "")] {
             if k == "shape" {
-                // carré / ellipse / flèche dans un seul bouton : appui long (ou clic droit) pour choisir
+                // carré / ellipse / flèche / texte dans un seul bouton : appui long (ou clic droit) pour choisir
                 let sk = app.shape_kind;
-                let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)"))];
+                let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)")), ("text", crate::i18n::tr("Texte (T)"))];
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
-                let tip = crate::tf!("{} — maintenir le clic pour choisir Rectangle (R), Ellipse (E) ou Flèche (W)", "{} — hold the click to choose Rectangle (R), Ellipse (E) or Arrow (W)", items[cur].1);
+                let tip = crate::tf!("{} — maintenir le clic (ou clic droit) pour choisir Rectangle (R), Ellipse (E), Flèche (W) ou Texte (T)", "{} — hold the click (or right-click) to choose Rectangle (R), Ellipse (E), Arrow (W) or Text (T)", items[cur].1);
                 let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
                 let r = icons::button(ui, sk, s, app.tool == Some(sk), if busy { "" } else { &tip });
                 menu_mark(ui, r.rect);
@@ -2362,22 +2457,50 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         ui.add_space(6.0);
-        ui.color_edit_button_srgba(&mut app.annot_color).on_hover_text(crate::i18n::tr("Couleur des annotations"));
+        color_palette_button(app, ui);
         ui.add(egui::DragValue::new(&mut app.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
         bar_sep(ui);
         if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
             app.undo_shape();
         }
-        if icons::button(ui, "trash", s, false, crate::i18n::tr("Effacer les annotations de cette frame")).clicked() {
+        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
+        let tip = crate::i18n::tr("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations");
+        let r = icons::button(ui, "trash", s, false, if busy { "" } else { tip });
+        menu_mark(ui, r.rect);
+        let (clicked, open) = hold_menu(ui, &r, "trash_menu");
+        if clicked {
             app.clear_shapes();
         }
+        if open {
+            let items = [("trash", crate::i18n::tr("Effacer cette frame")), ("trash_all", crate::i18n::tr("Effacer toutes les annotations"))];
+            if let Some(i) = popup_menu(ui, "trash_menu", r.rect, &items, usize::MAX) {
+                if i == 0 {
+                    app.clear_shapes();
+                } else {
+                    app.confirm_clear_all = true;
+                }
+            }
+        }
+        if app.confirm_clear_all {
+            confirm_clear_all(app, ui.ctx(), r.rect);
+        }
         ui.add_space(6.0);
-        if icons::button(ui, "prev", s, false, crate::i18n::tr("Frame annotée précédente ([)")).clicked() {
-            app.jump_annot(-1);
-        }
-        if icons::button(ui, "next", s, false, crate::i18n::tr("Frame annotée suivante (])")).clicked() {
-            app.jump_annot(1);
-        }
+        // précédente / suivante sur une ligne : deux demi-boutons dans la largeur des autres
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let half = vec2((s.x - 2.0) / 2.0, s.y);
+            for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
+                // bouton sans icône, triangle dessiné à la taille des autres icônes (pas réduit à la demi-largeur)
+                let r = icons::button(ui, "", half, false, tip);
+                let c = r.rect.center();
+                let (w, h) = (-6.5 * d as f32, 9.5);
+                let pts = vec![pos2(c.x - w / 2.0, c.y), pos2(c.x + w / 2.0, c.y - h / 2.0), pos2(c.x + w / 2.0, c.y + h / 2.0)];
+                ui.painter().add(egui::Shape::convex_polygon(pts, icons::FG, Stroke::NONE));
+                if r.clicked() {
+                    app.jump_annot(d);
+                }
+            }
+        });
         bar_sep(ui);
         if icons::button(ui, "eye", s, app.show_annotations, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
             app.show_annotations = !app.show_annotations;
