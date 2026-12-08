@@ -7,9 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `0.MIN
 Every PR that changes something visible adds its lines under **[Unreleased]**. On release, the maintainer
 renames that section to `## [X.Y.Z]`: it becomes the GitHub Release notes.
 
-Entries up to 0.5.3 were written in French and translated; the notes of those GitHub Releases stay in French.
+Entries up to 0.5.4 were written in French and translated; the notes of those GitHub Releases stay in French.
 
 ## [Unreleased]
+
+## [0.5.4]
 
 - **Updates without a GitHub token**: the repository is public, so checking for and downloading updates and dev
   builds works without an account. The "GitHub token" field is gone from Settings, and an already-saved token is
