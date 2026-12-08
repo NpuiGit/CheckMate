@@ -68,7 +68,7 @@ build.rs          ressources Windows (icône, pile)
 | `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
 | `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
-| `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
+| `i18n/` | langue de l'interface (`tr`, `tf!`) ; traductions anglaises dans `i18n/en/`, une table par zone |
 
 ### L'état de l'application (`src/app/`)
 
@@ -103,7 +103,8 @@ fichiers existants :
   avec ses méthodes dans `src/app/<sujet>.rs`, ou dans un module à part comme `updater.rs` si elle ne dépend
   presque pas du reste ;
 - son interface dans `src/ui/<sujet>.rs` (ou un `<sujet>_ui.rs` pour une fenêtre à part), appelée depuis
-  `ui::draw` ou la barre d'outils.
+  `ui::draw` ou la barre d'outils ;
+- ses traductions dans la table de sa zone sous `src/i18n/en/`, ou dans une table à elle.
 
 Ainsi une PR touche surtout ses fichiers à elle, et deux branches en cours se gênent moins.
 
@@ -138,8 +139,23 @@ Les commentaires et les messages de commit sont en français.
 ## Textes de l'interface
 
 Les textes sont écrits **en français** directement dans le code. Chaque nouveau texte doit avoir sa traduction
-anglaise dans `src/i18n_en.rs` (la clé est le texte français exact). `tr("…")` renvoie la traduction, `tf!`
+anglaise dans `src/i18n/en/` (la clé est le texte français exact). `tr("…")` renvoie la traduction, `tf!`
 choisit entre deux gabarits de `format!`.
+
+Les traductions sont rangées par zone, pour que deux PR n'ajoutent pas leurs lignes au même endroit :
+
+| Table | Zone |
+|---|---|
+| `browser.rs` | navigateur, glisser vers l'Explorateur |
+| `header.rs` | en-tête A / B, comparaison, couleur (entrée, view, display, AOV) |
+| `playback.rs` | barre de lecture, son, timeline |
+| `viewer.rs` | viewer, HUD, pipette, loupe |
+| `toolbar.rs` | barre d'outils de droite, fenêtres d'infos / métadonnées / correction couleur, annotations, notes |
+| `settings.rs`, `export.rs`, `updater.rs`, `dev_builds.rs` | fenêtres Réglages, Export, Mise à jour, Builds de dev |
+| `general.rs` | textes communs à plusieurs zones, menus, raccourcis, dialogues |
+
+Une nouvelle zone peut avoir sa table : un fichier de plus dans `src/i18n/en/`, ajouté à `TABLES` dans
+`src/i18n/en/mod.rs`. Un test vérifie qu'une même clé n'est pas dans deux tables.
 
 ## Données utilisateur
 

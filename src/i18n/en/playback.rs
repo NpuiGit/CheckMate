@@ -1,0 +1,28 @@
+//! Traductions anglaises — Barre de lecture, son, timeline.
+
+pub const PAIRS: &[(&str, &str)] = &[
+    ("Pas de boucle", "No loop"),
+    ("Volume", "Volume"),
+    ("Son du média : clic pour couper / remettre", "Media sound: click to mute / unmute"),
+    ("\n⚠ Aucune sortie son disponible", "\n⚠ No sound output available"),
+    ("Piste son jouée : celle de A ou celle de B", "Sound track played: A's or B's"),
+    ("Ping-pong", "Ping-pong"),
+    ("Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour", "Playback mode: stop at the end, restart from the start, or back and forth"),
+    ("Première frame (Début)", "First frame (Home)"),
+    ("Frame précédente (←)", "Previous frame (←)"),
+    ("Lecture / pause (Espace)", "Play / pause (Space)"),
+    ("Frame suivante (→)", "Next frame (→)"),
+    ("Dernière frame (Fin)", "Last frame (End)"),
+    ("Numéro de frame", "Frame number"),
+    ("Boucle", "Loop"),
+    ("Points d'entrée / sortie (I / O, Alt+X pour effacer)", "In / out points (I / O, Alt+X to clear)"),
+    ("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB"),
+    ("  (attente)", "  (waiting)"),
+    ("⚠ {} manquante(s)", "⚠ {} missing"),
+    ("chargement {:.1} img/s, {:.0} Mo/s", "loading {:.1} img/s, {:.0} MB/s"),
+    ("Moyenne sur 3 s : lecture + décodage {:.0} ms/image\n({} lecteurs en parallèle). Détail : Cache > Diagnostic de vitesse.", "3 s average: read + decode {:.0} ms/image\n({} parallel readers). Details: Cache > Speed diagnostic."),
+    ("HORS PLAGE\n{f}", "OUT OF RANGE\n{f}"),
+    ("fichier vide / tronqué", "empty / truncated file"),
+    ("FRAME MANQUANTE\n{f}{}", "MISSING FRAME\n{f}{}"),
+    ("Effacer in / out (Alt+X)", "Clear in / out (Alt+X)"),
+];

@@ -13,7 +13,6 @@ mod export;
 mod export_ui;
 mod gpu;
 mod i18n;
-mod i18n_en;
 mod icons;
 mod movie;
 mod pipeline;

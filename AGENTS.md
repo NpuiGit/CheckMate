@@ -77,8 +77,8 @@ mainteneur. Avant toute action de ce genre, annoncez ce que vous allez faire ; a
 - **Noms internes en anglais** : types, fonctions, variables, modules et fichiers de code, clés de réglages,
   options de ligne de commande, variables de scripts et de workflows. Seuls les commentaires, la documentation et
   les textes de l'interface sont en français.
-- **Textes de l'interface** : en français dans le code, et leur traduction anglaise dans `src/i18n_en.rs`
-  (la clé est le texte français exact). Un texte sans traduction est un oubli.
+- **Textes de l'interface** : en français dans le code, et leur traduction anglaise dans `src/i18n/en/<zone>.rs`
+  (une table par zone de l'interface, `general.rs` pour les textes communs ; la clé est le texte français exact). Un texte sans traduction est un oubli.
 - **Formatage** : le code suit `rustfmt.toml` ; lancez `cargo fmt` avant de committer. Ne changez pas
   `rustfmt.toml` dans une PR fonctionnelle.
 - **Interface fluide** : rien de bloquant sur le fil de l'interface (accès au serveur, ffprobe, décodage) ;
