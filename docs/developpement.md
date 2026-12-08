@@ -66,6 +66,7 @@ build.rs          ressources Windows (icône, pile)
 | `export_ui.rs` | export vidéo (fenêtre et encodage ffmpeg) |
 | `dragout.rs` | glisser un média vers l'Explorateur Windows |
 | `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
+| `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
 | `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
 

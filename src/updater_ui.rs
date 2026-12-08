@@ -15,7 +15,8 @@ pub fn include_prereleases(app: &App) -> bool {
 
 /// Recherche au lancement, si l'utilisateur l'a laissée active (par défaut).
 pub fn check_at_startup(app: &App, ctx: &egui::Context) {
-    if app.settings.get_bool("update/auto", true) {
+    // un build de dev ne se remplace pas par une Release : rien à chercher au lancement
+    if app.settings.get_bool("update/auto", true) && crate::dev_builds::current().is_none() {
         app.updater.check(ctx, include_prereleases(app));
     }
 }
@@ -193,7 +194,7 @@ pub fn settings_section(app: &mut App, ui: &mut egui::Ui, token_input: &mut Stri
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(tr("Le dépôt est privé : créez un jeton « fine-grained » limité au dépôt NpuiGit/CheckMate, avec le seul droit « Contents : lecture ».")).color(GREY));
+            ui.label(RichText::new(tr("Le dépôt est privé : créez un jeton « fine-grained » limité au dépôt NpuiGit/CheckMate, avec les droits « Contents » et « Actions » en lecture seule (Actions sert aux builds de dev).")).color(GREY));
             ui.hyperlink_to(tr("Créer un jeton"), TOKEN_PAGE);
         });
         let mut auto = app.settings.get_bool("update/auto", true);

@@ -19,4 +19,8 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=assets/checkmate.ico");
+    // build de dev (workflow Dev build) : branche, commit et PR lus par option_env! dans dev_builds.rs
+    for var in ["CHECKMATE_DEV_BRANCH", "CHECKMATE_DEV_SHA", "CHECKMATE_DEV_PR"] {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
 }

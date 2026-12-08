@@ -31,12 +31,22 @@ Le dépôt est privé : il faut un **jeton GitHub** personnel, saisi dans **Rég
 1. Sur GitHub : *Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
    token* (lien « Créer un jeton » dans les Réglages).
 2. *Repository access* : **Only select repositories** > `NpuiGit/CheckMate`.
-3. *Permissions* : **Contents : Read-only** (rien d'autre). Choisir une date d'expiration.
+3. *Permissions* : **Contents : Read-only** et **Actions : Read-only** (pour les builds de dev), rien d'autre.
+   Choisir une date d'expiration.
 4. Coller le jeton dans CheckMate puis **Enregistrer**. Il est rangé dans le Gestionnaire d'identification de
    Windows (« CheckMate/github »), pas dans `settings.json` ; **Supprimer** l'efface.
 
 Dans la même section : recherche au lancement (activée par défaut) et **Proposer aussi les préversions (bêta)**
 (versions `X.Y.Z-beta.N`, publiées avant la version finale).
+
+### Builds de dev
+
+**Aide > Builds de dev…** liste les PR en cours qui ont un build Windows (étiquette `dev-build` sur GitHub) :
+branche, numéro de PR, commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
+installée, qui n'est pas modifiée ; la copie reste sur le poste (`%LOCALAPPDATA%\CheckMate\dev\`) pour les
+lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. **Effacer**
+retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
+Il partage les réglages et les annotations avec la version installée : il peut les modifier.
 
 ## Profils pipeline
 

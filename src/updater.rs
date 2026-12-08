@@ -264,7 +264,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
+pub fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
     let mut req = agent().get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28");
     let token = token::read();
     if let Some(j) = &token {
@@ -281,7 +281,7 @@ fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, 
             Err(crate::i18n::tr("Jeton GitHub nécessaire (dépôt privé) : ajoutez-le dans Réglages > Général.").into())
         }
         403 | 404 => Err(crate::i18n::tr(
-            "Ce jeton GitHub n'a pas accès au dépôt CheckMate (droit « Contents : lecture » sur NpuiGit/CheckMate).",
+            "Ce jeton GitHub n'a pas accès au dépôt CheckMate (droits « Contents » et « Actions » en lecture sur NpuiGit/CheckMate).",
         )
         .into()),
         s => Err(crate::tf!("Réponse inattendue de GitHub ({s})", "Unexpected response from GitHub ({s})")),
@@ -299,7 +299,7 @@ fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
 }
 
 /// Télécharge l'installateur dans le dossier temporaire et vérifie son empreinte. Rend son chemin.
-fn download_installer(release: &Release, mut progress: impl FnMut(u64)) -> Result<PathBuf, String> {
+fn download_installer(release: &Release, progress: impl FnMut(u64)) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("CheckMate-update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // le nom vient de GitHub : on n'en garde que des caractères sûrs
@@ -309,10 +309,32 @@ fn download_installer(release: &Release, mut progress: impl FnMut(u64)) -> Resul
         .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
         .collect();
     let path = dir.join(&name);
-    let partial = dir.join(format!("{name}.part"));
+    let expected = Expected { sha256: release.sha256.clone(), size: release.size };
+    download_to(&release.asset_url, "application/octet-stream", &path, &expected, progress)?;
+    Ok(path)
+}
 
-    // GitHub redirige vers un stockage signé ; ureq n'y renvoie pas l'en-tête Authorization
-    let mut resp = request(&release.asset_url, "application/octet-stream")?;
+/// Ce que l'on sait du fichier à télécharger, pour le vérifier.
+pub struct Expected {
+    /// empreinte SHA-256 en hexadécimal minuscule, si GitHub la donne
+    pub sha256: Option<String>,
+    /// taille annoncée (0 : inconnue), vérifiée seulement sans empreinte
+    pub size: u64,
+}
+
+/// Télécharge `url` dans `path` (via `path.part`, renommé à la fin) et vérifie l'empreinte.
+/// GitHub redirige vers un stockage signé ; ureq n'y renvoie pas l'en-tête Authorization.
+pub fn download_to(
+    url: &str,
+    accept: &str,
+    path: &Path,
+    expected: &Expected,
+    mut progress: impl FnMut(u64),
+) -> Result<(), String> {
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".part");
+    let partial = PathBuf::from(partial);
+    let mut resp = request(url, accept)?;
     let mut reader = resp.body_mut().with_config().limit(2 << 30).reader();
     let mut f = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
     let mut hash = <sha2::Sha256 as sha2::Digest>::new();
@@ -334,17 +356,16 @@ fn download_installer(release: &Release, mut progress: impl FnMut(u64)) -> Resul
     drop(f);
 
     let hex: String = sha2::Digest::finalize(hash).iter().map(|b| format!("{b:02x}")).collect();
-    let matches = match &release.sha256 {
+    let matches = match &expected.sha256 {
         Some(h) => *h == hex,
-        None => release.size == 0 || release.size == received,
+        None => expected.size == 0 || expected.size == received,
     };
     if !matches {
         let _ = std::fs::remove_file(&partial);
-        return Err(crate::i18n::tr("Installateur téléchargé corrompu (empreinte différente) : réessayez.").into());
+        return Err(crate::i18n::tr("Fichier téléchargé corrompu (empreinte différente) : réessayez.").into());
     }
-    let _ = std::fs::remove_file(&path);
-    std::fs::rename(&partial, &path).map_err(|e| e.to_string())?;
-    Ok(path)
+    let _ = std::fs::remove_file(path);
+    std::fs::rename(&partial, path).map_err(|e| e.to_string())
 }
 
 // ====================================================================== installation

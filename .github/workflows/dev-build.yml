@@ -1,0 +1,85 @@
+# Build de dev d'une PR : exe Windows compilé à chaque push d'une PR qui porte l'étiquette « dev-build ».
+# CheckMate le liste dans Aide > Builds de dev… et le lance à côté de la version installée (voir docs/ci-cd.md).
+# L'artefact « checkmate-dev-pr<N> » contient checkmate.exe et dev-build.json ; il est supprimé à la fermeture
+# de la PR, sinon au bout de 14 jours.
+name: Dev build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, closed]
+
+permissions:
+  contents: read
+
+# un nouveau push annule la compilation en cours de la même PR
+concurrency:
+  group: dev-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Exe Windows (dev)
+    if: >-
+      github.event.action != 'closed'
+      && contains(github.event.pull_request.labels.*.name, 'dev-build')
+      && (github.event.action != 'labeled' || github.event.label.name == 'dev-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # le commit de la branche, pas sa fusion avec main : c'est ce qui est affiché dans CheckMate
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-gnu
+      - name: Compiler CheckMate.exe
+        env:
+          WINDRES: x86_64-w64-mingw32-windres
+          # lus à la compilation (option_env!) : CheckMate se sait build de dev et l'affiche
+          CHECKMATE_DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          CHECKMATE_DEV_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECKMATE_DEV_PR: ${{ github.event.pull_request.number }}
+        run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
+      - name: Description du build
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          mkdir dev
+          cp target/x86_64-pc-windows-gnu/ci/checkmate.exe dev/
+          jq -n --arg branch "$BRANCH" --arg sha "$SHA" --argjson pr "$PR" --arg title "$TITLE" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
+          cat dev/dev-build.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checkmate-dev-pr${{ github.event.pull_request.number }}
+          path: dev/
+          retention-days: 14
+          # une seule version par PR : le build précédent est remplacé
+          overwrite: true
+
+  # PR fermée ou fusionnée : son build de dev disparaît de la liste
+  cleanup:
+    name: Suppression du build de dev
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: checkmate-dev-pr${{ github.event.pull_request.number }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '.artifacts[].id'); do
+            echo "suppression de l'artefact $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
