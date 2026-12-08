@@ -16,8 +16,7 @@ no release branch: a version is a `vX.Y.Z` **tag** on a `main` commit.
 
 - Always buildable and shippable: CI must be green there.
 - **No direct push**, not even by the maintainer: everything goes through a PR.
-- **1 approval** required, by someone other than the author: Paul approves Npui's PRs (and agents' PRs, opened
-  with Npui's account), Npui approves Paul's.
+- No required approval: Npui or Paul can merge any PR without waiting for the other; review is recommended.
 - Green CI and a branch up to date with `main` before merging.
 - No force-push, no deletion.
 - Linear history: PRs are **squash**-merged (one commit per PR, PR title as message).

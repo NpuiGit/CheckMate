@@ -96,14 +96,16 @@ Change them there first (through a PR), then re-import them.
 **`main`** ([main.json](../.github/rulesets/main.json)):
 
 - pull request required, no direct push;
-- **1 approval** required; a new commit dismisses it. GitHub never lets the author approve their own PR: PRs by
-  Npui (and those an agent opens with Npui's account) are approved by Paul (`paul-charp`), Paul's by Npui;
+- **no required approval**: Npui or Paul (`paul-charp`) can merge any PR, including their own, without waiting
+  for the other. GitHub never lets the author approve their own PR, and agents open PRs with Npui's account, so
+  a required approval would make every agent PR wait for Paul. Review stays recommended and is requested
+  automatically (`.github/CODEOWNERS`);
 - required check: **`CI`** (format, Linux and Windows clippy, tests), and branch **up to date with `main`**
   before merging ("Update branch" button);
 - **squash** merge only, linear history; force-push and deletion forbidden;
-- bypass: the repository **admin** role (Npui, owner), in "pull requests only" mode: they can merge a PR without
-  approval by ticking "Merge without waiting for requirements to be met", but cannot push to `main` directly.
-  An agent never uses this bypass (see AGENTS.md).
+- bypass, for emergencies only (e.g. CI broken by an outside service): the repository **admin** role (Npui,
+  owner), in "pull requests only" mode: they can merge a PR with red CI by ticking "Merge without waiting for
+  requirements to be met", but cannot push to `main` directly. An agent never uses this bypass (see AGENTS.md).
 
 **`v*` tags** ([tags.json](../.github/rulesets/tags.json)): moving, deleting and force-pushing a published tag
 are forbidden except for the admin role (Npui). Creating a tag stays open to anyone with write access (Npui, Paul)

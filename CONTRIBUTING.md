@@ -29,8 +29,8 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
 
 ## Review and merge
 
-- **1 required approval** from someone with write access who isn't the PR's author (Npui or Paul); a new commit
-  dismisses it. Review is requested automatically (`.github/CODEOWNERS`).
+- No required approval: Npui or Paul can merge any PR once CI is green. Review is requested automatically
+  (`.github/CODEOWNERS`): ask for it when the PR deserves it.
 - The branch must be up to date with `main` before merging ("Update branch" button).
 - CI must be green: format, Linux and Windows clippy, tests, in about a minute (see
   [docs/ci-cd.md](docs/ci-cd.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
