@@ -50,6 +50,8 @@ labeled and on every push. The **Publish the dev build** job then puts it in the
 pre-release (created on the first build, never marked "Latest"): file `checkmate-dev-pr<N>.zip` (`checkmate.exe` +
 `dev-build.json`), labeled "branch @ commit". Each build replaces the file; when the PR closes, it is deleted.
 Without the label, nothing is built.
+No PR gets the label by default: a person adds it by hand when they want to try the PR, or asks an agent to
+(agents never add it on their own, see [AGENTS.md](../AGENTS.md)).
 
 The build job (PR code) only has read access; only the publish job, which runs no PR code, can write to the repo.
 A PR from a fork doesn't get that right: it has no dev build. The `dev-builds` tag doesn't start with `v`: it

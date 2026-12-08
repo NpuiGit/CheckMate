@@ -70,3 +70,6 @@ webhook-triggered, agent-spawned).
 
 Add your tool's attribution lines to commits. In the PR, state what was tested and **what wasn't** (no display,
 no Windows, no GPU, no real media). Never present as verified what wasn't.
+
+Never add the `dev-build` label on your own: a person adds it by hand, or asks you to for a specific PR
+(see [docs/ci-cd.md](docs/ci-cd.md#pr-dev-builds)).
