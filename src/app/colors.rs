@@ -1,13 +1,13 @@
-//! Couleur : espace d'entrée, view, display, AOV, cache 8 bits et correction couleur.
+//! Color: input space, view, display, AOV, 8-bit cache and color correction.
 
 use super::*;
 
-/// Correction couleur (bouton CC).
+/// Color correction (CC button).
 pub struct ColorCorrection {
-    /// correction couleur appliquée (bouton) ; les réglages restent gardés quand elle est coupée
+    /// color correction applied (button); settings are kept when it's off
     pub on: bool,
     pub grade: crate::color::Grade,
-    /// slots corrigés : A, B
+    /// corrected slots: A, B
     pub slots: [bool; 2],
 }
 
@@ -16,7 +16,7 @@ impl App {
         self.restore_par(c);
         let cfg = config();
         let (mut cs, mut why) = cfg.detect(&c.meta, c.kind);
-        // Entrée par défaut du département (profil pipeline), si les métadonnées ne disent rien
+        // department's default Input (pipeline profile), if the metadata says nothing
         let dept_input = pipeline::current().dept(&c.version.dept).map(|d| d.input.clone()).unwrap_or_default();
         if !dept_input.is_empty() && (why.starts_with("défaut") || why.contains("default (no metadata)")) {
             if let Some(x) = cfg.resolve(&dept_input) {
@@ -39,7 +39,7 @@ impl App {
         self.apply_color(c);
     }
 
-    /// Bascule cache flottant / 8 bits : les clips sont rechargés avec la nouvelle variante.
+    /// Toggles float / 8-bit cache: clips are reloaded with the new variant.
     pub fn set_cache_8bit(&mut self, on: bool) {
         if self.cache_8bit == on {
             return;
@@ -64,7 +64,7 @@ impl App {
             c.view = self.default_view(&c.colorspace);
         }
         c.transform = cfg.transform(&c.colorspace, &self.display, &c.view);
-        // cache 8 bits : seules les images flottantes (EXR, TIFF flottant) sont converties au chargement
+        // 8-bit cache: only float images (EXR, float TIFF) are converted on load
         c.bake = if self.cache_8bit && matches!(c.kind, FileKind::Exr | FileKind::Hdr) {
             Some(color::Baker::get(&c.transform))
         } else {
@@ -72,7 +72,7 @@ impl App {
         };
     }
 
-    // ============================================================ couleur
+    // ============================================================ color
     pub fn change_aov(&mut self, which: usize, layer: Option<String>) {
         let display_views = config().views(&self.display);
         let raw = config().resolve("Raw");
@@ -168,8 +168,8 @@ impl App {
         self.request();
     }
 
-    // ============================================================ correction couleur
-    /// Correction couleur du slot (None = coupée, slot non coché ou valeurs neutres).
+    // ============================================================ color correction
+    /// Slot color correction (None = off, slot unticked or neutral values).
     pub fn grade_for(&self, which: usize) -> Option<crate::color::Grade> {
         (self.cc.on && self.cc.slots[which.min(1)] && !self.cc.grade.is_identity()).then_some(self.cc.grade)
     }

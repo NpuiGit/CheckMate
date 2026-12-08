@@ -1,4 +1,4 @@
-//! Traductions anglaises — Barre d'outils de droite, fenêtres d'infos / métadonnées / correction couleur, annotations, notes.
+//! English translations — Right-hand toolbar, info / metadata / color correction windows, annotations, notes.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Résolution", "Resolution"),

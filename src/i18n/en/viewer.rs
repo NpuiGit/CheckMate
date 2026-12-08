@@ -1,4 +1,4 @@
-//! Traductions anglaises — Viewer, HUD, pipette et loupe.
+//! English translations — Viewer, HUD, color picker and loupe.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Pxl :", "Pxl:"),

@@ -1,6 +1,6 @@
-//! Traductions anglaises, une table par zone de l'interface (clé = texte français tel qu'écrit dans le code).
-//! Un nouveau texte va dans la table de la zone qui l'affiche ; `general` réunit les textes communs à
-//! plusieurs zones.
+//! English translations, one table per interface area (key = French text as written in the code).
+//! A new string goes in the table of the area that shows it; `general` gathers strings shared by
+//! several areas.
 
 mod browser;
 mod dev_builds;
@@ -13,7 +13,7 @@ mod toolbar;
 mod updater;
 mod viewer;
 
-/// Toutes les tables, réunies au premier appel de `tr`.
+/// All tables, merged on the first call to `tr`.
 pub const TABLES: &[&[(&str, &str)]] = &[
     general::PAIRS,
     browser::PAIRS,
@@ -33,7 +33,7 @@ mod tests {
     use std::collections::{HashMap, HashSet};
     use std::path::{Path, PathBuf};
 
-    /// Une même clé dans deux tables : la seconde traduction écraserait la première sans prévenir.
+    /// The same key in two tables: the second translation would silently overwrite the first.
     #[test]
     fn no_duplicate_keys() {
         let mut seen: HashMap<&str, usize> = HashMap::new();
@@ -48,9 +48,9 @@ mod tests {
         assert!(dups.is_empty(), "clés en double : {dups:?}");
     }
 
-    /// Chaque `tr("…")` écrit dans le code a sa traduction : sinon le texte reste en français dans
-    /// l'interface anglaise (cas typique : le texte français a été retouché, pas sa clé dans la table).
-    /// Les textes passés à `tr` par une variable (tableaux `MODES`, `STATUSES`…) ne sont pas vérifiés.
+    /// Every `tr("…")` written in the code has its translation: otherwise the text stays French in
+    /// the English interface (typical case: the French text was edited, not its key in the table).
+    /// Strings passed to `tr` through a variable (`MODES`, `STATUSES` arrays…) are not checked.
     #[test]
     fn every_tr_literal_is_translated() {
         let keys: HashSet<&str> = TABLES.iter().flat_map(|t| t.iter().map(|(fr, _)| *fr)).collect();
@@ -63,7 +63,7 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap();
-            // la chaîne peut continuer sur les lignes suivantes : on la lit dans le texte entier
+            // the string may continue on the next lines: read it from the whole text
             let mut start = 0;
             for (n, line) in text.split_inclusive('\n').enumerate() {
                 let line_start = start;
@@ -97,7 +97,7 @@ mod tests {
         }
     }
 
-    /// Valeur d'une chaîne Rust ordinaire qui commence au début de `s` (`"…"`), échappements compris.
+    /// Value of an ordinary Rust string starting at the beginning of `s` (`"…"`), escapes included.
     fn string_literal(s: &str) -> Option<String> {
         let mut it = s.strip_prefix('"')?.chars().peekable();
         let mut out = String::new();
@@ -113,7 +113,7 @@ mod tests {
                         let hex: String = it.by_ref().skip(1).take_while(|&c| c != '}').collect();
                         out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
                     }
-                    // fin de ligne échappée : le saut de ligne et les blancs qui suivent ne comptent pas
+                    // escaped line end: the newline and the following whitespace don't count
                     '\r' | '\n' => {
                         while it.peek().is_some_and(|c| c.is_whitespace()) {
                             it.next();

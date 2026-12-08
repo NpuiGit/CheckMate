@@ -1,46 +1,46 @@
-//! Glisser un média du navigateur vers l'Explorateur Windows (ou toute application qui accepte des fichiers).
+//! Dragging a media file from the browser to Windows Explorer (or any application that accepts files).
 //!
-//! - Film / fichier isolé : liste de fichiers classique (CF_HDROP) : l'Explorateur copie le fichier.
-//! - Séquence d'images : fichiers « virtuels » (FileGroupDescriptorW + FileContents) décrivant un dossier
-//!   au nom de la version contenant toute la séquence ; l'Explorateur crée le dossier et lit chaque image
-//!   directement dans le fichier source (pas de copie intermédiaire). Le mode asynchrone laisse
-//!   l'Explorateur copier en tâche de fond avec sa fenêtre de progression.
+//! - Movie / single file: classic file list (CF_HDROP): Explorer copies the file.
+//! - Image sequence: "virtual" files (FileGroupDescriptorW + FileContents) describing a folder
+//!   named after the version containing the whole sequence; Explorer creates the folder and reads each image
+//!   straight from the source file (no intermediate copy). Async mode lets
+//!   Explorer copy in the background with its progress window.
 
 use std::path::PathBuf;
 
-/// Ce qu'on glisse.
+/// What is dragged.
 pub enum Payload {
-    /// fichiers déposés tels quels
+    /// files dropped as is
     Files(Vec<PathBuf>),
-    /// dossier `folder` contenant les fichiers (nom dans le dossier, chemin source, taille)
+    /// `folder` folder containing the files (name in the folder, source path, size)
     Folder { folder: String, files: Vec<(String, PathBuf, Option<u64>)> },
 }
 
-/// Issue du glisser-déposer système.
+/// Outcome of the system drag and drop.
 pub enum Outcome {
-    /// déposé : la cible copie elle-même
+    /// dropped: the target copies by itself
     #[cfg_attr(not(windows), allow(dead_code))]
     Dropped,
-    /// annulé (Échap, ou cible qui refuse)
+    /// cancelled (Esc, or target that refuses)
     Cancelled,
-    /// bouton relâché en mode « choix après le lâcher » : rien n'est copié, position du curseur (écran, pixels)
+    /// button released in "choose after drop" mode: nothing copied, cursor position (screen, pixels)
     Released(i32, i32),
 }
 
-/// Où le bouton a été relâché.
+/// Where the button was released.
 pub enum Target {
-    /// dossier affiché par la fenêtre de l'Explorateur (ou le bureau) sous le curseur
+    /// folder shown by the Explorer window (or the desktop) under the cursor
     Folder(PathBuf),
-    /// au-dessus de CheckMate
+    /// over CheckMate
     #[cfg_attr(not(windows), allow(dead_code))]
     Own,
-    /// autre application, ou dossier introuvable
+    /// another application, or folder not found
     Unknown,
 }
 
-/// Lance le glisser-déposer système. Bloque jusqu'au dépôt (ou l'annulation).
-/// `defer_choice` : au lâcher, on annule le dépôt et on rend la position du curseur ; le choix du média
-/// se fait ensuite dans CheckMate et la copie part avec [`copy_to`].
+/// Starts the system drag and drop. Blocks until the drop (or cancellation).
+/// `defer_choice`: on release, the drop is cancelled and the cursor position returned; the media choice
+/// then happens in CheckMate and the copy starts with [`copy_to`].
 #[cfg(windows)]
 pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
     win::start(p, defer_choice)
@@ -59,7 +59,7 @@ pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
     Ok(if defer_choice { Outcome::Released(0, 0) } else { Outcome::Cancelled })
 }
 
-/// Dossier sous le point écran (x, y) : fenêtre de l'Explorateur (onglet actif) ou bureau.
+/// Folder under the screen point (x, y): Explorer window (active tab) or desktop.
 #[cfg(windows)]
 pub fn target_at(x: i32, y: i32) -> Target {
     win::target_at(x, y)
@@ -67,15 +67,15 @@ pub fn target_at(x: i32, y: i32) -> Target {
 
 #[cfg(not(windows))]
 pub fn target_at(_x: i32, _y: i32) -> Target {
-    // hors Windows (essais) : dossier donné par la variable d'environnement
+    // outside Windows (testing): folder given by the environment variable
     match std::env::var("CHECKMATE_TEST_DROP_DIR") {
         Ok(d) if !d.is_empty() => Target::Folder(PathBuf::from(d)),
         _ => Target::Unknown,
     }
 }
 
-/// Copie le média dans `dest` (film : le fichier ; séquence : un dossier au nom de la version), en tâche de fond,
-/// avec la fenêtre de progression de Windows. `done` reçoit le message d'erreur éventuel.
+/// Copies the media to `dest` (movie: the file; sequence: a folder named after the version), in the background,
+/// with Windows' progress window. `done` receives the error message, if any.
 pub fn copy_to(p: Payload, dest: PathBuf, done: impl FnOnce(Result<(), String>) + Send + 'static) {
     std::thread::spawn(move || done(copy_now(p, &dest)));
 }
@@ -137,7 +137,7 @@ mod win {
 
     #[implement(IDropSource)]
     struct DropSrc {
-        /// choix après le lâcher : on annule le dépôt et on note que le bouton a été relâché
+        /// choose after drop: cancel the drop and note that the button was released
         defer: bool,
         released: std::sync::Arc<AtomicBool>,
     }
@@ -301,7 +301,7 @@ mod win {
             E_NOTIMPL
         }
         fn SetData(&self, _f: *const FORMATETC, pmedium: *const STGMEDIUM, release: BOOL) -> WResult<()> {
-            // l'Explorateur signale le résultat (« Performed DropEffect »…) : on libère simplement le support
+            // Explorer reports the result ("Performed DropEffect"…): just release the medium
             if release.as_bool() && !pmedium.is_null() {
                 unsafe { ReleaseStgMedium(pmedium as *mut STGMEDIUM) };
             }
@@ -349,7 +349,7 @@ mod win {
     pub fn start(p: Payload, defer: bool) -> Result<super::Outcome, String> {
         use super::Outcome;
         unsafe {
-            // déjà fait par la fenêtre (glisser-déposer entrant) : sans effet dans ce cas
+            // already done by the window (incoming drag and drop): no effect in that case
             let _ = OleInitialize(None);
             let cf_desc = RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW) as u16;
             let cf_contents = RegisterClipboardFormatW(CFSTR_FILECONTENTS) as u16;
@@ -392,7 +392,7 @@ mod win {
         }
     }
 
-    /// Dossier affiché sous le point écran : bureau, ou fenêtre de l'Explorateur (onglet visible sous Windows 11).
+    /// Folder shown under the screen point: desktop, or Explorer window (visible tab on Windows 11).
     pub fn target_at(x: i32, y: i32) -> super::Target {
         use super::Target;
         use windows::core::Interface;
@@ -458,13 +458,13 @@ mod win {
         }
     }
 
-    /// Copie avec SHFileOperation (fenêtre de progression et questions de Windows en cas de conflit).
+    /// Copy with SHFileOperation (Windows' progress window and conflict questions).
     pub fn copy_now(p: Payload, dest: &std::path::Path) -> Result<(), String> {
         let (to, files): (std::path::PathBuf, Vec<std::path::PathBuf>) = match p {
             Payload::Files(f) => (dest.to_path_buf(), f),
             Payload::Folder { folder, files } => (dest.join(folder), files.into_iter().map(|f| f.1).collect()),
         };
-        // listes terminées par un double zéro
+        // lists terminated by a double zero
         let mut from: Vec<u16> = vec![];
         for f in &files {
             from.extend(f.as_os_str().to_string_lossy().encode_utf16());

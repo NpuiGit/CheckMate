@@ -1,8 +1,8 @@
-//! Raccourcis clavier.
+//! Keyboard shortcuts.
 
 use super::*;
 
-// ====================================================================== raccourcis
+// ====================================================================== shortcuts
 pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let pressed = |k: Key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, k));
@@ -50,8 +50,8 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     if pressed(Key::Z, Modifiers::COMMAND) {
         app.undo_shape();
     }
-    // Ctrl+C : copier l'image affichée (egui transmet Ctrl+C comme événement « Copy », pas comme touche).
-    // Ignoré quand un champ texte a le focus (retour plus haut) : le texte sélectionné est copié normalement.
+    // Ctrl+C: copy the displayed image (egui passes Ctrl+C as a "Copy" event, not as a key).
+    // Ignored when a text field has focus (return above): the selected text is copied normally.
     let copy = ctx.input_mut(|i| {
         let n = i.events.len();
         i.events.retain(|e| !matches!(e, egui::Event::Copy));
@@ -93,7 +93,7 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         zoom_center(app, 2.0);
     }
     if pressed(Key::H, none) {
-        // tout -> n° de frame seul -> rien -> tout
+        // all -> frame number only -> nothing -> all
         if app.view.hud && app.view.hud_info {
             app.view.hud_info = false;
         } else if app.view.hud {
@@ -104,7 +104,7 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if pressed(Key::Escape, none) {
-        // Échap : d'abord quitter l'outil d'annotation, puis le plein écran
+        // Esc: first leave the annotation tool, then full screen
         if app.annot.tool.is_none() && app.annot.draft.is_none() {
             set_viewer_full(app, &ctx, false);
         }
@@ -112,8 +112,8 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         app.annot.draft = None;
     }
     if pressed(Key::A, none) {
-        // A : bascule image (RVB) <-> alpha seul
-        // A : RVB -> A -> damier -> RVB
+        // A: toggles image (RGB) <-> alpha only
+        // A: RGB -> A -> checkerboard -> RGB
         app.view.chan = match app.view.chan {
             8 => 16,
             16 => 0,
@@ -143,7 +143,7 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
 }
 
 pub(super) fn zoom_center(app: &mut App, z: f32) {
-    // zoom autour du centre de la vue : le centre de l'image affichée reste au centre
+    // zoom around the view's center: the center of the displayed image stays in the center
     let k = z / app.view.zoom.max(1e-6);
     app.view.pan *= k;
     app.view.zoom = z;

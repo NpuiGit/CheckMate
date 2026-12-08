@@ -1,4 +1,4 @@
-//! Rendu du viewer sur la carte graphique (wgpu, via un callback egui).
+//! GPU viewer rendering (wgpu, via an egui callback).
 
 use crate::color::{config, ColorTransform};
 use crate::readers::{Frame, Pixels};
@@ -8,18 +8,18 @@ use std::sync::Arc;
 
 pub const SHADER: &str = include_str!("viewer.wgsl");
 const PARAMS_SIZE: usize = 512;
-/// taille d'un `Slot` dans le tampon de paramètres (voir viewer.wgsl)
+/// size of a `Slot` in the parameter buffer (see viewer.wgsl)
 const SLOT_SIZE: usize = 192;
 
-/// Réglages d'un slot (A ou B) pour une image.
+/// Settings of a slot (A or B) for one image.
 #[derive(Clone)]
 pub struct SlotDraw {
     pub frame: Option<Arc<Frame>>,
     pub missing: bool,
     pub color: Arc<ColorTransform>,
-    /// rectangle occupé par l'image dans l'espace d'affichage (pixels de A désanamorphosés) : origine, taille
+    /// rectangle covered by the image in display space (A's desqueezed pixels): origin, size
     pub rect: [f32; 4],
-    /// correction couleur (None = aucune)
+    /// color correction (None = none)
     pub grade: Option<crate::color::Grade>,
 }
 
@@ -31,7 +31,7 @@ pub struct DrawParams {
     pub matte_from_b: bool,
     pub nearest: bool,
     pub taps: u32,
-    /// canaux affichés (bits R V B A, 0 = tous)
+    /// channels shown (R G B A bits, 0 = all)
     pub view_chan: u32,
     pub base_size: [f32; 2],
     pub wipe_c: [f32; 2],
@@ -40,17 +40,17 @@ pub struct DrawParams {
     pub opacity: f32,
     pub tint: [f32; 3],
     pub bg: [f32; 3],
-    /// origine de l'image dans le viewport, en pixels physiques
+    /// image origin in the viewport, in physical pixels
     pub img_origin: [f32; 2],
-    /// pixels physiques par pixel image
+    /// physical pixels per image pixel
     pub scale: f32,
-    /// 0 sans zébras, 1 zébras animés, 2 aplat fuchsia
+    /// 0 no zebras, 1 animated zebras, 2 solid fuchsia
     pub zebra: u32,
-    /// secondes, pour animer les zébras
+    /// seconds, to animate the zebras
     pub time: f32,
 }
 
-/// Une zone d'affichage (une moitié en côte à côte) : index du tampon de paramètres utilisé.
+/// A display area (one half in side by side): index of the parameter buffer used.
 pub struct ViewerCallback {
     pub index: usize,
     pub rect_px: [f32; 2],
@@ -87,7 +87,7 @@ pub struct GpuResources {
     bind_groups: Vec<Option<wgpu::BindGroup>>,
     bind_keys: Vec<(usize, usize, Option<usize>, Option<usize>)>,
     generation: usize,
-    /// conversion YUV / RGB -> RGBA sur la carte graphique (None : pas de compute shader)
+    /// YUV / RGB -> RGBA conversion on the GPU (None: no compute shader)
     unpack: Option<crate::unpack::Unpacker>,
 }
 
@@ -128,7 +128,7 @@ fn write_tex(queue: &wgpu::Queue, tex: &wgpu::Texture, data: &[u8], bpr: u32, w:
 
 impl GpuResources {
     pub fn install(rs: &egui_wgpu::RenderState) {
-        // une erreur de validation ne doit pas fermer l'application : on l'écrit dans le journal
+        // a validation error must not close the application: write it to the log
         rs.device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::error!("erreur GPU : {e}")));
         let device = &rs.device;
         let queue = &rs.queue;
@@ -210,7 +210,7 @@ impl GpuResources {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        // courbes 1D
+        // 1D curves
         let cfg = config();
         let n = cfg.curve_n as u32;
         let rows = cfg.curves.len().max(1) as u32;
@@ -308,7 +308,7 @@ impl GpuResources {
         };
         if recreate {
             let fmt = if is16 { wgpu::TextureFormat::Rgba16Float } else { wgpu::TextureFormat::Rgba8Unorm };
-            // texture inscriptible par le compute shader de conversion quand il existe
+            // texture writable by the conversion compute shader when it exists
             let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
             if self.unpack.is_some() {
                 usage |= wgpu::TextureUsages::STORAGE_BINDING;
@@ -328,7 +328,7 @@ impl GpuResources {
             self.generation += 1;
         }
         let s = self.slots[slot].as_mut().unwrap();
-        // YUV et RGB : convertis par la carte graphique si possible, sinon par le processeur
+        // YUV and RGB: converted by the GPU if possible, otherwise by the CPU
         let on_gpu = crate::unpack::Unpacker::handles(f)
             && self.unpack.as_mut().map(|u| u.run(device, queue, enc, slot, f, &s.tex)).unwrap_or(false);
         if !on_gpu {
@@ -362,7 +362,7 @@ fn put_i32(b: &mut [u8], o: usize, v: i32) {
     b[o..o + 4].copy_from_slice(&v.to_le_bytes());
 }
 fn put_mat3(b: &mut [u8], o: usize, m: &[[f32; 3]; 3]) {
-    // colonnes (alignées sur 16 octets)
+    // rows (aligned to 16 bytes)
     for c in 0..3 {
         for r in 0..3 {
             put_f32(b, o + c * 16 + r * 4, m[r][c]);
@@ -464,7 +464,7 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         put_f32(&mut b, 500, p.time);
         let i = self.index.min(1);
         queue.write_buffer(&r.params[i], 0, &b);
-        // groupe de liaisons (recréé si une texture a changé)
+        // bind group (recreated if a texture changed)
         let key = (r.generation, 0usize, self.a.color.lut, self.b.color.lut);
         if r.bind_groups[i].is_none() || r.bind_keys[i] != key {
             let ta = r.slots[0].as_ref().map(|s| &s.view).unwrap_or(&r.dummy_tex);

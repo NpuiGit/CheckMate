@@ -1,5 +1,5 @@
-//! Export vidéo : fenêtre de réglages (source, taille, cadence, format, plage, son) avec aperçu,
-//! puis encodage par ffmpeg en tâche de fond (MP4 H.264, ProRes 422 HQ, ProRes 4444).
+//! Video export: settings window (source, size, frame rate, format, range, sound) with preview,
+//! then ffmpeg encoding in the background (MP4 H.264, ProRes 422 HQ, ProRes 4444).
 
 use crate::annotations::Shape;
 use crate::app::{App, Mode};
@@ -20,8 +20,8 @@ const PRESETS: [&str; 9] =
     ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
 const FORMATS: [&str; 3] = ["MP4 (H.264)", "ProRes 422 HQ", "ProRes 4444"];
 
-/// Codecs son proposés selon le conteneur : (libellé, codec ffmpeg, avec débit).
-/// La première entrée (« copy ») recopie la piste de la source sans recompression.
+/// Sound codecs offered per container: (label, ffmpeg codec, has bitrate).
+/// The first entry ("copy") copies the source track without re-encoding.
 fn audio_codecs(format: u8) -> Vec<(&'static str, &'static str, bool)> {
     let copy = (crate::i18n::tr("Identique à la source (sans recompression)"), "copy", false);
     if format == 0 {
@@ -31,7 +31,7 @@ fn audio_codecs(format: u8) -> Vec<(&'static str, &'static str, bool)> {
     }
 }
 
-/// La piste son `codec` peut-elle être recopiée telle quelle dans le conteneur (0 = MP4, sinon MOV) ?
+/// Can the `codec` sound track be copied as is into the container (0 = MP4, otherwise MOV)?
 fn copy_ok(format: u8, codec: &str) -> bool {
     let mp4 = ["aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"];
     if format == 0 {
@@ -41,7 +41,7 @@ fn copy_ok(format: u8, codec: &str) -> bool {
     }
 }
 
-/// Lignes noires en haut et en bas d'une image RGBA (colonnes `skip` ignorées : séparation du côte à côte).
+/// Black rows at the top and bottom of an RGBA image (`skip` columns ignored: side-by-side separator).
 fn black_rows(w: u32, h: u32, px: &[u8], skip: Option<(u32, u32)>) -> (u32, u32) {
     let black = |y: u32| {
         (0..w).filter(|x| skip.map(|(a, b)| *x < a || *x > b).unwrap_or(true)).all(|x| {
@@ -57,8 +57,8 @@ fn black_rows(w: u32, h: u32, px: &[u8], skip: Option<(u32, u32)>) -> (u32, u32)
     (top, bot)
 }
 
-/// Rendu final d'une frame : vue, annotations, recadrage des bandes noires, puis n° de frame
-/// (le cartouche est posé après le recadrage pour rester visible).
+/// Final render of a frame: view, annotations, black bar crop, then frame number
+/// (the label is placed after the crop to stay visible).
 #[allow(clippy::too_many_arguments)]
 fn compose(
     snap: &Snap,
@@ -84,7 +84,7 @@ fn compose(
     Some((w, rows, burn(snap, w, rows, px, &[], labels)))
 }
 
-/// Avancement d'un export (partagé avec le fil d'encodage).
+/// Export progress (shared with the encoding thread).
 pub struct Job {
     pub done: AtomicUsize,
     pub total: usize,
@@ -98,7 +98,7 @@ pub struct ExportWin {
     /// 0 = A, 1 = B, 2 = A + B
     source: u8,
     cmp: Mode,
-    /// 0 = originale, 1 = moitié, 2 = personnalisée
+    /// 0 = original, 1 = half, 2 = custom
     size_mode: u8,
     cw: u32,
     ch: u32,
@@ -111,18 +111,18 @@ pub struct ExportWin {
     yuv444: bool,
     burn_annot: bool,
     burn_frame: bool,
-    /// appliquer la correction couleur du lecteur (slots cochés dans sa fenêtre)
+    /// apply the player's color correction (slots ticked in its window)
     apply_cc: bool,
     r_in: i64,
     r_out: i64,
     preview_f: i64,
     drag: u8,
     audio: bool,
-    /// piste son choisie quand A et B en ont une (None = celle du lecteur)
+    /// sound track chosen when A and B both have one (None = the player's)
     audio_from: Option<usize>,
-    /// supprimer les bandes noires en haut et en bas (taille réduite en hauteur)
+    /// remove black bars at top and bottom (height reduced)
     crop_bars: bool,
-    /// bandes détectées (fraction de la hauteur en haut, en bas) et réglages pour lesquels elles l'ont été
+    /// detected bars (fraction of the height at top, at bottom) and the settings they were detected for
     bars: Option<(f32, f32)>,
     bars_key: String,
     acodec: usize,
@@ -246,12 +246,12 @@ impl ExportWin {
         default_dir(app).join(format!("{name}_{tag}.{}", self.ext()))
     }
 
-    /// Recadrage actif : (fraction en haut, fraction en bas).
+    /// Active crop: (top fraction, bottom fraction).
     fn crop(&self) -> Option<(f32, f32)> {
         self.bars.filter(|b| self.crop_bars && b.0 + b.1 > 0.0)
     }
 
-    /// Taille « originale » : celle du lecteur, moins les bandes noires si la case est cochée.
+    /// "Original" size: the player's, minus black bars if the box is ticked.
     fn base_size(&self, app: &App) -> (u32, u32) {
         let (nw, nh) = self.snap(app).native_size();
         match self.crop() {
@@ -260,7 +260,7 @@ impl ExportWin {
         }
     }
 
-    /// Cherche les bandes noires (début, milieu et fin de la plage, rendus à petite taille).
+    /// Looks for black bars (start, middle and end of the range, rendered small).
     fn detect_bars(&mut self, app: &App) {
         let key = format!("{}|{:?}|{}|{}", self.source, self.cmp, self.r_in, self.r_out);
         if key == self.bars_key {
@@ -282,14 +282,14 @@ impl ExportWin {
             }
         }
         self.bars = (top != u32::MAX).then(|| {
-            // une ligne de marge pour ne pas mordre sur l'image
+            // one row of margin so as not to bite into the image
             let t = top.saturating_sub(1) as f32 / th as f32;
             let b = bot.saturating_sub(1) as f32 / th as f32;
             (t, b)
         });
     }
 
-    /// Taille de sortie (paire, exigée par les encodeurs).
+    /// Output size (even, required by encoders).
     fn out_size(&self, app: &App) -> (u32, u32) {
         let (nw, nh) = self.base_size(app);
         let (w, h) = match self.size_mode {
@@ -300,7 +300,7 @@ impl ExportWin {
         (w.max(16).div_ceil(2) * 2, h.max(16).div_ceil(2) * 2)
     }
 
-    /// Clip dont on prend le son : celui de la source, ou celui choisi dans le lecteur pour A + B.
+    /// Clip the sound is taken from: the source's, or the one chosen in the player for A + B.
     fn audio_clip(&self, app: &App) -> Option<usize> {
         let has = |w: usize| {
             (if w == 0 { app.a.as_ref() } else { app.b.as_ref() })
@@ -325,7 +325,7 @@ impl ExportWin {
     }
 }
 
-/// Dessine la fenêtre d'export.
+/// Draws the export window.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.export_win.take() else { return };
     let mut open = true;
@@ -364,13 +364,13 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
     if !b_ok && w.source != 0 {
         w.source = 0;
     }
-    // la fenêtre est redimensionnable : l'aperçu prend toute la place laissée par les réglages
+    // the window is resizable: the preview takes all the room left by the settings
     let side = 440.0;
     let left = (ui.available_width() - side - 40.0).max(440.0);
     let ph = (ui.available_height() - 40.0 - 56.0 - 128.0).max(220.0);
     ui.add_enabled_ui(!busy, |ui| {
         ui.horizontal_top(|ui| {
-            // ------------------------------------------------ aperçu + plage
+            // ------------------------------------------------ preview + range
             ui.vertical(|ui| {
                 ui.set_width(left);
                 preview(app, w, ui, left, ph);
@@ -378,7 +378,7 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
                 range_bar(app, w, ui, left);
             });
             ui.add_space(14.0);
-            // ------------------------------------------------ réglages
+            // ------------------------------------------------ settings
             ui.vertical(|ui| {
                 ui.set_max_width(side);
                 settings(app, w, ui, b_ok);
@@ -394,7 +394,7 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
             }
         });
     });
-    // extension cohérente avec le format
+    // extension consistent with the format
     let ext = w.ext();
     let p = PathBuf::from(&w.out);
     if !w.out.is_empty() && p.extension().map(|e| e.to_string_lossy().to_lowercase()) != Some(ext.to_string()) {
@@ -405,8 +405,8 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
         ui.set_min_height(30.0);
         if let Some(j) = w.job.clone() {
             let done = j.done.load(Ordering::SeqCst);
-            let fin = j.finished.load(Ordering::SeqCst);
-            if !fin {
+            let finished = j.finished.load(Ordering::SeqCst);
+            if !finished {
                 ui.add(
                     egui::ProgressBar::new(done as f32 / j.total.max(1) as f32)
                         .desired_width((ui.available_width() - 260.0).max(200.0))
@@ -460,10 +460,10 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
     egui::Grid::new("export_grid").num_columns(2).spacing([14.0, 14.0]).show(ui, |ui| {
         // source
         label(ui, crate::i18n::tr("Source"));
-        // nom de sortie suivi tant que l'utilisateur ne l'a pas changé
+        // output name followed until the user changes it
         let auto_out = w.out == w.default_out(app).to_string_lossy();
         ui.vertical(|ui| {
-            // deux boutons comme ceux de la ligne des slots : A, B ou les deux (au moins un reste allumé)
+            // two buttons like those of the slot row: A, B or both (at least one stays on)
             ui.horizontal(|ui| {
                 let (on_a, on_b) = (w.source != 1, w.source != 0);
                 if crate::ui::ab_button(ui, "A", on_a, crate::ui::A_C, crate::i18n::tr("Exporter A (avec B allumé : comparaison A + B)")).clicked() {
@@ -499,7 +499,7 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             }
         }
         ui.end_row();
-        // taille
+        // size
         if w.crop_bars {
             w.detect_bars(app);
         }
@@ -547,10 +547,10 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             }
         });
         ui.end_row();
-        // cadence
+        // frame rate
         label(ui, crate::i18n::tr("Cadence"));
         ui.horizontal(|ui| {
-            // même saisie que le lecteur : champ libre + menu des cadences courantes
+            // same input as the player: free field + menu of common frame rates
             ui.add(egui::TextEdit::singleline(&mut w.fps_text).desired_width(50.0));
             egui::ComboBox::from_id_salt("exp_fps_presets").selected_text("").width(14.0).show_ui(ui, |ui| {
                 for v in ["23.976", "24", "25", "30", "50", "60"] {
@@ -603,14 +603,14 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             }
         });
         ui.end_row();
-        // incrustations
+        // burn-ins
         label(ui, crate::i18n::tr("Incrustations"));
         ui.vertical(|ui| {
             ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
             ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
         });
         ui.end_row();
-        // correction couleur
+        // color correction
         label(ui, crate::i18n::tr("Couleur"));
         ui.vertical(|ui| {
             let neutral = app.cc.grade.is_identity();
@@ -628,7 +628,7 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             }
         });
         ui.end_row();
-        // son
+        // sound
         label(ui, crate::i18n::tr("Son"));
         ui.vertical(|ui| {
             let ac = w.audio_clip(app);
@@ -699,7 +699,7 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
     });
 }
 
-/// Aperçu de la frame choisie, rendu comme l'export (mode, annotations, cartouche).
+/// Preview of the chosen frame, rendered like the export (mode, annotations, label).
 fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32) {
     let (ow, oh) = w.out_size(app);
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
@@ -720,7 +720,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     if key != w.preview_key && w.preview_at.elapsed().as_millis() > 90 {
         w.preview_key = key;
         w.preview_at = std::time::Instant::now();
-        // aperçu à petite taille, même proportions que la sortie
+        // small preview, same proportions as the output
         let fit = (pw / ow as f32).min(ph / oh as f32);
         let tw = ((ow as f32 * fit * 1.25) as u32).clamp(64, ow.max(64));
         let th = ((tw as f32 * oh as f32 / ow as f32).round() as u32).max(16);
@@ -751,7 +751,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let k = (rect.width() / s.x).min(rect.height() / s.y);
         let r = Rect::from_center_size(rect.center(), s * k);
         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        // bord de l'image exportée : le fond autour n'en fait pas partie
+        // edge of the exported image: the background around it isn't part of it
         ui.painter().rect_stroke(
             r.expand(1.0),
             0.0,
@@ -769,7 +769,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     }
 }
 
-/// Annotations et cartouche incrustés dans une image rendue.
+/// Annotations and label burned into a rendered image.
 fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Option<&(String, String)>) -> Vec<u8> {
     if shapes.is_empty() && labels.is_none() {
         return rgba;
@@ -787,7 +787,7 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
     pix.take()
 }
 
-/// Mini-timeline : poignées de début et de fin à glisser, clic pour choisir la frame d'aperçu.
+/// Mini-timeline: start and end handles to drag, click to pick the preview frame.
 fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     let (first, last) = (app.play.first, app.play.last.max(app.play.first));
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click_and_drag());
@@ -816,14 +816,14 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         );
         t += step;
     }
-    // poignées
+    // handles
     for (f, tag) in [(w.r_in, "["), (w.r_out, "]")] {
         let x = x_of(f);
         let h = Rect::from_center_size(pos2(x, bar.center().y), vec2(8.0, bar.height() + 8.0));
         p.rect_filled(h, 2.0, Color32::from_rgb(255, 200, 0));
         p.text(h.center(), Align2::CENTER_CENTER, tag, FontId::proportional(11.0), Color32::BLACK);
     }
-    // frame d'aperçu
+    // preview frame
     let xp = x_of(w.preview_f);
     p.line_segment([pos2(xp, bar.top() - 2.0), pos2(xp, bar.bottom() + 2.0)], Stroke::new(2.0, Color32::WHITE));
     if resp.drag_started() || resp.clicked() {
@@ -908,10 +908,10 @@ fn pick_out(app: &mut App, w: &mut ExportWin) {
     let _ = (app, w);
 }
 
-// ====================================================================== encodage
+// ====================================================================== encoding
 
-/// Lecture des images d'un clip pendant l'export.
-// une seule instance par export : la taille de la variante n'a pas d'importance
+/// Reading a clip's images during export.
+// a single instance per export: the variant size doesn't matter
 #[allow(clippy::large_enum_variant)]
 enum Feed {
     Images {
@@ -936,7 +936,7 @@ impl Feed {
             return Feed::Images { seq: c.seq.clone(), shared: c.shared.clone(), layer: c.layer.clone(), off };
         }
         let info = c.shared.movie.clone().unwrap_or_default();
-        // le film est décodé une seule fois, dans l'ordre, par un fil dédié
+        // the movie is decoded only once, in order, by a dedicated thread
         let lo = (c.shared.map(first + off) - 1).max(0) as usize;
         let hi = (c.shared.map(last + off) - 1).max(0) as usize;
         let (tx, rx) = std::sync::mpsc::sync_channel(12);
@@ -960,7 +960,7 @@ impl Feed {
         matches!(self, Feed::Movie { .. })
     }
 
-    /// Image de la frame `f` du lecteur (frames demandées dans l'ordre pour un film).
+    /// Image of the player's frame `f` (frames requested in order for a movie).
     fn get(&mut self, f: i64) -> Option<Arc<Frame>> {
         match self {
             Feed::Images { seq, shared, layer, off } => {
@@ -1047,7 +1047,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
     };
     let labels: HashMap<i64, (String, String)> =
         if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
-    // ---- ligne de commande ffmpeg
+    // ---- ffmpeg command line
     let mut args: Vec<String> =
         ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"]
             .map(String::from)
@@ -1186,7 +1186,7 @@ fn encode(
         if job.cancel.load(Ordering::SeqCst) {
             break;
         }
-        // images sources : films dans l'ordre, séquences d'images en parallèle
+        // source images: movies in order, image sequences in parallel
         let mut got: Vec<[Option<Arc<Frame>>; 2]> = vec![[None, None]; chunk.len()];
         for (k, feed) in feeds.iter_mut().enumerate() {
             let Some(feed) = feed else { continue };
@@ -1261,7 +1261,7 @@ fn encode(
     Ok(())
 }
 
-/// Cadence pour ffmpeg : fractions NTSC exactes (23.976 -> 24000/1001…).
+/// Frame rate for ffmpeg: exact NTSC fractions (23.976 -> 24000/1001…).
 fn rate_arg(fps: f64) -> String {
     for n in [24.0, 30.0, 60.0] {
         let ntsc = n * 1000.0 / 1001.0;

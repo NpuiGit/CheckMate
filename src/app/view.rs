@@ -1,8 +1,8 @@
-//! Viewer : zoom, canaux, HUD, taille des slots et pixel aspect ratio.
+//! Viewer: zoom, channels, HUD, slot size and pixel aspect ratio.
 
 use super::*;
 
-/// Viewer : zoom, pan, canaux, HUD, zébras, images affichées.
+/// Viewer: zoom, pan, channels, HUD, zebras, displayed images.
 pub struct ViewState {
     pub zoom: f32,
     pub pan: egui::Vec2,
@@ -10,16 +10,16 @@ pub struct ViewState {
     pub fit_auto: bool,
     pub fit_vp: egui::Vec2,
     pub size: egui::Vec2,
-    /// canaux affichés dans le viewer (bits R V B A, 0 = tous), sur A et B
+    /// channels shown in the viewer (R G B A bits, 0 = all), on A and B
     pub chan: u8,
     pub hud: bool,
-    /// H : tout / n° de frame seul (infos des plates cachées) / rien
+    /// H: all / frame number only (plate info hidden) / nothing
     pub hud_info: bool,
-    /// afficher un timecode à la place du n° de frame
+    /// show a timecode instead of the frame number
     pub show_tc: bool,
-    /// zébras sur les valeurs au-dessus de 1
+    /// zebras on values above 1
     pub zebra_on: bool,
-    /// 1 zébras animés, 2 aplat fuchsia (clic droit sur le bouton)
+    /// 1 animated zebras, 2 solid fuchsia (right-click the button)
     pub zebra_style: u8,
     pub drag: Option<&'static str>,
     pub shown: [Option<Arc<Frame>>; 2],
@@ -27,7 +27,7 @@ pub struct ViewState {
 
 impl App {
     // ============================================================ pixel aspect ratio
-    /// Taille d'affichage (pixels carrés) d'un slot : largeur × PAR.
+    /// Display size (square pixels) of a slot: width × PAR.
     pub fn disp_size(&self, which: usize) -> Option<(f32, f32)> {
         let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() }?;
         let (w, h) = if let Some(f) = &self.view.shown[which] {
@@ -41,12 +41,12 @@ impl App {
         };
         Some((w as f32 * c.par(), h as f32))
     }
-    /// Taille de référence du viewer (A désanamorphosée).
+    /// Viewer reference size (A desqueezed).
     pub fn base_size(&self) -> (f32, f32) {
         self.disp_size(0).or_else(|| self.disp_size(1)).unwrap_or((1920.0, 1080.0))
     }
-    /// Place d'un slot dans l'espace d'affichage [x, y, w, h] : A le remplit ; B aussi s'il a les mêmes
-    /// proportions, sinon B est centré sans déformation.
+    /// Place of a slot in the display space [x, y, w, h]: A fills it; B too if it has the same
+    /// proportions, otherwise B is centered without distortion.
     pub fn slot_rect(&self, which: usize) -> [f32; 4] {
         let (bw, bh) = self.base_size();
         let full = [0.0, 0.0, bw, bh];
@@ -66,7 +66,7 @@ impl App {
             [(bw - ww) / 2.0, 0.0, ww, bh]
         }
     }
-    /// Force (ou rend à l'automatique avec None) le pixel aspect ratio d'un slot ; mémorisé par média.
+    /// Forces (or returns to automatic with None) a slot's pixel aspect ratio; remembered per media.
     pub fn set_par(&mut self, which: usize, v: Option<f32>) {
         let Some(c) = (if which == 0 { self.a.as_mut() } else { self.b.as_mut() }) else { return };
         c.par_over = v.filter(|p| p.is_finite() && *p > 0.05 && *p < 20.0);

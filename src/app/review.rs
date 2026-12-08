@@ -1,11 +1,11 @@
-//! Rendu de la vue du lecteur hors de l'écran : copie dans le presse-papiers et export de la review.
-//! Le rendu lui-même est dans `crate::render` ; ici, on décrit la vue actuelle et on va chercher les images.
+//! Off-screen rendering of the player view: clipboard copy and review export.
+//! The rendering itself is in `crate::render`; here, the current view is described and the images fetched.
 
 use super::*;
 use crate::render::{draw_annotations, draw_frame_info, draw_shapes, font_pub};
 
 impl App {
-    /// Frame d'un clip : depuis le cache, sinon lue sur le disque (ou décodée dans le QuickTime).
+    /// Frame of a clip: from the cache, otherwise read from disk (or decoded from the QuickTime).
     fn load_frame(&self, c: &ClipState, f: i64) -> Option<Arc<Frame>> {
         if !c.shared.has(f) {
             return None;
@@ -36,7 +36,7 @@ impl App {
         out
     }
 
-    /// Vue actuelle du lecteur, dans le mode demandé (A, B ou un mode de comparaison).
+    /// Current player view, in the requested mode (A, B or a comparison mode).
     pub fn snap(&self, mode: Mode) -> Snap {
         let use_b = mode != Mode::A && self.b.is_some();
         let use_a = mode != Mode::B || self.a.is_some();
@@ -60,14 +60,14 @@ impl App {
         }
     }
 
-    /// Images de A et de B pour la frame `f` du lecteur (cache, sinon disque).
+    /// A and B images for the player's frame `f` (cache, otherwise disk).
     pub fn frames_at(&self, f: i64) -> (Option<Arc<Frame>>, Option<Arc<Frame>>) {
         let fa = self.a.as_ref().and_then(|a| self.load_frame(a, a.shared.map(f)));
         let fb = self.b.as_ref().and_then(|b| self.load_frame(b, b.shared.map(f + self.b_offset())));
         (fa, fb)
     }
 
-    /// Rendu de la frame `f` dans le mode de comparaison actuel, à la taille d'origine.
+    /// Renders frame `f` in the current comparison mode, at the original size.
     fn render_frame(&self, f: i64) -> Option<(u32, u32, Vec<u8>)> {
         let snap = self.snap(self.cmp.mode);
         let (fa, fb) = self.frames_at(f);
@@ -75,7 +75,7 @@ impl App {
         snap.render(fa.as_deref(), fb.as_deref(), w, h)
     }
 
-    /// Copie la vue affichée (mode de comparaison, annotations, n° de frame) dans le presse-papiers.
+    /// Copies the displayed view (comparison mode, annotations, frame number) to the clipboard.
     pub fn copy_view(&mut self, ctx: &egui::Context) {
         let Some(_) = &self.a else { return };
         let f = self.play.frame;
@@ -106,7 +106,7 @@ impl App {
             Some((crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"), std::time::Instant::now()));
     }
 
-    /// Export de la review : une image PNG par frame annotée (vue courante + annotations) et notes.txt.
+    /// Review export: one PNG per annotated frame (current view + annotations) and notes.txt.
     pub fn export_review(&mut self, dir: &Path) {
         let Some(a) = &self.a else {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));

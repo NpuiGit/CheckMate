@@ -1,5 +1,5 @@
-//! Son des médias : piste décodée par ffmpeg (stéréo, flottant, à la fréquence de la carte son),
-//! jouée par cpal (WASAPI sous Windows) et calée sur l'image.
+//! Media sound: track decoded by ffmpeg (stereo, float, at the sound card's sample rate),
+//! played by cpal (WASAPI on Windows) and synced to the image.
 
 use crate::movie;
 use parking_lot::Mutex;
@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 
-/// Infos de la piste son d'un fichier (ffprobe).
+/// Sound track info of a file (ffprobe).
 #[derive(Clone, Debug, Default)]
 pub struct AudioInfo {
     pub codec: String,
@@ -17,18 +17,18 @@ pub struct AudioInfo {
     pub layout: String,
     pub bit_rate: u64,
     pub duration: f64,
-    /// lu par ffprobe, pas encore affiché
+    /// read by ffprobe, not shown yet
     #[allow(dead_code)]
     pub sample_fmt: String,
 }
 
-/// Piste décodée : stéréo entrelacée, flottant, à `rate` Hz.
+/// Decoded track: interleaved stereo, float, at `rate` Hz.
 pub struct Track {
     pub rate: u32,
     pub data: Vec<f32>,
 }
 
-/// Infos son d'une piste décrite par ffprobe (JSON).
+/// Sound info of a track described by ffprobe (JSON).
 pub fn from_stream(s: &serde_json::Value) -> Option<AudioInfo> {
     let gs = |k: &str| s[k].as_str().unwrap_or("").to_string();
     Some(AudioInfo {
@@ -42,7 +42,7 @@ pub fn from_stream(s: &serde_json::Value) -> Option<AudioInfo> {
     })
 }
 
-/// Décode toute la piste son en stéréo flottant à `rate` Hz.
+/// Decodes the whole sound track as float stereo at `rate` Hz.
 pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
     let mut child = movie::command_pub("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
@@ -65,20 +65,20 @@ pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
 
 struct State {
     track: Option<Arc<Track>>,
-    /// position de lecture, en échantillons stéréo
+    /// playback position, in stereo samples
     pos: f64,
     playing: bool,
     volume: f32,
 }
 
-/// Sortie son : un fil garde le flux cpal ; l'interface pilote l'état partagé.
+/// Sound output: a thread keeps the cpal stream; the interface drives the shared state.
 pub struct Audio {
     state: Arc<Mutex<State>>,
-    /// fréquence de la carte son (les pistes sont décodées à cette fréquence)
+    /// sound card sample rate (tracks are decoded at this rate)
     pub rate: u32,
-    /// carte son disponible
+    /// sound card available
     pub ok: bool,
-    /// nom de la carte son, pas encore affiché
+    /// sound card name, not shown yet
     #[allow(dead_code)]
     pub device: String,
 }
@@ -103,7 +103,7 @@ impl Audio {
         }
     }
 
-    /// Joue depuis `secs` ; ne recale la position que si l'écart avec le son dépasse `tol` secondes.
+    /// Plays from `secs`; only resyncs the position if the gap with the sound exceeds `tol` seconds.
     pub fn play_at(&self, secs: f64, tol: f64) {
         let mut s = self.state.lock();
         let Some(t) = &s.track else { return };
@@ -123,7 +123,7 @@ impl Audio {
     }
 }
 
-/// Remplit un tampon de sortie (`ch` canaux) depuis l'état partagé.
+/// Fills an output buffer (`ch` channels) from the shared state.
 #[allow(dead_code)]
 fn fill(state: &Mutex<State>, out: &mut [f32], ch: usize) {
     let mut s = state.lock();
@@ -230,7 +230,7 @@ fn start_output(state: Arc<Mutex<State>>) -> (u32, bool, String) {
             };
             let ok = stream.play().is_ok();
             let _ = tx.send((rate, ok, name));
-            // le flux vit tant que le programme tourne
+            // the stream lives as long as the program runs
             loop {
                 std::thread::park();
             }
@@ -241,6 +241,6 @@ fn start_output(state: Arc<Mutex<State>>) -> (u32, bool, String) {
 
 #[cfg(not(windows))]
 fn start_output(_state: Arc<Mutex<State>>) -> (u32, bool, String) {
-    // pas de sortie son hors Windows (version de test) : la piste est décodée, rien n'est joué
+    // no sound output outside Windows (test build): the track is decoded, nothing is played
     (48000, false, String::new())
 }

@@ -1,4 +1,4 @@
-//! Traductions anglaises — Mises à jour depuis GitHub.
+//! English translations — Updates from GitHub.
 
 pub const PAIRS: &[(&str, &str)] = &[
     (

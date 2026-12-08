@@ -1,4 +1,4 @@
-//! Traductions anglaises — Barre de lecture, son, timeline.
+//! English translations — Playback bar, sound, timeline.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Pas de boucle", "No loop"),
