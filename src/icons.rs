@@ -1,11 +1,11 @@
-//! Icônes vectorielles dessinées (outils d'annotation, modes de comparaison, filtre…).
+//! Drawn vector icons (annotation tools, comparison modes, filter…).
 
 use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 
 pub const FG: Color32 = Color32::from_rgb(235, 235, 240);
 
 fn map(r: Rect, x: f32, y: f32) -> Pos2 {
-    // grille 64×64 -> rectangle
+    // 64×64 grid -> rectangle
     let s = r.width().min(r.height()) / 64.0;
     let o = r.center() - vec2(32.0 * s, 32.0 * s);
     pos2(o.x + x * s, o.y + y * s)
@@ -47,7 +47,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
     };
     match kind {
         "hand" => {
-            // contour seul, dans le style des boutons carré / rond
+            // outline only, in the style of the square / circle buttons
             let mut pts: Vec<(f32, f32)> = vec![(24.0, 58.0), (17.0, 47.0)];
             let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rr: f32, a0: f32, a1: f32| {
                 for i in 0..=10 {
@@ -55,11 +55,11 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                     pts.push((cx + rr * a.cos(), cy + rr * a.sin()));
                 }
             };
-            // pouce
+            // thumb
             pts.push((8.0, 36.0));
             arc(&mut pts, 10.8, 32.4, 4.4, 145.0, 325.0);
             pts.push((19.0, 37.0));
-            // index, majeur, annulaire, auriculaire : côté gauche, bout arrondi, côté droit
+            // index, middle, ring, little finger: left side, rounded tip, right side
             for (cx, top, rr, base) in
                 [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)]
             {
@@ -112,7 +112,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
         }
         "trash_all" => {
-            // deux corbeilles décalées : tout effacer
+            // two offset trash cans: delete all
             line(&[(4.0, 18.0), (36.0, 18.0)], 4.5);
             line(&[(8.0, 18.0), (11.0, 52.0), (29.0, 52.0), (32.0, 18.0)], 4.5);
             line(&[(28.0, 10.0), (60.0, 10.0)], 4.5);
@@ -122,7 +122,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(20.0, 26.0), (20.0, 44.0)], 4.5);
         }
         "reset" => {
-            // flèche circulaire (revenir à la valeur par défaut)
+            // circular arrow (back to the default value)
             let pts: Vec<(f32, f32)> = (0..=20)
                 .map(|i| {
                     let a = (-60.0 + 300.0 * i as f32 / 20.0f32).to_radians();
@@ -166,7 +166,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
         }
         "probe" => {
-            // pipette inclinée
+            // tilted color picker
             let a = std::f32::consts::FRAC_PI_4;
             let rot =
                 |x: f32, y: f32| -> (f32, f32) { (32.0 + x * a.cos() - y * a.sin(), 32.0 + x * a.sin() + y * a.cos()) };
@@ -178,7 +178,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
         }
         "scope" => {
-            // écran de waveform : cadre et trace
+            // waveform screen: frame and trace
             p.rect_stroke(
                 Rect::from_min_max(map(r, 8.0, 12.0), map(r, 56.0, 52.0)),
                 3.0 * s,
@@ -188,7 +188,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
         }
         "zebra" => {
-            // cadre et bandes diagonales (zébras d'appareil photo)
+            // frame and diagonal stripes (camera zebras)
             let (a, b) = (10.0f32, 54.0f32);
             p.rect_stroke(
                 Rect::from_min_max(map(r, a, a), map(r, b, b)),
@@ -198,7 +198,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
             let mut c = a + 9.0;
             while c < 2.0 * b - 6.0 {
-                // segment x + y = c dans le carré [a, b]
+                // segment x + y = c in the square [a, b]
                 let x0 = (c - b).max(a);
                 let x1 = (c - a).min(b);
                 line(&[(x0, c - x0), (x1, c - x1)], 3.5);
@@ -206,7 +206,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             }
         }
         "grade" => {
-            // trois curseurs (réglages de correction couleur)
+            // three sliders (color correction settings)
             for (y, k) in [(16.0f32, 40.0f32), (32.0, 22.0), (48.0, 34.0)] {
                 line(&[(8.0, y), (56.0, y)], 4.0);
                 p.circle_filled(map(r, k, y), 6.5 * s, fg);
@@ -219,7 +219,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(27.0, 46.0), (39.0, 46.0)], 4.5);
         }
         "speaker" | "speaker_off" => {
-            // haut-parleur façon Windows : corps + pavillon, ondes ou croix
+            // Windows-style speaker: body + horn, waves or cross
             poly(&[(2.0, 22.0), (14.0, 22.0), (14.0, 42.0), (2.0, 42.0)]);
             poly(&[(14.0, 22.0), (31.0, 5.0), (31.0, 59.0), (14.0, 42.0)]);
             let arc = |rad: f32| {
@@ -234,7 +234,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             arc(14.0);
             arc(27.0);
             if kind == "speaker_off" {
-                // barré : trait en diagonale sur tout l'icône
+                // crossed out: diagonal line across the whole icon
                 line(&[(2.0, 62.0), (62.0, 2.0)], 6.0);
             }
         }
@@ -284,14 +284,14 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.circle_stroke(map(r, 40.0, 32.0), 16.0 * s, Stroke::new(4.0 * s, fg));
         }
         "meta" => {
-            // liste : puces + lignes
+            // list: bullets + lines
             for y in [16.0, 32.0, 48.0] {
                 p.circle_filled(map(r, 12.0, y), 3.5 * s, fg);
                 line(&[(22.0, y), (56.0, y)], 4.5);
             }
         }
         "copy" => {
-            // deux feuilles décalées
+            // two offset sheets
             p.rect_stroke(
                 Rect::from_min_max(map(r, 22.0, 8.0), map(r, 54.0, 44.0)),
                 4.0 * s,
@@ -301,14 +301,14 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.rect_filled(Rect::from_min_max(map(r, 10.0, 20.0), map(r, 42.0, 56.0)), 4.0 * s, fg);
         }
         "export" => {
-            // icône fournie (assets/ic_exportFile.svg, rendue en PNG blanc) teintée comme les autres
+            // supplied icon (assets/ic_exportFile.svg, rendered as white PNG) tinted like the others
             let tex = export_tex(p.ctx());
             let side = r.width().min(r.height());
             let sq = Rect::from_center_size(r.center(), vec2(side, side));
             p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
         }
         "full" | "full_exit" => {
-            // quatre coins : vers l'extérieur (entrer en plein écran) ou vers l'intérieur (en sortir)
+            // four corners: outward (enter full screen) or inward (exit it)
             let (a, b) = if kind == "full" { (8.0, 24.0) } else { (24.0, 8.0) };
             for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
                 let x = |v: f32| if sx > 0.0 { v } else { 64.0 - v };
@@ -320,14 +320,14 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.text(r.center(), egui::Align2::CENTER_CENTER, "TC", egui::FontId::proportional(r.height() * 0.62), fg);
         }
         "A" | "B" => {
-            // même couleur que les autres icônes de la barre (pas le vert / bleu des slots)
+            // same color as the other bar icons (not the slots' green / blue)
             p.text(r.center(), egui::Align2::CENTER_CENTER, kind, egui::FontId::proportional(r.height() * 0.8), fg);
         }
         _ => {}
     }
 }
 
-/// Bouton carré avec icône dessinée ; `selected` = fond bleu.
+/// Square button with a drawn icon; `selected` = blue background.
 pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };

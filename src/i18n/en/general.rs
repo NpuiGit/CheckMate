@@ -1,4 +1,4 @@
-//! Traductions anglaises — Textes communs à plusieurs zones, menus, raccourcis, dialogues, ouverture des médias.
+//! English translations — Strings shared by several areas, menus, shortcuts, dialogs, opening media.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Cadence", "Frame rate"),

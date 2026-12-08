@@ -1,8 +1,8 @@
-//! Lecture : frame courante, plage, timecode, cadence, timeline.
+//! Playback: current frame, range, timecode, frame rate, timeline.
 
 use super::*;
 
-/// Lecture : frame courante, plage, entrée / sortie, cadence, boucle.
+/// Playback: current frame, range, in / out, frame rate, loop.
 pub struct Playback {
     pub frame: i64,
     pub first: i64,
@@ -17,17 +17,17 @@ pub struct Playback {
     pub real_fps: f64,
     pub waiting: bool,
     pub fps_text: String,
-    /// mode de lecture : 0 pas de boucle, 1 boucle, 2 ping-pong
+    /// playback mode: 0 no loop, 1 loop, 2 ping-pong
     pub loop_mode: u8,
-    /// sens de lecture (ping-pong) : +1 ou -1
+    /// playback direction (ping-pong): +1 or -1
     pub dir: i64,
     pub wait_cache: bool,
-    /// timecode : partir de 0 au début du shot même si le média a un timecode
+    /// timecode: start at 0 at the start of the shot even if the media has a timecode
     pub tc_zero: bool,
 }
 
 impl App {
-    // ============================================================ lecture
+    // ============================================================ playback
     pub fn b_offset(&self) -> i64 {
         match (&self.a, &self.b) {
             (Some(a), Some(b)) => {
@@ -84,7 +84,7 @@ impl App {
         self.set_frame(f);
     }
 
-    /// Timecode HH:MM:SS:FF de la frame `f` de A : celui des métadonnées s'il existe, sinon 0 au début du shot.
+    /// HH:MM:SS:FF timecode of A's frame `f`: the metadata's if any, otherwise 0 at the start of the shot.
     pub fn timecode(&self, f: i64) -> String {
         let Some(a) = &self.a else { return String::new() };
         let fps = a.shared.movie.as_ref().map(|m| m.fps).unwrap_or_else(|| self.fps()).round().max(1.0) as i64;
@@ -97,7 +97,7 @@ impl App {
         format!("{:02}:{:02}:{:02}:{:02}", t / (3600 * fps), (t / (60 * fps)) % 60, (t / fps) % 60, t % fps)
     }
 
-    /// Textes du cartouche de frame : grand (n° ou timecode) et compteur « n / total ».
+    /// Frame label texts: large (number or timecode) and "n / total" counter.
     pub fn frame_labels(&self, f: i64) -> (String, String) {
         let big = if self.view.show_tc { self.timecode(f) } else { format!("{f}") };
         (big, format!("{} / {}", f - self.play.first + 1, self.play.last - self.play.first + 1))
@@ -133,12 +133,12 @@ impl App {
     pub fn ready(&self, c: &ClipState, f: i64) -> bool {
         let f = c.shared.map(f);
         if !c.shared.has(f) || c.shared.error(f).is_some() {
-            return true; // frame manquante : on l'affiche (en rouge) sans attendre
+            return true; // missing frame: shown (in red) without waiting
         }
         self.cache.contains(&c.shared, &c.var(), f)
     }
 
-    /// Avance la lecture selon l'horloge (appelé à chaque image de l'interface).
+    /// Advances playback according to the clock (called on every interface frame).
     pub fn tick(&mut self) {
         if !self.play.playing || self.a.is_none() {
             return;
@@ -149,7 +149,7 @@ impl App {
             return;
         }
         let (lo, hi) = (self.lo(), self.hi());
-        // frame suivante selon le mode de lecture (pas de boucle / boucle / ping-pong)
+        // next frame according to the playback mode (no loop / loop / ping-pong)
         let advance = |f: i64, dir: i64, mode: u8| -> Option<(i64, i64)> {
             let n = f + dir;
             if n > hi {
@@ -177,12 +177,12 @@ impl App {
         let ready = self.ready(a, nxt) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), nxt + off));
         if !ready && self.play.wait_cache {
             self.play.waiting = true;
-            // l'horloge attend : pas de saut de frame
+            // the clock waits: no frame skipping
             self.play.clock = Instant::now() - std::time::Duration::from_secs_f64(self.play.shown as f64 / fps);
             return;
         }
         self.play.waiting = false;
-        // temps réel : on rattrape le retard en sautant des frames si « attendre le cache » est décoché
+        // real time: catch up by skipping frames if "wait for cache" is unticked
         let mut steps = 1;
         if !self.play.wait_cache {
             steps = (due - self.play.shown).max(1);
@@ -212,7 +212,7 @@ impl App {
         }
     }
 
-    /// Image d'un slot pour la frame : (image, texte si manquante).
+    /// Slot image for the frame: (image, text if missing).
     pub fn image_for(&self, which: usize, f: i64) -> (Option<Arc<Frame>>, Option<String>) {
         let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
         let Some(c) = c else { return (None, None) };
@@ -268,7 +268,7 @@ impl App {
         }
     }
 
-    /// Plage de lecture : celle de A, ou celle de B (recalée) quand A est une image fixe.
+    /// Playback range: A's, or B's (realigned) when A is a still image.
     pub fn fit_range(&mut self) {
         let Some(a) = &self.a else { return };
         let (mut first, mut last) = (a.first(), a.last());

@@ -1,8 +1,8 @@
-//! Navigateur : arbre des shots / départements / versions, filtres, détails d'une version.
+//! Browser: shot / department / version tree, filters, version details.
 
 use super::*;
 
-// ====================================================================== navigateur
+// ====================================================================== browser
 pub(super) enum Row {
     Shot(String),
     Info(String, Color32),
@@ -33,7 +33,7 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.horizontal(|ui| {
-        // même hauteur que les boutons A / B
+        // same height as the A / B buttons
         let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
         let w = ui.available_width() - h - 14.0;
         ui.add(
@@ -92,7 +92,7 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
         app.settings.set("filter/active", app.browser.filter_active);
     }
     menu_mark(ui, r.rect);
-    // le menu reste ouvert pendant qu'on coche plusieurs départements (fermeture : clic à l'extérieur)
+    // the menu stays open while ticking several departments (close: click outside)
     egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.label(RichText::new(crate::i18n::tr("Départements affichés")).strong());
         ui.separator();
@@ -210,7 +210,7 @@ pub(super) enum TreeAction {
     ToggleIgnored(String, String),
     Select(Selection),
     LoadA(String, String),
-    /// Maj + double-clic : remplace A en gardant B
+    /// Shift + double-click: replaces A and keeps B
     LoadAKeepB(String, String),
     LoadB(String, String),
     OpenFolder(std::path::PathBuf),
@@ -442,7 +442,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     actions.push(TreeAction::OpenFolder(path.clone()));
                 }
                 if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
-                    // chemin du dossier, sans le nom du fichier pour un média isolé
+                    // folder path, without the file name for a single media
                     let dir = if path.is_file() {
                         path.parent().map(|p| p.to_path_buf()).unwrap_or(path.clone())
                     } else {
@@ -598,8 +598,8 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
 }
 
 pub fn open_folder(p: &std::path::Path) {
-    // un fichier (média isolé) : on ouvre son dossier dans l'Explorateur avec le fichier sélectionné,
-    // jamais le média lui-même dans l'application par défaut
+    // a file (single media): open its folder in Explorer with the file selected,
+    // never the media itself in the default application
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

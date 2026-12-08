@@ -1,8 +1,8 @@
-//! Fenêtres d'infos, de métadonnées et de correction couleur ouvertes depuis la barre d'outils.
+//! Info, metadata and color correction windows opened from the toolbar.
 
 use super::*;
 
-/// Fenêtre des métadonnées complètes (même style que les infos générales).
+/// Full metadata window (same style as the general info).
 pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     let slots: Vec<usize> = [0usize, 1]
         .into_iter()
@@ -10,8 +10,8 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .collect();
     let data: Vec<(usize, Option<(std::path::PathBuf, Arc<Vec<(String, String)>>)>)> =
         slots.iter().map(|&w| (w, app.slot_metadata(w))).collect();
-    // hauteur fixe (≈ 80 % de la fenêtre) : avec beaucoup de métadonnées, l'ascenseur reste lisible.
-    // Ancré par le haut : un ancrage centré sur le bouton laissait egui réduire la zone à 2-3 lignes.
+    // fixed height (≈ 80 % of the window): with lots of metadata, the scroll bar stays usable.
+    // Anchored at the top: an anchor centered on the button let egui shrink the area to 2-3 lines.
     let scr = ctx.content_rect();
     let h = (scr.height() * 0.8 - 70.0).clamp(160.0, 1400.0);
     let top = (btn.center().y - h / 2.0 - 12.0).clamp(scr.top() + 8.0, (scr.bottom() - h - 32.0).max(scr.top() + 8.0));
@@ -73,7 +73,7 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         });
 }
 
-/// Fenêtre de correction couleur (même style que les infos générales), à gauche du bouton.
+/// Color correction window (same style as the general info), left of the button.
 pub(super) fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     egui::Area::new(egui::Id::unique("color_correction"))
         .order(egui::Order::Foreground)
@@ -115,7 +115,7 @@ pub(super) fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                             changed |= ui
                                 .add(egui::Slider::new(v, range).max_decimals(3).clamping(egui::SliderClamping::Never))
                                 .changed();
-                            // petit bouton : remet cette ligne seule à sa valeur par défaut
+                            // small button: resets this row alone to its default
                             let tip = crate::tf!("Réinitialiser {} ({})", "Reset {} ({})", label.to_lowercase(), d);
                             let r = ui
                                 .add_enabled_ui(*v != d, |ui| icons::button(ui, "reset", vec2(20.0, 20.0), false, &tip))
@@ -155,7 +155,7 @@ pub(super) fn human_size(b: u64) -> String {
     }
 }
 
-/// Lignes d'infos d'un média : (libellé, valeur).
+/// Info lines of a media: (label, value).
 pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
     use crate::i18n::tr;
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return vec![] };
@@ -282,7 +282,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
     v
 }
 
-/// Fenêtre d'infos : fond noir transparent, collée à gauche du bouton.
+/// Info window: transparent black background, attached left of the button.
 pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     let slots: Vec<usize> = [0usize, 1]
         .into_iter()
@@ -323,7 +323,7 @@ pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
             });
     });
 }
-/// Couleurs proposées pour les annotations (5 lignes de 6).
+/// Colors offered for annotations (5 rows of 6).
 const ANNOT_PALETTE: [u32; 30] = [
     0x000000, 0xFFFFFF, 0xD1D3D4, 0xA7A9AC, 0x808285, 0x58595B, //
     0xB31564, 0xE61B1B, 0xFF5500, 0xFFAA00, 0xFFCE00, 0xFFE600, //
@@ -336,7 +336,7 @@ fn rgb_hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// Pastille de couleur des annotations : un clic ouvre une palette de couleurs prédéfinies.
+/// Annotation color swatch: a click opens a palette of preset colors.
 pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::click());
     let resp = resp.on_hover_text(crate::i18n::tr("Couleur des annotations"));
@@ -373,7 +373,7 @@ pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
-/// Confirmation de « Effacer toutes les annotations » (menu de la corbeille).
+/// "Delete all annotations" confirmation (trash menu).
 pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
     let n = app.notes_path().map(|p| app.store.notes(&p).frames.len()).unwrap_or(0);
     egui::Area::new(egui::Id::unique("confirm_clear_all"))

@@ -1,4 +1,4 @@
-//! Traductions anglaises — Fenêtre Réglages.
+//! English translations — Settings window.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Attendre le cache", "Wait for cache"),

@@ -1,4 +1,4 @@
-//! Panneau des notes.
+//! Notes panel.
 
 use super::*;
 

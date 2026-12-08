@@ -1,8 +1,8 @@
-//! Fenêtres : dialogues, toast, fenêtres flottantes.
+//! Windows: dialogs, toast, floating windows.
 
 use super::*;
 
-// ====================================================================== fenêtres
+// ====================================================================== windows
 pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     if let Some(d) = &app.dialog {
@@ -97,7 +97,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             app.annot.text_prompt = Some((pt, text));
         }
     }
-    // saisies de chemins (hors Windows : pas de sélecteur natif)
+    // path inputs (outside Windows: no native picker)
     for kind in 0..3 {
         let slot = match kind {
             0 => &mut app.root_prompt,
@@ -145,7 +145,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     }
     if app.show_help {
         let mut open = true;
-        // déplaçable et redimensionnable ; position/taille retenues par egui
+        // movable and resizable; position/size kept by egui
         let c = ctx.content_rect().center();
         let win = egui::Window::new(win_title(crate::i18n::tr("Raccourcis clavier")))
             .open(&mut open)
@@ -194,7 +194,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Message bref en bas du viewer (ex. « Image copiée »).
+/// Short message at the bottom of the viewer (e.g. "Image copied").
 pub(super) fn toast(app: &mut App, ctx: &egui::Context) {
     let Some((t, at)) = &app.toast else { return };
     let el = at.elapsed().as_secs_f32();
@@ -214,17 +214,17 @@ pub(super) fn toast(app: &mut App, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Fond du bandeau de titre des fenêtres flottantes (plus sombre que le corps).
+/// Title bar background of floating windows (darker than the body).
 pub const WIN_TITLE_BG: Color32 = Color32::from_rgb(22, 23, 27);
 
-/// Titre de fenêtre flottante : texte clair, en gras.
+/// Floating window title: light, bold text.
 pub fn win_title(t: &str) -> RichText {
     RichText::new(t).color(Color32::from_gray(242)).strong()
 }
 
-/// Affiche une fenêtre flottante avec un bandeau de titre sombre et lisible.
-/// egui peint le bandeau de la fenêtre active avec `widgets.open.weak_bg_fill` : on le remplace
-/// le temps du titre, puis on remet la couleur d'origine pour le contenu (menus déroulants ouverts).
+/// Shows a floating window with a dark, readable title bar.
+/// egui paints the active window's title bar with `widgets.open.weak_bg_fill`: replace it
+/// for the title, then restore the original color for the content (open drop-down menus).
 pub fn show_win<R>(
     ctx: &egui::Context,
     w: egui::Window<'_>,

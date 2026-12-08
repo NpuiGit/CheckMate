@@ -1,12 +1,12 @@
-//! Mises à jour depuis les Releases GitHub du dépôt.
+//! Updates from the repository's GitHub Releases.
 //!
-//! Le dépôt est privé : l'API demande un jeton personnel (fine-grained, lecture seule sur ce dépôt), saisi par
-//! chaque utilisateur dans Réglages > Général et rangé dans le Gestionnaire d'identification de Windows. Le
-//! jeton n'est jamais compilé dans l'exe. Sans jeton, la recherche marche quand même si le dépôt est public.
+//! The repository is private: the API needs a personal token (fine-grained, read-only on this repo), entered by
+//! each user in Settings > General and stored in the Windows Credential Manager. The
+//! token is never compiled into the exe. Without a token, the check still works if the repo is public.
 //!
-//! Tout le réseau passe par des tâches de fond : l'interface lit l'état partagé (`Etat`) à chaque image.
-//! L'installation lance l'installateur NSIS en silencieux (`/S /RELAUNCH /D=dossier`), puis ferme CheckMate :
-//! l'installateur attend la fermeture, remplace les fichiers et relance l'application.
+//! All networking runs in background tasks: the interface reads the shared state (`State`) every frame.
+//! Installing runs the NSIS installer silently (`/S /RELAUNCH /D=folder`), then closes CheckMate:
+//! the installer waits for it to close, replaces the files and restarts the application.
 
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -20,7 +20,7 @@ const API: &str = "https://api.github.com";
 
 // ====================================================================== versions
 
-/// Numéro de version « X.Y.Z » ou « X.Y.Z-préversion » (semver : 0.6.0-beta.2 < 0.6.0-rc.1 < 0.6.0).
+/// Version number "X.Y.Z" or "X.Y.Z-prerelease" (semver: 0.6.0-beta.2 < 0.6.0-rc.1 < 0.6.0).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
     nums: [u64; 3],
@@ -30,7 +30,7 @@ pub struct Version {
 impl Version {
     pub fn parse(s: &str) -> Option<Version> {
         let s = s.trim().trim_start_matches(['v', 'V']);
-        let s = s.split('+').next()?; // métadonnées de build : ignorées
+        let s = s.split('+').next()?; // build metadata: ignored
         let (base, pre) = match s.split_once('-') {
             Some((b, p)) => (b, p.split('.').map(String::from).collect::<Vec<_>>()),
             None => (s, Vec::new()),
@@ -92,13 +92,13 @@ impl std::fmt::Display for Version {
     }
 }
 
-pub fn version_actuelle() -> Version {
+pub fn current_version() -> Version {
     Version::parse(crate::app::VERSION).unwrap_or(Version { nums: [0, 0, 0], pre: Vec::new() })
 }
 
 // ====================================================================== releases
 
-/// Une release GitHub qui contient un installateur.
+/// A GitHub release that contains an installer.
 #[derive(Clone, Debug)]
 pub struct Release {
     pub version: Version,
@@ -106,16 +106,16 @@ pub struct Release {
     pub notes: String,
     pub page: String,
     pub prerelease: bool,
-    /// URL API de l'installateur (`/releases/assets/<id>`), lue avec `Accept: application/octet-stream`
+    /// Installer API URL (`/releases/assets/<id>`), read with `Accept: application/octet-stream`
     pub asset_url: String,
     pub asset_name: String,
     pub size: u64,
-    /// empreinte SHA-256 donnée par GitHub (champ `digest` : « sha256:… »), en hexadécimal minuscule
+    /// SHA-256 digest given by GitHub (`digest` field: "sha256:…"), as lowercase hex
     pub sha256: Option<String>,
 }
 
-/// Choisit, dans la liste rendue par `GET /repos/…/releases`, la release la plus récente qui a un
-/// installateur `*_Setup.exe` ; les préversions seulement si `avec_pre`. Les brouillons sont ignorés.
+/// Picks, from the list returned by `GET /repos/…/releases`, the most recent release that has a
+/// `*_Setup.exe` installer; pre-releases only if `avec_pre`. Drafts are ignored.
 pub fn pick_release(list: &Value, include_pre: bool) -> Option<Release> {
     list.as_array()?
         .iter()
@@ -154,7 +154,7 @@ pub fn pick_release(list: &Value, include_pre: bool) -> Option<Release> {
         .max_by(|a, b| a.version.cmp(&b.version))
 }
 
-// ====================================================================== état partagé
+// ====================================================================== shared state
 
 #[derive(Clone, Debug)]
 pub enum State {
@@ -169,7 +169,7 @@ pub enum State {
 
 pub struct Updater {
     state: Arc<Mutex<State>>,
-    /// fenêtre « Mise à jour » ouverte
+    /// "Update" window open
     pub window_open: bool,
 }
 
@@ -186,7 +186,7 @@ impl Updater {
     pub fn busy(&self) -> bool {
         matches!(*self.state.lock(), State::Checking | State::Downloading { .. })
     }
-    /// Version proposée (bouton de la barre de menus), s'il y en a une.
+    /// Offered version (menu bar button), if any.
     pub fn offered(&self) -> Option<Version> {
         match &*self.state.lock() {
             State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => {
@@ -196,7 +196,7 @@ impl Updater {
         }
     }
 
-    /// Cherche une version plus récente que celle-ci, en tâche de fond.
+    /// Looks for a version newer than this one, in the background.
     pub fn check(&self, ctx: &egui::Context, include_pre: bool) {
         if self.busy() {
             return;
@@ -209,7 +209,7 @@ impl Updater {
             .spawn(move || {
                 let res = latest_release(include_pre);
                 *state.lock() = match res {
-                    Ok(Some(r)) if r.version > version_actuelle() => State::Available(r),
+                    Ok(Some(r)) if r.version > current_version() => State::Available(r),
                     Ok(_) => State::UpToDate,
                     Err(e) => State::Error(e),
                 };
@@ -218,7 +218,7 @@ impl Updater {
             .ok();
     }
 
-    /// Télécharge l'installateur de la release proposée, en tâche de fond.
+    /// Downloads the offered release's installer, in the background.
     pub fn download(&self, ctx: &egui::Context) {
         let release = match &*self.state.lock() {
             State::Available(r) => r.clone(),
@@ -246,17 +246,17 @@ impl Updater {
     }
 }
 
-// ====================================================================== réseau
+// ====================================================================== network
 
 fn agent() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
-        // certificats du système : les proxys d'entreprise qui inspectent le TLS ont leur autorité dans Windows
+        // system certificates: corporate proxies that inspect TLS have their authority in Windows
         .tls_config(
             TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build(),
         )
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
-        // pas de délai sur le corps : un installateur de 80 Mo peut être long sur une connexion lente
+        // no timeout on the body: an 80 MB installer can take long on a slow connection
         .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
         .user_agent(format!("CheckMate/{}", crate::app::VERSION))
         .http_status_as_error(false)
@@ -276,7 +276,7 @@ pub fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Bod
         401 => {
             Err(crate::i18n::tr("Jeton GitHub refusé (expiré ou révoqué) : changez-le dans Réglages > Général.").into())
         }
-        // dépôt privé vu sans jeton, ou par un jeton qui n'a pas accès au dépôt
+        // private repo seen without a token, or by a token without access to the repo
         403 | 404 if token.is_none() => {
             Err(crate::i18n::tr("Jeton GitHub nécessaire (dépôt privé) : ajoutez-le dans Réglages > Général.").into())
         }
@@ -298,11 +298,11 @@ fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
     Ok(pick_release(&list, include_pre))
 }
 
-/// Télécharge l'installateur dans le dossier temporaire et vérifie son empreinte. Rend son chemin.
+/// Downloads the installer to the temp folder and checks its digest. Returns its path.
 fn download_installer(release: &Release, progress: impl FnMut(u64)) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("CheckMate-update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // le nom vient de GitHub : on n'en garde que des caractères sûrs
+    // the name comes from GitHub: keep only safe characters
     let name: String = release
         .asset_name
         .chars()
@@ -314,16 +314,16 @@ fn download_installer(release: &Release, progress: impl FnMut(u64)) -> Result<Pa
     Ok(path)
 }
 
-/// Ce que l'on sait du fichier à télécharger, pour le vérifier.
+/// What we know about the file to download, to check it.
 pub struct Expected {
-    /// empreinte SHA-256 en hexadécimal minuscule, si GitHub la donne
+    /// SHA-256 digest as lowercase hex, if GitHub gives it
     pub sha256: Option<String>,
-    /// taille annoncée (0 : inconnue), vérifiée seulement sans empreinte
+    /// announced size (0: unknown), checked only without a digest
     pub size: u64,
 }
 
-/// Télécharge `url` dans `path` (via `path.part`, renommé à la fin) et vérifie l'empreinte.
-/// GitHub redirige vers un stockage signé ; ureq n'y renvoie pas l'en-tête Authorization.
+/// Downloads `url` to `path` (via `path.part`, renamed at the end) and checks the digest.
+/// GitHub redirects to signed storage; ureq doesn't resend the Authorization header there.
 pub fn download_to(
     url: &str,
     accept: &str,
@@ -370,16 +370,16 @@ pub fn download_to(
 
 // ====================================================================== installation
 
-/// Dossier d'installation de l'exe en cours, si c'est une copie posée par l'installateur
-/// (Uninstall.exe à côté) : c'est elle que l'installateur doit remplacer.
+/// Install folder of the running exe, if it's a copy set up by the installer
+/// (Uninstall.exe next to it): that's the one the installer must replace.
 pub fn installed_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     dir.join("Uninstall.exe").is_file().then(|| dir.to_path_buf())
 }
 
-/// Lance l'installateur en silencieux ; l'appelant ferme ensuite CheckMate.
-/// L'installateur attend la fermeture, remplace les fichiers puis relance CheckMate.
+/// Runs the installer silently; the caller then closes CheckMate.
+/// The installer waits for it to close, replaces the files, then restarts CheckMate.
 pub fn launch_installer(installer: &Path) -> Result<(), String> {
     let Some(dir) = installed_dir() else {
         return Err(crate::i18n::tr(
@@ -390,7 +390,7 @@ pub fn launch_installer(installer: &Path) -> Result<(), String> {
     if !cfg!(windows) {
         return Err(crate::i18n::tr("Installation automatique : Windows seulement.").into());
     }
-    // /D= doit être le dernier argument, sans guillemets (règle de NSIS)
+    // /D= must be the last argument, without quotes (NSIS rule)
     std::process::Command::new(installer)
         .arg("/S")
         .arg("/RELAUNCH")
@@ -400,10 +400,10 @@ pub fn launch_installer(installer: &Path) -> Result<(), String> {
         .map_err(|e| crate::tf!("Lancement de l'installateur : {e}", "Starting the installer: {e}"))
 }
 
-// ====================================================================== jeton
+// ====================================================================== token
 
-/// Jeton GitHub de l'utilisateur. Windows : Gestionnaire d'identification (« CheckMate/github »).
-/// Ailleurs (développement) : fichier `github_token` dans le dossier de données, lisible par son seul propriétaire.
+/// User's GitHub token. Windows: Credential Manager ("CheckMate/github").
+/// Elsewhere (development): `github_token` file in the data folder, readable by its owner only.
 pub mod token {
     #[cfg(windows)]
     mod imp {
@@ -492,7 +492,7 @@ pub mod token {
     pub fn delete() {
         imp::delete()
     }
-    /// Fin du jeton enregistré (« …ab12 »), pour montrer lequel est en place sans l'afficher.
+    /// End of the saved token ("…ab12"), to show which one is set without displaying it.
     pub fn preview() -> Option<String> {
         let j = read()?;
         let tail: String = j.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
@@ -546,8 +546,8 @@ mod tests {
             release("v0.5.0", false, false, Some("CheckMate_v0.5.0_Setup.exe")),
             release("v0.6.0-beta.1", true, false, Some("CheckMate_v0.6.0-beta.1_Setup.exe")),
             release("v0.5.2", false, false, Some("CheckMate_v0.5.2_Setup.exe")),
-            release("v0.7.0", false, true, Some("CheckMate_v0.7.0_Setup.exe")), // brouillon
-            release("v0.5.3", false, false, None),                              // sans installateur
+            release("v0.7.0", false, true, Some("CheckMate_v0.7.0_Setup.exe")), // draft
+            release("v0.5.3", false, false, None),                              // no installer
             release("pas-une-version", false, false, Some("x_Setup.exe")),
         ]);
         let r = pick_release(&list, false).unwrap();

@@ -1,4 +1,4 @@
-//! Traductions anglaises — Mises à jour depuis GitHub.
+//! English translations — Updates from GitHub.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Ce jeton GitHub n'a pas accès au dépôt CheckMate (droits « Contents » et « Actions » en lecture sur NpuiGit/CheckMate).", "This GitHub token has no access to the CheckMate repository (“Contents” and “Actions” read permissions on NpuiGit/CheckMate)."),

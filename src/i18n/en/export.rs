@@ -1,4 +1,4 @@
-//! Traductions anglaises — Export vidéo et export de la review.
+//! English translations — Video export and review export.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Impossible de créer\n{}\n{e}", "Cannot create\n{}\n{e}"),

@@ -1,16 +1,16 @@
-//! Comparaison A / B : choix de B, modes, wipe, superposition.
+//! A / B comparison: B choice, modes, wipe, overlay.
 
 use super::*;
 
-/// Comparaison A / B : mode, wipe, superposition, différence, décalage de B.
+/// A / B comparison: mode, wipe, overlay, difference, B offset.
 pub struct Compare {
     pub b_enabled: bool,
     pub mode: Mode,
     pub ov_style: usize,
     pub matte_channels: [bool; 4],
-    /// source du matte en superposition : 0 auto, 1 A, 2 B (remis en auto au changement de média)
+    /// matte source in overlay: 0 auto, 1 A, 2 B (reset to auto on media change)
     pub matte_src: u8,
-    /// mode de comparaison quitté quand B a disparu (chargement raté…), rétabli au prochain B
+    /// comparison mode left when B disappeared (failed load…), restored on the next B
     pub restore: Option<Mode>,
     pub opacity: f32,
     pub tint: egui::Color32,
@@ -22,7 +22,7 @@ pub struct Compare {
 }
 
 impl App {
-    /// B proposée quand on active B : plate pour roto/paint, sinon version précédente.
+    /// B offered when B is enabled: plate for roto/paint, otherwise the previous version.
     pub(super) fn default_b(&self, v: &Version) -> Option<Version> {
         let shot = self.shot(&v.shot)?;
         let plate = shot.plate(Some(v)).cloned();
@@ -91,7 +91,7 @@ impl App {
         if self.b.is_none() {
             self.cmp.b_enabled = v.is_some() && self.cmp.b_enabled;
             if self.cmp.mode != Mode::A {
-                // mode de comparaison mis de côté : il revient dès qu'un B est rechargé
+                // comparison mode set aside: it comes back as soon as a B is reloaded
                 if !matches!(self.cmp.mode, Mode::B) {
                     self.cmp.restore = Some(self.cmp.mode);
                 }
@@ -121,8 +121,8 @@ impl App {
         }
     }
 
-    /// Mode à prendre quand un B arrive alors qu'on affiche A ou B seule : le mode de comparaison
-    /// que le remplacement de B a dû quitter (ex. Différence), sinon Split.
+    /// Mode to use when a B arrives while A or B alone is shown: the comparison mode
+    /// that replacing B had to leave (e.g. Difference), otherwise Split.
     pub(super) fn cmp_mode_for_new_b(&mut self) -> Mode {
         self.cmp.restore.take().filter(|m| !matches!(m, Mode::A | Mode::B)).unwrap_or(Mode::Wipe)
     }
@@ -134,7 +134,7 @@ impl App {
         if self.b.is_some() && role(&v.dept) == Role::Roto {
             self.set_mode(Mode::Overlay);
         } else if self.b.is_some() && matches!(self.cmp.mode, Mode::A | Mode::B) {
-            // garder le mode de comparaison en cours (Différence, Superposition…) : seul A / B seule passe en Split
+            // keep the current comparison mode (Difference, Overlay…): only A / B alone switches to Split
             let m = if matches!(before, Mode::A | Mode::B) { self.cmp_mode_for_new_b() } else { before };
             self.center_wipe();
             self.set_mode(m);
@@ -146,14 +146,14 @@ impl App {
         self.cmp.wipe_angle = 90.0;
     }
 
-    /// La roto peut être en A (plate en B) ou en B (plate en A) : le matte vient du slot qui porte la roto.
+    /// The roto can be in A (plate in B) or in B (plate in A): the matte comes from the slot holding the roto.
     pub fn matte_from_b(&self) -> bool {
         match self.cmp.matte_src {
             1 => return false,
             2 => return true,
             _ => {}
         }
-        // AOV de données (masque embarqué) d'un seul côté : c'est lui le matte
+        // data AOV (embedded matte) on one side only: that's the matte
         let is_aov = |c: &ClipState| c.layer.as_deref().map(|l| l != readers::CONTACT).unwrap_or(false);
         let la = self.a.as_ref().map(is_aov).unwrap_or(false);
         let lb = self.b.as_ref().map(is_aov).unwrap_or(false);
@@ -170,7 +170,7 @@ impl App {
             .unwrap_or(false)
     }
 
-    /// Versions du shot de A (département de A, puis labo, puis les autres) : (libellé, version).
+    /// Versions of A's shot (A's department, then labo, then the others): (label, version).
     pub fn version_items(&self) -> Vec<(String, Version)> {
         let Some(a) = &self.a else { return vec![] };
         let Some(shot) = self.shot(&a.version.shot) else { return vec![] };
@@ -185,7 +185,7 @@ impl App {
         }
         let mut out = vec![];
         for dn in order {
-            // seulement les départements cochés dans le filtre du navigateur (le département de A reste listé)
+            // only departments ticked in the browser filter (A's department stays listed)
             if self.browser.filter_active && !self.browser.dept_filter.contains(dn) && dn != a.version.dept {
                 continue;
             }
@@ -234,7 +234,7 @@ impl App {
         }
     }
 
-    /// Copie le contenu du slot A dans B (même version, même séquence, mêmes réglages de couleur, AOV et pixel ratio).
+    /// Copies slot A's contents to B (same version, same sequence, same color settings, AOV and pixel ratio).
     pub fn copy_a_to_b(&mut self) {
         let Some(a) = &self.a else { return };
         let (v, seq, layer, cs, view, par) =

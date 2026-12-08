@@ -1,4 +1,4 @@
-//! Diagnostic de vitesse (lecture du disque, décodage).
+//! Speed diagnostic (disk read, decoding).
 
 use super::*;
 

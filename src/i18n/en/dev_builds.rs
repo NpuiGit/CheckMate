@@ -1,4 +1,4 @@
-//! Traductions anglaises — Builds de dev des PR.
+//! English translations — PR dev builds.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("(en cours)", "(running)"),

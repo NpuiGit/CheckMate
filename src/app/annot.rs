@@ -1,22 +1,22 @@
-//! Annotations et notes.
+//! Annotations and notes.
 
 use super::*;
 
-/// Outils d'annotation : outil choisi, couleur, épaisseur, forme en cours.
+/// Annotation tools: chosen tool, color, width, shape in progress.
 pub struct AnnotTools {
     pub tool: Option<&'static str>,
     pub color: egui::Color32,
     pub pen_width: f32,
     pub show: bool,
-    /// forme du bouton carré / ellipse ("rect" par défaut)
+    /// shape of the square / ellipse button ("rect" by default)
     pub shape_kind: &'static str,
     pub text_prompt: Option<([f32; 2], String)>,
     pub draft: Option<Shape>,
-    /// demande de confirmation « effacer toutes les annotations » (menu de la corbeille)
+    /// "delete all annotations" confirmation request (trash menu)
     pub confirm_clear_all: bool,
 }
 
-/// Panneau des notes.
+/// Notes panel.
 pub struct NotesState {
     pub text: String,
     pub dirty: Option<Instant>,
@@ -56,7 +56,7 @@ impl App {
         n.clear(f);
         self.timeline.annotated = n.frames.keys().copied().collect();
     }
-    /// Efface les annotations de toutes les frames de la version (la note et le statut restent).
+    /// Deletes the annotations of every frame of the version (note and status stay).
     pub fn clear_all_shapes(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let n = self.store.notes(&p);

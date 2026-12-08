@@ -1,12 +1,12 @@
-//! Loupe de la pipette.
+//! Color picker loupe.
 
 use super::*;
 
-/// Nombre de pixels du fichier visibles sur le diamètre de la loupe (impair : pixel visé au centre).
+/// Number of file pixels visible across the loupe's diameter (odd: target pixel in the center).
 pub(super) const LOUPE_N: usize = 17;
 pub(super) const LOUPE_R: f32 = 75.0;
 
-/// Loupe de la pipette : cercle grossi autour du pointeur, valeurs du pixel en dessous.
+/// Color picker loupe: magnified circle around the pointer, pixel values below.
 pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
     let Some((pos, x, y, which)) = app.probe.loupe else { return };
     let Some(img) = app.view.shown[which].clone() else { return };
@@ -35,7 +35,7 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
         None => app.probe.loupe_tex = Some(p.ctx().load_texture("loupe", ci, egui::TextureOptions::NEAREST)),
     }
     let tex = app.probe.loupe_tex.as_ref().unwrap().id();
-    // disque texturé (éventail de triangles)
+    // textured disc (triangle fan)
     let r = LOUPE_R;
     let mut mesh = egui::Mesh::with_texture(tex);
     mesh.vertices.push(egui::epaint::Vertex { pos, uv: pos2(0.5, 0.5), color: Color32::WHITE });
@@ -55,12 +55,12 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
     p.add(egui::Shape::mesh(mesh));
     p.circle_stroke(pos, r, Stroke::new(3.0, Color32::from_black_alpha(200)));
     p.circle_stroke(pos, r, Stroke::new(1.5, Color32::WHITE));
-    // pixel visé
+    // target pixel
     let cell = 2.0 * r / LOUPE_N as f32;
     let cr = Rect::from_center_size(pos, vec2(cell, cell));
     p.rect_stroke(cr, 0.0, Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Outside);
     p.rect_stroke(cr, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
-    // valeurs sous le cercle (au-dessus si on est en bas de l'écran)
+    // values below the circle (above if at the bottom of the screen)
     if app.probe.text.is_empty() {
         return;
     }

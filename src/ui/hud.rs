@@ -1,4 +1,4 @@
-//! HUD du viewer et menu PAR.
+//! Viewer HUD and PAR menu.
 
 use super::*;
 
@@ -20,7 +20,7 @@ pub(super) fn hud_box(
     w
 }
 
-/// « · PAR 2 » dans le HUD quand les pixels ne sont pas carrés.
+/// "· PAR 2" in the HUD when pixels aren't square.
 pub(super) fn par_suffix(c: Option<&crate::app::ClipState>) -> String {
     match c.map(|c| c.par()) {
         Some(p) if (p - 1.0).abs() > 1e-3 => format!(" · Pxl {}", fmt_par(p)),
@@ -31,7 +31,7 @@ pub(super) fn fmt_par(p: f32) -> String {
     let s = format!("{:.3}", p);
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
-/// Valeurs anamorphiques courantes proposées dans le menu PAR.
+/// Common anamorphic values offered in the PAR menu.
 pub(super) const PAR_PRESETS: [f32; 6] = [1.0, 1.25, 1.33, 1.5, 1.8, 2.0];
 
 pub(super) fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
@@ -97,7 +97,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     let y0 = rect.top() + 8.0;
     let big = if app.view.show_tc { app.timecode(f) } else { format!("{f}") };
     let fw = hud_box(p, pos2(x0, y0), &big, bold(22.0), Color32::WHITE, bg, 30.0, false).max(120.0);
-    // frames manquantes
+    // missing frames
     let bad: Vec<i64> =
         a.shared.bad_frames().into_iter().filter(|b| *b >= app.play.first && *b <= app.play.last).collect();
     let mut miss = String::new();
@@ -126,7 +126,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
             if other.len() > 1 { "s" } else { "" }
         );
     }
-    // lignes de droite
+    // right-hand lines
     let res = |which: usize| -> String {
         let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
         if let Some(fr) = &app.view.shown[which] {

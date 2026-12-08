@@ -1,4 +1,4 @@
-//! Décodage des images : EXR (rusty_exr, toutes compressions), JPG / PNG / TIFF (image), métadonnées.
+//! Image decoding: EXR (rusty_exr, all compressions), JPG / PNG / TIFF (image), metadata.
 
 use crate::color::Meta;
 use half::f16;
@@ -8,36 +8,36 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-/// Pixels RGBA entrelacés.
+/// Interleaved RGBA pixels.
 pub enum Pixels {
-    /// demi-flottants (bits f16)
+    /// half floats (f16 bits)
     F16(Vec<u16>),
-    /// demi-flottants RGB sans alpha (EXR sans canal A) : 25 % de mémoire en moins, alpha = 1
+    /// RGB half floats without alpha (EXR without A channel): 25 % less memory, alpha = 1
     Rgb16(Vec<u16>),
-    /// 8 bits
+    /// 8-bit
     U8(Vec<u8>),
-    /// vidéo gardée telle que décodée (YUV 8 bits planaire, sous-échantillonnage d'origine) :
-    /// 2 à 4 fois moins de mémoire que le RGBA ; convertie à l'affichage
+    /// video kept as decoded (planar 8-bit YUV, original subsampling):
+    /// 2 to 4× less memory than RGBA; converted at display time
     Yuv(Arc<Yuv>),
 }
 
-/// Image YUV planaire 8 bits (4:2:0, 4:2:2 ou 4:4:4).
+/// Planar 8-bit YUV image (4:2:0, 4:2:2 or 4:4:4).
 pub struct Yuv {
     pub y: Vec<u8>,
     pub u: Vec<u8>,
     pub v: Vec<u8>,
-    /// taille des plans de chrominance
+    /// size of the chroma planes
     pub cw: u32,
     pub ch: u32,
-    /// coefficients de luminance (Kr, Kb) de la matrice (Rec.709, Rec.601…)
+    /// luma coefficients (Kr, Kb) of the matrix (Rec.709, Rec.601…)
     pub kr: f32,
     pub kb: f32,
-    /// plage pleine (0-255) ou réduite (16-235)
+    /// full (0-255) or limited (16-235) range
     pub full: bool,
 }
 
 impl Yuv {
-    /// Taille en octets des trois plans pour une image w×h et un format ffmpeg (yuv420p, yuv422p, yuv444p…).
+    /// Size in bytes of the three planes for a w×h image and an ffmpeg format (yuv420p, yuv422p, yuv444p…).
     pub fn plane_sizes(w: u32, h: u32, pix_fmt: &str) -> (u32, u32) {
         let cw = if pix_fmt.contains("444") { w } else { w.div_ceil(2) };
         let ch = if pix_fmt.contains("420") { h.div_ceil(2) } else { h };
@@ -46,7 +46,7 @@ impl Yuv {
 
     #[inline]
     fn chroma(&self, plane: &[u8], cx: f32, cy: f32) -> f32 {
-        // interpolation bilinéaire entre échantillons de chrominance
+        // bilinear interpolation between chroma samples
         let x0 = cx.floor().clamp(0.0, (self.cw - 1) as f32);
         let y0 = cy.floor().clamp(0.0, (self.ch - 1) as f32);
         let fx = (cx - x0).clamp(0.0, 1.0);
@@ -62,10 +62,10 @@ impl Yuv {
         (a + (b - a) * fx) * (1.0 - fy) + (c + (d - c) * fx) * fy
     }
 
-    /// RGB 0..1 d'un pixel (x, y) de l'image w×h.
+    /// RGB 0..1 of a pixel (x, y) of the w×h image.
     pub fn rgb(&self, w: u32, h: u32, x: u32, y: u32) -> [f32; 3] {
         let yy = self.y[(y * w + x) as usize] as f32;
-        // chrominance : alignée à gauche horizontalement, centrée verticalement (MPEG-2 / H.264)
+        // chroma: left-aligned horizontally, centered vertically (MPEG-2 / H.264)
         let sx = self.cw as f32 / w as f32;
         let sy = self.ch as f32 / h as f32;
         let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
@@ -85,14 +85,14 @@ impl Yuv {
         [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
     }
 
-    /// Conversion complète en RGBA 8 bits (pour la carte graphique), même calcul que `rgb` mais
-    /// avec les poids d'interpolation précalculés par colonne et par ligne.
+    /// Full conversion to 8-bit RGBA (for the GPU), same math as `rgb` but
+    /// with interpolation weights precomputed per column and per row.
     pub fn to_rgba(&self, w: u32, h: u32) -> Vec<u8> {
         use rayon::prelude::*;
         let (cw, ch) = (self.cw as usize, self.ch as usize);
         let sx = self.cw as f32 / w as f32;
         let sy = self.ch as f32 / h as f32;
-        // colonnes : (x0, x1, fx)
+        // columns: (x0, x1, fx)
         let cols: Vec<(usize, usize, f32)> = (0..w)
             .map(|x| {
                 let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
@@ -112,7 +112,7 @@ impl Yuv {
             let y0 = cy.floor().clamp(0.0, (ch - 1) as f32);
             let fy = (cy - y0).clamp(0.0, 1.0);
             let (y0, y1) = (y0 as usize, (y0 as usize + 1).min(ch - 1));
-            // ligne de chrominance interpolée verticalement, centrée sur 128
+            // chroma row interpolated vertically, centered on 128
             let mut u = vec![0f32; cw];
             let mut v = vec![0f32; cw];
             let (u0, u1) = (&self.u[y0 * cw..y0 * cw + cw], &self.u[y1 * cw..y1 * cw + cw]);
@@ -144,9 +144,9 @@ pub struct Frame {
     pub w: u32,
     pub h: u32,
     pub pixels: Pixels,
-    /// l'alpha n'est pas uniformément opaque (matte roto : alpha utilisable)
+    /// alpha isn't uniformly opaque (roto matte: usable alpha)
     pub alpha_varies: bool,
-    /// cache 8 bits : couleur déjà convertie pour l'écran (le GPU ne convertit plus)
+    /// 8-bit cache: color already converted for the display (the GPU no longer converts)
     pub baked: bool,
 }
 
@@ -158,7 +158,7 @@ impl Frame {
             Pixels::Yuv(y) => y.bytes(),
         }
     }
-    /// Valeur source (flottante) d'un pixel.
+    /// Source (float) value of a pixel.
     pub fn pixel(&self, x: u32, y: u32) -> [f32; 4] {
         let i = ((y.min(self.h - 1) * self.w + x.min(self.w - 1)) * 4) as usize;
         match &self.pixels {
@@ -183,13 +183,13 @@ impl Frame {
 
 pub type ReadResult<T> = Result<T, String>;
 
-/// Plus grand côté accepté (pixels).
+/// Largest accepted side (pixels).
 pub const MAX_SIDE: i64 = 32_768;
-/// Plus grande surface acceptée : 2^27 pixels (16K × 8K), soit 1 Go en RGBA demi-flottant.
+/// Largest accepted area: 2^27 pixels (16K × 8K), i.e. 1 GB in half-float RGBA.
 pub const MAX_PIXELS: i64 = 1 << 27;
 
-/// Refuse une taille aberrante lue dans un fichier (abîmé ou piégé) avant toute allocation :
-/// sans ce contrôle, l'allocation échoue et l'application s'arrête net (impossible à rattraper).
+/// Rejects an absurd size read from a file (damaged or malicious) before any allocation:
+/// without this check, the allocation fails and the application stops dead (can't be caught).
 pub fn check_size(w: i64, h: i64) -> ReadResult<()> {
     if w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS {
         return Err(crate::tf!(
@@ -214,7 +214,7 @@ pub fn read_file(path: &Path) -> ReadResult<Vec<u8>> {
     Ok(buf)
 }
 
-/// Lit une image entière (frame du cache). `layer` = AOV EXR (None = calque principal).
+/// Reads a whole image (cache frame). `layer` = EXR AOV (None = main layer).
 pub fn read_image(path: &Path, layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
     let bytes = read_file(path)?;
     decode_image(&bytes, path, layer, threads)
@@ -256,7 +256,7 @@ fn layer_id(i: usize, pname: Option<&str>, prefix: &str, multipart: bool) -> Str
     }
 }
 
-/// Liste des calques (AOV) : "" = calque principal ; "diffuse", "N"… ; multipart : "<part>" ou "<part>/<calque>".
+/// Layer (AOV) list: "" = main layer; "diffuse", "N"…; multipart: "<part>" or "<part>/<layer>".
 pub fn layers_from_headers(headers: &[Header]) -> Vec<String> {
     let multi = headers.len() > 1;
     let mut out = vec![];
@@ -277,7 +277,7 @@ pub fn layers_from_headers(headers: &[Header]) -> Vec<String> {
     out
 }
 
-/// En-têtes d'un EXR en ne lisant que le début du fichier si possible.
+/// Headers of an EXR, reading only the start of the file if possible.
 pub fn exr_headers(path: &Path) -> ReadResult<Vec<Header>> {
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; 512 * 1024];
@@ -307,7 +307,7 @@ pub fn meta_from_headers(headers: &[Header]) -> Meta {
                 }
                 AttributeValue::Int(v) if a.name == "acesImageContainerFlag" => m.aces_container = *v != 0,
                 AttributeValue::TimeCode(t) => {
-                    // SMPTE 12M en BCD
+                    // SMPTE 12M in BCD
                     let v = t.time_and_flags;
                     let bcd = |sh: u32, tens_mask: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & tens_mask) * 10;
                     m.timecode = Some([bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3)]);
@@ -322,7 +322,7 @@ pub fn meta_from_headers(headers: &[Header]) -> Meta {
     m
 }
 
-/// Toutes les métadonnées d'un EXR (attributs de chaque partie), en texte.
+/// All metadata of an EXR (attributes of each part), as text.
 pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
     let Ok(headers) = exr_headers(path) else { return vec![] };
     let multi = headers.len() > 1;
@@ -388,7 +388,7 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Canaux à lire pour R, G, B, A (indices dans la liste des canaux de la partie).
+/// Channels to read for R, G, B, A (indices in the part's channel list).
 struct Selection {
     part: usize,
     src: [Option<usize>; 4],
@@ -419,7 +419,7 @@ fn select(headers: &[Header], layer: Option<&str>) -> ReadResult<Selection> {
                 return Some(Selection { part, src, alpha_from_grey: false });
             }
         }
-        // canal unique (Z, depth, matte…)
+        // single channel (Z, depth, matte…)
         comps.sort();
         let c = comps[0].1;
         Some(Selection { part, src: [Some(c), Some(c), Some(c), None], alpha_from_grey: false })
@@ -439,7 +439,7 @@ fn select(headers: &[Header], layer: Option<&str>) -> ReadResult<Selection> {
         }
         return Err(crate::tf!("calque « {layer} » absent", "layer “{layer}” missing"));
     }
-    // calque principal : RGBA / RGB / plus court calque RGB / canal unique
+    // main layer: RGBA / RGB / shortest RGB layer / single channel
     let h = &headers[0];
     let names: Vec<String> = h.channels().iter().map(|c| c.name.clone()).collect();
     let find = |n: &str| names.iter().position(|x| x == n);
@@ -466,7 +466,7 @@ fn select(headers: &[Header], layer: Option<&str>) -> ReadResult<Selection> {
     Err(crate::i18n::tr("aucun canal lisible").into())
 }
 
-/// Décode les plans voulus (f32 ou f16) et les replace dans la display window.
+/// Decodes the wanted planes (f32 or f16) and places them in the display window.
 fn decode_planes(
     bytes: &[u8],
     layer: Option<&str>,
@@ -529,7 +529,7 @@ fn decode_planes(
     Ok((w, hh, p32, p16, sel, sizes, geo))
 }
 
-/// Remplit un tampon RGBA (taille display window) depuis les plans décodés.
+/// Fills an RGBA buffer (display window size) from the decoded planes.
 fn interleave<T: Copy + Send + Sync>(
     w: u32,
     h: u32,
@@ -591,10 +591,10 @@ fn interleave<T: Copy + Send + Sync>(
     out
 }
 
-/// Identifiant interne de l'AOV « ContactSheet » (mosaïque de tous les calques).
+/// Internal identifier of the "ContactSheet" AOV (mosaic of all layers).
 pub const CONTACT: &str = "#ContactSheet";
 
-/// Nom affiché d'un calque.
+/// Display name of a layer.
 pub fn layer_label(l: &str) -> &str {
     if l == CONTACT {
         "ContactSheet"
@@ -605,16 +605,16 @@ pub fn layer_label(l: &str) -> &str {
     }
 }
 
-/// Grille de la mosaïque pour n calques : (colonnes, lignes).
+/// Mosaic grid for n layers: (columns, rows).
 pub fn contact_grid(n: usize) -> (usize, usize) {
     let n = n.max(1);
     let cols = (n as f64).sqrt().ceil() as usize;
     (cols, n.div_ceil(cols))
 }
 
-/// Mosaïque de tous les calques à la taille de l'image (comme LayerContactSheet de Nuke),
-/// dans l'ordre de `layers_from_headers`, de gauche à droite puis de haut en bas.
-/// Les canaux sont décodés par lots pour limiter la mémoire.
+/// Mosaic of all layers at the image size (like Nuke's LayerContactSheet),
+/// in `layers_from_headers` order, left to right then top to bottom.
+/// Channels are decoded in batches to limit memory.
 fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
     use rayon::prelude::*;
     let dec = Decoder::new(bytes)
@@ -657,7 +657,7 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
             (dw.y_max as i64 - dw.y_min as i64 + 1),
         );
         let (pw_all, ph_all) = ((sw.x_max as i64 - sx0 + 1).max(1) as f64, (sw.y_max as i64 - sy0 + 1).max(1) as f64);
-        // lots d'au plus 8 canaux
+        // batches of at most 8 channels
         let mut batches: Vec<Vec<usize>> = vec![];
         let mut cur: Vec<usize> = vec![];
         let mut nch = 0;
@@ -765,7 +765,7 @@ pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResul
             f16::from_f32(p32[c][i]).to_bits()
         }
     };
-    // pas de canal alpha : RGB seulement dans le cache (alpha = 1 partout)
+    // no alpha channel: RGB only in the cache (alpha = 1 everywhere)
     let no_alpha = sel.src[3].is_none() && !sel.alpha_from_grey;
     if no_alpha {
         if let Some(px) = rgb_f16_direct(w, h, geo, &sel, &sizes, &p16) {
@@ -783,10 +783,10 @@ pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResul
     Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
 }
 
-/// Plus petit motif f16 positif dont la valeur atteint 0,98 (seuil de « l'alpha n'est pas opaque »).
+/// Smallest positive f16 pattern whose value reaches 0.98 (threshold for "alpha is not opaque").
 const ALPHA_OPAQUE_BITS: u16 = 0x3BD8;
 
-/// Alpha f16 < 0,98, testé sur les bits (sans conversion en flottant) ; NaN = faux, comme la comparaison flottante.
+/// f16 alpha < 0.98, tested on the bits (no float conversion); NaN = false, like the float comparison.
 #[inline]
 fn alpha_low(a: u16) -> bool {
     let mag = a & 0x7FFF;
@@ -796,7 +796,7 @@ fn alpha_low(a: u16) -> bool {
     (a & 0x8000) != 0 || a < ALPHA_OPAQUE_BITS
 }
 
-/// Comme `interleave_f16_direct`, pour une image sans alpha : RGB seulement.
+/// Like `interleave_f16_direct`, for an image without alpha: RGB only.
 fn rgb_f16_direct(
     w: u32,
     h: u32,
@@ -831,8 +831,8 @@ fn rgb_f16_direct(
     Some(out)
 }
 
-/// Cas courant (fenêtres data = display, plans pleine résolution en f16) : copie directe des plans
-/// dans le tampon RGBA, alpha testé au passage. 3 à 4 fois plus rapide que le chemin général.
+/// Common case (data = display windows, full-resolution f16 planes): direct copy of the planes
+/// into the RGBA buffer, alpha tested on the way. 3 to 4× faster than the general path.
 fn interleave_f16_direct(
     w: u32,
     h: u32,
@@ -894,7 +894,7 @@ fn interleave_f16_direct(
     Some((out, low))
 }
 
-/// Valeurs source en f32 (pipette).
+/// Source values as f32 (color picker).
 pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>)> {
     let bytes = read_file(path)?;
     if layer == Some(CONTACT) {
@@ -930,8 +930,8 @@ pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
     }
 }
 
-/// TIFF par le décodeur `tiff` : 8/16/32 bits entiers, 16/32/64 bits flottants, gris / RGB / RGBA / CMYK.
-/// Retourne (w, h, RGBA f32, flottant ?, alpha ?).
+/// TIFF via the `tiff` decoder: 8/16/32-bit integers, 16/32/64-bit floats, grey / RGB / RGBA / CMYK.
+/// Returns (w, h, RGBA f32, float?, alpha?).
 pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
     use tiff::decoder::{Decoder, DecodingResult as R, Limits};
     use tiff::ColorType as C;
@@ -971,7 +971,7 @@ pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool
         _ => return Err(crate::i18n::tr("TIFF : format d'échantillons non géré").into()),
     };
     let n = (w as usize) * (h as usize);
-    // le décodeur peut renvoyer plus d'échantillons par pixel (canaux en plus) : on se cale sur la taille
+    // the decoder may return more samples per pixel (extra channels): go by the size
     let spp = v.len().checked_div(n).map_or(nc, |s| s.max(nc));
     if v.len() < n * nc {
         return Err(crate::i18n::tr("TIFF : données incomplètes").into());
@@ -998,20 +998,20 @@ pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool
     Ok((w, h, out, is_float, kind == 1 || kind == 3 || kind == 5))
 }
 
-/// Bits par échantillon d'un TIFF (en-tête seulement).
+/// Bits per sample of a TIFF (header only).
 fn tiff_bits(bytes: &[u8]) -> u32 {
     let Ok(mut d) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)) else { return 16 };
     d.get_tag_u32_vec(tiff::tags::Tag::BitsPerSample).ok().and_then(|v| v.into_iter().max()).unwrap_or(8)
 }
 
-/// TIFF en flottant (16/32/64 bits) ? Lit seulement l'en-tête.
+/// Float TIFF (16/32/64-bit)? Reads only the header.
 pub fn tiff_is_float(path: &Path) -> bool {
     let Ok(f) = std::fs::File::open(path) else { return false };
     let Ok(mut d) = tiff::decoder::Decoder::new(std::io::BufReader::new(f)) else { return false };
     d.get_tag_u32_vec(tiff::tags::Tag::SampleFormat).map(|v| v.first() == Some(&3)).unwrap_or(false)
 }
 
-/// (bits par échantillon, flottant ?) d'un TIFF, en-tête seulement.
+/// (bits per sample, float?) of a TIFF, header only.
 fn tiff_format(bytes: &[u8]) -> (u32, bool) {
     let Ok(mut d) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)) else { return (16, false) };
     let bits = d.get_tag_u32_vec(tiff::tags::Tag::BitsPerSample).ok().and_then(|v| v.into_iter().max()).unwrap_or(8);
@@ -1020,7 +1020,7 @@ fn tiff_format(bytes: &[u8]) -> (u32, bool) {
 }
 
 pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
-    // TIFF 8 bits : décodage direct en 8 bits, 5 fois plus rapide que le passage par le flottant
+    // 8-bit TIFF: direct 8-bit decoding, 5× faster than going through float
     let (bits, float) = tiff_format(bytes);
     if bits <= 8 && !float {
         if let Ok((w, h)) = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)).and_then(|mut d| d.dimensions()) {
@@ -1034,7 +1034,7 @@ pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
     }
     let (w, h, f, is_float, has_alpha) = tiff_rgba_f32(bytes)?;
     let alpha_varies = has_alpha && f.as_chunks::<4>().0.iter().any(|p| p[3] < 0.98);
-    // jamais plus profond que la source : un TIFF 8 bits reste en 8 bits (2 fois moins de mémoire)
+    // never deeper than the source: an 8-bit TIFF stays 8-bit (half the memory)
     if !is_float && tiff_bits(bytes) <= 8 {
         let px: Vec<u8> = f.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect();
         return Ok(Frame { w, h, pixels: Pixels::U8(px), alpha_varies, baked: false });
@@ -1043,7 +1043,7 @@ pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
     Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies, baked: false })
 }
 
-/// Valeurs source en f32 d'une image quelconque (pipette).
+/// Source values as f32 of any image (color picker).
 pub fn read_source_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>, bool)> {
     if ext_lower(path) == "exr" {
         let (w, h, px) = read_exr_f32(path, layer)?;
@@ -1109,8 +1109,8 @@ mod alpha_tests {
 mod hdr_tests {
     use super::*;
     #[test]
-    fn hdr_flottant() {
-        // image Radiance 2×1 : une valeur au-dessus de 1 doit rester au-dessus de 1 (demi-flottants)
+    fn hdr_float() {
+        // 2×1 Radiance image: a value above 1 must stay above 1 (half floats)
         let px = [image::Rgb([2.5f32, 0.5, 0.25]), image::Rgb([0.1, 0.2, 0.3])];
         let mut bytes = vec![];
         image::codecs::hdr::HdrEncoder::new(&mut bytes).encode(&px, 2, 1).unwrap();

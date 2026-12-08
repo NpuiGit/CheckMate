@@ -1,11 +1,11 @@
-//! Gestion couleur : données OCIO précalculées (studio-config ACES) appliquées sur la carte graphique.
+//! Color management: pre-baked OCIO data (ACES studio-config) applied on the GPU.
 //!
-//! Chaîne (voir tools/bake_ocio.py) :
-//!   entrée  : lin = M_in · courbe_in(code)
-//!   view    : matrice (Un-tone-mapped, Video) ou LUT 3D ACES 2.0 / ACES 1.0 (ACEScct -> XYZ, stockée en |v|^(1/2.4)),
-//!             ou « direct » (view sRGB : courbe écran sur les valeurs linéaires d'entrée)
-//!   écran   : code = courbe_disp(M_disp · xyz)  (miroir pour les négatifs)
-//!   écrans non séparables (HLG) : LUT 3D complète ACEScct -> code écran.
+//! Pipeline (see tools/bake_ocio.py):
+//!   input   : lin = M_in · curve_in(code)
+//!   view    : matrix (Un-tone-mapped, Video) or ACES 2.0 / ACES 1.0 3D LUT (ACEScct -> XYZ, stored as |v|^(1/2.4)),
+//!             or "direct" (sRGB view: display curve on the linear input values)
+//!   display : code = curve_disp(M_disp · xyz)  (mirrored for negatives)
+//!   non-separable displays (HLG): full 3D LUT ACEScct -> display code.
 
 use half::f16;
 use rayon::prelude::*;
@@ -40,7 +40,7 @@ pub struct ViewInfo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct DisplayInfo {
     pub name: String,
-    /// présent dans le bake OCIO, pas encore utilisé
+    /// present in the OCIO bake, not used yet
     #[allow(dead_code)]
     pub hdr: bool,
     pub xmax: f64,
@@ -83,7 +83,7 @@ pub struct Curve {
 
 pub struct Lut3d {
     pub n: usize,
-    /// RGB f16, ordre R le plus rapide puis G puis B
+    /// RGB f16, R fastest then G then B
     pub data: Vec<u16>,
 }
 
@@ -182,16 +182,16 @@ const MOVIE_TRC: [(&str, &str); 10] = [
     ("BT2020_12", "Gamma 2.4 Encoded Rec.709"),
 ];
 
-/// Métadonnées utiles à la détection du color space.
+/// Metadata useful to detect the color space.
 #[derive(Clone, Debug, Default)]
 pub struct Meta {
     pub text: Vec<(String, String)>,
     pub chromaticities: Option<[f32; 8]>,
     pub aces_container: bool,
     pub color_trc: String,
-    /// rapport largeur / hauteur d'un pixel lu dans le fichier (anamorphique : 2, 1.8…)
+    /// width / height ratio of a pixel read from the file (anamorphic: 2, 1.8…)
     pub pixel_aspect: Option<f32>,
-    /// timecode de départ lu dans le fichier [h, m, s, f] et frame à laquelle il correspond
+    /// start timecode read from the file [h, m, s, f] and the frame it matches
     pub timecode: Option<[u32; 4]>,
     pub tc_at: i64,
 }
@@ -200,7 +200,7 @@ pub struct Meta {
 pub enum FileKind {
     Exr,
     Ldr,
-    /// Radiance .hdr : flottant linéaire, primaires Rec.709
+    /// Radiance .hdr: linear float, Rec.709 primaries
     Hdr,
     Movie,
 }
@@ -299,7 +299,7 @@ impl ColorConfig {
         })
     }
 
-    /// Nom de métadonnée -> nom de color space (ou None).
+    /// Metadata name -> color space name (or None).
     pub fn resolve(&self, name: &str) -> Option<String> {
         let name = name.trim();
         if name.is_empty() {
@@ -340,7 +340,7 @@ impl ColorConfig {
         }
     }
 
-    /// Retourne (color space, explication) depuis les métadonnées.
+    /// Returns (color space, explanation) from the metadata.
     pub fn detect(&self, meta: &Meta, kind: FileKind) -> (String, String) {
         if kind != FileKind::Movie {
             for k in CS_KEYS {
@@ -393,7 +393,7 @@ impl ColorConfig {
         self.identity.iter().any(|t| t[0] == cs && t[1] == display && t[2] == view)
     }
 
-    /// Paramètres de conversion d'un color space d'entrée vers un écran / une view.
+    /// Conversion parameters from an input color space to a display / view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
         let csi = self.cs(cs);
         let disp = self.display(display).or_else(|| self.displays.first()).unwrap();
@@ -414,8 +414,8 @@ impl ColorConfig {
         t.disp_xmax = disp.xmax as f32;
         let m_disp = m32(&disp.matrix);
         match vi.vt_kind.as_str() {
-            // view « sRGB » : courbe de l'écran appliquée directement aux valeurs linéaires d'entrée
-            // (sans changement de primaires ni tone mapping, comme la view sRGB de nuke-default)
+            // "sRGB" view: display curve applied directly to the linear input values
+            // (no primaries change or tone mapping, like nuke-default's sRGB view)
             "direct" => {
                 t.mode = 1;
                 t.m1 = IDENT;
@@ -491,12 +491,12 @@ impl ColorConfig {
         o
     }
 
-    /// Conversion CPU d'une valeur source -> valeur écran (0..1), identique au shader.
+    /// CPU conversion of a source value -> display value (0..1), identical to the shader.
     pub fn apply(&self, t: &ColorTransform, rgb: [f32; 3]) -> [f32; 3] {
         self.apply_graded(t, rgb, None)
     }
 
-    /// Comme `apply`, avec une correction colorimétrique appliquée aux valeurs linéaires d'entrée (comme le shader).
+    /// Like `apply`, with a color correction applied to the linear input values (like the shader).
     pub fn apply_graded(&self, t: &ColorTransform, rgb: [f32; 3], grade: Option<&Grade>) -> [f32; 3] {
         if t.mode == 0 {
             return grade.map(|g| g.apply(rgb)).unwrap_or(rgb);
@@ -551,10 +551,10 @@ pub fn acescct(x: f32) -> f32 {
     }
 }
 
-/// Conversion prête pour le GPU / le CPU.
+/// Conversion ready for the GPU / CPU.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorTransform {
-    /// 0 lecture directe, 1 matrice + courbes, 2 LUT 3D de view, 3 LUT 3D complète
+    /// 0 direct read, 1 matrix + curves, 2 view 3D LUT, 3 full 3D LUT
     pub mode: u32,
     pub in_curve: i32,
     pub in_lo: f32,
@@ -582,7 +582,7 @@ impl ColorTransform {
     }
 }
 
-/// AOV de données (normales, position, profondeur, vecteurs, crypto…) : lus en Raw.
+/// Data AOVs (normals, position, depth, vectors, crypto…): read as Raw.
 pub fn is_data_aov(layer: &str) -> bool {
     const DATA: [&str; 18] = [
         "n",
@@ -618,7 +618,7 @@ mod tests {
         assert!(c.colorspaces.len() > 40);
         let t = c.transform("ACEScg", "sRGB - Display", "Un-tone-mapped");
         let o = c.apply(&t, [0.18, 0.18, 0.18]);
-        // 0.18 linéaire -> sRGB ≈ 0.461
+        // 0.18 linear -> sRGB ≈ 0.461
         assert!((o[0] - 0.4613).abs() < 0.003, "{o:?}");
         let t = c.transform("ACEScg", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)");
         let o = c.apply(&t, [0.18, 0.18, 0.18]);
@@ -630,22 +630,22 @@ mod tests {
     }
 }
 
-/// Cache 8 bits : la conversion couleur est faite au chargement, sur le processeur.
-/// Même calcul que le shader (et que `apply`), accéléré par des tables : courbe d'entrée et ACEScct
-/// indexées par les bits demi-flottants, LUT 3D en f32, courbes d'écran échantillonnées.
+/// 8-bit cache: color conversion is done on load, on the CPU.
+/// Same math as the shader (and as `apply`), sped up by tables: input curve and ACEScct
+/// indexed by the half-float bits, 3D LUT as f32, sampled display curves.
 pub struct Baker {
     pub id: u64,
     t: ColorTransform,
-    /// bits f16 -> valeur linéaire (courbe d'entrée appliquée)
+    /// f16 bits -> linear value (input curve applied)
     lin: Vec<f32>,
-    /// bits f16 -> ACEScct (modes 2 / 3)
+    /// f16 bits -> ACEScct (modes 2 / 3)
     cct: Vec<f32>,
-    /// LUT 3D en f32
+    /// 3D LUT as f32
     lut: Vec<[f32; 3]>,
     lut_n: usize,
-    /// courbe d'écran indexée par (|v|/xmax)^0.25
+    /// display curve indexed by (|v|/xmax)^0.25
     disp: Vec<f32>,
-    /// bits f16 -> alpha 8 bits
+    /// f16 bits -> 8-bit alpha
     alpha: Vec<u8>,
 }
 
@@ -673,7 +673,7 @@ impl Baker {
         let lin: Vec<f32> = f16s()
             .map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x })
             .collect();
-        // ACEScct indexé par les 16 bits de poids fort du f32 (milieu de l'intervalle) : rapide et précis à ~0,2 %
+        // ACEScct indexed by the f32's 16 high bits (middle of the interval): fast and accurate to ~0.2 %
         let cct: Vec<f32> = if t.mode >= 2 {
             (0..=u16::MAX)
                 .map(|b| f32::from_bits(((b as u32) << 16) | 0x8000))
@@ -709,7 +709,7 @@ impl Baker {
         } else {
             vec![]
         };
-        // mode 2 : la suite (puissance 2.4, matrice, courbe d'écran) est intégrée à la LUT -> sortie écran directe
+        // mode 2: the rest (power 2.4, matrix, display curve) is baked into the LUT -> direct display output
         let fold = t.mode == 2;
         if fold {
             let tmp = Baker {
@@ -779,7 +779,7 @@ impl Baker {
         o
     }
 
-    /// Valeur source (bits f16) -> écran 0..1, comme `ColorConfig::apply`.
+    /// Source value (f16 bits) -> display 0..1, like `ColorConfig::apply`.
     #[inline]
     fn eval(&self, p: &[u16]) -> [f32; 3] {
         let t = &self.t;
@@ -790,14 +790,14 @@ impl Baker {
             m => {
                 let ap1 = mv(&t.m1, lin);
                 let c = ap1.map(|v| self.cct[(v.to_bits() >> 16) as usize]);
-                // mode 2 : puissance, matrice et courbe d'écran déjà intégrées à la LUT
+                // mode 2: power, matrix and display curve already baked into the LUT
                 let _ = m;
                 self.lut_eval(c)
             }
         }
     }
 
-    /// RGB demi-flottant (sans alpha) -> RGBA 8 bits déjà converti pour l'écran (alpha 255).
+    /// Half-float RGB (no alpha) -> 8-bit RGBA already converted for the display (alpha 255).
     pub fn bake_rgb(&self, src: &[u16], par: bool) -> Vec<u8> {
         let mut out = vec![0u8; src.len() / 3 * 4];
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -820,7 +820,7 @@ impl Baker {
         out
     }
 
-    /// RGBA demi-flottant -> RGBA 8 bits déjà converti pour l'écran (alpha copié).
+    /// Half-float RGBA -> 8-bit RGBA already converted for the display (alpha copied).
     pub fn bake(&self, src: &[u16], par: bool) -> Vec<u8> {
         let mut out = vec![0u8; src.len()];
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -890,8 +890,8 @@ mod bake_tests {
     }
 }
 
-/// Correction colorimétrique d'un slot (fenêtre « Correction couleur ») : appliquée aux valeurs linéaires
-/// d'entrée, avant la conversion vers l'écran. Même calcul que `grade()` dans viewer.wgsl.
+/// Slot color correction ("Color correction" window): applied to the linear input
+/// values, before the display transform. Same math as `grade()` in viewer.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grade {
     pub saturation: f32,
@@ -899,7 +899,7 @@ pub struct Grade {
     pub gamma: f32,
     pub gain: f32,
     pub offset: f32,
-    /// vert (négatif) ↔ magenta (positif)
+    /// green (negative) ↔ magenta (positive)
     pub tint: f32,
 }
 
@@ -909,7 +909,7 @@ impl Default for Grade {
     }
 }
 
-/// Pivot du contraste : gris moyen en linéaire.
+/// Contrast pivot: mid grey in linear.
 pub const GRADE_PIVOT: f32 = 0.18;
 
 impl Grade {
@@ -917,7 +917,7 @@ impl Grade {
         *self == Grade::default()
     }
 
-    /// Valeurs passées au shader : [gain, offset, gamma, saturation], [contraste, teinte, 0, 0].
+    /// Values passed to the shader: [gain, offset, gamma, saturation], [contrast, tint, 0, 0].
     pub fn gpu(&self) -> [f32; 8] {
         [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint, 0.0, 0.0]
     }
@@ -943,7 +943,7 @@ impl Grade {
 mod grade_tests {
     use super::Grade;
     #[test]
-    fn identite_et_gain() {
+    fn identity_and_gain() {
         let g = Grade::default();
         let p = [0.3, 0.18, 1.7];
         let o = g.apply(p);
@@ -952,10 +952,10 @@ mod grade_tests {
         }
         let g = Grade { gain: 2.0, ..Grade::default() };
         assert!((g.apply([0.25, 0.25, 0.25])[1] - 0.5).abs() < 1e-5);
-        // le pivot du contraste ne bouge pas
+        // the contrast pivot doesn't move
         let g = Grade { contrast: 1.6, ..Grade::default() };
         assert!((g.apply([0.18, 0.18, 0.18])[0] - 0.18).abs() < 1e-5);
-        // saturation 0 : gris
+        // saturation 0: grey
         let g = Grade { saturation: 0.0, ..Grade::default() };
         let o = g.apply([1.0, 0.0, 0.0]);
         assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
@@ -965,9 +965,9 @@ mod grade_tests {
 #[cfg(test)]
 mod view_tests {
     use super::*;
-    /// ACES 1.0 - SDR Video : valeurs de référence d'OCIO 2.6, studio-config ACES 1.3 (celle de Nuke).
+    /// ACES 1.0 - SDR Video: reference values from OCIO 2.6, ACES 1.3 studio-config (Nuke's).
     #[test]
-    fn aces1_comme_ocio() {
+    fn aces1_matches_ocio() {
         let c = config();
         let t = c.transform("ACEScg", "sRGB - Display", "ACES 1.0 - SDR Video");
         assert_eq!(t.mode, 2, "view ACES 1.0 absente du bake");
@@ -980,7 +980,7 @@ mod view_tests {
             }
         }
     }
-    /// View « sRGB » : courbe sRGB sur les valeurs linéaires d'entrée, sans changement de primaires.
+    /// "sRGB" view: sRGB curve on the linear input values, no primaries change.
     #[test]
     fn srgb_direct() {
         let c = config();

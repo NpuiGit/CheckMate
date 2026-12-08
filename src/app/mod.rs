@@ -1,8 +1,8 @@
-//! État et logique de CheckMate (chargement des versions, couleur, lecture, cache, session).
+//! CheckMate state and logic (loading versions, color, playback, cache, session).
 //!
-//! `App` réunit l'état partagé (réglages, cache, clips A / B, canal des tâches de fond) et un état par
-//! sujet (`browser`, `play`, `cmp`, `view`…). Chaque sujet a son fichier : la structure de son état et
-//! les méthodes de `App` qui s'en occupent.
+//! `App` gathers the shared state (settings, cache, A / B clips, background task channel) and one state per
+//! topic (`browser`, `play`, `cmp`, `view`…). Each topic has its file: the struct of its state and
+//! the `App` methods that handle it.
 
 use crate::annotations::{AnnotationStore, Shape};
 use crate::cache::{CacheEvent, ClipShared, FrameCache, Request, Variant};
@@ -54,7 +54,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const OVERLAY_STYLES: [&str; 6] =
     ["Matte coloré", "Matte coloré + contour", "Contour seul", "Découpe (plate × alpha)", "Alpha seul", "Fondu A/B"];
 
-/// Une source lisible (séquence d'images ou QuickTime) + son réglage couleur.
+/// A readable source (image sequence or QuickTime) + its color setting.
 pub struct ClipState {
     pub shared: Arc<ClipShared>,
     pub version: Version,
@@ -68,14 +68,14 @@ pub struct ClipState {
     pub reason: String,
     pub view: String,
     pub transform: Arc<ColorTransform>,
-    /// cache 8 bits : conversion appliquée au chargement (None = cache flottant)
+    /// 8-bit cache: conversion applied on load (None = float cache)
     pub bake: Option<Arc<color::Baker>>,
-    /// pixel aspect ratio lu dans les métadonnées (1 si rien)
+    /// pixel aspect ratio read from metadata (1 if none)
     pub par_auto: f32,
-    /// pixel aspect ratio forcé par l'utilisateur pour ce média
+    /// pixel aspect ratio forced by the user for this media
     pub par_over: Option<f32>,
-    /// EXR dont tous les canaux sont en demi-flottant : le cache flottant garde les valeurs exactes
-    /// (la pipette les lit directement, sans relire le fichier)
+    /// EXR whose channels are all half float: the float cache keeps the exact values
+    /// (the color picker reads them directly, without re-reading the file)
     pub exr_half: bool,
 }
 
@@ -99,11 +99,11 @@ impl ClipState {
     pub fn request(&self, offset: i64) -> Request {
         Request { clip: self.shared.clone(), var: self.var(), offset }
     }
-    /// Pixel aspect ratio appliqué (forcé, sinon métadonnées).
+    /// Applied pixel aspect ratio (forced, otherwise metadata).
     pub fn par(&self) -> f32 {
         self.par_over.unwrap_or(self.par_auto)
     }
-    /// Clé de mémorisation du forçage : chemin du média.
+    /// Key under which the override is remembered: media path.
     pub fn media_key(&self) -> String {
         if self.seq.kind == SeqKind::Movie {
             self.seq.movie_path.to_string_lossy().to_string()
@@ -121,18 +121,18 @@ pub enum BgMsg {
     VersionScanned(String, String, VersionScan),
     Probe((u64, Option<String>, i64), Option<Arc<(u32, u32, Vec<f32>, bool)>>),
     Diag(Result<String, String>),
-    /// piste son décodée d'un clip (uid), None si illisible
+    /// decoded sound track of a clip (uid), None if unreadable
     Audio(u64, Option<Arc<crate::audio::Track>>),
-    /// préparation d'une ouverture faite en tâche de fond (scans, en-têtes, ffprobe, médias isolés)
+    /// preparation of an open done in the background (scans, headers, ffprobe, single media)
     Prepared(
         u64,
         Vec<(String, String, VersionScan)>,
         Vec<(String, PrepResult)>,
         Vec<(PathBuf, Option<(Version, Arc<Sequence>)>)>,
     ),
-    /// liste des shots (scan de la racine), numéro de scan
+    /// shot list (root scan), scan number
     ShotList(u64, Vec<Shot>),
-    /// métadonnées complètes d'un fichier
+    /// full metadata of a file
     Meta(PathBuf, Arc<Vec<(String, String)>>),
 }
 
@@ -146,24 +146,24 @@ pub struct App {
     pub cache: FrameCache,
     pub store: AnnotationStore,
     pub tx: crossbeam_channel::Sender<BgMsg>,
-    /// petit message temporaire en bas du viewer
+    /// short temporary message at the bottom of the viewer
     pub toast: Option<(String, Instant)>,
-    /// fenêtre d'export vidéo
+    /// video export window
     pub export_win: Option<crate::export_ui::ExportWin>,
-    /// fenêtre des scopes (None = fermée)
+    /// scopes window (None = closed)
     pub scopes_win: Option<crate::scopes::ScopesWin>,
-    /// en-têtes / ffprobe déjà lus, par séquence
+    /// headers / ffprobe already read, per sequence
     pub prep_cache: HashMap<String, PrepResult>,
-    /// médias isolés (fichier ou dossier déposé) préparés en tâche de fond
+    /// single media (dropped file or folder) prepared in the background
     pub media_cache: HashMap<PathBuf, Option<(Version, Arc<Sequence>)>>,
-    /// ouvertures en attente de leur préparation (n°, action, prête)
+    /// opens waiting for their preparation (number, action, ready)
     pub deferred: std::collections::VecDeque<(u64, Deferred, bool)>,
     pub defer_gen: u64,
     pub rx: crossbeam_channel::Receiver<BgMsg>,
     pub ctx: egui::Context,
     pub a: Option<ClipState>,
     pub b: Option<ClipState>,
-    /// cache 8 bits (moins de mémoire, couleur appliquée au chargement)
+    /// 8-bit cache (less memory, color applied on load)
     pub cache_8bit: bool,
     pub display: String,
     pub timeline: Timeline,
@@ -178,37 +178,37 @@ pub struct App {
     pub cache_mb_edit: u64,
     pub root_prompt: Option<String>,
     pub settings_win: Option<crate::settings_ui::SettingsWin>,
-    /// mises à jour depuis GitHub (recherche et téléchargement en tâche de fond)
+    /// updates from GitHub (check and download in the background)
     pub updater: crate::updater::Updater,
-    /// builds de dev des PR (liste, téléchargement, lancement à côté)
+    /// PR dev builds (list, download, side-by-side launch)
     pub dev_builds: crate::dev_builds::DevBuilds,
-    /// profil pipeline en service et sa provenance (affiché dans les réglages)
+    /// pipeline profile in use and its origin (shown in settings)
     pub pipe_source: String,
     pub file_prompt: Option<String>,
     pub export_prompt: Option<String>,
-    /// Navigateur : racine, shots, arbre déplié, sélection, filtres.
+    /// Browser: root, shots, expanded tree, selection, filters.
     pub browser: BrowserState,
-    /// Glisser d'une version vers l'extérieur (Explorateur).
+    /// Dragging a version outside (Explorer).
     pub dragout: DragOutState,
-    /// Lecture : frame courante, plage, entrée / sortie, cadence, boucle.
+    /// Playback: current frame, range, in / out, frame rate, loop.
     pub play: Playback,
-    /// Comparaison A / B : mode, wipe, superposition, différence, décalage de B.
+    /// A / B comparison: mode, wipe, overlay, difference, B offset.
     pub cmp: Compare,
-    /// Viewer : zoom, pan, canaux, HUD, zébras, images affichées.
+    /// Viewer: zoom, pan, channels, HUD, zebras, displayed images.
     pub view: ViewState,
-    /// Correction couleur (bouton CC).
+    /// Color correction (CC button).
     pub cc: ColorCorrection,
-    /// Pipette et loupe.
+    /// Color picker and loupe.
     pub probe: Probe,
-    /// Outils d'annotation : outil choisi, couleur, épaisseur, forme en cours.
+    /// Annotation tools: chosen tool, color, width, shape in progress.
     pub annot: AnnotTools,
-    /// Panneau des notes.
+    /// Notes panel.
     pub notes: NotesState,
-    /// Fenêtres d'infos et de métadonnées.
+    /// Info and metadata windows.
     pub meta: MediaInfo,
-    /// Son : sortie, pistes décodées, source, volume.
+    /// Sound: output, decoded tracks, source, volume.
     pub audio: AudioState,
-    /// Disposition : panneaux affichés, largeurs, plein écran, géométrie de la fenêtre.
+    /// Layout: panels shown, widths, full screen, window geometry.
     pub layout: Layout,
 }
 
@@ -239,7 +239,7 @@ impl App {
         let depts = pipeline::current().dept_names();
         let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
         let chans = settings.get_str("overlay/channels", "");
-        // RVB à chaque lancement (choix non mémorisé)
+        // RGB at each launch (choice not remembered)
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
         let l_cc = crate::color::Grade {
             saturation: settings.get_f64("cc/saturation", 1.0) as f32,
@@ -456,7 +456,7 @@ impl App {
                 BgMsg::ShotScanned(n, s) => {
                     self.on_shot_scanned(n, s);
                     if self.restore_pending {
-                        // la session peut attendre le scan
+                        // the session can wait for the scan
                     }
                 }
                 BgMsg::VersionScanned(shot, key, r) => {
@@ -469,7 +469,7 @@ impl App {
                 }
                 BgMsg::Probe(k, v) => {
                     self.probe.busy = false;
-                    // seules les images déjà relues restent (chacune peut peser 133 Mo en 4K) : 2 au plus
+                    // only images already re-read stay (each can weigh 133 MB in 4K): 2 at most
                     self.probe.cache.retain(|_, x| x.is_some());
                     while self.probe.cache.len() > 1 {
                         let first = self.probe.cache.keys().next().cloned().unwrap();

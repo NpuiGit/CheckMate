@@ -1,10 +1,10 @@
-//! Builds de dev : l'exe Windows compilé pour chaque PR qui porte l'étiquette « dev-build »
-//! (workflow `.github/workflows/dev-build.yml`, artefact `checkmate-dev-pr<N>`).
+//! Dev builds: the Windows exe built for every PR that carries the "dev-build" label
+//! (`.github/workflows/dev-build.yml` workflow, artifact `checkmate-dev-pr<N>`).
 //!
-//! CheckMate liste ces artefacts (API Actions, même jeton que les mises à jour, droit « Actions : lecture »),
-//! télécharge celui choisi dans `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` et le lance **à côté** de la version
-//! installée, qui n'est jamais modifiée. Le build de dev se sert du ffmpeg de la version qui l'a lancé
-//! (variable `CHECKMATE_FFMPEG_DIR`, lue par `movie::tool_path`).
+//! CheckMate lists these artifacts (Actions API, same token as updates, "Actions: read" permission),
+//! downloads the chosen one to `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` and runs it **next to** the installed
+//! version, which is never modified. The dev build uses the ffmpeg of the version that launched it
+//! (`CHECKMATE_FFMPEG_DIR` variable, read by `movie::tool_path`).
 
 use crate::updater::{self, Expected};
 use parking_lot::Mutex;
@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const ARTIFACT_PREFIX: &str = "checkmate-dev-pr";
-/// fichier écrit à côté de l'exe téléchargé : quel artefact il vient de remplacer
+/// file written next to the downloaded exe: which artifact it just replaced
 const LOCAL_INFO: &str = "artifact.json";
 pub const EXE_NAME: &str = if cfg!(windows) { "checkmate.exe" } else { "checkmate" };
 
-// ====================================================================== build en cours
+// ====================================================================== current build
 
-/// Ce build-ci, s'il a été compilé par le workflow Dev build (variables lues à la compilation).
+/// This build, if it was built by the Dev build workflow (variables read at compile time).
 pub struct CurrentDev {
     pub branch: &'static str,
     pub sha: &'static str,
@@ -35,7 +35,7 @@ pub fn current() -> Option<CurrentDev> {
     })
 }
 
-/// « feat/x @ a1b2c3d (PR #12) », pour le titre de la fenêtre et la fenêtre Builds de dev.
+/// "feat/x @ a1b2c3d (PR #12)", for the window title and the Dev builds window.
 pub fn current_label() -> Option<String> {
     let c = current()?;
     let mut s = format!("{} @ {}", c.branch, short_sha(c.sha));
@@ -49,7 +49,7 @@ pub fn short_sha(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
-// ====================================================================== liste des artefacts
+// ====================================================================== artifact list
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevBuild {
@@ -57,15 +57,15 @@ pub struct DevBuild {
     pub pr: u64,
     pub branch: String,
     pub sha: String,
-    /// date de l'artefact, ISO 8601 UTC (« 2026-12-08T09:33:00Z »)
+    /// artifact date, ISO 8601 UTC ("2026-12-08T09:33:00Z")
     pub created_at: String,
     pub size: u64,
     pub download_url: String,
     pub sha256: Option<String>,
 }
 
-/// Lit la réponse de `GET /repos/…/actions/artifacts` : un build par PR (le plus récent), sans les expirés,
-/// du plus récent au plus ancien.
+/// Reads the `GET /repos/…/actions/artifacts` response: one build per PR (the newest), without expired ones,
+/// newest first.
 pub fn parse_artifacts(json: &Value) -> Vec<DevBuild> {
     let mut by_pr: HashMap<u64, DevBuild> = HashMap::new();
     for a in json["artifacts"].as_array().into_iter().flatten() {
@@ -103,7 +103,7 @@ pub fn parse_artifacts(json: &Value) -> Vec<DevBuild> {
 
 fn fetch_list() -> Result<Vec<DevBuild>, String> {
     let mut all = Vec::new();
-    // 100 artefacts par page ; trois pages suffisent largement (14 jours de rétention)
+    // 100 artifacts per page; three pages are plenty (14-day retention)
     for page in 1..=3 {
         let url = format!("https://api.github.com/repos/{}/actions/artifacts?per_page=100&page={page}", updater::REPO);
         let text = updater::request(&url, "application/vnd.github+json")?
@@ -120,9 +120,9 @@ fn fetch_list() -> Result<Vec<DevBuild>, String> {
     Ok(parse_artifacts(&serde_json::json!({ "artifacts": all })))
 }
 
-// ====================================================================== copies locales
+// ====================================================================== local copies
 
-/// Dossier des builds de dev téléchargés.
+/// Folder of downloaded dev builds.
 pub fn root_dir() -> PathBuf {
     match std::env::var_os("LOCALAPPDATA") {
         Some(d) => PathBuf::from(d).join("CheckMate").join("dev"),
@@ -134,7 +134,7 @@ fn pr_dir(pr: u64) -> PathBuf {
     root_dir().join(format!("pr{pr}"))
 }
 
-/// Copie locale d'un build de dev.
+/// Local copy of a dev build.
 #[derive(Clone, Debug)]
 pub struct LocalBuild {
     pub pr: u64,
@@ -144,7 +144,7 @@ pub struct LocalBuild {
     pub dir: PathBuf,
 }
 
-/// Builds de dev présents sur ce poste.
+/// Dev builds present on this machine.
 pub fn local_builds() -> Vec<LocalBuild> {
     let Ok(rd) = std::fs::read_dir(root_dir()) else { return Vec::new() };
     let mut v: Vec<LocalBuild> = rd
@@ -172,7 +172,7 @@ pub fn local_builds() -> Vec<LocalBuild> {
     v
 }
 
-/// Efface la copie locale d'un build de dev.
+/// Deletes the local copy of a dev build.
 pub fn delete_local(pr: u64) -> Result<(), String> {
     std::fs::remove_dir_all(pr_dir(pr)).map_err(|_| {
         crate::tf!(
@@ -182,7 +182,7 @@ pub fn delete_local(pr: u64) -> Result<(), String> {
     })
 }
 
-/// Télécharge le build, le décompresse dans `dev\pr<N>\` (en remplaçant l'ancienne copie) et rend son dossier.
+/// Downloads the build, unzips it into `dev\pr<N>\` (replacing the old copy) and returns its folder.
 fn download(build: &DevBuild, progress: impl FnMut(u64)) -> Result<PathBuf, String> {
     let root = root_dir();
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -190,7 +190,7 @@ fn download(build: &DevBuild, progress: impl FnMut(u64)) -> Result<PathBuf, Stri
     let expected = Expected { sha256: build.sha256.clone(), size: 0 };
     updater::download_to(&build.download_url, "application/vnd.github+json", &zip_path, &expected, progress)?;
 
-    // décompression à côté, puis échange des dossiers : une copie à moitié écrite n'est jamais lancée
+    // unzip next to it, then swap the folders: a half-written copy is never launched
     let tmp = root.join(format!("pr{}.new", build.pr));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
@@ -213,7 +213,7 @@ fn download(build: &DevBuild, progress: impl FnMut(u64)) -> Result<PathBuf, Stri
     Ok(dir)
 }
 
-/// Extrait l'exe et `dev-build.json` de l'archive (rien d'autre, et jamais hors de `dest`).
+/// Extracts the exe and `dev-build.json` from the archive (nothing else, and never outside `dest`).
 fn extract(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut z =
@@ -241,11 +241,11 @@ fn extract(zip_path: &Path, dest: &Path) -> Result<(), String> {
     }
 }
 
-/// Lance la copie locale, à côté de la version en cours, avec le ffmpeg de celle-ci.
+/// Runs the local copy, next to the current version, with its ffmpeg.
 pub fn launch(dir: &Path) -> Result<(), String> {
     let mut cmd = std::process::Command::new(dir.join(EXE_NAME));
     cmd.current_dir(dir);
-    // le ffmpeg de cette version (ou celui que l'on a reçu, si c'est déjà un build de dev)
+    // this version's ffmpeg (or the one we received, if this is already a dev build)
     let ffmpeg = crate::movie::tool_path("ffmpeg");
     if let Some(d) = ffmpeg.parent().filter(|d| ffmpeg.is_absolute() && d.is_dir()) {
         cmd.env(crate::movie::FFMPEG_DIR_VAR, d);
@@ -253,7 +253,7 @@ pub fn launch(dir: &Path) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| crate::tf!("Lancement du build de dev : {e}", "Starting the dev build: {e}"))
 }
 
-// ====================================================================== état partagé
+// ====================================================================== shared state
 
 #[derive(Clone, Debug, Default)]
 pub enum ListState {
@@ -273,9 +273,9 @@ pub enum Job {
 #[derive(Default)]
 struct Shared {
     list: ListState,
-    /// téléchargements en cours ou en erreur, par numéro de PR
+    /// downloads in progress or failed, per PR number
     jobs: HashMap<u64, Job>,
-    /// copies locales, relues après chaque téléchargement ou suppression
+    /// local copies, re-read after each download or deletion
     local: Vec<LocalBuild>,
 }
 
@@ -299,7 +299,7 @@ impl DevBuilds {
         self.shared.lock().local = local_builds();
     }
 
-    /// Relit la liste des builds sur GitHub, en tâche de fond.
+    /// Reloads the build list from GitHub, in the background.
     pub fn refresh(&self, ctx: &egui::Context) {
         {
             let mut s = self.shared.lock();
@@ -324,7 +324,7 @@ impl DevBuilds {
             .ok();
     }
 
-    /// Télécharge le build (s'il n'est pas déjà à jour sur le poste) puis le lance.
+    /// Downloads the build (if it isn't already up to date on the machine) then runs it.
     pub fn download_and_launch(&self, ctx: &egui::Context, build: DevBuild) {
         {
             let mut s = self.shared.lock();

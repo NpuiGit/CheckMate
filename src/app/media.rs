@@ -1,8 +1,8 @@
-//! Ouverture des médias : préparation en tâche de fond, chargement d'une version, ouvertures en attente.
+//! Opening media: background preparation, loading a version, pending opens.
 
 use super::*;
 
-/// Informations lues sur le disque pour ouvrir une séquence (en-tête EXR, taille, ffprobe).
+/// Information read from disk to open a sequence (EXR header, size, ffprobe).
 pub struct Prep {
     pub meta: Meta,
     pub kind: FileKind,
@@ -13,7 +13,7 @@ pub struct Prep {
 }
 pub type PrepResult = Result<Arc<Prep>, String>;
 
-/// Clé d'une séquence (stable d'un scan à l'autre).
+/// Sequence key (stable from one scan to the next).
 pub fn seq_key(seq: &Sequence) -> String {
     if seq.kind == SeqKind::Movie {
         return scanner::norm_key(&seq.movie_path);
@@ -21,7 +21,7 @@ pub fn seq_key(seq: &Sequence) -> String {
     format!("{}|{}|{}|{}", scanner::norm_key(&seq.directory), seq.prefix, seq.ext, seq.first())
 }
 
-/// Lit sur le disque ce qu'il faut pour ouvrir une séquence. Sans `&mut App` : peut tourner en tâche de fond.
+/// Reads from disk what's needed to open a sequence. No `&mut App`: can run in the background.
 pub fn prepare_seq(seq: &Sequence) -> PrepResult {
     if seq.kind == SeqKind::Movie {
         return match movie::probe(&seq.movie_path) {
@@ -73,7 +73,7 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
     Ok(Arc::new(Prep { meta, kind, movie: None, layers, size, exr_half }))
 }
 
-/// Média d'un fichier (image d'une séquence ou QuickTime) ou d'un dossier d'images. Sans `&mut App`.
+/// Media of a file (sequence image or QuickTime) or of an image folder. No `&mut App`.
 pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequence>)> {
     if path.is_dir() {
         let mut v = version_from_path(path);
@@ -98,8 +98,8 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
         })
         .cloned()?;
     v.name = seq.label();
-    // Chemin propre au média (comme les fichiers isolés du navigateur) : deux médias déposés depuis le
-    // même dossier n'ont pas les mêmes annotations ni la même note.
+    // Media-specific path (like the browser's single files): two media dropped from the
+    // same folder don't share annotations or note.
     v.path = match seq.kind {
         SeqKind::Movie => seq.movie_path.clone(),
         SeqKind::Images if seq.frames.len() == 1 => seq.frames.values().next().cloned().unwrap_or_default(),
@@ -109,30 +109,30 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
     Some((v, seq))
 }
 
-/// Action d'ouverture mise en attente pendant que la tâche de fond lit le serveur.
+/// Open action put on hold while the background task reads the server.
 pub enum Deferred {
-    /// lire en A (double-clic navigateur, menu des versions) ; auto = B automatique (plate…)
+    /// play in A (browser double-click, version menu); auto = automatic B (plate…)
     LoadA(Version, Option<Arc<Sequence>>, bool),
-    /// double-clic B dans le navigateur
+    /// B double-click in the browser
     LoadB(Version),
-    /// changement de B (menu, ↑/↓)
+    /// B change (menu, ↑/↓)
     BChanged(Option<Version>),
-    /// activation de B (version proposée)
+    /// enabling B (offered version)
     BOn,
-    /// autre séquence pour A (B gardée telle quelle)
+    /// another sequence for A (B kept as is)
     SeqA(Version, Arc<Sequence>),
-    /// autre séquence pour B
+    /// another sequence for B
     SeqB(Version, Arc<Sequence>),
     OpenFile(PathBuf),
     OpenDropped(Vec<PathBuf>),
-    /// média déposé sur le cadre B de l'en-tête
+    /// media dropped on the header's B frame
     OpenDroppedB(PathBuf),
-    /// média déposé sur le cadre A de l'en-tête : remplace A, garde B
+    /// media dropped on the header's A frame: replaces A, keeps B
     OpenDroppedA(PathBuf),
 }
 
 impl App {
-    // ============================================================ chargement
+    // ============================================================ loading
     pub(super) fn make_clip(&mut self, v: &Version, seq: Option<Arc<Sequence>>) -> Option<ClipState> {
         let mut v = v.clone();
         if !v.scanned {
@@ -155,7 +155,7 @@ impl App {
                 return None;
             }
         };
-        // en-têtes / ffprobe : déjà lus en tâche de fond le plus souvent, sinon lus ici
+        // headers / ffprobe: usually already read in the background, otherwise read here
         let key = seq_key(&seq);
         let prep = match self.prep_cache.get(&key) {
             Some(p) => p.clone(),
@@ -252,12 +252,12 @@ impl App {
         self.save_session();
     }
 
-    // ============================================================ ouvertures sans geler l'interface
-    /// Lance une ouverture : ce qu'il faut lire sur le serveur (scan de version, en-tête EXR, ffprobe)
-    /// est lu en tâche de fond, puis l'action est faite. Si tout est déjà connu, elle est faite tout de suite.
+    // ============================================================ opening without freezing the interface
+    /// Starts an open: what must be read from the server (version scan, EXR header, ffprobe)
+    /// is read in the background, then the action is done. If everything is known, it's done right away.
     pub fn defer(&mut self, d: Deferred) {
         let prefer = self.settings.get_str("prefer", "EXR");
-        // (shot, clé, chemin, déjà scannée, séquence imposée ou choisie)
+        // (shot, key, path, already scanned, forced or chosen sequence)
         let mut needs: Vec<(String, String, PathBuf, bool, Option<Arc<Sequence>>)> = vec![];
         let mut paths: Vec<PathBuf> = vec![];
         let mut add = |app: &App, v: &Version, seq: Option<Arc<Sequence>>| {
@@ -304,7 +304,7 @@ impl App {
                 label = ps.first().map(|p| scanner::file_name(p)).unwrap_or_default();
             }
         }
-        // déjà tout en mémoire : rien à lire
+        // everything already in memory: nothing to read
         let missing = |app: &App, n: &(String, String, PathBuf, bool, Option<Arc<Sequence>>)| {
             !n.3 || n.4.as_ref().map(|s| !app.prep_cache.contains_key(&seq_key(s))).unwrap_or(false)
         };
@@ -365,7 +365,7 @@ impl App {
         });
     }
 
-    /// Fait, dans l'ordre, les ouvertures dont la préparation est arrivée.
+    /// Performs, in order, the opens whose preparation has arrived.
     pub(super) fn run_deferred(&mut self) {
         while self.deferred.front().map(|d| d.2).unwrap_or(false) {
             let (_, d, _) = self.deferred.pop_front().unwrap();
@@ -408,7 +408,7 @@ impl App {
         }
     }
 
-    /// Média d'un fichier (image d'une séquence ou QuickTime) ou d'un dossier d'images.
+    /// Media of a file (sequence image or QuickTime) or of an image folder.
     pub(super) fn media_from(&mut self, path: &Path) -> Option<(Version, Arc<Sequence>)> {
         if let Some(m) = self.media_cache.remove(path) {
             return m;
@@ -427,9 +427,9 @@ impl App {
         self.set_mode(Mode::A);
     }
 
-    /// Glisser-déposer : un dossier projet devient la racine du navigateur ; un média ou un dossier
-    /// d'images s'ouvre en A ; un second élément déposé en même temps s'ouvre en B.
-    /// Média déposé sur le cadre B : chargé en B, A reste en place (sans A : ouvert en A).
+    /// Drag and drop: a project folder becomes the browser root; a media file or an image
+    /// folder opens in A; a second item dropped at the same time opens in B.
+    /// Media dropped on the B frame: loaded in B, A stays (without A: opened in A).
     pub fn open_dropped_b(&mut self, p: PathBuf) {
         if self.a.is_none() {
             return self.open_dropped(vec![p]);
@@ -451,7 +451,7 @@ impl App {
         }
     }
 
-    /// Dépôt sur le cadre A : remplace A sans toucher à B (même logique que le cadre B).
+    /// Drop on the A frame: replaces A without touching B (same logic as the B frame).
     pub fn open_dropped_a(&mut self, p: PathBuf) {
         if self.a.is_none() {
             return self.open_dropped(vec![p]);
@@ -483,7 +483,7 @@ impl App {
                     slot += 1;
                 }
                 None if p.is_dir() && slot == 0 => {
-                    // pas d'images directement dedans : dossier projet
+                    // no images directly inside: project folder
                     self.browser.root_text = p.to_string_lossy().to_string();
                     self.scan_root();
                     return;
