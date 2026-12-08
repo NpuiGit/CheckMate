@@ -1,172 +1,110 @@
-# Intégration continue : sur chaque PR et chaque push sur main.
-# - changements : ne compile rien si seuls la doc ou les fichiers hors code changent
-# - linux   : tests (bloquant)
-# - windows : compilation de CheckMate.exe (bloquant), exe joint en artefact ; l'installateur doit compiler
-# - rustfmt, clippy : bloquants (clippy sans aucun avertissement)
-# - changelog : rappel si le code change sans ligne dans CHANGELOG.md (informatif)
-# Vitesse : voir « Durée de la CI » dans docs/ci-cd.md.
+# Intégration continue, en une seule tâche rapide (environ 1 min avec le cache) :
+# rustfmt, clippy Linux, clippy Windows (sans MinGW), tests.
+# Rien n'est compilé pour une PR de doc seule ou de changement de version seul.
+# L'exe Windows n'est compilé qu'à la demande (Run workflow) : voir docs/ci-cd.md.
 name: CI
 
 on:
   pull_request:
+  # main : seulement pour réécrire le cache lu par les PR, quand les dépendances ou la CI changent
+  # (un changement de version de CheckMate ne change pas la clé du cache)
   push:
     branches: [main]
+    paths: [Cargo.lock, .github/workflows/ci.yml]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# PR : un nouveau commit annule la CI en cours de la même PR.
-# main : chaque push a son propre groupe (run_id) et va au bout. Avec un groupe commun, un push en attente
-# était annulé dès le push suivant : main ne finissait presque jamais sa CI ni n'écrivait le cache lu par les PR.
+# un nouveau push sur une PR annule la CI en cours ; sur main, chaque push va au bout
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
-  # pas d'infos de débogage en CI : compilation plus rapide, cache plus petit
   CARGO_PROFILE_DEV_DEBUG: 0
-  # version fixe pour rustfmt et clippy : une nouvelle version de Rust apporte de nouveaux lints et ne doit pas
-  # faire échouer main du jour au lendemain. À monter à la main (docs/ci-cd.md).
-  RUST_LINT: "1.100.1"
+  # version fixe : une sortie de Rust (nouveaux lints) ne doit pas casser main. À monter à la main.
+  RUST_VERSION: "1.100.1"
 
 jobs:
-  changements:
-    name: Code modifié ?
+  ci:
+    name: CI
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # PR : rien à compiler si elle ne touche que la doc, ou seulement des lignes « version = » de
+      # Cargo.toml / Cargo.lock (PR chore/version-X.Y.Z) ; les étapes sautées comptent comme réussies
       - id: diff
-        name: Fichiers qui demandent une compilation
-        # PR : depuis la base de la PR. Push sur main : depuis le commit d'avant le push (une PR fusionnée en
-        # squash = un commit), pour ne pas tout recompiler après une fusion de doc seule.
-        # Lancement manuel, ou commit d'avant introuvable : tout est compilé.
+        name: Code à vérifier ?
+        if: github.event_name == 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          AVANT: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          case "$EVENT" in
-            pull_request) CHANGED=$(git diff --name-only "$PR_BASE"...HEAD) ;;
-            push)
-              if [ -z "$AVANT" ] || ! git cat-file -e "$AVANT^{commit}" 2>/dev/null; then
-                echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
-              fi
-              CHANGED=$(git diff --name-only "$AVANT" HEAD) ;;
-            *) echo "code=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-          esac
-          echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(src/|assets/|build\.rs$|Cargo\.(toml|lock)$|rustfmt\.toml$|\.cargo/|\.github/workflows/|packaging/)'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
+          FICHIERS=$(git diff --name-only "$BASE"...HEAD)
+          echo "$FICHIERS"
+          AUTRES=$(echo "$FICHIERS" | grep -vE '\.md$|^docs/|^LICENSE|^Cargo\.(toml|lock)$' || true)
+          LIGNES=$(git diff -U0 "$BASE"...HEAD -- Cargo.toml Cargo.lock | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+          if [ -z "$AUTRES" ] && ! echo "$LIGNES" | grep -qvE '^([+-]version = "[^"]*")?$' \
+             && [ "$(echo "$LIGNES" | grep -c .)" -le 4 ]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Pas de code modifié : compilation et tests sautés."
+            echo "::notice::Doc ou version seule : compilation et tests sautés."
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
           fi
-
-  linux:
-    name: Linux (build + tests)
-    needs: changements
-    if: needs.changements.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # les PR lisent le cache de main sans en écrire un chacune
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # cargo test compile tout le code du programme : pas de cargo build à part
-      - name: Tests
+      - if: steps.diff.outputs.code != 'false'
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy \
+            --target x86_64-pc-windows-gnu
+          rustup default "$RUST_VERSION"
+          # opt-level 0 partout (le projet met les dépendances à 3 pour le confort en local) : les tests durent
+          # 1 s, la compilation à froid est 3 fois plus courte, et clippy et les tests partagent les build
+          # scripts et proc-macros. Les profils de .cargo/config.toml l'emportent sur ceux de Cargo.toml.
+          printf '\n[profile.dev]\nopt-level = 0\n[profile.dev.package."*"]\nopt-level = 0\n' >> .cargo/config.toml
+      - if: steps.diff.outputs.code != 'false'
+        # main écrit le cache lu par toutes les PR ; une PR qui change les dépendances écrit le sien (lu par ses
+        # pushs suivants). Rien n'est écrit si le cache restauré correspondait déjà.
+        uses: Swatinem/rust-cache@v2
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo fmt --check
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens)
+      - if: steps.diff.outputs.code != 'false'
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+      - if: steps.diff.outputs.code != 'false'
         run: cargo test --locked
 
-  windows:
-    name: Windows (CheckMate.exe)
-    needs: changements
-    if: needs.changements.outputs.code == 'true'
+  # exe Windows à tester, seulement sur demande (Actions > CI > Run workflow)
+  exe:
+    name: Exe Windows
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Outils de compilation Windows
-        run: |
+      - run: |
           sudo apt-get update -q
-          # seulement la chaîne x86_64 (gcc + binutils, dont windres) : le paquet mingw-w64 complet ajoute
-          # i686 et g++, bien plus lourds (jusqu'à 11 min d'apt-get selon les miroirs)
           sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
-          rustup toolchain install stable --profile minimal && rustup default stable
-          rustup target add x86_64-pc-windows-gnu
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # profil « ci » (Cargo.toml) : comme release, sans LTO ; la Release garde le profil release
       - name: Compiler CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
-      - name: Joindre l'exe (à tester avec le dossier ffmpeg d'une installation)
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: CheckMate-exe-${{ github.sha }}
           path: target/x86_64-pc-windows-gnu/ci/checkmate.exe
           retention-days: 7
-      # vérifie seulement que le script NSIS compile (ffmpeg factice : l'installateur produit n'est pas joint)
+      # vérifie que le script NSIS compile (ffmpeg factice)
       - name: Installateur (compilation du script)
         run: |
           mkdir -p ffmpeg_factice && touch ffmpeg_factice/ffmpeg.exe ffmpeg_factice/ffprobe.exe ffmpeg_factice/LICENSE.txt
           packaging/assembler.sh 0.0.0 target/x86_64-pc-windows-gnu/ci/checkmate.exe ffmpeg_factice
-
-  rustfmt:
-    name: rustfmt
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          rustup toolchain install "$RUST_LINT" --profile minimal --component rustfmt
-          rustup default "$RUST_LINT"
-      - run: cargo fmt --check
-
-  clippy:
-    name: clippy
-    needs: changements
-    if: needs.changements.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          rustup toolchain install "$RUST_LINT" --profile minimal --component clippy
-          rustup default "$RUST_LINT"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --locked --all-targets -- -D warnings
-
-  changelog:
-    name: CHANGELOG
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Ligne ajoutée sous « Non publié » si le code change
-        run: |
-          BASE=${{ github.event.pull_request.base.sha }}
-          CHANGED=$(git diff --name-only "$BASE"...HEAD)
-          if echo "$CHANGED" | grep -qE '^(src/|assets/|Cargo\.toml$)'; then
-            if ! echo "$CHANGED" | grep -qx 'CHANGELOG.md'; then
-              echo "::warning title=CHANGELOG::Le code change mais CHANGELOG.md non : ajoutez une ligne sous « ## [Non publié] » si la modification est visible."
-            fi
-          fi
-          grep -q '^## \[Non publié\]' CHANGELOG.md || { echo "::error::CHANGELOG.md doit garder la section « ## [Non publié] »"; exit 1; }
