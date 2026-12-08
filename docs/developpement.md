@@ -65,6 +65,7 @@ build.rs          ressources Windows (icône, pile)
 | `annotations.rs`, `export.rs` | annotations par frame, notes, export de la review |
 | `export_ui.rs` | export vidéo (fenêtre et encodage ffmpeg) |
 | `dragout.rs` | glisser un média vers l'Explorateur Windows |
+| `maj.rs`, `maj_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
 | `icons.rs` | icônes vectorielles |
 | `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
 
@@ -79,7 +80,8 @@ choisit entre deux gabarits de `format!`.
 ## Données utilisateur
 
 Tout ce que CheckMate mémorise est dans `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` hors Windows) :
-`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. Le format des annotations est celui
+`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. Le jeton GitHub des mises à jour est
+dans le Gestionnaire d'identification de Windows (hors Windows : fichier `github_token`, droits 600). Le format des annotations est celui
 de CheckMate 0.1 : ne le cassez pas sans migration.
 
 ## Couleur

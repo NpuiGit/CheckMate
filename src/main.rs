@@ -13,6 +13,8 @@ mod gpu;
 mod i18n;
 mod i18n_en;
 mod icons;
+mod maj;
+mod maj_ui;
 mod movie;
 mod pipeline;
 mod readers;

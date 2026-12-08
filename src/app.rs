@@ -483,6 +483,8 @@ pub struct App {
     pub cache_mb_edit: u64,
     pub root_prompt: Option<String>,
     pub settings_win: Option<crate::settings_ui::SettingsWin>,
+    /// mises à jour depuis GitHub (recherche et téléchargement en tâche de fond)
+    pub maj: crate::maj::Maj,
     /// profil pipeline en service et sa provenance (affiché dans les réglages)
     pub pipe_source: String,
     pub file_prompt: Option<String>,
@@ -671,11 +673,13 @@ impl App {
             cache_mb_edit: 0,
             root_prompt: None,
             settings_win: None,
+            maj: Default::default(),
             pipe_source: String::new(),
             file_prompt: None,
             export_prompt: None,
         };
         app.select_pipeline(Path::new(""));
+        crate::maj_ui::au_demarrage(&app, &app.ctx);
         if !root.is_empty() {
             app.scan_root();
             app.restore_pending = true;
