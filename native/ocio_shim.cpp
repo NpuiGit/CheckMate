@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -133,6 +134,13 @@ void cm_ocio_close(cm_ocio * h)
     delete h;
 }
 
+// Vide le cache des processeurs de la config (gardés par OCIO après chaque conversion demandée).
+void cm_ocio_clear_cache(cm_ocio * h)
+{
+    // méthode non const, mais elle ne touche que le cache, protégé par un verrou d'OCIO
+    std::const_pointer_cast<OCIO::Config>(h->config)->clearProcessorCache();
+}
+
 const char * cm_ocio_version()
 {
     return OCIO::GetVersion();
@@ -148,11 +156,8 @@ char * cm_ocio_describe(cm_ocio * h, char * err, size_t errlen)
         o << "{\"name\":";
         json_str(o, cfg->getName());
         o << ",\"colorspaces\":[";
-        OCIO::SearchReferenceSpaceType ref = OCIO::SEARCH_REFERENCE_SPACE_SCENE;
-        if (cfg->getNumColorSpaces(ref, OCIO::COLORSPACE_ACTIVE) == 0)
-        {
-            ref = OCIO::SEARCH_REFERENCE_SPACE_ALL;
-        }
+        // color spaces de scène et d'écran : un fichier HDR (PQ, HLG) ou vidéo est encodé pour un écran
+        const OCIO::SearchReferenceSpaceType ref = OCIO::SEARCH_REFERENCE_SPACE_ALL;
         const int ncs = cfg->getNumColorSpaces(ref, OCIO::COLORSPACE_ACTIVE);
         bool first_cs = true;
         for (int i = 0; i < ncs; ++i)

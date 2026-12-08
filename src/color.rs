@@ -230,18 +230,28 @@ const KNOWN_CHROMA: [(&str, [f32; 8]); 5] = [
     ("Linear P3-D65", [0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3127, 0.3290]),
     ("Linear Rec.2020", [0.708, 0.292, 0.170, 0.797, 0.131, 0.046, 0.3127, 0.3290]),
 ];
-const MOVIE_TRC: [(&str, &str); 10] = [
-    ("IEC61966_2_1", "sRGB Encoded Rec.709 (sRGB)"),
-    ("IEC61966-2-1", "sRGB Encoded Rec.709 (sRGB)"),
-    ("BT709", "Gamma 2.4 Encoded Rec.709"),
-    ("SMPTE170M", "Gamma 2.4 Encoded Rec.709"),
-    ("GAMMA22", "Gamma 2.2 Encoded Rec.709"),
-    ("LINEAR", "Linear Rec.709 (sRGB)"),
-    ("BT470M", "Gamma 2.2 Encoded Rec.709"),
-    ("SMPTE240M", "Gamma 2.4 Encoded Rec.709"),
-    ("BT2020_10", "Gamma 2.4 Encoded Rec.709"),
-    ("BT2020_12", "Gamma 2.4 Encoded Rec.709"),
-];
+/// Color spaces candidats d'une vidéo selon sa courbe (`color_trc`) et ses primaires (`color_primaries`), noms
+/// de ffprobe, par ordre de préférence : la courbe prime, les primaires choisissent la variante quand la config
+/// l'a.
+fn movie_candidates(trc: &str, primaries: &str) -> &'static [&'static str] {
+    let norm = |s: &str| s.trim().to_lowercase().replace('_', "-");
+    let (trc, prim) = (norm(trc), norm(primaries));
+    let p3 = prim == "smpte432";
+    let wide = prim == "bt2020";
+    match trc.as_str() {
+        "smpte2084" if p3 => &["ST2084-P3-D65 - Display", "Rec.2100-PQ - Display"],
+        "smpte2084" => &["Rec.2100-PQ - Display", "ST2084-P3-D65 - Display"],
+        "arib-std-b67" => &["Rec.2100-HLG - Display"],
+        "iec61966-2-1" if p3 => &["sRGB Encoded P3-D65", "sRGB Encoded Rec.709 (sRGB)"],
+        "iec61966-2-1" => &["sRGB Encoded Rec.709 (sRGB)"],
+        "linear" if wide => &["Linear Rec.2020", "Linear Rec.709 (sRGB)"],
+        "linear" if p3 => &["Linear P3-D65", "Linear Rec.709 (sRGB)"],
+        "linear" => &["Linear Rec.709 (sRGB)"],
+        "gamma22" | "bt470m" => &["Gamma 2.2 Encoded Rec.709"],
+        "bt709" | "smpte170m" | "smpte240m" | "bt2020-10" | "bt2020-12" | "bt601" => &["Gamma 2.4 Encoded Rec.709"],
+        _ => &[],
+    }
+}
 
 /// Métadonnées utiles à la détection du color space.
 #[derive(Clone, Debug, Default)]
@@ -250,6 +260,8 @@ pub struct Meta {
     pub chromaticities: Option<[f32; 8]>,
     pub aces_container: bool,
     pub color_trc: String,
+    /// primaires d'une vidéo (ffprobe : bt709, bt2020, smpte432…)
+    pub color_primaries: String,
     /// rapport largeur / hauteur d'un pixel lu dans le fichier (anamorphique : 2, 1.8…)
     pub pixel_aspect: Option<f32>,
     /// timecode de départ lu dans le fichier [h, m, s, f] et frame à laquelle il correspond
@@ -385,11 +397,23 @@ impl ColorConfig {
             }
         }
         if kind == FileKind::Movie {
-            let trc = meta.color_trc.to_uppercase();
-            if let Some((_, cs)) = MOVIE_TRC.iter().find(|(k, _)| *k == trc) {
-                if let Some(r) = self.resolve(cs) {
-                    return (r, format!("QuickTime color_trc = {trc}"));
-                }
+            let (trc, prim) = (&meta.color_trc, &meta.color_primaries);
+            if let Some(r) = movie_candidates(trc, prim).iter().find_map(|c| self.resolve(c)) {
+                let why = if prim.is_empty() {
+                    format!("color_trc = {trc}")
+                } else {
+                    format!("color_trc = {trc}, color_primaries = {prim}")
+                };
+                // primaires sans équivalent dans la config (Rec.2020 en gamma 2.4…) : signalé
+                let gamut = matches!(prim.as_str(), "bt2020" | "smpte432" | "smpte431");
+                let lr = r.to_lowercase();
+                let kept = ["2020", "2100", "p3"].iter().any(|k| lr.contains(k));
+                let why = if gamut && !kept {
+                    crate::tf!("{why} (primaires absentes de la config)", "{why} (primaries not in the config)")
+                } else {
+                    why
+                };
+                return (r, why);
             }
         }
         let (def, tag) = match kind {
@@ -556,6 +580,9 @@ pub struct ColorTransform {
     pub disp_curve: i32,
     pub disp_xmax: f32,
     pub m1: [[f32; 3]; 3],
+    /// valeur linéaire d'entrée -> espace linéaire de référence de la config (rôle scene_linear) : mesure
+    /// commune des zébras, quels que soient les primaires et l'encodage (vidéo, HDR) du fichier
+    pub m_ref: [[f32; 3]; 3],
     pub lut: Option<usize>,
 }
 
@@ -569,6 +596,7 @@ impl ColorTransform {
             disp_curve: -1,
             disp_xmax: 1.0,
             m1: IDENT,
+            m_ref: IDENT,
             lut: None,
         }
     }
@@ -620,6 +648,28 @@ mod tests {
         let t = c.transform("sRGB Encoded Rec.709 (sRGB)", "sRGB - Display", "Un-tone-mapped");
         assert_eq!(t.mode, 0);
     }
+
+    /// Vidéos : courbe et primaires lues par ffprobe (noms en minuscules, « bt2020-10 »…).
+    #[test]
+    fn detects_movie_transfer_and_primaries() {
+        let c = config();
+        let movie = |trc: &str, prim: &str| {
+            let m = Meta { color_trc: trc.into(), color_primaries: prim.into(), ..Default::default() };
+            c.detect(&m, FileKind::Movie, None)
+        };
+        assert_eq!(movie("smpte2084", "bt2020").0, "Rec.2100-PQ - Display");
+        assert_eq!(movie("smpte2084", "smpte432").0, "ST2084-P3-D65 - Display");
+        assert_eq!(movie("arib-std-b67", "bt2020").0, "Rec.2100-HLG - Display");
+        assert_eq!(movie("iec61966-2-1", "smpte432").0, "sRGB Encoded P3-D65");
+        assert_eq!(movie("IEC61966_2_1", "").0, "sRGB Encoded Rec.709 (sRGB)");
+        assert_eq!(movie("linear", "bt2020").0, "Linear Rec.2020");
+        assert_eq!(movie("bt709", "bt709").0, "Gamma 2.4 Encoded Rec.709");
+        // Rec.2020 SDR : pas d'équivalent dans la config, signalé
+        let (cs, why) = movie("bt2020-10", "bt2020");
+        assert_eq!(cs, "Gamma 2.4 Encoded Rec.709");
+        assert!(why.contains("bt2020"), "{why}");
+        assert!(movie("", "").1.contains("MOVIE"));
+    }
 }
 
 /// Cache 8 bits : la conversion couleur est faite au chargement, sur le processeur.
@@ -630,7 +680,7 @@ pub struct Baker {
     t: ColorTransform,
     /// bits f16 -> valeur linéaire (courbe d'entrée appliquée)
     lin: Vec<f32>,
-    /// bits f16 -> ACEScct (modes 2 / 3)
+    /// bits f16 -> ACEScct (mode 3)
     cct: Vec<f32>,
     /// LUT 3D en f32
     lut: Vec<[f32; 3]>,
@@ -663,7 +713,14 @@ impl Baker {
         let cfg = config();
         let f16s = || (0..=u16::MAX).map(|b| f16::from_bits(b).to_f32());
         let lin: Vec<f32> = f16s()
-            .map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x })
+            .map(|x| {
+                // lecture directe (mode 0) : la courbe d'entrée ne sert qu'aux zébras du shader
+                if t.mode != 0 && t.in_curve >= 0 && x.is_finite() {
+                    cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x)
+                } else {
+                    x
+                }
+            })
             .collect();
         // ACEScct indexé par les 16 bits de poids fort du f32 (milieu de l'intervalle) : rapide et précis à ~0,2 %
         let cct: Vec<f32> = if t.mode == 3 {

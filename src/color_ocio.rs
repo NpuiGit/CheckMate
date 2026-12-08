@@ -23,6 +23,7 @@ const CURVE_N: usize = 4096;
 const CURVE_LO: f32 = -0.36;
 const CURVE_HI: f32 = 1.5;
 /// courbe 0 : mise en forme ACEScct inverse sur 0..1, pour les LUT complètes indexées par la valeur du fichier
+/// quand la réponse neutre de l'entrée n'est pas monotone
 const SHAPER: i32 = 0;
 
 type M3 = [[f32; 3]; 3];
@@ -45,8 +46,10 @@ enum Input {
     Linear(M3),
     /// courbe 1D puis matrice vers l'espace de référence
     Curve { curve: i32, m: M3 },
-    /// non séparable : LUT complète n° `ordinal` par écran / view ; `shaper` pour les valeurs 0..1
-    Full { ordinal: usize, shaper: bool },
+    /// non séparable (HLG, ACEScc, ADX…) : LUT complète n° `ordinal` par écran / view. `shaper` : courbe de mise
+    /// en forme (-1 : aucune, entrée déjà linéaire), de préférence la réponse neutre de l'entrée vers la référence
+    /// (les zébras mesurent alors la luminance de référence) ; `axis` : valeurs du fichier aux nœuds de la LUT
+    Full { ordinal: usize, shaper: i32, lo: f32, hi: f32, axis: Vec<f32> },
 }
 
 #[derive(Clone, Debug)]
@@ -204,11 +207,52 @@ fn classify(
         Some(Decomp::Linear(m)) => Ok(Input::Linear(m)),
         Some(Decomp::Curve(data, m)) => Ok(Input::Curve { curve: push(curves, Curve { data }), m }),
         None => {
+            let axis: Vec<f32> = (0..LUT_N).map(|j| acescct_inv(j as f32 / (LUT_N - 1) as f32)).collect();
+            let (shaper, lo, hi, axis) = if cs.encoding == "scene-linear" {
+                (-1, 0.0, 1.0, axis)
+            } else if let Some(z) = neutral_response(cfg, &cs.name, reference) {
+                // nœuds de la LUT : valeur du fichier dont la réponse neutre vaut le nœud ACEScct
+                let axis = axis.iter().map(|&y| curve_inv(&z, CURVE_LO, CURVE_HI, y)).collect();
+                (push(curves, Curve { data: z }), CURVE_LO, CURVE_HI, axis)
+            } else {
+                let axis = (0..LUT_N).map(|j| j as f32 / (LUT_N - 1) as f32).collect();
+                (SHAPER, 0.0, 1.0, axis)
+            };
             let mut full = full.lock();
             full.push(cs.name.clone());
-            Ok(Input::Full { ordinal: full.len() - 1, shaper: cs.encoding != "scene-linear" })
+            Ok(Input::Full { ordinal: full.len() - 1, shaper, lo, hi, axis })
         }
     }
+}
+
+/// Réponse d'un color space sur l'axe neutre (moyenne R, G, B dans la référence), si elle est croissante :
+/// sert de mise en forme aux LUT complètes et de linéarisation approchée pour les zébras.
+fn neutral_response(cfg: &ocio::Config, name: &str, reference: &str) -> Option<Vec<f32>> {
+    let pts: Vec<[f32; 3]> = (0..CURVE_N)
+        .map(|i| CURVE_LO + (CURVE_HI - CURVE_LO) * i as f32 / (CURVE_N - 1) as f32)
+        .map(|c| [c, c, c])
+        .collect();
+    let (out, _) = eval_cs(cfg, name, reference, &pts).ok()?;
+    let z: Vec<f32> = out.iter().map(|o| (o[0] + o[1] + o[2]) / 3.0).collect();
+    let ok = z.iter().all(|v| v.is_finite())
+        && z.windows(2).all(|w| w[1] >= w[0] - 1e-6 * w[0].abs().max(1e-3))
+        && z[CURVE_N - 1] > z[0] + 1e-3;
+    ok.then_some(z)
+}
+
+/// Inverse d'une courbe croissante échantillonnée sur [lo, hi] (bornée au domaine).
+fn curve_inv(data: &[f32], lo: f32, hi: f32, y: f32) -> f32 {
+    let n = data.len();
+    if y <= data[0] {
+        return lo;
+    }
+    if y >= data[n - 1] {
+        return hi;
+    }
+    let i = data.partition_point(|&v| v < y).clamp(1, n - 1);
+    let (a, b) = (data[i - 1], data[i]);
+    let f = if b > a { (y - a) / (b - a) } else { 0.0 };
+    lo + (hi - lo) * ((i - 1) as f32 + f) / (n - 1) as f32
 }
 
 /// Forme d'une view : son inverse (écran -> référence) est-il « courbe puis matrice » ? Alors la view est
@@ -304,6 +348,8 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
         })
         .collect();
     let (curves, full) = (curves.into_inner(), full.into_inner());
+    // processeurs d'analyse : inutiles ensuite
+    cfg.clear_cache();
     log::info!(
         "OCIO : {} color spaces ({} en LUT complète), {} écrans / views ({} en LUT), analysés en {:.0} ms",
         inputs.len(),
@@ -361,6 +407,7 @@ pub fn warm_up() {
         for i in order {
             c.lut(i);
         }
+        b.cfg.clear_cache();
         log::info!("OCIO : {n} LUT de view prêtes en {:.1} s", t0.elapsed().as_secs_f64());
     });
 }
@@ -395,7 +442,19 @@ impl Backend {
                     }))
         });
         if noop {
-            return ColorTransform::passthrough();
+            // lecture directe ; la linéarisation de l'entrée reste connue pour les zébras (HDR : PQ vers PQ…)
+            let mut p = ColorTransform::passthrough();
+            match &self.inputs[ci] {
+                Input::Linear(m) => p.m_ref = *m,
+                Input::Curve { curve, m } => {
+                    p.in_curve = *curve;
+                    p.in_lo = CURVE_LO;
+                    p.in_hi = CURVE_HI;
+                    p.m_ref = *m;
+                }
+                _ => {}
+            }
+            return p;
         }
         t
     }
@@ -422,6 +481,7 @@ impl Backend {
                     t.in_hi = CURVE_HI;
                 }
                 t.m1 = mat_mul(m, &mi);
+                t.m_ref = mi;
                 t.disp_curve = *curve;
                 t.disp_xmax = *xmax;
                 return t;
@@ -432,6 +492,7 @@ impl Backend {
             Input::Raw => return ColorTransform::passthrough(),
             Input::Linear(m) => {
                 t.m1 = *m;
+                t.m_ref = *m;
                 t.lut = Some(k);
             }
             Input::Curve { curve, m } => {
@@ -439,14 +500,13 @@ impl Backend {
                 t.in_lo = CURVE_LO;
                 t.in_hi = CURVE_HI;
                 t.m1 = *m;
+                t.m_ref = *m;
                 t.lut = Some(k);
             }
-            Input::Full { ordinal, shaper } => {
-                if *shaper {
-                    t.in_curve = SHAPER;
-                    t.in_lo = 0.0;
-                    t.in_hi = 1.0;
-                }
+            Input::Full { ordinal, shaper, lo, hi, .. } => {
+                t.in_curve = *shaper;
+                t.in_lo = *lo;
+                t.in_hi = *hi;
                 t.lut = Some(self.dv.len() * (1 + ordinal) + k);
             }
         }
@@ -457,24 +517,21 @@ impl Backend {
     pub fn build_lut(&self, i: usize) -> Lut3d {
         let n = LUT_N;
         let nd = self.dv.len();
-        let (src, (display, view), shaper) = if i < nd {
-            (self.reference.as_str(), &self.dv[i], false)
+        // index de la LUT = ACEScct(valeur linéaire) ; LUT complète : valeur du fichier mise en forme
+        let (src, (display, view), axis) = if i < nd {
+            (self.reference.as_str(), &self.dv[i], (0..n).map(|j| acescct_inv(j as f32 / (n - 1) as f32)).collect())
         } else {
             let ord = (i - nd) / nd;
-            let cs = &self.full[ord];
-            let shaper = self
+            let axis = self
                 .inputs
                 .iter()
                 .find_map(|x| match x {
-                    Input::Full { ordinal, shaper } if *ordinal == ord => Some(*shaper),
+                    Input::Full { ordinal, axis, .. } if *ordinal == ord => Some(axis.clone()),
                     _ => None,
                 })
-                .unwrap_or(true);
-            (cs.as_str(), &self.dv[(i - nd) % nd], shaper)
+                .unwrap_or_default();
+            (self.full[ord].as_str(), &self.dv[(i - nd) % nd], axis)
         };
-        // index de la LUT = ACEScct(valeur linéaire) ; avec la mise en forme, index = valeur du fichier
-        let axis: Vec<f32> =
-            (0..n).map(|j| j as f32 / (n - 1) as f32).map(|c| if shaper { c } else { acescct_inv(c) }).collect();
         let mut rgb = vec![0f32; n * n * n * 3];
         for (p, px) in rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             *px = [axis[p % n], axis[p / n % n], axis[p / (n * n)]];
@@ -503,8 +560,9 @@ mod tests {
         let ext = load("ocio://studio-config-latest").unwrap();
         let be = &ext.ocio;
         assert!(be.inputs.iter().filter(|i| matches!(i, Input::Curve { .. })).count() > 10);
-        // ACEScc (aller-retour AP0 non séparable dans OCIO) et ADX (matrice avant la courbe) : LUT complètes
-        assert!(be.full.iter().all(|n| n == "ACEScc" || n.starts_with("ADX")), "{:?}", be.full);
+        // ACEScc (aller-retour AP0 non séparable dans OCIO), ADX (matrice avant la courbe) et HLG (OOTF selon
+        // la luminance) : LUT complètes
+        assert!(be.full.iter().all(|n| n == "ACEScc" || n.starts_with("ADX") || n.contains("HLG")), "{:?}", be.full);
         let matrix_views = be.views.iter().filter(|v| matches!(v, View::Matrix { .. })).count();
         assert!(matrix_views >= 10, "{matrix_views}");
         let cases = [
@@ -518,6 +576,9 @@ mod tests {
             ("Linear Rec.709 (sRGB)", "Display P3 - Display", "Un-tone-mapped", true),
             ("ACES2065-1", "Rec.2100-PQ - Display", "ACES 2.0 - HDR 1000 nits (P3 D65)", false),
             ("ACES2065-1", "Rec.2100-PQ - Display", "Un-tone-mapped", true),
+            // fichiers HDR (encodés pour un écran) vus sur un écran SDR et HDR
+            ("Rec.2100-PQ - Display", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)", false),
+            ("Rec.2100-HLG - Display", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)", false),
         ];
         for (cs, d, v, exact) in cases {
             let t = ext.transform(cs, d, v);
@@ -557,9 +618,65 @@ mod tests {
             let o = ext.apply(&t, p);
             assert!((0..3).all(|k| (o[k] - p[k]).abs() < 0.5 / 255.0), "{p:?} -> {o:?}");
         }
+        // zébras : linéaire de référence d'un fichier HDR (le blanc de 100 nits vaut 1)
+        let pq = |nits: f32| {
+            let (m1, m2, c1, c2, c3) = (0.159_301_76, 78.843_75, 0.835_937_5, 18.851_563, 18.6875);
+            let y = (nits / 10000.0).powf(m1);
+            ((c1 + c2 * y) / (1.0 + c3 * y)).powf(m2)
+        };
+        let t = ext.transform("Rec.2100-PQ - Display", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)");
+        for (nits, want) in [(100.0, 1.0), (1000.0, 10.0)] {
+            let v = pq(nits);
+            let l = ext.curve_eval(t.in_curve, t.in_lo, t.in_hi, v);
+            let g = mv(&t.m_ref, [l, l, l]);
+            assert!(g.iter().all(|x| (x / want - 1.0).abs() < 0.02), "PQ {nits} nits -> {g:?}");
+        }
+        // HLG : réponse neutre en mise en forme ; blanc de référence BT.2408 (75 %) = 203 nits, soit 2.03
+        let t = ext.transform("Rec.2100-HLG - Display", "sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)");
+        assert!(t.in_curve > SHAPER, "{}", t.in_curve);
+        let l = ext.curve_eval(t.in_curve, t.in_lo, t.in_hi, 0.75);
+        assert!((l / 2.03 - 1.0).abs() < 0.03, "HLG 75 % -> {l}");
+        // sans rendu vers le même écran : lecture directe, linéarisation gardée pour les zébras
+        let t = ext.transform("Rec.2100-PQ - Display", "Rec.2100-PQ - Display", "Un-tone-mapped");
+        assert!(t.mode == 0 && t.in_curve >= 0, "mode {}", t.mode);
         assert_eq!(ext.resolve("lin_srgb").as_deref(), Some("Linear Rec.709 (sRGB)"));
         assert_eq!(ext.resolve("scene_linear").as_deref(), Some("ACEScg"));
         assert!(load("/nexiste/pas.ocio").is_err());
+    }
+
+    /// Mesures (cargo test --release perf_audit -- --ignored --nocapture) : analyse de la config, LUT 3D.
+    #[test]
+    #[ignore]
+    fn perf_audit() {
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let rss = || {
+            let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            s.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.to_string()).unwrap_or_default()
+        };
+        eprintln!("mémoire avant : {}", rss());
+        let t0 = std::time::Instant::now();
+        let ext = load("ocio://studio-config-latest").unwrap();
+        eprintln!("analyse de la config : {:.0} ms ; mémoire après : {}", ms(t0), rss());
+        let be = &ext.ocio;
+        let nd = be.dv.len();
+        let (mut view_ms, mut views) = (0.0, 0);
+        for (k, v) in be.views.iter().enumerate() {
+            if matches!(v, View::Lut) {
+                let t = std::time::Instant::now();
+                std::hint::black_box(be.build_lut(k));
+                view_ms += ms(t);
+                views += 1;
+            }
+        }
+        eprintln!("{views} LUT de view : {view_ms:.0} ms en tout ({:.1} ms chacune)", view_ms / views as f64);
+        for (o, name) in be.full.iter().enumerate() {
+            let t = std::time::Instant::now();
+            std::hint::black_box(be.build_lut(nd * (1 + o)));
+            eprintln!("LUT complète {name} (1 écran / view) : {:.0} ms", ms(t));
+        }
+        be.cfg.clear_cache();
+        eprintln!("mémoire après les LUT (cache OCIO vidé) : {}", rss());
+        eprintln!("LUT complètes possibles : {} ({} entrées × {nd} écrans / views)", be.full.len() * nd, be.full.len());
     }
 
     /// Config minimale écrite à la main : LUT 3D non séparable en entrée, rôles, valeurs attendues.

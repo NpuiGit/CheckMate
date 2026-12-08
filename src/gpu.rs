@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub const SHADER: &str = include_str!("viewer.wgsl");
 const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
 /// taille d'un `Slot` dans le tampon de paramètres (voir viewer.wgsl)
-const SLOT_SIZE: usize = 144;
+const SLOT_SIZE: usize = 192;
 
 /// Réglages d'un slot (A ou B) pour une image.
 #[derive(Clone)]
@@ -391,19 +391,20 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     put_f32(b, o + 24, t.disp_xmax);
     put_u32(b, o + 28, s.frame.as_ref().map(|f| f.alpha_varies as u32).unwrap_or(0));
     put_mat3(b, o + 32, &t.m1);
+    put_mat3(b, o + 80, &t.m_ref);
     let (w, h) = s.frame.as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((1.0, 1.0));
-    put_f32(b, o + 80, w);
-    put_f32(b, o + 84, h);
-    put_f32(b, o + 88, lut_n);
+    put_f32(b, o + 128, w);
+    put_f32(b, o + 132, h);
+    put_f32(b, o + 136, lut_n);
     for k in 0..4 {
-        put_f32(b, o + 96 + k * 4, s.rect[k]);
+        put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
     if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
         let v = g.gpu();
         for (k, x) in v.iter().enumerate() {
-            put_f32(b, o + 112 + k * 4, *x);
+            put_f32(b, o + 160 + k * 4, *x);
         }
-        put_f32(b, o + 136, 1.0);
+        put_f32(b, o + 184, 1.0);
     }
 }
 
@@ -536,11 +537,12 @@ mod layout_tests {
             ("disp_xmax", 24),
             ("alpha_varies", 28),
             ("m1", 32),
-            ("size", 80),
-            ("lut_n", 88),
-            ("rect", 96),
-            ("cc0", 112),
-            ("cc1", 128),
+            ("m_ref", 80),
+            ("size", 128),
+            ("lut_n", 136),
+            ("rect", 144),
+            ("cc0", 160),
+            ("cc1", 176),
         ];
         for (n, o) in want_slot {
             assert!(slot.contains(&(n.to_string(), o)), "Slot.{n} : {slot:?}");

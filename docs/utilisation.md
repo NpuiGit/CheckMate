@@ -12,7 +12,7 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Pipette (P) : valeur source flottante + valeur affichée.
-- Zébras (bouton sous la pipette) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
+- Zébras (bouton sous la pipette) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire de l'espace de référence de la config, ACEScg pour la config ACES, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence. Une vidéo HDR est linéarisée : 1 = 100 nits (le blanc HLG de référence, 75 %, vaut environ 2).
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Réinitialiser remet tout par défaut. Suivie par Ctrl+C ; case dans l'export vidéo.
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
 - Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
@@ -26,7 +26,7 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 
 **Réglages > Général > Config couleur** choisit d'où viennent les Entrées, Écrans et Views :
 
-- **Intégrée** (par défaut) : config OCIO ACES studio (ACES 2.0), précalculée dans l'exe.
+- **Intégrée** (par défaut) : config ACES studio (ACES 2.0) fournie par OpenColorIO (`ocio://studio-config-latest`).
 - **Variable d'environnement OCIO** : le fichier désigné par `OCIO` (valeur affichée à côté).
 - **Fichier .ocio** : chemin d'un `config.ocio` (bouton Parcourir… sous Windows), ou une config intégrée à
   OpenColorIO comme `ocio://studio-config-latest` ou `ocio://cg-config-latest`.
@@ -35,12 +35,19 @@ Le choix est pris en compte **au lancement suivant**. La ligne « En cours » in
 config choisie ne se charge pas (fichier absent, erreur dans la config, variable non définie), CheckMate garde la
 config intégrée et affiche l'erreur en rouge.
 
-Avec une config externe, OpenColorIO est lu au lancement (quelques dixièmes de seconde) puis chaque conversion
-est échantillonnée, comme la config intégrée : la lecture reste aussi fluide. Les views « matrice + courbe »
+OpenColorIO lit la config au lancement (environ 0,3 s pour la config ACES) puis chaque conversion est
+échantillonnée : OCIO ne tourne pas pendant la lecture, qui reste aussi fluide. Les views « matrice + courbe »
 (Un-tone-mapped, Video…) sont calculées exactement ; les autres (rendus ACES, LUT) passent par une LUT 3D
-65×65×65, préparée en fond au lancement. Les entrées qui ne se ramènent pas à « courbe puis matrice » (LUT 3D
-caméra, ADX…) ont leur propre LUT, calculée au premier affichage ; pour elles, la correction couleur et les zébras
-portent sur une valeur approchée de la valeur linéaire.
+65×65×65, préparée en fond au lancement (environ 1 s). Les entrées qui ne se ramènent pas à « courbe puis
+matrice » (LUT 3D caméra, ADX, ACEScc, HLG…) ont leur propre LUT, calculée au premier affichage (environ 50 ms) ;
+pour elles, la correction couleur et les zébras portent sur la réponse neutre de l'entrée (valeur approchée).
+
+### Entrée couleur d'un fichier
+
+Dans l'ordre : métadonnées du fichier (EXR : `colorSpace`, `oiio:ColorSpace`…), **règles de fichiers de la
+config** (`file_rules` : motif sur le nom, extension), conteneur ACES, primaires d'un EXR, courbe et primaires
+d'une vidéo (PQ, HLG, sRGB, BT.709, linéaire ; Rec.2020 ou P3 quand la config a la variante), puis le défaut du
+type de fichier. Une règle « Default » seule ne compte pas. La raison du choix est affichée à côté de l'entrée.
 
 ## Mises à jour
 

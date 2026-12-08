@@ -41,7 +41,7 @@ avant de committer.
 
 ```
 src/              code Rust (un module par sujet, voir ci-dessous)
-assets/           icônes, logo, table couleur précalculée (ocio_bake.bin), intégrés à l'exe
+assets/           icônes, logo, intégrés à l'exe
 packaging/        installateur Windows (NSIS), script d'assemblage, profils pipeline d'exemple
 docs/             documentation
 .github/          CI, Release, modèle de PR, Dependabot, CODEOWNERS
@@ -62,7 +62,7 @@ build.rs          ressources Windows (icône, pile), compilation d'OpenColorIO e
 | `readers.rs` | décodage EXR / JPG / PNG / TIFF et métadonnées |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg ; son via cpal |
 | `cache.rs` | cache mémoire des frames décodées, fils de décodage, budget mémoire |
-| `color.rs` | couleur OCIO / ACES : config intégrée précalculée (`assets/ocio_bake.bin`), choix de la config (Réglages) |
+| `color.rs`, `color_ocio.rs` | couleur OCIO / ACES : choix de la config (Réglages), détection de l'entrée, conversions échantillonnées depuis OpenColorIO (`ocio.rs`, `native/ocio_shim.cpp`) |
 | `color_ocio.rs`, `ocio.rs` | config OCIO externe : lecture par OpenColorIO (`native/ocio_shim.cpp`) et échantillonnage en courbes / LUT 3D |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | rendu du viewer sur la carte graphique, conversions YUV / RGB, zébras ; correction couleur dans le shader (`grade`), même calcul sur le processeur dans `color::Grade` (copie, export) |
 | `timeline.rs` | barre de temps |
@@ -91,11 +91,8 @@ de CheckMate 0.1 : ne le cassez pas sans migration.
 
 ## Couleur
 
-`assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6).
-Le script qui la génère (`tools/bake_ocio.py`, cité dans `src/color.rs`) n'est pas encore dans le dépôt :
-ne modifiez pas ce fichier à la main.
-
-Une config OCIO externe (Réglages > Général > Config couleur) est lue par **OpenColorIO 2.6**, lié en statique.
+Toute config, l'intégrée (`ocio://studio-config-latest`) comme une config externe (Réglages > Général > Config
+couleur), est lue par **OpenColorIO 2.6**, lié en statique.
 `build.rs` clone le tag d'OCIO, applique deux correctifs pour MinGW, le compile avec CMake (dépendances
 téléchargées par OCIO : yaml-cpp, expat, Imath, pystring, zlib, minizip-ng), une fois par cible, dans
 `target/ocio/<cible>/` (environ 2 minutes, partagé par tous les profils), puis compile `native/ocio_shim.cpp`
@@ -103,10 +100,14 @@ téléchargées par OCIO : yaml-cpp, expat, Imath, pystring, zlib, minizip-ng), 
 compilations, utilisé par la CI), `CHECKMATE_OCIO_DIR` (installation d'OCIO déjà compilée), `CHECKMATE_OCIO_SRC`
 (sources déjà téléchargées). Pour changer de version ou d'options, modifier `VERSION` / `REV` dans `build.rs`.
 
-Sans cmake ni réseau, `cargo build --no-default-features` compile CheckMate sans OpenColorIO (feature `ocio`) :
-seule la config intégrée est alors proposée.
+Sous clippy (`RUSTC_WORKSPACE_WRAPPER` contient `clippy-driver`), `build.rs` ne compile pas OpenColorIO : clippy
+n'édite pas les liens, la CI vérifie ainsi le code Windows sans MinGW.
 
 OCIO ne tourne pas pendant l'affichage : `color_ocio.rs` ramène chaque entrée à « courbe 1D puis matrice » vers le
 rôle `scene_linear` (sinon LUT 3D complète par view), chaque view à « matrice puis courbe d'écran » (mode 1 du
-shader, exact) ou à une LUT 3D 65³ indexée en ACEScct (mode 3). Les tests de `color_ocio.rs` comparent le
-résultat à OCIO appliqué pixel par pixel sur la config ACES studio d'OCIO.
+shader, exact) ou à une LUT 3D 65³ indexée en ACEScct (mode 3). Une entrée non séparable (HLG, ACEScc, ADX, LUT 3D)
+a une LUT complète par view, mise en forme par sa réponse neutre. La matrice `m_ref` de chaque slot donne la valeur
+linéaire de référence, mesurée par les zébras. Les LUT de view sont calculées en fond au lancement (`warm_up`), les
+autres au premier usage ; le cache de processeurs d'OCIO est vidé ensuite. Les tests de `color_ocio.rs` comparent
+le résultat à OCIO appliqué pixel par pixel sur la config ACES studio d'OCIO ; `perf_audit` (ignoré, à lancer avec
+`cargo test --release perf_audit -- --ignored --nocapture`) mesure analyse, LUT et mémoire.

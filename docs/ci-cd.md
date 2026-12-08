@@ -16,9 +16,8 @@ Une seule tâche, environ **1 minute** avec le cache, dans cet ordre :
 1. `cargo fmt --check` (réglages dans `rustfmt.toml`) ;
 2. `cargo clippy --locked --all-targets -- -D warnings` : aucun avertissement accepté ; les lints écartés pour tout
    le dépôt sont dans `[lints.clippy]` de `Cargo.toml` ;
-3. la même chose avec `--target x86_64-pc-windows-gnu --no-default-features` : vérifie le code `#[cfg(windows)]`
-   **sans installer MinGW** (clippy n'édite pas les liens ; sans OpenColorIO, dont la compilation demanderait le
-   C++ de MinGW, et dont le code Rust est le même que sous Linux) ;
+3. la même chose avec `--target x86_64-pc-windows-gnu` : vérifie le code `#[cfg(windows)]` **sans installer MinGW**
+   (clippy n'édite pas les liens, et `build.rs` ne compile pas OpenColorIO sous clippy) ;
 4. `cargo test --locked`.
 
 `--locked` : une PR qui ajoute une dépendance doit aussi committer `Cargo.lock`.
@@ -35,7 +34,7 @@ de nouveaux lints et ne doit pas casser `main`. Pour la monter : changer `RUST_V
 Même vérification en local, avant de pousser :
 
 ```bash
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu --no-default-features -- -D warnings && cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings && cargo test
 ```
 
 (une fois : `rustup target add x86_64-pc-windows-gnu`, MinGW n'est pas nécessaire.)

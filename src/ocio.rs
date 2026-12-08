@@ -15,6 +15,7 @@ extern "C" {
     fn cm_ocio_open(path: *const c_char, err: *mut c_char, errlen: usize) -> *mut Raw;
     fn cm_ocio_close(h: *mut Raw);
     fn cm_ocio_version() -> *const c_char;
+    fn cm_ocio_clear_cache(h: *mut Raw);
     fn cm_ocio_describe(h: *mut Raw, err: *mut c_char, errlen: usize) -> *mut c_char;
     fn cm_ocio_free_str(s: *mut c_char);
     fn cm_ocio_file_rule(h: *mut Raw, path: *const c_char, out: *mut c_char, outlen: usize) -> c_int;
@@ -118,6 +119,11 @@ impl Config {
             return Err(err_string(&err));
         }
         Ok(Config { h })
+    }
+
+    /// Libère les processeurs gardés en cache par OCIO (plusieurs dizaines de Mo après l'analyse d'une config).
+    pub fn clear_cache(&self) {
+        unsafe { cm_ocio_clear_cache(self.h) }
     }
 
     pub fn describe(&self) -> Result<Description, String> {

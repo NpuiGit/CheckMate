@@ -83,7 +83,8 @@ mainteneur. Avant toute action de ce genre, annoncez ce que vous allez faire ; a
 - **Mémoire** : les images 4K sont lourdes ; ne pas garder plus profond que la source (voir le cache).
 - **Données utilisateur** (`%APPDATA%\CheckMate\`) : ne pas casser le format des annotations, des réglages ni
   des profils pipeline ; prévoir une reprise des anciens fichiers.
-- `assets/ocio_bake.bin` est généré : ne pas le modifier à la main.
+- OpenColorIO est compilé par `build.rs` (version et correctifs dans `mod ocio`) : changer `REV` si les options
+  de compilation ou les correctifs changent.
 - Pas de nouvelle dépendance sans le dire dans la PR ; committer `Cargo.lock` avec.
 - Ne jamais committer de binaires (`*.exe`, `*.dll`, `*.zip`, `ffmpeg/`), de médias de projet ni de secrets.
 

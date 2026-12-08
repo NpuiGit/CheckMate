@@ -11,6 +11,7 @@ struct Slot {
     disp_xmax: f32,
     alpha_varies: u32,
     m1: mat3x3<f32>,
+    m_ref: mat3x3<f32>, // linéaire d'entrée -> référence scene_linear de la config (zébras)
     size: vec2<f32>,   // taille de la texture (pixels)
     lut_n: f32,
     _pad: f32,
@@ -152,13 +153,21 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }
 
-// valeur linéaire d'entrée (après correction) : sert aussi aux zébras
+// valeur linéaire dans l'espace de référence de la config (après correction) : mesure des zébras
 var<private> g_lin: vec3<f32>;
 
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
-        g_lin = grade(s, rgb);
-        return g_lin;
+        // lecture directe : la courbe d'entrée ne sert qu'aux zébras
+        let v = grade(s, rgb);
+        var l = v;
+        if (s.in_curve >= 0) {
+            l = vec3<f32>(curve_eval(s.in_curve, s.in_lo, s.in_hi, v.r),
+                          curve_eval(s.in_curve, s.in_lo, s.in_hi, v.g),
+                          curve_eval(s.in_curve, s.in_lo, s.in_hi, v.b));
+        }
+        g_lin = s.m_ref * l;
+        return v;
     }
     var lin = rgb;
     if (s.in_curve >= 0) {
@@ -167,7 +176,7 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
                         curve_eval(s.in_curve, s.in_lo, s.in_hi, rgb.b));
     }
     lin = grade(s, lin);
-    g_lin = lin;
+    g_lin = s.m_ref * lin;
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
@@ -200,7 +209,9 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     return zebra(view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
 }
 
-// zébras : zones dont une composante dépasse 1 (valeur linéaire d'entrée, après correction couleur)
+// zébras : zones dont une composante dépasse 1, en valeur linéaire de scène dans l'espace de référence de la
+// config (après correction couleur) : même seuil pour A et B quels que soient leurs primaires ; un fichier HDR
+// (PQ, HLG) y est ramené par la config, 1 = blanc SDR (100 nits)
 fn zebra(c: vec4<f32>) -> vec4<f32> {
     if (P.zebra == 0u || P.mode == 3u || max(max(g_lin.r, g_lin.g), g_lin.b) <= 1.0) {
         return c;
