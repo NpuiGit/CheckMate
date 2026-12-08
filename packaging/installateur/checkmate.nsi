@@ -4,17 +4,20 @@
 ;   %LOCALAPPDATA%\Programs\CheckMate par défaut, désinstallation dans « Applications installées ».
 ; - Raccourcis au choix : menu Démarrer (coché) et Bureau (décoché). Lors d'une mise à jour, les choix de
 ;   l'installation précédente sont repris.
-; - Mise à jour : relancer l'installateur d'une version plus récente, par-dessus.
+; - Mise à jour : relancer l'installateur d'une version plus récente, par-dessus (ou depuis CheckMate :
+;   Aide > Rechercher une mise à jour, qui le lance avec /S /RELAUNCH /D=dossier).
 ; - Les données de l'utilisateur (%APPDATA%\CheckMate : réglages, annotations, profils) ne sont jamais touchées,
 ;   ni à la mise à jour ni à la désinstallation.
 ;
 ; Ligne de commande (déploiement) :
 ;   /S             installation silencieuse (raccourci menu Démarrer seulement, ou les choix précédents)
 ;   /DESKTOP        ajoute le raccourci sur le Bureau        /NOSTARTMENU   pas de raccourci dans le menu Démarrer
+;   /RELAUNCH      relance CheckMate une fois l'installation finie (mise à jour lancée par l'application)
 ;   /D=chemin      dossier d'installation (toujours en dernier, sans guillemets)
 ;
 ; Variables passées par makensis :
-;   /DVERSION=X.Y.Z    (obligatoire)   /DSOURCE=dossier préparé (dist/CheckMate)   /DSORTIE=fichier .exe produit
+;   /DVERSION=X.Y.Z    (obligatoire ; X.Y.Z-beta.N pour une préversion)
+;   /DVERSION_NUM=X.Y.Z   partie numérique de la version (par défaut VERSION), pour VIProductVersion   /DSOURCE=dossier préparé (dist/CheckMate)   /DSORTIE=fichier .exe produit
 
 Unicode true
 ManifestDPIAware true
@@ -23,6 +26,9 @@ RequestExecutionLevel user
 
 !ifndef VERSION
   !error "Passer la version : makensis /DVERSION=X.Y.Z"
+!endif
+!ifndef VERSION_NUM
+  !define VERSION_NUM "${VERSION}"
 !endif
 !ifndef SOURCE
   !define SOURCE "..\..\dist\CheckMate"
@@ -49,10 +55,10 @@ InstallDir "$LOCALAPPDATA\Programs\${APP}"
 InstallDirRegKey HKCU "${CLE_APP}" "InstallDir"
 BrandingText "${APP} ${VERSION}"
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VERSION_NUM}.0"
 VIAddVersionKey /LANG=0 "ProductName" "${APP}"
 VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=0 "FileVersion" "${VERSION_NUM}"
 VIAddVersionKey /LANG=0 "FileDescription" "Installation de ${APP} ${VERSION}"
 VIAddVersionKey /LANG=0 "LegalCopyright" "${DEPOT}"
 
@@ -96,11 +102,19 @@ LangString Pas64 ${LANG_FRENCH} "CheckMate demande Windows 64 bits."
 
 !macro AttendreFermeture UN
 Function ${UN}AttendreFermeture
+  StrCpy $R9 0
   essai:
     ClearErrors
     ; Delete échoue tant que l'exe tourne ; il ne signale rien si le fichier n'existe pas
     Delete "$INSTDIR\${EXE}"
     IfErrors 0 fin
+    ; installation silencieuse (mise à jour lancée par CheckMate, qui se ferme) : attendre jusqu'à 30 s
+    ${If} ${Silent}
+    ${AndIf} $R9 < 60
+      IntOp $R9 $R9 + 1
+      Sleep 500
+      Goto essai
+    ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(EnCours)" /SD IDCANCEL IDRETRY essai
     SetErrorLevel 2
     Quit
@@ -162,7 +176,10 @@ Section "-Nettoyage des raccourcis"
   ${EndIf}
 SectionEnd
 
+Var Relaunch
+
 Function .onInit
+  StrCpy $Relaunch 0
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "$(Pas64)" /SD IDOK
     Abort
@@ -191,6 +208,18 @@ Function .onInit
   ${GetOptions} $1 "/NOSTARTMENU" $2
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SEC_MENU}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $1 "/RELAUNCH" $2
+  ${IfNot} ${Errors}
+    StrCpy $Relaunch 1
+  ${EndIf}
+FunctionEnd
+
+; mise à jour lancée depuis CheckMate : le relancer
+Function .onInstSuccess
+  ${If} $Relaunch == 1
+    Exec '"$INSTDIR\${EXE}"'
   ${EndIf}
 FunctionEnd
 

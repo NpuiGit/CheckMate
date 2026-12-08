@@ -19,7 +19,10 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
    WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu
    ```
 
-3. **Textes de l'interface** : écrits en français dans le code, traduction anglaise dans `src/i18n_en.rs`.
+3. **Textes de l'interface** : écrits en français dans le code, traduction anglaise dans `src/i18n/en/<zone>.rs`
+   (la table de la zone qui affiche le texte, `general.rs` s'il sert à plusieurs zones).
+   Les noms internes (types, fonctions, variables, fichiers de code, clés de réglages, options de ligne de
+   commande) sont en **anglais** ; commentaires et documentation en français.
 4. **Modification visible** : une ligne sous `## [Non publié]` dans [CHANGELOG.md](CHANGELOG.md), dans le style
    des versions précédentes (en français, mot-clé en gras, du point de vue de l'utilisateur). Mettez aussi à
    jour [docs/utilisation.md](docs/utilisation.md) si un raccourci ou un comportement change.

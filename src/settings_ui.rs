@@ -24,6 +24,8 @@ pub struct SettingsWin {
     /// saisie d'un chemin (hors Windows) : 0 importer, 1 exporter
     path_prompt: Option<(u8, String)>,
     cache_mb: u64,
+    /// saisie du jeton GitHub (jamais pré-remplie avec le jeton enregistré)
+    token_input: String,
 }
 
 fn join(v: &[String]) -> String {
@@ -58,6 +60,7 @@ impl SettingsWin {
             msg: String::new(),
             path_prompt: None,
             cache_mb: app.cache.budget_mb(),
+            token_input: String::new(),
         };
         // le profil du projet (fichier à la racine) n'est pas dans la liste : on l'y ajoute pour l'afficher
         if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
@@ -134,7 +137,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     egui::ScrollArea::vertical()
                         .id_salt("gen_scroll")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| general_tab(app, ui));
+                        .show(ui, |ui| general_tab(app, &mut w, ui));
                 }
             }
         });
@@ -146,14 +149,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 }
 
 /// Libellé de réglage dans une grille : calé en haut du bloc, sur la première ligne du réglage.
-fn grid_label(ui: &mut egui::Ui, t: &str) {
+pub fn grid_label(ui: &mut egui::Ui, t: &str) {
     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.add_space(3.0);
         ui.add(egui::Label::new(t).extend());
     });
 }
 
-fn general_tab(app: &mut App, ui: &mut egui::Ui) {
+fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
     egui::Grid::new("general_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Langue"));
         let cur = crate::i18n::lang();
@@ -193,8 +196,8 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Lecture"));
         ui.vertical(|ui| {
-            if ui.checkbox(&mut app.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.wait_cache);
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
                 app.settings.save();
             }
             let txt = if crate::i18n::en() {
@@ -211,6 +214,7 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        crate::updater_ui::settings_section(app, ui, &mut w.token_input);
     });
 }
 
@@ -329,7 +333,7 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 .color(egui::Color32::from_gray(185)),
         );
     });
-    let root = PathBuf::from(app.root_text.trim().trim_matches('"'));
+    let root = PathBuf::from(app.browser.root_text.trim().trim_matches('"'));
     ui.horizontal_wrapped(|ui| {
         let has_root = !root.as_os_str().is_empty() && root.is_dir();
         if ui

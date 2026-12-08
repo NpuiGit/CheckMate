@@ -6,12 +6,13 @@ mod app;
 mod audio;
 mod cache;
 mod color;
+mod dev_builds;
+mod dev_builds_ui;
 mod dragout;
 mod export;
 mod export_ui;
 mod gpu;
 mod i18n;
-mod i18n_en;
 mod icons;
 mod movie;
 mod pipeline;
@@ -23,6 +24,8 @@ mod settings_ui;
 mod timeline;
 mod ui;
 mod unpack;
+mod updater;
+mod updater_ui;
 
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
@@ -37,7 +40,7 @@ impl eframe::App for CheckMate {
     }
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // après un glisser-déposer système, le relâchement du bouton n'arrive pas à egui
-        if std::mem::take(&mut self.app.fake_release) {
+        if std::mem::take(&mut self.app.dragout.fake_release) {
             raw.events.push(egui::Event::PointerButton {
                 pos: egui::Pos2::ZERO,
                 button: egui::PointerButton::Primary,

@@ -1,13 +1,21 @@
-# CheckMate
+<p align="center">
+  <img src="assets/checkmate.png" width="128" alt="Icône de CheckMate">
+</p>
 
-[![CI](https://github.com/NpuiGit/CheckMate/actions/workflows/ci.yml/badge.svg)](https://github.com/NpuiGit/CheckMate/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/NpuiGit/CheckMate)](https://github.com/NpuiGit/CheckMate/releases/latest)
+<h1 align="center">CheckMate</h1>
+
+<p align="center">
+  <a href="https://github.com/NpuiGit/CheckMate/actions/workflows/ci.yml"><img src="https://github.com/NpuiGit/CheckMate/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/NpuiGit/CheckMate/releases/latest"><img src="https://img.shields.io/github/v/release/NpuiGit/CheckMate" alt="Release"></a>
+</p>
 
 Lecteur de vérification des sorties par département (animation, compositing, fx, labo, lighting, motion,
 paint, roto, ia) d'un projet CG / pub : lecture rapide des séquences EXR, JPG, PNG, TIFF et des QuickTime,
 comparaison A / B, couleur ACES 2.0 sur la carte graphique, annotations et export vidéo.
 
 Un programme Windows (64 bits), `CheckMate.exe`, écrit en Rust (egui + wgpu).
+
+![CheckMate : deux versions de compositing comparées en split, frames manquantes signalées dans la barre de temps](docs/images/comparaison-split.png)
 
 ## Installer et lancer
 
@@ -41,6 +49,14 @@ En cas de plantage, le détail est écrit dans `%APPDATA%\CheckMate\crash.log` e
 - **Annotations** par frame, note et statut par version, export de la review.
 - **Export vidéo** : MP4 H.264, ProRes 422 HQ / 4444, avec comparaison, incrustations et son.
 - **Profils pipeline** : l'arborescence et la nomenclature d'un studio se décrivent sans toucher au code.
+
+| Annotations et notes de review | Roto en superposition sur la plate |
+|---|---|
+| ![Annotations : ellipse, flèche et texte sur la frame, statut et note de la version](docs/images/annotations.png) | ![Roto chargée en A, plate mise en B automatiquement, matte coloré et contour](docs/images/roto-superposition.png) |
+| **Correction couleur** | **Export vidéo** |
+| ![Fenêtre de correction couleur : saturation, contraste, gamma, gain, offset, teinte](docs/images/correction-couleur.png) | ![Fenêtre d'export vidéo : source, taille, format, incrustations, son](docs/images/export-video.png) |
+
+D'autres captures dans le [guide d'utilisation](docs/utilisation.md).
 
 ## Documentation
 

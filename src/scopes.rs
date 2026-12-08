@@ -78,7 +78,7 @@ impl ScopesWin {
 
 /// Slot analysé : celui qu'on voit (B en mode B, sinon A).
 fn source_slot(app: &App) -> usize {
-    if app.mode == Mode::B && app.b.is_some() {
+    if app.cmp.mode == Mode::B && app.b.is_some() {
         1
     } else {
         0
@@ -86,7 +86,7 @@ fn source_slot(app: &App) -> usize {
 }
 
 fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
-    let fr = app.shown[which].clone()?;
+    let fr = app.view.shown[which].clone()?;
     let clip = if which == 0 { app.a.as_ref()? } else { app.b.as_ref()? };
     let t = clip.transform.clone();
     let grade = app.grade_for(which);

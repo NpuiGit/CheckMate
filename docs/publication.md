@@ -13,6 +13,11 @@ lance pas la Release. Conditions complètes : [AGENTS.md](../AGENTS.md#fusion-et
 - **MINEUR** : ensemble de fonctions notable ou changement de comportement (ex. 0.3 → 0.4 : export vidéo) ;
 - le passage en `1.0.0` marquera une version jugée complète et stable.
 
+**Préversion** : `X.Y.Z-beta.N` (puis `-rc.N` au besoin), mêmes étapes avec ce numéro dans `Cargo.toml` et le
+tag `vX.Y.Z-beta.N`. La Release est publiée comme *pre-release*, jamais « Latest » : CheckMate ne la propose qu'aux
+utilisateurs qui ont coché « Proposer aussi les préversions ». La section du CHANGELOG est facultative pour une
+préversion (sans elle, les notes disent seulement « Version X.Y.Z-beta.N »).
+
 ## Étapes
 
 1. Sur une branche `chore/version-X.Y.Z` :
@@ -39,7 +44,10 @@ Le workflow `.github/workflows/release.yml` :
 - télécharge ffmpeg (build BtbN **GPL shared**, avec libx264) ;
 - assemble l'installateur avec `packaging/assembler.sh` (NSIS) et publie la Release `CheckMate X.Y.Z`, avec la
   section `## [X.Y.Z]` de `CHANGELOG.md` comme notes. Relancé sur un tag existant, il remplace l'installateur et
-  les notes.
+  les notes. Un tag avec suffixe (`vX.Y.Z-beta.N`) est publié comme *pre-release*.
+
+CheckMate lit ces Releases pour ses mises à jour (`src/updater.rs`) : la Release doit garder un fichier
+`*_Setup.exe` ; l'empreinte SHA-256 donnée par GitHub est vérifiée après le téléchargement.
 
 Les sources de chaque version sont jointes automatiquement par GitHub à la Release (« Source code »).
 
@@ -56,7 +64,9 @@ Les sources de chaque version sont jointes automatiquement par GitHub à la Rele
 - Désinstallation : retire les fichiers installés et les raccourcis ; jamais `%APPDATA%\CheckMate` (données
   utilisateur).
 - Langue : français si Windows est en français, anglais sinon.
-- Ligne de commande : `/S` (silencieux), `/DESKTOP`, `/NOSTARTMENU`, `/D=chemin` (en dernier).
+- Ligne de commande : `/S` (silencieux), `/DESKTOP`, `/NOSTARTMENU`, `/RELAUNCH` (relance CheckMate à la fin),
+  `/D=chemin` (en dernier). En silencieux, il attend jusqu'à 30 s que CheckMate se ferme. La mise à jour depuis
+  l'application le lance avec `/S /RELAUNCH /D=<dossier de l'exe>`.
 - Non signé : SmartScreen avertit au premier lancement (voir le README).
 
 | Installé dans le dossier | Origine |

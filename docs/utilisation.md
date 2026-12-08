@@ -3,12 +3,26 @@
 Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changements de chaque version sont dans
 [CHANGELOG.md](../CHANGELOG.md).
 
+![Fenêtre principale : navigateur à gauche, viewer en split A / B au centre, outils à droite, notes de review](images/comparaison-split.png)
+
+De gauche à droite : le **navigateur** du projet, le **viewer** (A / B, mode de comparaison, barre de temps
+et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipette, zébras, infos, export) et
+les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
+démonstration.
+
 ## Fonctions
+
+<img src="images/navigateur.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
 
 - Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
 - Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
+
+<br clear="right">
+
+![Roto chargée en A, plate mise en B automatiquement : superposition en matte coloré + contour](images/roto-superposition.png)
+
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
@@ -16,11 +30,51 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image.
 - Zébras (bouton sous les scopes) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
+
+  ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/correction-couleur.png)
+
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
 - Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
+
+  ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
+
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
+
+  ![Fenêtre d'export vidéo : aperçu, plage, taille, cadence, format, incrustations, couleur, son](images/export-video.png)
+
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
+- Mises à jour : voir ci-dessous.
+
+## Mises à jour
+
+CheckMate cherche une nouvelle version sur GitHub au lancement (tâche de fond, rien n'est installé sans le
+demander). S'il en trouve une, un bouton **⬆ CheckMate X.Y.Z disponible** apparaît à droite de la barre de menus.
+**Aide > Rechercher une mise à jour…** ouvre la même fenêtre : notes de version, **Télécharger**, puis
+**Installer et redémarrer** (CheckMate se ferme, l'installateur remplace les fichiers en silencieux et le relance ;
+la session et les réglages sont conservés). Seule une copie posée par l'installateur peut se mettre à jour ainsi.
+
+Le dépôt est privé : il faut un **jeton GitHub** personnel, saisi dans **Réglages > Général > Mises à jour**.
+
+1. Sur GitHub : *Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
+   token* (lien « Créer un jeton » dans les Réglages).
+2. *Repository access* : **Only select repositories** > `NpuiGit/CheckMate`.
+3. *Permissions* : **Contents : Read-only** et **Actions : Read-only** (pour les builds de dev), rien d'autre.
+   Choisir une date d'expiration.
+4. Coller le jeton dans CheckMate puis **Enregistrer**. Il est rangé dans le Gestionnaire d'identification de
+   Windows (« CheckMate/github »), pas dans `settings.json` ; **Supprimer** l'efface.
+
+Dans la même section : recherche au lancement (activée par défaut) et **Proposer aussi les préversions (bêta)**
+(versions `X.Y.Z-beta.N`, publiées avant la version finale).
+
+### Builds de dev
+
+**Aide > Builds de dev…** liste les PR en cours qui ont un build Windows (étiquette `dev-build` sur GitHub) :
+branche, numéro de PR, commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
+installée, qui n'est pas modifiée ; la copie reste sur le poste (`%LOCALAPPDATA%\CheckMate\dev\`) pour les
+lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. **Effacer**
+retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
+Il partage les réglages et les annotations avec la version installée : il peut les modifier.
 
 ## Profils pipeline
 
@@ -31,6 +85,8 @@ Un profil décrit comment lire un projet :
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
 - Profil intégré MTC : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil MTC déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
+
+![Réglages > Pipeline : profil MTC, arborescence, nomenclature et départements](images/profil-pipeline.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
@@ -70,5 +126,6 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Annotations, notes et statuts | `annotations\` |
 | Profils pipeline de ce poste | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
+| Jeton GitHub (mises à jour) | Gestionnaire d'identification de Windows, « CheckMate/github » |
 
 Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
