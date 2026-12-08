@@ -87,7 +87,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                 app.add_shape(Shape {
                     kind: "text".into(),
                     pts: vec![pt],
-                    color: color_hex(app.annot.color),
+                    color: color_hex([app.annot.color.r(), app.annot.color.g(), app.annot.color.b()]),
                     width: app.annot.pen_width,
                     text: Some(text.clone()),
                     size: Some(22.0),
@@ -133,7 +133,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     app.scan_root();
                 }
                 1 => app.defer(crate::app::Deferred::OpenFile(p)),
-                _ => crate::export::export_review(app, &p),
+                _ => app.export_review(&p),
             }
         } else if keep {
             *match kind {

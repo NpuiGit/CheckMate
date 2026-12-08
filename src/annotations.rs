@@ -28,19 +28,20 @@ fn default_width() -> f32 {
     3.0
 }
 
-pub fn parse_color(s: &str) -> egui::Color32 {
+/// Couleur « #rrggbb » en [r, g, b] (rouge par défaut si illisible).
+pub fn parse_color(s: &str) -> [u8; 3] {
     let h = s.trim_start_matches('#');
     if h.len() >= 6 {
         if let (Ok(r), Ok(g), Ok(b)) =
             (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16))
         {
-            return egui::Color32::from_rgb(r, g, b);
+            return [r, g, b];
         }
     }
-    egui::Color32::from_rgb(255, 59, 48)
+    [255, 59, 48]
 }
-pub fn color_hex(c: egui::Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+pub fn color_hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 #[derive(Serialize, Deserialize, Default)]

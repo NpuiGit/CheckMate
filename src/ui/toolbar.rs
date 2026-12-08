@@ -251,7 +251,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         bar_sep(ui);
         let tip = crate::i18n::tr("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison) — Ctrl+C");
         if icons::button(ui, "copy", s, false, tip).clicked() {
-            crate::export::copy_view(app, &ui.ctx().clone());
+            app.copy_view(&ui.ctx().clone());
         }
         let open = app.export_win.is_some();
         let tip = crate::i18n::tr("Exporter une vidéo (MP4 / ProRes) : source, taille, cadence, plage, son…");

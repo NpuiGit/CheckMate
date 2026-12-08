@@ -10,6 +10,7 @@ use crate::color::{self, config, ColorTransform, FileKind, Meta};
 use crate::movie;
 use crate::pipeline::{self, Role};
 use crate::readers::{self, Frame};
+use crate::render::Snap;
 use crate::scanner::{self, SeqKind, Sequence, Shot, Version, VersionScan};
 use crate::settings::Settings;
 use crate::timeline::Timeline;
@@ -28,10 +29,12 @@ mod media;
 mod meta;
 mod playback;
 mod probe;
+mod review;
 mod session;
 mod sound;
 mod view;
 
+pub use crate::render::{Mode, MODES};
 pub use annot::*;
 pub use browser::*;
 pub use colors::*;
@@ -48,34 +51,6 @@ pub use view::*;
 pub const APP_NAME: &str = "CheckMate";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mode {
-    A,
-    B,
-    Side,
-    Wipe,
-    Diff,
-    Overlay,
-}
-pub const MODES: [(Mode, &str, &str); 6] = [
-    (Mode::A, "A", "A seul"),
-    (Mode::B, "B", "B seul"),
-    (Mode::Side, "side", "Côte à côte"),
-    (Mode::Wipe, "wipe", "Split (ligne pivotable)"),
-    (Mode::Diff, "diff", "Différence"),
-    (Mode::Overlay, "overlay", "Superposition"),
-];
-impl Mode {
-    pub fn key(self) -> &'static str {
-        MODES.iter().find(|m| m.0 == self).map(|m| m.1).unwrap_or("A")
-    }
-    pub fn from_key(k: &str) -> Mode {
-        MODES.iter().find(|m| m.1 == k).map(|m| m.0).unwrap_or(Mode::A)
-    }
-    pub fn label(self) -> &'static str {
-        MODES.iter().find(|m| m.0 == self).map(|m| crate::i18n::tr(m.2)).unwrap_or("")
-    }
-}
 pub const OVERLAY_STYLES: [&str; 6] =
     ["Matte coloré", "Matte coloré + contour", "Contour seul", "Découpe (plate × alpha)", "Alpha seul", "Fondu A/B"];
 
@@ -251,7 +226,8 @@ impl App {
         let ram = crate::cache::total_ram_mb();
         let cache_mb = settings.get_i64("cache_mb", (ram / 2).max(2048) as i64) as u64;
         let cache = FrameCache::new(cache_mb);
-        cache.set_context(ctx.clone());
+        let c = ctx.clone();
+        cache.set_waker(move || c.request_repaint());
         let (tx, rx) = crossbeam_channel::unbounded();
         let cfg = config();
         let mut display = settings.get_str("display", &cfg.default_display);

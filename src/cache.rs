@@ -156,7 +156,8 @@ struct Inner {
     store: Mutex<Store>,
     cv: Condvar,
     events: crossbeam_channel::Sender<CacheEvent>,
-    repaint: Mutex<Option<egui::Context>>,
+    /// appelé quand une frame est prête (l'interface redessine)
+    wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     ui_active_until: Mutex<Instant>,
     movies: Mutex<HashMap<(u64, LayerKey), MovieJob>>,
 }
@@ -230,7 +231,7 @@ impl FrameCache {
             }),
             cv: Condvar::new(),
             events: tx,
-            repaint: Mutex::new(None),
+            wake: Mutex::new(None),
             ui_active_until: Mutex::new(Instant::now()),
             movies: Mutex::new(HashMap::new()),
         });
@@ -241,8 +242,9 @@ impl FrameCache {
         FrameCache { inner, n_workers: n, events: rx }
     }
 
-    pub fn set_context(&self, ctx: egui::Context) {
-        *self.inner.repaint.lock() = Some(ctx);
+    /// Fonction appelée à chaque frame prête ou en échec (pour redessiner l'interface).
+    pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *self.inner.wake.lock() = Some(Box::new(wake));
     }
 
     pub fn budget_mb(&self) -> u64 {
@@ -477,8 +479,8 @@ impl FrameCache {
                         clip.movie_count.store(f as usize, Ordering::Relaxed);
                     }
                     let _ = inner.events.send(CacheEvent::Ready(clip.uid, f));
-                    if let Some(c) = inner.repaint.lock().as_ref() {
-                        c.request_repaint();
+                    if let Some(wake) = inner.wake.lock().as_ref() {
+                        wake();
                     }
                     if f >= end {
                         reached_end = true;
@@ -675,7 +677,7 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
         }
     }
     inner.store.lock().inflight.remove(&k);
-    if let Some(c) = inner.repaint.lock().as_ref() {
-        c.request_repaint();
+    if let Some(wake) = inner.wake.lock().as_ref() {
+        wake();
     }
 }

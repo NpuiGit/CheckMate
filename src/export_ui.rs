@@ -4,9 +4,9 @@
 use crate::annotations::Shape;
 use crate::app::{App, Mode};
 use crate::cache::ClipShared;
-use crate::export::{draw_annotations, draw_frame_info, frames_at, Snap};
 use crate::movie::MovieInfo;
 use crate::readers::{self, Frame};
+use crate::render::{draw_annotations, draw_frame_info, Snap};
 use crate::scanner::{SeqKind, Sequence};
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke};
 use rayon::prelude::*;
@@ -217,7 +217,7 @@ impl ExportWin {
     }
 
     fn snap(&self, app: &App) -> Snap {
-        let mut s = Snap::from_app(app, self.mode());
+        let mut s = app.snap(self.mode());
         s.grade =
             [0, 1].map(|i| (self.apply_cc && app.cc.slots[i] && !app.cc.grade.is_identity()).then_some(app.cc.grade));
         s
@@ -274,7 +274,7 @@ impl ExportWin {
         let skip = (snap.mode == Mode::Side).then(|| (tw / 2).saturating_sub(3)).map(|a| (a, a + 6));
         let (mut top, mut bot) = (u32::MAX, u32::MAX);
         for f in [self.r_in, (self.r_in + self.r_out) / 2, self.r_out] {
-            let (fa, fb) = frames_at(app, f);
+            let (fa, fb) = app.frames_at(f);
             if let Some((w, h, px)) = snap.render(fa.as_deref(), fb.as_deref(), tw, th) {
                 let (t, b) = black_rows(w, h, &px, skip);
                 top = top.min(t);
@@ -725,7 +725,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let tw = ((ow as f32 * fit * 1.25) as u32).clamp(64, ow.max(64));
         let th = ((tw as f32 * oh as f32 / ow as f32).round() as u32).max(16);
         let snap = w.snap(app);
-        let (fa, fb) = frames_at(app, w.preview_f);
+        let (fa, fb) = app.frames_at(w.preview_f);
         let shapes = if w.burn_annot {
             app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default()
         } else {
@@ -777,7 +777,7 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
     let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
         return vec![];
     };
-    let font = crate::export::font_pub();
+    let font = crate::render::font_pub();
     if !shapes.is_empty() {
         draw_annotations(&mut pix, shapes, snap.shape_map(w, h), font);
     }
