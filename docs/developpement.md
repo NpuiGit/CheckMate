@@ -52,7 +52,7 @@ build.rs          ressources Windows (icône, pile)
 |---|---|
 | `main.rs` | point d'entrée, fenêtre eframe / wgpu, journal et capture des plantages |
 | `app.rs` | état de l'application : versions chargées, lecture, couleur, cache, session |
-| `ui.rs` | interface : menus, navigateur, en-tête A / B, barre de comparaison, viewer, lecture, notes |
+| `ui/` | interface, une zone par fichier (voir ci-dessous) |
 | `settings.rs`, `settings_ui.rs` | réglages mémorisés (`settings.json`) et fenêtre Réglages |
 | `scanner.rs` | lecture de l'arborescence projet et détection des séquences (en tâche de fond) |
 | `pipeline.rs` | profils pipeline (arborescence, départements, nomenclature) |
@@ -69,6 +69,32 @@ build.rs          ressources Windows (icône, pile)
 | `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
 | `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
+
+### L'interface (`src/ui/`)
+
+`ui/mod.rs` garde la mise en page générale (`draw`) et les constantes partagées (couleurs, `SEP`…). Chaque zone
+de l'interface a son fichier :
+
+| Fichier | Zone |
+|---|---|
+| `browser.rs` | navigateur : arbre des shots / départements / versions, filtres, détails |
+| `drag_out.rs` | glisser une version vers l'Explorateur, choix du média |
+| `drop.rs` | fichiers déposés sur la fenêtre |
+| `menus.rs` | barre de menus, choix de dossiers et de fichiers |
+| `shortcuts.rs` | raccourcis clavier |
+| `header.rs` | en-tête A / B (blocs des slots) |
+| `compare.rs` | barre de comparaison |
+| `transport.rs` | barre de lecture, son, texte d'état |
+| `toolbar.rs` | barre d'outils de droite et ses menus |
+| `overlays.rs` | fenêtres d'infos, de métadonnées, de correction couleur |
+| `viewer.rs` | viewer : zoom, pan, wipe, dessin des annotations |
+| `hud.rs`, `loupe.rs` | HUD et menu PAR ; loupe de la pipette |
+| `notes.rs` | panneau des notes |
+| `dialogs.rs` | dialogues, toast, fenêtres flottantes (`show_win`) |
+
+Chaque sous-module commence par `use super::*;` et voit ainsi les imports et constantes de `ui/mod.rs` ; ses
+fonctions sont `pub(super)` (visibles dans tout `ui`), ou `pub` si un autre module de l'application s'en sert.
+Une nouvelle zone de l'interface va dans un nouveau fichier plutôt qu'au bout d'un fichier existant.
 
 Les commentaires et les messages de commit sont en français.
 

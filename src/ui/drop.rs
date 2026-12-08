@@ -1,0 +1,106 @@
+//! Fichiers déposés sur la fenêtre (glisser-déposer depuis l'Explorateur).
+
+use super::*;
+
+/// Position de la souris dans la fenêtre pendant un glisser-déposer de fichiers.
+/// Sous Windows, la fenêtre ne reçoit pas les mouvements de la souris pendant le glisser : on lit le curseur du système.
+pub(super) fn drop_pos(ctx: &egui::Context) -> Option<Pos2> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT { x: 0, y: 0 };
+        if unsafe { GetCursorPos(&mut pt) } != 0 {
+            if let Some(inner) = ctx.input(|i| i.viewport().inner_rect) {
+                let ppp = ctx.pixels_per_point();
+                return Some(pos2(pt.x as f32 / ppp, pt.y as f32 / ppp) - inner.min.to_vec2());
+            }
+        }
+    }
+    ctx.input(|i| i.pointer.latest_pos())
+}
+
+pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    // zone de dépôt « B » : le cadre B de l'en-tête (et le bouton B), seulement si A est chargée
+    let b_zone = app.b_drop_rect.filter(|_| app.a.is_some());
+    // zone « A » : le cadre A, pour remplacer A en gardant B
+    let a_zone = app.a_drop_rect.filter(|_| app.a.is_some());
+    let files: Vec<std::path::PathBuf> = ui.input(|i| {
+        i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
+    });
+    if !files.is_empty() {
+        let pos = drop_pos(&ctx);
+        let on_b = files.len() == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
+        let on_a = files.len() == 1 && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
+        if on_b {
+            app.defer(crate::app::Deferred::OpenDroppedB(files[0].clone()));
+        } else if on_a {
+            app.defer(crate::app::Deferred::OpenDroppedA(files[0].clone()));
+        } else {
+            app.defer(crate::app::Deferred::OpenDropped(files));
+        }
+    }
+    // survol pendant le glisser : indication de ce qui va se passer
+    let n = ui.input(|i| i.raw.hovered_files.len());
+    if n > 0 {
+        let r = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_hint")));
+        let pos = drop_pos(&ctx);
+        let over_b = n == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
+        let over_a = n == 1 && !over_b && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
+        p.rect_filled(r, 0.0, Color32::from_black_alpha(150));
+        if let Some(z) = a_zone.filter(|_| n == 1) {
+            p.rect(
+                z.expand(3.0),
+                6.0,
+                if over_a { A_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
+                Stroke::new(2.5, A_C),
+                egui::StrokeKind::Outside,
+            );
+            p.text(
+                z.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Déposer ici → A"),
+                FontId::proportional(16.0),
+                Color32::WHITE,
+            );
+        }
+        if let Some(z) = b_zone.filter(|_| n == 1) {
+            // cible B visible au-dessus du voile
+            p.rect(
+                z.expand(3.0),
+                6.0,
+                if over_b { B_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
+                Stroke::new(2.5, B_C),
+                egui::StrokeKind::Outside,
+            );
+            p.text(
+                z.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Déposer ici → B"),
+                FontId::proportional(16.0),
+                Color32::WHITE,
+            );
+        }
+        if !over_b && !over_a {
+            p.rect_stroke(
+                r.shrink(12.0),
+                8.0,
+                Stroke::new(3.0, Color32::from_rgb(30, 123, 242)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        let t = if over_b {
+            crate::i18n::tr("Déposer : le média s'ouvre en B (A reste en place)")
+        } else if over_a {
+            crate::i18n::tr("Déposer : le média remplace A (B reste en place)")
+        } else if n > 1 {
+            crate::i18n::tr("Déposer : le 1er média s'ouvre en A, le 2e en B")
+        } else {
+            crate::i18n::tr("Déposer : média ou dossier d'images → A, dossier projet → navigateur projet")
+        };
+        p.text(r.center(), Align2::CENTER_CENTER, t, FontId::proportional(20.0), Color32::WHITE);
+    }
+}
