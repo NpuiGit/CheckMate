@@ -26,7 +26,7 @@ dites-le dans la PR : la CI la compilera.
 ## Branches : règles strictes
 
 - **Ne jamais pousser sur `main`** : tout y arrive par une PR fusionnée en squash.
-- Travailler sur **une branche à soi**, nommée comme celles des humains : `<type>/<sujet-court>`
+- Travailler sur **une branche à soi**, nommée comme celles des humains : `<type>/<sujet-court>` en anglais
   (`feat/…`, `fix/…`, `docs/…`…, voir [docs/branches.md](docs/branches.md)).
 - **Pas de nom de branche généré** : si l'outil impose un nom du genre `claude/eloquent-davinci-9dp9s5` ou
   `codex/…`, créez à la place une branche `<type>/<sujet>` depuis `origin/main` et travaillez-y (le mainteneur
