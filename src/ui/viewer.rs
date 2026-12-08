@@ -22,32 +22,32 @@ pub(super) fn viewports(rect: Rect, mode: Mode) -> Vec<Rect> {
 }
 
 pub(super) fn to_screen(app: &App, vp: Rect, c: Vec2, p: [f32; 2]) -> Pos2 {
-    vp.center() + app.pan + (vec2(p[0], p[1]) - c / 2.0) * app.zoom
+    vp.center() + app.view.pan + (vec2(p[0], p[1]) - c / 2.0) * app.view.zoom
 }
 pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
-    let v = (s - vp.center() - app.pan) / app.zoom + c / 2.0;
+    let v = (s - vp.center() - app.view.pan) / app.view.zoom + c / 2.0;
     [v.x, v.y]
 }
 
 pub(super) fn fit(app: &mut App, vp: Rect, c: Vec2) {
-    app.zoom = ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01);
-    app.pan = Vec2::ZERO;
-    app.need_fit = false;
-    app.fit_auto = true;
-    app.fit_vp = vp.size();
+    app.view.zoom = ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01);
+    app.view.pan = Vec2::ZERO;
+    app.view.need_fit = false;
+    app.view.fit_auto = true;
+    app.view.fit_vp = vp.size();
 }
 
 pub(super) fn set_zoom(app: &mut App, vp: Rect, c: Vec2, z: f32, anchor: Pos2) {
-    app.fit_auto = false;
+    app.view.fit_auto = false;
     let z = z.clamp(0.02, 64.0);
     let before = to_image(app, vp, c, anchor);
-    app.zoom = z;
+    app.view.zoom = z;
     let after = to_screen(app, vp, c, before);
-    app.pan += anchor - after;
+    app.view.pan += anchor - after;
 }
 
 pub(super) fn wipe_dir(app: &App) -> (Vec2, Vec2) {
-    let a = app.wipe_angle.to_radians();
+    let a = app.cmp.wipe_angle.to_radians();
     let d = vec2(a.cos(), a.sin());
     (d, vec2(-d.y, d.x))
 }
@@ -55,7 +55,7 @@ pub(super) fn wipe_dir(app: &App) -> (Vec2, Vec2) {
 pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
-    app.viewer_size = rect.size();
+    app.view.size = rect.size();
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
         painter.text(
@@ -68,37 +68,37 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     // images de la frame courante
-    let f = app.frame;
+    let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
     let b_frame = f + app.b_offset();
     let (ib, mb) = if app.b.is_some() { app.image_for(1, b_frame) } else { (None, None) };
     app.loading = (ia.is_none() && ma.is_none()) || (app.b_active() && ib.is_none() && mb.is_none());
     if ia.is_some() || ma.is_some() {
-        app.shown[0] = ia;
+        app.view.shown[0] = ia;
     }
     if app.b.is_some() && (ib.is_some() || mb.is_some()) {
-        app.shown[1] = ib;
+        app.view.shown[1] = ib;
     }
     if app.b.is_none() {
-        app.shown[1] = None;
+        app.view.shown[1] = None;
     }
     app.missing = [ma, mb];
-    if app.shown[0].is_none() && app.missing[0].is_none() && !app.loading {
-        app.shown[0] = None;
+    if app.view.shown[0].is_none() && app.missing[0].is_none() && !app.loading {
+        app.view.shown[0] = None;
     }
     let c = content_size(app);
-    let vps = viewports(rect, app.mode);
-    if app.fit_auto && app.fit_vp != vps[0].size() {
-        app.need_fit = true;
+    let vps = viewports(rect, app.cmp.mode);
+    if app.view.fit_auto && app.view.fit_vp != vps[0].size() {
+        app.view.need_fit = true;
     }
-    if app.need_fit
-        && (app.shown[0].is_some()
+    if app.view.need_fit
+        && (app.view.shown[0].is_some()
             || app.missing[0].is_some()
             || app.a.as_ref().map(|a| a.shared.size.lock().is_some()).unwrap_or(false))
     {
         fit(app, vps[0], c);
     }
-    let wipe_c = app.wipe_pos.unwrap_or([c.x / 2.0, c.y / 2.0]);
+    let wipe_c = app.cmp.wipe_pos.unwrap_or([c.x / 2.0, c.y / 2.0]);
     let vp_at = |pos: Pos2| -> (usize, Rect) {
         for (i, v) in vps.iter().enumerate() {
             if v.contains(pos) {
@@ -115,9 +115,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             let (_, vp) = vp_at(hp);
             if scroll.abs() > 0.0 {
                 let k = (1.0f32 + 0.0030 * scroll).clamp(0.5, 2.0);
-                set_zoom(app, vp, c, app.zoom * k, hp);
+                set_zoom(app, vp, c, app.view.zoom * k, hp);
             } else if (zd - 1.0).abs() > 1e-4 {
-                set_zoom(app, vp, c, app.zoom * zd, hp);
+                set_zoom(app, vp, c, app.view.zoom * zd, hp);
             }
         }
     }
@@ -127,49 +127,49 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
         let (_, vp) = vp_at(pos);
         if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
-            app.drag = Some("pan");
-        } else if let Some(t) = app.tool {
+            app.view.drag = Some("pan");
+        } else if let Some(t) = app.annot.tool {
             if t != "text" {
                 let ip = to_image(app, vp, c, pos);
-                app.draft = Some(Shape {
+                app.annot.draft = Some(Shape {
                     kind: t.into(),
                     pts: vec![ip, ip],
-                    color: color_hex(app.annot_color),
-                    width: app.pen_width,
+                    color: color_hex(app.annot.color),
+                    width: app.annot.pen_width,
                     text: None,
                     size: None,
                 });
-                app.drag = Some("draw");
+                app.view.drag = Some("draw");
             }
-        } else if app.mode == Mode::Wipe {
+        } else if app.cmp.mode == Mode::Wipe {
             let cs = to_screen(app, vp, c, wipe_c);
             let (d, _) = wipe_dir(app);
             let handle = cs - d * 90.0;
             let v = pos - cs;
             let dist = (v.x * -d.y + v.y * d.x).abs();
             if (pos - handle).length() < 14.0 {
-                app.drag = Some("wipe_rot");
+                app.view.drag = Some("wipe_rot");
             } else if dist < 12.0 || (pos - cs).length() < 16.0 {
-                app.drag = Some("wipe_move");
+                app.view.drag = Some("wipe_move");
             } else {
-                app.drag = Some("pan");
+                app.view.drag = Some("pan");
             }
         } else {
-            app.drag = Some("pan");
+            app.view.drag = Some("pan");
         }
     }
     if resp.dragged() {
         let delta = resp.drag_delta();
         if let Some(pos) = pointer {
             let (_, vp) = vp_at(pos);
-            match app.drag {
+            match app.view.drag {
                 Some("pan") => {
-                    app.pan += delta;
-                    app.fit_auto = false;
+                    app.view.pan += delta;
+                    app.view.fit_auto = false;
                 }
                 Some("draw") => {
                     let ip = to_image(app, vp, c, pos);
-                    if let Some(d) = app.draft.as_mut() {
+                    if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
                             d.pts.push(ip);
                         } else if let Some(l) = d.pts.last_mut() {
@@ -177,7 +177,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 }
-                Some("wipe_move") => app.wipe_pos = Some(to_image(app, vp, c, pos)),
+                Some("wipe_move") => app.cmp.wipe_pos = Some(to_image(app, vp, c, pos)),
                 Some("wipe_rot") => {
                     let cs = to_screen(app, vp, c, wipe_c);
                     let v = cs - pos;
@@ -185,17 +185,17 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     if mods.shift {
                         ang = (ang / 15.0).round() * 15.0;
                     }
-                    app.wipe_angle = ang;
+                    app.cmp.wipe_angle = ang;
                 }
                 _ => {}
             }
         }
     }
     if resp.drag_stopped() {
-        if app.drag == Some("draw") {
-            if let Some(mut d) = app.draft.take() {
+        if app.view.drag == Some("draw") {
+            if let Some(mut d) = app.annot.draft.take() {
                 let (p0, p1) = (d.pts[0], *d.pts.last().unwrap());
-                let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.zoom.max(1e-3);
+                let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.view.zoom.max(1e-3);
                 if big || (d.kind == "free" && d.pts.len() > 3) {
                     if d.kind == "free" && d.pts.len() > 400 {
                         let step = d.pts.len() / 400;
@@ -205,19 +205,19 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
-        app.drag = None;
+        app.view.drag = None;
     }
-    if resp.clicked() && app.tool == Some("text") {
+    if resp.clicked() && app.annot.tool == Some("text") {
         if let Some(pos) = pointer {
             let (_, vp) = vp_at(pos);
-            app.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
+            app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
         }
     }
-    if resp.double_clicked() && app.tool.is_none() {
-        app.need_fit = true;
+    if resp.double_clicked() && app.annot.tool.is_none() {
+        app.view.need_fit = true;
     }
     let _ = primary_pressed;
-    if app.mode == Mode::Wipe && app.tool.is_none() {
+    if app.cmp.mode == Mode::Wipe && app.annot.tool.is_none() {
         if let Some(hp) = resp.hover_pos() {
             let cs = to_screen(app, vps[0], c, wipe_c);
             let (d, _) = wipe_dir(app);
@@ -226,71 +226,71 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    if app.tool.is_some() && resp.hovered() {
+    if app.annot.tool.is_some() && resp.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
     // pipette
-    if app.probe_on {
+    if app.probe.on {
         if let Some(hp) = resp.hover_pos() {
             let (vi, vp) = vp_at(hp);
             let ip = to_image(app, vp, c, hp);
             let mut which = 0;
-            if app.mode == Mode::B {
+            if app.cmp.mode == Mode::B {
                 which = 1;
-            } else if app.mode == Mode::Side {
+            } else if app.cmp.mode == Mode::Side {
                 which = vi;
-            } else if app.mode == Mode::Wipe && app.shown[1].is_some() {
+            } else if app.cmp.mode == Mode::Wipe && app.view.shown[1].is_some() {
                 let (_, n) = wipe_dir(app);
                 which = if (ip[0] - wipe_c[0]) * n.x + (ip[1] - wipe_c[1]) * n.y > 0.0 { 0 } else { 1 };
             }
             // coordonnées d'affichage -> pixels du fichier (place du slot, pixel aspect ratio)
             let to_file = |which: usize| -> Option<(f32, f32, usize)> {
-                let f = app.shown[which].as_ref()?;
+                let f = app.view.shown[which].as_ref()?;
                 let r = app.slot_rect(which);
                 Some(((ip[0] - r[0]) * f.w as f32 / r[2], (ip[1] - r[1]) * f.h as f32 / r[3], which))
             };
             // superposition / différence : A et B sont au même endroit, on donne les deux
-            let both = matches!(app.mode, Mode::Overlay | Mode::Diff) && app.shown[1].is_some();
+            let both = matches!(app.cmp.mode, Mode::Overlay | Mode::Diff) && app.view.shown[1].is_some();
             let pts: Vec<(f32, f32, usize)> = if both {
                 [0, 1].into_iter().filter_map(to_file).collect()
             } else {
                 to_file(which).into_iter().collect()
             };
-            app.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
+            app.probe.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
             if pts.is_empty() {
-                app.probe_text.clear();
+                app.probe.text.clear();
             } else {
                 app.update_probes(pts);
             }
             ctx.set_cursor_icon(egui::CursorIcon::None);
         } else {
-            app.loupe = None;
-            if !app.probe_text.is_empty() {
-                app.probe_text.clear();
-                app.probe_last.clear();
+            app.probe.loupe = None;
+            if !app.probe.text.is_empty() {
+                app.probe.text.clear();
+                app.probe.last.clear();
             }
         }
     } else {
-        app.loupe = None;
+        app.probe.loupe = None;
     }
     // ---------------------------------------------------------------- rendu GPU
     let ppp = ctx.pixels_per_point();
     let tr = |which: usize| -> Arc<crate::color::ColorTransform> {
         let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
         // cache 8 bits : image déjà convertie, le GPU l'affiche telle quelle
-        let baked = app.shown[which].as_ref().map(|f| f.baked).unwrap_or(false);
+        let baked = app.view.shown[which].as_ref().map(|f| f.baked).unwrap_or(false);
         cl.filter(|_| !baked)
             .map(|c| c.transform.clone())
             .unwrap_or_else(|| Arc::new(crate::color::ColorTransform::passthrough()))
     };
     let slot = |which: usize| SlotDraw {
-        frame: app.shown[which].clone(),
+        frame: app.view.shown[which].clone(),
         missing: app.missing[which].is_some(),
         color: tr(which),
         rect: app.slot_rect(which),
         grade: app.grade_for(which),
     };
-    let zebra = if app.zebra_on { app.zebra_style as u32 } else { 0 };
+    let zebra = if app.view.zebra_on { app.view.zebra_style as u32 } else { 0 };
     if zebra == 1 {
         // zébras animés : environ 30 images/s
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
@@ -304,37 +304,37 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         Mode::Diff => 3,
         Mode::Overlay => 4,
     };
-    let scale = app.zoom * ppp;
-    let outline = app.mode == Mode::Overlay && (app.ov_style == 1 || app.ov_style == 2);
+    let scale = app.view.zoom * ppp;
+    let outline = app.cmp.mode == Mode::Overlay && (app.cmp.ov_style == 1 || app.cmp.ov_style == 2);
     let taps = ((1.0 / scale).ceil() as u32).clamp(1, if outline { 2 } else { 4 });
     let (_, n) = wipe_dir(app);
-    let mask = (0..4).filter(|i| app.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i));
-    let tint = [app.tint.r() as f32 / 255.0, app.tint.g() as f32 / 255.0, app.tint.b() as f32 / 255.0];
+    let mask = (0..4).filter(|i| app.cmp.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i));
+    let tint = [app.cmp.tint.r() as f32 / 255.0, app.cmp.tint.g() as f32 / 255.0, app.cmp.tint.b() as f32 / 255.0];
     for (i, vp) in vps.iter().enumerate() {
-        let mode = if app.mode == Mode::Side {
+        let mode = if app.cmp.mode == Mode::Side {
             if i == 0 {
                 0
             } else {
                 1
             }
         } else {
-            mode_code(app.mode)
+            mode_code(app.cmp.mode)
         };
         let mode = if app.b.is_none() { 0 } else { mode };
-        let origin = ((vp.center() - vp.min + app.pan) - c / 2.0 * app.zoom) * ppp;
+        let origin = ((vp.center() - vp.min + app.view.pan) - c / 2.0 * app.view.zoom) * ppp;
         let p = DrawParams {
             mode,
-            ov_style: app.ov_style as u32,
+            ov_style: app.cmp.ov_style as u32,
             matte_mask: mask,
             matte_from_b: app.matte_from_b(),
             nearest: scale >= 1.5,
             taps,
-            view_chan: app.view_chan as u32,
+            view_chan: app.view.chan as u32,
             base_size: [c.x, c.y],
             wipe_c,
             wipe_n: [n.x, n.y],
-            diff_gain: app.diff_gain,
-            opacity: app.opacity,
+            diff_gain: app.cmp.diff_gain,
+            opacity: app.cmp.opacity,
             tint,
             bg: [BG.r() as f32 / 255.0, BG.g() as f32 / 255.0, BG.b() as f32 / 255.0],
             img_origin: [origin.x, origin.y],
@@ -346,9 +346,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         painter.add(egui_wgpu::Callback::new_paint_callback(*vp, cb));
     }
     // ---------------------------------------------------------------- superpositions
-    let shapes: Vec<Shape> = if app.show_annotations {
+    let shapes: Vec<Shape> = if app.annot.show {
         let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f).to_vec()).unwrap_or_default();
-        if let Some(d) = &app.draft {
+        if let Some(d) = &app.annot.draft {
             v.push(d.clone());
         }
         v
@@ -358,10 +358,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     for (i, vp) in vps.iter().enumerate() {
         let p = painter.with_clip_rect(*vp);
         let img_rect = Rect::from_min_max(to_screen(app, *vp, c, [0.0, 0.0]), to_screen(app, *vp, c, [c.x, c.y]));
-        let which_missing: Option<String> = if app.mode == Mode::Side {
+        let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()
         } else {
-            match app.mode {
+            match app.cmp.mode {
                 Mode::B => app.missing[1].clone(),
                 Mode::Wipe => app.missing[0]
                     .clone()
@@ -378,7 +378,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 bold((img_rect.height() / 14.0).clamp(12.0, 48.0)),
                 Color32::from_rgb(255, 80, 80),
             );
-        } else if matches!(app.mode, Mode::Diff | Mode::Overlay) {
+        } else if matches!(app.cmp.mode, Mode::Diff | Mode::Overlay) {
             if let Some(m) = &app.missing[1] {
                 let h = (img_rect.height() / 25.0).max(12.0);
                 let r = Rect::from_min_size(img_rect.min, vec2(img_rect.width(), h * 2.0));
@@ -397,7 +397,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
             c.map(|c| c.layer.as_deref() == Some(crate::readers::CONTACT)).unwrap_or(false)
         };
-        let label_slot = match app.mode {
+        let label_slot = match app.cmp.mode {
             Mode::Side => Some(i).filter(|&w| is_cs(w)),
             Mode::B => Some(1).filter(|&w| is_cs(w)),
             Mode::A => Some(0).filter(|&w| is_cs(w)),
@@ -406,10 +406,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
         }
-        if i == 0 || app.mode != Mode::Side {
+        if i == 0 || app.cmp.mode != Mode::Side {
             draw_shapes(&p, &shapes, |q| to_screen(app, *vp, c, q), 1.0);
         }
-        if app.mode == Mode::Side {
+        if app.cmp.mode == Mode::Side {
             let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
             p.rect_filled(r, 0.0, Color32::from_black_alpha(160));
             p.text(
@@ -421,12 +421,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             );
         }
     }
-    if app.mode == Mode::Side && vps.len() > 1 {
+    if app.cmp.mode == Mode::Side && vps.len() > 1 {
         let sep = Rect::from_min_max(pos2(vps[0].right(), rect.top()), pos2(vps[1].left(), rect.bottom()));
         painter.rect_filled(sep, 0.0, Color32::from_gray(10));
         painter.vline(sep.center().x, rect.y_range(), Stroke::new(1.0, Color32::from_rgb(90, 90, 95)));
     }
-    if app.mode == Mode::Wipe && app.b.is_some() {
+    if app.cmp.mode == Mode::Wipe && app.b.is_some() {
         let cs = to_screen(app, vps[0], c, wipe_c);
         let (d, n) = wipe_dir(app);
         painter.line_segment([cs - d * 4000.0, cs + d * 4000.0], Stroke::new(1.5, Color32::from_white_alpha(220)));
@@ -436,7 +436,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         painter.text(cs - n * 40.0 + d * 30.0, Align2::CENTER_CENTER, "B", bold(12.0), Color32::WHITE);
     }
     hud(app, &painter, rect);
-    if app.probe_on {
+    if app.probe.on {
         draw_loupe(app, &painter, rect);
     }
 }
@@ -450,7 +450,7 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     }
     let (cols, rows) = crate::readers::contact_grid(n);
     let r = app.slot_rect(which);
-    let (fw, fh) = app.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
+    let (fw, fh) = app.view.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
     let (tw, th) = ((fw / cols as f32).floor().max(1.0) * r[2] / fw, (fh / rows as f32).floor().max(1.0) * r[3] / fh);
     for (k, l) in c.layers.iter().enumerate() {
         let (x, y) = (r[0] + (k % cols) as f32 * tw, r[1] + (k / cols) as f32 * th);

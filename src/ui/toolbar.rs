@@ -120,39 +120,39 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
     let s = vec2(34.0, 30.0);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        if icons::button(ui, "hand", s, app.tool.is_none(), crate::i18n::tr("Naviguer (Échap)")).clicked() {
-            app.tool = None;
+        if icons::button(ui, "hand", s, app.annot.tool.is_none(), crate::i18n::tr("Naviguer (Échap)")).clicked() {
+            app.annot.tool = None;
         }
         for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("text", crate::i18n::tr("Texte (T)")), ("shape", "")] {
             if k == "shape" {
                 // carré / ellipse / flèche dans un seul bouton : appui long (ou clic droit) pour choisir
-                let sk = app.shape_kind;
+                let sk = app.annot.shape_kind;
                 let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)"))];
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
                 let tip = crate::tf!("{} — maintenir le clic pour choisir Rectangle (R), Ellipse (E) ou Flèche (W)", "{} — hold the click to choose Rectangle (R), Ellipse (E) or Arrow (W)", items[cur].1);
                 let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
-                let r = icons::button(ui, sk, s, app.tool == Some(sk), if busy { "" } else { &tip });
+                let r = icons::button(ui, sk, s, app.annot.tool == Some(sk), if busy { "" } else { &tip });
                 menu_mark(ui, r.rect);
                 let (clicked, open) = hold_menu(ui, &r, "shape_menu");
                 if clicked {
-                    app.tool = Some(sk);
+                    app.annot.tool = Some(sk);
                 }
                 if open {
                     if let Some(i) = popup_menu(ui, "shape_menu", r.rect, &items, cur) {
-                        app.shape_kind = items[i].0;
-                        app.tool = Some(items[i].0);
+                        app.annot.shape_kind = items[i].0;
+                        app.annot.tool = Some(items[i].0);
                         app.settings.set("view/shape", items[i].0);
                     }
                 }
                 continue;
             }
-            if icons::button(ui, k, s, app.tool == Some(k), tip).clicked() {
-                app.tool = Some(k);
+            if icons::button(ui, k, s, app.annot.tool == Some(k), tip).clicked() {
+                app.annot.tool = Some(k);
             }
         }
         ui.add_space(6.0);
-        ui.color_edit_button_srgba(&mut app.annot_color).on_hover_text(crate::i18n::tr("Couleur des annotations"));
-        ui.add(egui::DragValue::new(&mut app.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
+        ui.color_edit_button_srgba(&mut app.annot.color).on_hover_text(crate::i18n::tr("Couleur des annotations"));
+        ui.add(egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
         bar_sep(ui);
         if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
             app.undo_shape();
@@ -168,81 +168,81 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             app.jump_annot(1);
         }
         bar_sep(ui);
-        if icons::button(ui, "eye", s, app.show_annotations, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
-            app.show_annotations = !app.show_annotations;
+        if icons::button(ui, "eye", s, app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
+            app.annot.show = !app.annot.show;
         }
         let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
-        let r = icons::button(ui, "grade", s, app.cc_on, tip);
+        let r = icons::button(ui, "grade", s, app.cc.on, tip);
         if r.clicked() {
-            app.cc_on = !app.cc_on;
+            app.cc.on = !app.cc.on;
         }
-        if app.cc_on {
+        if app.cc.on {
             cc_overlay(app, ui.ctx(), r.rect);
         }
-        if icons::button(ui, "probe", s, app.probe_on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
-            app.probe_on = !app.probe_on;
-            app.probe_text.clear();
+        if icons::button(ui, "probe", s, app.probe.on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
+            app.probe.on = !app.probe.on;
+            app.probe.text.clear();
         }
-        let tip = if app.zebra_style == 1 {
+        let tip = if app.view.zebra_style == 1 {
             crate::i18n::tr("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
         } else {
             crate::i18n::tr("Zébras : aplat fuchsia sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
         };
-        let r = icons::button(ui, "zebra", s, app.zebra_on, tip);
+        let r = icons::button(ui, "zebra", s, app.view.zebra_on, tip);
         if r.clicked() {
-            app.zebra_on = !app.zebra_on;
+            app.view.zebra_on = !app.view.zebra_on;
         }
         menu_mark(ui, r.rect);
         r.context_menu(|ui| {
             ui.label(RichText::new(crate::i18n::tr("Type de zébras")).color(Color32::from_gray(170)));
-            let mut z = app.zebra_style;
+            let mut z = app.view.zebra_style;
             ui.radio_value(&mut z, 1, crate::i18n::tr("Zébras animés"));
             ui.radio_value(&mut z, 2, crate::i18n::tr("Aplat de couleur (fuchsia)"));
-            if z != app.zebra_style {
-                app.zebra_style = z;
-                app.zebra_on = true;
+            if z != app.view.zebra_style {
+                app.view.zebra_style = z;
+                app.view.zebra_on = true;
                 app.settings.set("view/zebra_style", z as i64);
                 ui.close();
             }
         });
-        let tip = if app.info_kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
+        let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
-        let r = icons::button(ui, "info", s, app.info_open, if busy { "" } else { tip });
+        let r = icons::button(ui, "info", s, app.meta.open, if busy { "" } else { tip });
         menu_mark(ui, r.rect);
         let (clicked, open) = hold_menu(ui, &r, "info_menu");
         if clicked {
-            app.info_open = !app.info_open;
+            app.meta.open = !app.meta.open;
         }
         if open {
             let items = [("info", crate::i18n::tr("Infos générales")), ("meta", crate::i18n::tr("Métadonnées"))];
-            if let Some(i) = popup_menu(ui, "info_menu", r.rect, &items, app.info_kind as usize) {
-                app.info_kind = i as u8;
-                app.info_open = true;
+            if let Some(i) = popup_menu(ui, "info_menu", r.rect, &items, app.meta.kind as usize) {
+                app.meta.kind = i as u8;
+                app.meta.open = true;
                 app.settings.set("view/info_kind", i as i64);
             }
         }
-        if app.info_open && !open {
-            if app.info_kind == 0 {
+        if app.meta.open && !open {
+            if app.meta.kind == 0 {
                 info_overlay(app, ui.ctx(), r.rect);
             } else {
                 meta_overlay(app, ui.ctx(), r.rect);
             }
         }
         let tip = crate::i18n::tr("Timecode HH:MM:SS:FF à la place du n° de frame (celui du média s'il existe, sinon 00:00:00:00 au début du shot)");
-        let r = icons::button(ui, "tc", s, app.show_tc, tip);
+        let r = icons::button(ui, "tc", s, app.view.show_tc, tip);
         if r.clicked() {
-            app.show_tc = !app.show_tc;
-            app.settings.set("view/tc", app.show_tc);
+            app.view.show_tc = !app.view.show_tc;
+            app.settings.set("view/tc", app.view.show_tc);
         }
         menu_mark(ui, r.rect);
         r.context_menu(|ui| {
             ui.label(RichText::new(crate::i18n::tr("Départ du timecode")).color(Color32::from_gray(170)));
-            let mut z = app.tc_zero;
+            let mut z = app.play.tc_zero;
             ui.radio_value(&mut z, false, crate::i18n::tr("Timecode du média (métadonnées)"));
             ui.radio_value(&mut z, true, crate::i18n::tr("Depuis 00:00:00:00 (début du shot)"));
-            if z != app.tc_zero {
-                app.tc_zero = z;
-                app.show_tc = true;
+            if z != app.play.tc_zero {
+                app.play.tc_zero = z;
+                app.view.show_tc = true;
                 app.settings.set("view/tc_zero", z);
                 app.settings.set("view/tc", true);
                 ui.close();

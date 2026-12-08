@@ -23,9 +23,9 @@ pub(super) fn drop_pos(ctx: &egui::Context) -> Option<Pos2> {
 pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // zone de dépôt « B » : le cadre B de l'en-tête (et le bouton B), seulement si A est chargée
-    let b_zone = app.b_drop_rect.filter(|_| app.a.is_some());
+    let b_zone = app.layout.b_drop_rect.filter(|_| app.a.is_some());
     // zone « A » : le cadre A, pour remplacer A en gardant B
-    let a_zone = app.a_drop_rect.filter(|_| app.a.is_some());
+    let a_zone = app.layout.a_drop_rect.filter(|_| app.a.is_some());
     let files: Vec<std::path::PathBuf> = ui.input(|i| {
         i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
     });

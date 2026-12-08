@@ -34,7 +34,7 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             }
             if ui.button(crate::i18n::tr("Vider le cache")).clicked() {
                 app.cache.clear();
-                app.shown = [None, None];
+                app.view.shown = [None, None];
                 app.request();
             }
             let mut b8 = app.cache_8bit;
@@ -51,13 +51,13 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.menu_button(crate::i18n::tr("Affichage"), |ui| {
-            ui.checkbox(&mut app.show_browser, crate::i18n::tr("Navigateur projet"));
-            ui.checkbox(&mut app.show_notes, crate::i18n::tr("Notes de review"));
-            if ui.checkbox(&mut app.show_annot_bar, crate::i18n::tr("Outils d'annotation")).changed() {
-                app.settings.set("view/annot_bar", app.show_annot_bar);
+            ui.checkbox(&mut app.layout.show_browser, crate::i18n::tr("Navigateur projet"));
+            ui.checkbox(&mut app.layout.show_notes, crate::i18n::tr("Notes de review"));
+            if ui.checkbox(&mut app.layout.show_annot_bar, crate::i18n::tr("Outils d'annotation")).changed() {
+                app.settings.set("view/annot_bar", app.layout.show_annot_bar);
             }
-            if ui.checkbox(&mut app.hud, crate::i18n::tr("Infos à l'écran (H)")).changed() && app.hud {
-                app.hud_info = true;
+            if ui.checkbox(&mut app.view.hud, crate::i18n::tr("Infos à l'écran (H)")).changed() && app.view.hud {
+                app.view.hud_info = true;
             }
         });
         ui.menu_button(crate::i18n::tr("Aide"), |ui| {
@@ -88,13 +88,13 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(windows)]
 pub(super) fn pick_root(app: &mut App) {
     if let Some(d) = rfd::FileDialog::new().set_title("Dossier projet").pick_folder() {
-        app.root_text = d.to_string_lossy().to_string();
+        app.browser.root_text = d.to_string_lossy().to_string();
         app.scan_root();
     }
 }
 #[cfg(not(windows))]
 pub(super) fn pick_root(app: &mut App) {
-    app.root_prompt = Some(app.root_text.clone());
+    app.root_prompt = Some(app.browser.root_text.clone());
 }
 #[cfg(windows)]
 pub(super) fn pick_file(app: &mut App) {

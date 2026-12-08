@@ -68,6 +68,9 @@ mainteneur. Avant toute action de ce genre, annoncez ce que vous allez faire ; a
 
 ## Règles de code
 
+- **Un fichier par sujet** : une nouvelle fonction a son état et ses méthodes dans `src/app/<sujet>.rs`, son
+  interface dans `src/ui/<sujet>.rs` (voir « Ajouter une fonction » dans [docs/developpement.md](docs/developpement.md)),
+  plutôt que de grossir `App` ou un fichier existant.
 - **Un sujet par branche.** Ce que vous remarquez en passant (bug, code mort, doc périmée) se signale, ne
   s'ajoute pas à la PR.
 - **Langue** : commentaires, messages de commit, titres de PR et documentation en **français**.

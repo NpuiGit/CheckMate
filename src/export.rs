@@ -110,14 +110,14 @@ impl Snap {
             mode,
             base: app.base_size(),
             slot_b: app.slot_rect(1),
-            mask: (0..4).filter(|i| app.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i)),
+            mask: (0..4).filter(|i| app.cmp.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i)),
             from_b: app.matte_from_b(),
-            tint: app.tint,
-            wipe_pos: app.wipe_pos,
-            wipe_angle: app.wipe_angle,
-            opacity: app.opacity,
-            ov_style: app.ov_style,
-            diff_gain: app.diff_gain,
+            tint: app.cmp.tint,
+            wipe_pos: app.cmp.wipe_pos,
+            wipe_angle: app.cmp.wipe_angle,
+            opacity: app.cmp.opacity,
+            ov_style: app.cmp.ov_style,
+            diff_gain: app.cmp.diff_gain,
         }
     }
 
@@ -310,7 +310,7 @@ pub fn frames_at(app: &App, f: i64) -> (Option<Arc<Frame>>, Option<Arc<Frame>>) 
 }
 
 fn render(app: &App, f: i64) -> Option<(u32, u32, Vec<u8>)> {
-    let snap = Snap::from_app(app, app.mode);
+    let snap = Snap::from_app(app, app.cmp.mode);
     let (fa, fb) = frames_at(app, f);
     let (w, h) = snap.native_size();
     snap.render(fa.as_deref(), fb.as_deref(), w, h)
@@ -366,8 +366,8 @@ pub fn draw_annotations(
 /// Copie la vue affichée (mode de comparaison, annotations, n° de frame) dans le presse-papiers.
 pub fn copy_view(app: &mut App, ctx: &egui::Context) {
     let Some(_) = &app.a else { return };
-    let f = app.frame;
-    let snap = Snap::from_app(app, if app.b.is_some() && app.b_active() { app.mode } else { Mode::A });
+    let f = app.play.frame;
+    let snap = Snap::from_app(app, if app.b.is_some() && app.b_active() { app.cmp.mode } else { Mode::A });
     let (fa, fb) = frames_at(app, f);
     let (w, h) = snap.native_size();
     let Some((w, h, rgba)) = snap.render(fa.as_deref(), fb.as_deref(), w, h) else {
@@ -376,7 +376,7 @@ pub fn copy_view(app: &mut App, ctx: &egui::Context) {
     };
     let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else { return };
     let fnt = font();
-    if app.show_annotations {
+    if app.annot.show {
         if let Some(path) = app.notes_path() {
             let shapes = app.store.notes(&path).shapes(f).to_vec();
             draw_annotations(&mut pix, &shapes, snap.shape_map(w, h), fnt.as_ref());
@@ -592,12 +592,12 @@ pub fn export_review(app: &mut App, dir: &Path) {
         lines.push(crate::tf!("Frames manquantes / vides : {}", "Missing / empty frames: {}", scanner::ranges(&bad)));
     }
     if let Some(b) = &app.b {
-        if app.mode != Mode::A {
+        if app.cmp.mode != Mode::A {
             lines.push(crate::tf!(
                 "Comparée à : {} (mode {})",
                 "Compared with: {} (mode {})",
                 b.label(),
-                app.mode.label()
+                app.cmp.mode.label()
             ));
         }
     }

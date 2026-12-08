@@ -7,7 +7,7 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
         // bouton A : afficher A seule
-        let a_on = app.mode == Mode::A || app.b.is_none() || app.mode != Mode::B;
+        let a_on = app.cmp.mode == Mode::A || app.b.is_none() || app.cmp.mode != Mode::B;
         let ra = ab_button(
             ui,
             "A",
@@ -21,12 +21,12 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
         let rb = ab_button(
             ui,
             "B",
-            app.b_enabled && app.b.is_some(),
+            app.cmp.b_enabled && app.b.is_some(),
             B_C,
             crate::i18n::tr("Activer / désactiver l'image B de comparaison"),
         );
         if rb.clicked() {
-            let on = !(app.b_enabled && app.b.is_some());
+            let on = !(app.cmp.b_enabled && app.b.is_some());
             if on && app.b.is_none() {
                 app.defer(crate::app::Deferred::BOn);
             } else {
@@ -76,12 +76,12 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
         let av = wrap_before(ui, "hdrA", 820.0);
         let a_left = ui.cursor().min.x;
         let r = slot_frame(A_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 0)));
-        app.a_drop_rect = Some(r.response.rect);
+        app.layout.a_drop_rect = Some(r.response.rect);
         ui.data_mut(|d| d.insert_temp(egui::Id::unique("hdrH"), r.response.rect.height()));
         remember_width(ui, "hdrA", r.response.rect.width(), av);
         let av = wrap_before_at(ui, "hdrB", 820.0, Some(a_left));
         let r = slot_frame(B_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 1)));
-        app.b_drop_rect = Some(r.response.rect);
+        app.layout.b_drop_rect = Some(r.response.rect);
         remember_width(ui, "hdrB", r.response.rect.width(), av);
     });
     ui.add_space(3.0);
@@ -253,8 +253,8 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if let Some(p) = pick {
         if which == 0 {
             if let Some(v) = p {
-                app.selected = Some(Selection::Version(v.shot.clone(), v.key()));
-                app.scroll_to_selected = true;
+                app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
+                app.browser.scroll_to_selected = true;
                 app.defer(crate::app::Deferred::LoadA(v, None, true));
             }
         } else {

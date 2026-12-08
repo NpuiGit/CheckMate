@@ -73,19 +73,19 @@ fn status_color(s: Status) -> Color32 {
 // ====================================================================== entrée
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
-    if app.restore_pending && !app.shots.is_empty() {
+    if app.restore_pending && !app.browser.shots.is_empty() {
         app.restore_session();
     }
     app.tick();
     drag_out(app, &ui.ctx().clone());
     drag_choice(app, &ui.ctx().clone());
-    let errs: Vec<String> = std::mem::take(&mut *app.copy_errors.lock());
+    let errs: Vec<String> = std::mem::take(&mut *app.dragout.copy_errors.lock());
     if let Some(e) = errs.into_iter().last() {
         app.warn(e);
     }
     app.update_audio();
     app.refresh_timeline();
-    if let Some(t) = app.note_dirty {
+    if let Some(t) = app.notes.dirty {
         if t.elapsed().as_secs_f32() > 0.8 {
             app.save_note();
         }
@@ -118,20 +118,20 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     shortcuts(app, ui);
 
-    let full = app.viewer_full;
+    let full = app.layout.viewer_full;
     if !full {
         egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
         egui::Panel::top("header").show(ui, |ui| header(app, ui));
     } else {
         // cadres A / B masqués : pas de zone de dépôt fantôme
-        app.a_drop_rect = None;
-        app.b_drop_rect = None;
+        app.layout.a_drop_rect = None;
+        app.layout.b_drop_rect = None;
     }
     // géométrie de la fenêtre, mémorisée à la fermeture (pas celle du plein écran)
     let (outer, inner, maxi) =
         ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
     if let (Some(o), Some(r), false) = (outer, inner, full) {
-        app.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
+        app.layout.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
     }
     // disposition enregistrée aussi en cours de route (toutes les 3 s si elle a changé), pas seulement à la fermeture
     let lid = egui::Id::unique("layout_saved_at");
@@ -141,23 +141,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.data_mut(|d| d.insert_temp(lid, now));
         app.save_layout();
     }
-    if app.show_browser && !full {
-        let bw = app.browser_w;
+    if app.layout.show_browser && !full {
+        let bw = app.layout.browser_w;
         let r = egui::Panel::left("browser")
             .resizable(true)
             .default_size(bw)
             .min_size(220.0)
             .show(ui, |ui| browser(app, ui));
-        app.browser_w = r.response.rect.width();
+        app.layout.browser_w = r.response.rect.width();
     }
-    if app.show_notes && !full {
-        let nw = app.notes_w;
+    if app.layout.show_notes && !full {
+        let nw = app.layout.notes_w;
         let r = egui::Panel::right("notes")
             .resizable(true)
             .default_size(nw)
             .min_size(180.0)
             .show(ui, |ui| notes_panel(app, ui));
-        app.notes_w = r.response.rect.width();
+        app.layout.notes_w = r.response.rect.width();
     }
     if !full {
         egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
@@ -171,7 +171,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 )
                 .show(ui, |ui| compare_row(app, ui));
         }
-        if app.show_annot_bar && !full {
+        if app.layout.show_annot_bar && !full {
             egui::Panel::right("annot_bar")
                 .exact_size(44.0)
                 .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
@@ -188,7 +188,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
-    if app.playing || app.waiting {
+    if app.play.playing || app.play.waiting {
         ui.ctx().request_repaint();
     } else if app.a.is_some() && app.loading {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
@@ -198,10 +198,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 // ====================================================================== plein écran
 /// Entre dans le viewer plein écran (fenêtre en plein écran, panneaux et barres masqués) ou en sort.
 pub fn set_viewer_full(app: &mut App, ctx: &egui::Context, on: bool) {
-    if app.viewer_full == on {
+    if app.layout.viewer_full == on {
         return;
     }
-    app.viewer_full = on;
+    app.layout.viewer_full = on;
     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
 }
 

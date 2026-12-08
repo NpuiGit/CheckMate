@@ -57,7 +57,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             app.cache_dialog = None;
         }
     }
-    if let Some((pt, mut text)) = app.text_prompt.take() {
+    if let Some((pt, mut text)) = app.annot.text_prompt.take() {
         let mut keep = true;
         let mut ok = false;
         egui::Window::new("Annotation")
@@ -87,14 +87,14 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                 app.add_shape(Shape {
                     kind: "text".into(),
                     pts: vec![pt],
-                    color: color_hex(app.annot_color),
-                    width: app.pen_width,
+                    color: color_hex(app.annot.color),
+                    width: app.annot.pen_width,
                     text: Some(text.clone()),
                     size: Some(22.0),
                 });
             }
         } else if keep {
-            app.text_prompt = Some((pt, text));
+            app.annot.text_prompt = Some((pt, text));
         }
     }
     // saisies de chemins (hors Windows : pas de sélecteur natif)
@@ -129,7 +129,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             let p = std::path::PathBuf::from(text.trim().trim_matches('"'));
             match kind {
                 0 => {
-                    app.root_text = p.to_string_lossy().to_string();
+                    app.browser.root_text = p.to_string_lossy().to_string();
                     app.scan_root();
                 }
                 1 => app.defer(crate::app::Deferred::OpenFile(p)),

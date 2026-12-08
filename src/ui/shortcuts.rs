@@ -9,12 +9,12 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     if pressed(Key::Comma, Modifiers::COMMAND) && app.settings_win.is_none() {
         app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
     }
-    if ctx.egui_wants_keyboard_input() || app.text_prompt.is_some() || app.settings_win.is_some() {
+    if ctx.egui_wants_keyboard_input() || app.annot.text_prompt.is_some() || app.settings_win.is_some() {
         return;
     }
     let none = Modifiers::NONE;
     if pressed(Key::F, Modifiers::COMMAND) {
-        let on = !app.viewer_full;
+        let on = !app.layout.viewer_full;
         set_viewer_full(app, &ctx, on);
     }
     if pressed(Key::Space, none) {
@@ -43,8 +43,8 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         app.set_frame(hi);
     }
     if pressed(Key::X, Modifiers::ALT) {
-        app.inp = None;
-        app.out = None;
+        app.play.inp = None;
+        app.play.out = None;
         app.request();
     }
     if pressed(Key::Z, Modifiers::COMMAND) {
@@ -66,25 +66,25 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if pressed(Key::I, none) {
-        app.inp = Some(app.frame);
-        if app.out.map(|o| o < app.frame).unwrap_or(false) {
-            app.out = None;
+        app.play.inp = Some(app.play.frame);
+        if app.play.out.map(|o| o < app.play.frame).unwrap_or(false) {
+            app.play.out = None;
         }
         app.request();
     }
     if pressed(Key::O, none) {
-        app.out = Some(app.frame);
-        if app.inp.map(|i| i > app.frame).unwrap_or(false) {
-            app.inp = None;
+        app.play.out = Some(app.play.frame);
+        if app.play.inp.map(|i| i > app.play.frame).unwrap_or(false) {
+            app.play.inp = None;
         }
         app.request();
     }
     if pressed(Key::P, none) {
-        app.probe_on = !app.probe_on;
-        app.probe_text.clear();
+        app.probe.on = !app.probe.on;
+        app.probe.text.clear();
     }
     if pressed(Key::F, none) {
-        app.need_fit = true;
+        app.view.need_fit = true;
     }
     if pressed(Key::Num1, none) {
         zoom_center(app, 1.0);
@@ -94,27 +94,27 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     }
     if pressed(Key::H, none) {
         // tout -> n° de frame seul -> rien -> tout
-        if app.hud && app.hud_info {
-            app.hud_info = false;
-        } else if app.hud {
-            app.hud = false;
+        if app.view.hud && app.view.hud_info {
+            app.view.hud_info = false;
+        } else if app.view.hud {
+            app.view.hud = false;
         } else {
-            app.hud = true;
-            app.hud_info = true;
+            app.view.hud = true;
+            app.view.hud_info = true;
         }
     }
     if pressed(Key::Escape, none) {
         // Échap : d'abord quitter l'outil d'annotation, puis le plein écran
-        if app.tool.is_none() && app.draft.is_none() {
+        if app.annot.tool.is_none() && app.annot.draft.is_none() {
             set_viewer_full(app, &ctx, false);
         }
-        app.tool = None;
-        app.draft = None;
+        app.annot.tool = None;
+        app.annot.draft = None;
     }
     if pressed(Key::A, none) {
         // A : bascule image (RVB) <-> alpha seul
         // A : RVB -> A -> damier -> RVB
-        app.view_chan = match app.view_chan {
+        app.view.chan = match app.view.chan {
             8 => 16,
             16 => 0,
             _ => 8,
@@ -122,9 +122,9 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     }
     for (k, t) in [(Key::E, "ellipse"), (Key::R, "rect"), (Key::W, "arrow"), (Key::D, "free"), (Key::T, "text")] {
         if pressed(k, none) {
-            app.tool = Some(t);
+            app.annot.tool = Some(t);
             if t == "rect" || t == "ellipse" || t == "arrow" {
-                app.shape_kind = t;
+                app.annot.shape_kind = t;
             }
         }
     }
@@ -144,8 +144,8 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
 
 pub(super) fn zoom_center(app: &mut App, z: f32) {
     // zoom autour du centre de la vue : le centre de l'image affichée reste au centre
-    let k = z / app.zoom.max(1e-6);
-    app.pan *= k;
-    app.zoom = z;
-    app.fit_auto = false;
+    let k = z / app.view.zoom.max(1e-6);
+    app.view.pan *= k;
+    app.view.zoom = z;
+    app.view.fit_auto = false;
 }

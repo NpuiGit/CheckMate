@@ -30,13 +30,13 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     let r = ui.add(
-        egui::TextEdit::multiline(&mut app.note_text)
+        egui::TextEdit::multiline(&mut app.notes.text)
             .desired_rows(6)
             .desired_width(f32::INFINITY)
             .hint_text(crate::i18n::tr("Remarques générales sur cette version…")),
     );
     if r.changed() {
-        app.note_dirty = Some(std::time::Instant::now());
+        app.notes.dirty = Some(std::time::Instant::now());
     }
     if r.lost_focus() {
         app.save_note();
@@ -64,7 +64,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     let list_h = (ui.available_height() - 36.0).max(60.0);
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
         for (f, t) in frames {
-            if ui.selectable_label(f == app.frame, format!("{f} : {t}")).clicked() {
+            if ui.selectable_label(f == app.play.frame, format!("{f} : {t}")).clicked() {
                 app.stop();
                 app.set_frame(f);
             }

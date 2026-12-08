@@ -95,11 +95,11 @@ pub(super) fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                         ui.label(RichText::new(crate::i18n::tr("Appliquer à")).color(Color32::from_gray(170)));
                         for (w, tag, col) in [(0usize, "A", A_C), (1, "B", B_C)] {
                             changed |=
-                                ui.checkbox(&mut app.cc_slots[w], RichText::new(tag).color(col).strong()).changed();
+                                ui.checkbox(&mut app.cc.slots[w], RichText::new(tag).color(col).strong()).changed();
                         }
                     });
                     ui.add_space(4.0);
-                    let g = &mut app.cc;
+                    let g = &mut app.cc.grade;
                     egui::Grid::new("cc_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                         let rows: [(&str, &mut f32, std::ops::RangeInclusive<f32>); 6] = [
                             (crate::i18n::tr("Saturation"), &mut g.saturation, 0.0..=3.0),
@@ -118,13 +118,13 @@ pub(super) fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                         }
                     });
                     ui.add_space(6.0);
-                    let neutral = app.cc.is_identity();
+                    let neutral = app.cc.grade.is_identity();
                     if ui
                         .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser")))
                         .on_hover_text(crate::i18n::tr("Remet toutes les valeurs par défaut"))
                         .clicked()
                     {
-                        app.cc = crate::color::Grade::default();
+                        app.cc.grade = crate::color::Grade::default();
                         changed = true;
                     }
                     if changed {
@@ -159,8 +159,11 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
         seq.directory.clone()
     };
     v.push((tr("Dossier"), dir.to_string_lossy().to_string()));
-    let size =
-        app.shown[which].as_ref().map(|f| (f.w, f.h)).or(*c.shared.size.lock()).or(movie.map(|m| (m.width, m.height)));
+    let size = app.view.shown[which]
+        .as_ref()
+        .map(|f| (f.w, f.h))
+        .or(*c.shared.size.lock())
+        .or(movie.map(|m| (m.width, m.height)));
     if let Some((w, h)) = size {
         let par = c.par();
         let mut t = format!("{w} × {h}");
@@ -222,7 +225,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
                     t += &format!("  ·  {:.2} s", a.duration);
                 }
                 v.push((tr("Son"), t));
-                let st = match app.audio_tracks.get(&c.shared.uid) {
+                let st = match app.audio.tracks.get(&c.shared.uid) {
                     Some(Some(_)) => tr("piste chargée"),
                     Some(None) => tr("chargement…"),
                     None => tr("pas encore chargée"),
@@ -244,7 +247,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
                 }
             ),
         ));
-        if let Some(f) = app.shown[which].as_ref() {
+        if let Some(f) = app.view.shown[which].as_ref() {
             let d = match &f.pixels {
                 crate::readers::Pixels::F16(_) => tr("demi-flottant (half)"),
                 crate::readers::Pixels::Rgb16(_) => tr("demi-flottant (half), RGB"),

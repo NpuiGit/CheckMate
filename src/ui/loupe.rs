@@ -8,8 +8,8 @@ pub(super) const LOUPE_R: f32 = 75.0;
 
 /// Loupe de la pipette : cercle grossi autour du pointeur, valeurs du pixel en dessous.
 pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
-    let Some((pos, x, y, which)) = app.loupe else { return };
-    let Some(img) = app.shown[which].clone() else { return };
+    let Some((pos, x, y, which)) = app.probe.loupe else { return };
+    let Some(img) = app.view.shown[which].clone() else { return };
     let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
     let Some(cl) = cl else { return };
     let cfg = config();
@@ -30,11 +30,11 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
         }
     }
     let ci = egui::ColorImage::new([LOUPE_N, LOUPE_N], pix);
-    match &mut app.loupe_tex {
+    match &mut app.probe.loupe_tex {
         Some(t) => t.set(ci, egui::TextureOptions::NEAREST),
-        None => app.loupe_tex = Some(p.ctx().load_texture("loupe", ci, egui::TextureOptions::NEAREST)),
+        None => app.probe.loupe_tex = Some(p.ctx().load_texture("loupe", ci, egui::TextureOptions::NEAREST)),
     }
-    let tex = app.loupe_tex.as_ref().unwrap().id();
+    let tex = app.probe.loupe_tex.as_ref().unwrap().id();
     // disque texturé (éventail de triangles)
     let r = LOUPE_R;
     let mut mesh = egui::Mesh::with_texture(tex);
@@ -61,10 +61,10 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
     p.rect_stroke(cr, 0.0, Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Outside);
     p.rect_stroke(cr, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
     // valeurs sous le cercle (au-dessus si on est en bas de l'écran)
-    if app.probe_text.is_empty() {
+    if app.probe.text.is_empty() {
         return;
     }
-    let g = p.layout_no_wrap(app.probe_text.clone(), FontId::monospace(12.0), Color32::WHITE);
+    let g = p.layout_no_wrap(app.probe.text.clone(), FontId::monospace(12.0), Color32::WHITE);
     let size = g.size() + vec2(14.0, 10.0);
     let mut top = pos.y + r + 8.0;
     if top + size.y > rect.bottom() - 4.0 {

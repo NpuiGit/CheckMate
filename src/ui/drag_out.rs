@@ -40,12 +40,12 @@ pub(super) fn drag_payload(v: &Version, s: &Sequence) -> crate::dragout::Payload
 /// Suivi du glisser d'une version : étiquette sous la souris, choix du média s'il y en a plusieurs,
 /// et passage au glisser-déposer du système quand la souris sort de la fenêtre.
 pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
-    let Some(d) = app.drag_out.as_mut() else { return };
+    let Some(d) = app.dragout.current.as_mut() else { return };
     let (down, pos, screen, gone) = ctx.input(|i| {
         (i.pointer.primary_down(), i.pointer.latest_pos(), i.content_rect(), i.pointer.hover_pos().is_none())
     });
     if !down || ctx.input(|i| i.key_pressed(Key::Escape)) {
-        app.drag_out = None;
+        app.dragout.current = None;
         return;
     }
     let Some(pos) = pos else { return };
@@ -68,7 +68,7 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     // sortie de la fenêtre : glisser-déposer du système (Explorateur)
     if gone || !screen.shrink(2.0).contains(pos) {
-        let d = app.drag_out.take().unwrap();
+        let d = app.dragout.current.take().unwrap();
         // plusieurs médias : le choix se fait après le lâcher (la souris est alors hors de CheckMate)
         let multi = d.items.len() > 1;
         let payload = drag_payload(&d.version, &d.items[d.sel]);
@@ -78,7 +78,7 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
                 t => {
                     let dest = if let crate::dragout::Target::Folder(p) = t { Some(p) } else { None };
                     log::info!("glisser vers l'extérieur : relâché, choix du média (destination {:?})", dest);
-                    app.drag_choice = Some(crate::app::DragChoice { version: d.version, items: d.items, dest });
+                    app.dragout.choice = Some(crate::app::DragChoice { version: d.version, items: d.items, dest });
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
             },
@@ -88,14 +88,14 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
             ),
             Err(e) => log::warn!("glisser vers l'extérieur : {e}"),
         }
-        app.fake_release = true;
+        app.dragout.fake_release = true;
     }
     ctx.request_repaint();
 }
 
 /// Choix du média après un glisser vers l'Explorateur (version à plusieurs médias), puis copie.
 pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
-    let Some(c) = app.drag_choice.take() else { return };
+    let Some(c) = app.dragout.choice.take() else { return };
     let mut keep = true;
     let mut pick: Option<usize> = None;
     let win = egui::Window::new(win_title(crate::i18n::tr("Média à copier")))
@@ -143,7 +143,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
                 std::time::Instant::now(),
             ));
             let ctx2 = ctx.clone();
-            let errs = app.copy_errors.clone();
+            let errs = app.dragout.copy_errors.clone();
             crate::dragout::copy_to(payload, dest, move |r| {
                 if let Err(e) = r {
                     log::warn!("copie : {e}");
@@ -155,6 +155,6 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
         return;
     }
     if keep {
-        app.drag_choice = Some(c);
+        app.dragout.choice = Some(c);
     }
 }

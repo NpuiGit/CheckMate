@@ -5,7 +5,7 @@ use super::*;
 // ====================================================================== barre de lecture
 pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
     if let Some(f) = app.timeline.ui(ui) {
-        if f != app.frame {
+        if f != app.play.frame {
             app.set_frame(f);
         }
     }
@@ -21,9 +21,9 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
         }
         if icons::button(
             ui,
-            if app.playing { "pause" } else { "play" },
+            if app.play.playing { "pause" } else { "play" },
             vec2(38.0, 24.0),
-            app.playing,
+            app.play.playing,
             crate::i18n::tr("Lecture / pause (Espace)"),
         )
         .clicked()
@@ -38,27 +38,27 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             let hi = app.hi();
             app.set_frame(hi);
         }
-        let mut f = app.frame;
+        let mut f = app.play.frame;
         if ui.add(egui::DragValue::new(&mut f).speed(0.3)).on_hover_text(crate::i18n::tr("Numéro de frame")).changed()
         {
             app.set_frame(f);
         }
         ui.label("fps");
-        let r = ui.add(egui::TextEdit::singleline(&mut app.fps_text).desired_width(50.0));
+        let r = ui.add(egui::TextEdit::singleline(&mut app.play.fps_text).desired_width(50.0));
         if r.changed() {
-            app.play_clock = std::time::Instant::now();
-            app.play_shown = 0;
+            app.play.clock = std::time::Instant::now();
+            app.play.shown = 0;
         }
         egui::ComboBox::from_id_salt("fps_presets").selected_text("").width(14.0).show_ui(ui, |ui| {
             for v in ["23.976", "24", "25", "30", "50", "60"] {
-                if ui.selectable_label(app.fps_text == v, v).clicked() {
-                    app.fps_text = v.into();
+                if ui.selectable_label(app.play.fps_text == v, v).clicked() {
+                    app.play.fps_text = v.into();
                     app.settings.set("fps", v);
                 }
             }
         });
         let modes = [crate::i18n::tr("Pas de boucle"), crate::i18n::tr("Boucle"), crate::i18n::tr("Ping-pong")];
-        let mut lm = app.loop_mode as usize;
+        let mut lm = app.play.loop_mode as usize;
         egui::ComboBox::from_id_salt("loop_mode")
             .selected_text(modes[lm.min(2)])
             .width(110.0)
@@ -71,20 +71,20 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             .on_hover_text(crate::i18n::tr(
                 "Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour",
             ));
-        if lm as u8 != app.loop_mode {
-            app.loop_mode = lm as u8;
-            app.play_dir = 1;
+        if lm as u8 != app.play.loop_mode {
+            app.play.loop_mode = lm as u8;
+            app.play.dir = 1;
             app.settings.set("play/loop_mode", lm as i64);
         }
         audio_controls(app, ui);
-        if app.inp.is_some() || app.out.is_some() {
+        if app.play.inp.is_some() || app.play.out.is_some() {
             ui.label(
                 RichText::new(format!("in {} · out {}", app.lo(), app.hi())).color(Color32::from_rgb(150, 150, 220)),
             )
             .on_hover_text(crate::i18n::tr("Points d'entrée / sortie (I / O, Alt+X pour effacer)"));
             if ui.small_button("✕").on_hover_text(crate::i18n::tr("Effacer in / out (Alt+X)")).clicked() {
-                app.inp = None;
-                app.out = None;
+                app.play.inp = None;
+                app.play.out = None;
                 app.request();
             }
         }
@@ -114,7 +114,7 @@ pub(super) fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.separator();
     let mut tip = crate::i18n::tr("Son du média : clic pour couper / remettre").to_string();
-    if !app.audio.ok {
+    if !app.audio.out.ok {
         tip += crate::i18n::tr("\n⚠ Aucune sortie son disponible");
     }
     if let Some(w) = app.audio_clip() {
@@ -132,35 +132,35 @@ pub(super) fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
     let h = ui.spacing().interact_size.y;
     if crate::icons::button(
         ui,
-        if app.audio_on { "speaker" } else { "speaker_off" },
+        if app.audio.on { "speaker" } else { "speaker_off" },
         egui::vec2(h + 12.0, h + 4.0),
         false,
         &tip,
     )
     .clicked()
     {
-        app.audio_on = !app.audio_on;
-        app.settings.set("audio/on", app.audio_on);
+        app.audio.on = !app.audio.on;
+        app.settings.set("audio/on", app.audio.on);
     }
     if ha && hb {
-        let cur = if app.audio_src == 2 { "B" } else { "A" };
+        let cur = if app.audio.src == 2 { "B" } else { "A" };
         egui::ComboBox::from_id_salt("audio_src")
             .selected_text(cur)
             .width(34.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut app.audio_src, 1, "A");
-                ui.selectable_value(&mut app.audio_src, 2, "B");
+                ui.selectable_value(&mut app.audio.src, 1, "A");
+                ui.selectable_value(&mut app.audio.src, 2, "B");
             })
             .response
             .on_hover_text(crate::i18n::tr("Piste son jouée : celle de A ou celle de B"));
     } else {
-        app.audio_src = if hb && !ha { 2 } else { 1 };
+        app.audio.src = if hb && !ha { 2 } else { 1 };
     }
     let r = ui
-        .add(egui::Slider::new(&mut app.volume, 0.0..=1.0).show_value(false))
+        .add(egui::Slider::new(&mut app.audio.volume, 0.0..=1.0).show_value(false))
         .on_hover_text(crate::i18n::tr("Volume"));
     if r.drag_stopped() || r.lost_focus() {
-        app.settings.set("audio/volume", app.volume as f64);
+        app.settings.set("audio/volume", app.audio.volume as f64);
     }
     ui.separator();
 }
@@ -179,8 +179,12 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
         parts.push(crate::tf!("chargement {:.1} img/s, {:.0} Mo/s", "loading {:.1} img/s, {:.0} MB/s", tp.0, tp.1));
         tip = crate::tf!("Moyenne sur 3 s : lecture + décodage {:.0} ms/image\n({} lecteurs en parallèle). Détail : Cache > Diagnostic de vitesse.", "3 s average: read + decode {:.0} ms/image\n({} parallel readers). Details: Cache > Speed diagnostic.", tp.2, app.cache.n_workers);
     }
-    if app.playing {
-        parts.push(format!("{:.1} fps{}", app.real_fps, if app.waiting { crate::i18n::tr("  (attente)") } else { "" }));
+    if app.play.playing {
+        parts.push(format!(
+            "{:.1} fps{}",
+            app.play.real_fps,
+            if app.play.waiting { crate::i18n::tr("  (attente)") } else { "" }
+        ));
     }
     let miss = app.a.as_ref().unwrap().shared.bad_frames();
     if !miss.is_empty() {
@@ -189,7 +193,7 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     let right = crate::tf!(
         "cache {n}/{}  ·  {used:.1}/{tot:.0} Go",
         "cache {n}/{}  ·  {used:.1}/{tot:.0} GB",
-        app.last - app.first + 1
+        app.play.last - app.play.first + 1
     );
     (parts.join("  ·  "), right, tip)
 }

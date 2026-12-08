@@ -18,7 +18,7 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let w = ui.available_width() - 64.0;
         let r = ui.add(
-            egui::TextEdit::singleline(&mut app.root_text)
+            egui::TextEdit::singleline(&mut app.browser.root_text)
                 .desired_width(w)
                 .hint_text(r"\\stock-05.mtc.wtf\cg-pub\lexus_sketch"),
         );
@@ -37,7 +37,7 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
         let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
         let w = ui.available_width() - h - 14.0;
         ui.add(
-            egui::TextEdit::singleline(&mut app.filter_text)
+            egui::TextEdit::singleline(&mut app.browser.filter_text)
                 .desired_width(w)
                 .min_size(vec2(w, h))
                 .align(egui::Align2::LEFT_CENTER)
@@ -47,18 +47,18 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.add_space(2.0);
     let rows = build_rows(app);
-    let details_h = if matches!(app.selected, Some(Selection::Version(..))) { 170.0 } else { 0.0 };
+    let details_h = if matches!(app.browser.selected, Some(Selection::Version(..))) { 170.0 } else { 0.0 };
     let tree_h = (ui.available_height() - details_h).max(80.0);
     let row_h = 20.0;
-    let sel_idx = if app.scroll_to_selected {
-        rows.iter().position(|r| matches!((r, &app.selected), (Row::Version(s, k, _), Some(Selection::Version(s2, k2))) if s == s2 && k == k2))
+    let sel_idx = if app.browser.scroll_to_selected {
+        rows.iter().position(|r| matches!((r, &app.browser.selected), (Row::Version(s, k, _), Some(Selection::Version(s2, k2))) if s == s2 && k == k2))
     } else {
         None
     };
     let mut sa = egui::ScrollArea::vertical().id_salt("tree").max_height(tree_h).auto_shrink([false, false]);
     if let Some(i) = sel_idx {
         sa = sa.vertical_scroll_offset((i as f32 * row_h - tree_h / 3.0).max(0.0));
-        app.scroll_to_selected = false;
+        app.browser.scroll_to_selected = false;
     }
     let mut actions: Vec<TreeAction> = vec![];
     sa.show_rows(ui, row_h, rows.len(), |ui, range| {
@@ -69,7 +69,7 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     for a in actions {
         apply_tree_action(app, a);
     }
-    if let Some(Selection::Version(s, k)) = app.selected.clone() {
+    if let Some(Selection::Version(s, k)) = app.browser.selected.clone() {
         ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("details")
@@ -84,12 +84,12 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
         ui,
         "funnel",
         vec2(h + 4.0, h),
-        app.filter_active,
+        app.browser.filter_active,
         crate::i18n::tr("Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements."),
     );
     if r.clicked() {
-        app.filter_active = !app.filter_active;
-        app.settings.set("filter/active", app.filter_active);
+        app.browser.filter_active = !app.browser.filter_active;
+        app.settings.set("filter/active", app.browser.filter_active);
     }
     menu_mark(ui, r.rect);
     // le menu reste ouvert pendant qu'on coche plusieurs départements (fermeture : clic à l'extérieur)
@@ -97,26 +97,26 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new(crate::i18n::tr("Départements affichés")).strong());
         ui.separator();
         for d in pipeline::current().dept_names() {
-            let mut on = app.dept_filter.contains(&d);
+            let mut on = app.browser.dept_filter.contains(&d);
             if ui.checkbox(&mut on, &d).changed() {
                 if on {
-                    app.dept_filter.insert(d.clone());
+                    app.browser.dept_filter.insert(d.clone());
                 } else {
-                    app.dept_filter.remove(&d);
+                    app.browser.dept_filter.remove(&d);
                 }
-                app.filter_active = true;
+                app.browser.filter_active = true;
                 save_filter(app);
             }
         }
         ui.separator();
         ui.horizontal(|ui| {
             if ui.button(crate::i18n::tr("Tout")).clicked() {
-                app.dept_filter = pipeline::current().dept_names().into_iter().collect();
+                app.browser.dept_filter = pipeline::current().dept_names().into_iter().collect();
                 save_filter(app);
             }
             if ui.button(crate::i18n::tr("Aucun")).clicked() {
-                app.dept_filter.clear();
-                app.filter_active = true;
+                app.browser.dept_filter.clear();
+                app.browser.filter_active = true;
                 save_filter(app);
             }
         });
@@ -125,34 +125,34 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
 
 pub fn save_filter(app: &mut App) {
     let names = pipeline::current().dept_names();
-    let v = if names.iter().all(|d| app.dept_filter.contains(d)) {
+    let v = if names.iter().all(|d| app.browser.dept_filter.contains(d)) {
         "__all__".to_string()
     } else {
-        names.iter().filter(|d| app.dept_filter.contains(*d)).cloned().collect::<Vec<_>>().join(",")
+        names.iter().filter(|d| app.browser.dept_filter.contains(*d)).cloned().collect::<Vec<_>>().join(",")
     };
     app.settings.set("filter/depts", v);
     app.settings.set("filter/known", names.join(","));
-    app.settings.set("filter/active", app.filter_active);
+    app.settings.set("filter/active", app.browser.filter_active);
     app.settings.save();
 }
 
 pub(super) fn build_rows(app: &App) -> Vec<Row> {
     let mut rows = vec![];
-    if app.shots.is_empty() {
-        let msg = if app.shots_msg.is_empty() {
+    if app.browser.shots.is_empty() {
+        let msg = if app.browser.shots_msg.is_empty() {
             crate::i18n::tr("Choisissez le dossier projet (Fichier > Ouvrir un projet).")
         } else {
-            &app.shots_msg
+            &app.browser.shots_msg
         };
         rows.push(Row::Info(msg.to_string(), UNK_C));
         return rows;
     }
-    for s in &app.shots {
-        if !scanner::shot_matches(&s.name, &app.filter_text) {
+    for s in &app.browser.shots {
+        if !scanner::shot_matches(&s.name, &app.browser.filter_text) {
             continue;
         }
         rows.push(Row::Shot(s.name.clone()));
-        if !app.expanded.contains(&s.name) {
+        if !app.browser.expanded.contains(&s.name) {
             continue;
         }
         if !s.scanned {
@@ -167,11 +167,11 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
         }
         for dn in pipeline::current().dept_names().iter() {
             let Some(d) = s.dept(dn) else { continue };
-            if app.filter_active && !app.dept_filter.contains(dn) {
+            if app.browser.filter_active && !app.browser.dept_filter.contains(dn) {
                 continue;
             }
             rows.push(Row::Dept(s.name.clone(), d.name.clone(), d.versions.len()));
-            if app.collapsed_depts.contains(&(s.name.clone(), d.name.clone())) {
+            if app.browser.collapsed_depts.contains(&(s.name.clone(), d.name.clone())) {
                 continue;
             }
             let mut last_group: Option<String> = None;
@@ -182,7 +182,7 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
                         rows.push(Row::Group(s.name.clone(), d.name.clone(), v.group.clone(), n));
                         last_group = Some(v.group.clone());
                     }
-                    if app.collapsed_groups.contains(&(s.name.clone(), d.name.clone(), v.group.clone())) {
+                    if app.browser.collapsed_groups.contains(&(s.name.clone(), d.name.clone(), v.group.clone())) {
                         continue;
                     }
                     rows.push(Row::Version(s.name.clone(), v.key(), 48.0));
@@ -192,7 +192,7 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
             }
             if !d.ignored.is_empty() {
                 rows.push(Row::Ignored(s.name.clone(), d.name.clone(), d.ignored.len()));
-                if app.expanded_ignored.contains(&(s.name.clone(), d.name.clone())) {
+                if app.browser.expanded_ignored.contains(&(s.name.clone(), d.name.clone())) {
                     for n in &d.ignored {
                         rows.push(Row::IgnoredItem(n.clone()));
                     }
@@ -248,15 +248,15 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             }
         }
         Row::Shot(name) => {
-            let open = app.expanded.contains(name);
-            if matches!(&app.selected, Some(Selection::Shot(s)) if s == name) {
+            let open = app.browser.expanded.contains(name);
+            if matches!(&app.browser.selected, Some(Selection::Shot(s)) if s == name) {
                 p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
             } else if resp.hovered() {
                 p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
             }
             arrow(&p, pos2(rect.left() + 8.0, y), open, txt);
             p.text(pos2(rect.left() + 18.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
-            if app.scanning_shots.contains(name) {
+            if app.browser.scanning_shots.contains(name) {
                 p.text(
                     pos2(rect.right() - 6.0, y),
                     Align2::RIGHT_CENTER,
@@ -271,7 +271,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             }
         }
         Row::Dept(s, d, n) => {
-            let open = !app.collapsed_depts.contains(&(s.clone(), d.clone()));
+            let open = !app.browser.collapsed_depts.contains(&(s.clone(), d.clone()));
             if resp.hovered() {
                 p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
             }
@@ -289,7 +289,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             }
         }
         Row::Group(s, d, g, n) => {
-            let open = !app.collapsed_groups.contains(&(s.clone(), d.clone(), g.clone()));
+            let open = !app.browser.collapsed_groups.contains(&(s.clone(), d.clone(), g.clone()));
             arrow(&p, pos2(rect.left() + 38.0, y), open, txt);
             p.text(pos2(rect.left() + 48.0, y), Align2::LEFT_CENTER, g, font.clone(), Color32::from_rgb(200, 200, 160));
             p.text(
@@ -304,7 +304,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             }
         }
         Row::Ignored(s, d, n) => {
-            let open = app.expanded_ignored.contains(&(s.clone(), d.clone()));
+            let open = app.browser.expanded_ignored.contains(&(s.clone(), d.clone()));
             arrow(&p, pos2(rect.left() + 38.0, y), open, UNK_C);
             p.text(
                 pos2(rect.left() + 48.0, y),
@@ -337,7 +337,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
         }
         Row::Version(s, k, indent) => {
             let Some(v) = app.version(s, k) else { return };
-            let sel = matches!(&app.selected, Some(Selection::Version(s2, k2)) if s2 == s && k2 == k);
+            let sel = matches!(&app.browser.selected, Some(Selection::Version(s2, k2)) if s2 == s && k2 == k);
             let in_a = app.a.as_ref().map(|a| a.version.key() == *k).unwrap_or(false);
             let in_b = app.b.as_ref().map(|b| b.version.key() == *k).unwrap_or(false);
             if sel {
@@ -390,10 +390,10 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 };
                 p.galley(pos2(right_x - g.size().x, y - g.size().y / 2.0), g, col);
             }
-            if resp.drag_started() && app.drag_out.is_none() {
+            if resp.drag_started() && app.dragout.current.is_none() {
                 actions.push(TreeAction::DragOut(s.clone(), k.clone(), rect));
             }
-            let resp = if app.drag_out.is_some() { resp } else { resp.on_hover_text(version_tooltip(app, v)) };
+            let resp = if app.dragout.current.is_some() { resp } else { resp.on_hover_text(version_tooltip(app, v)) };
             if resp.double_clicked() {
                 let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
                 actions.push(if ctrl {
@@ -544,45 +544,45 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
                 if !v.sequences.is_empty() {
                     let best = v.best_sequence("EXR");
                     let sel = best.and_then(|b| v.sequences.iter().position(|x| Arc::ptr_eq(x, &b))).unwrap_or(0);
-                    app.drag_out =
+                    app.dragout.current =
                         Some(crate::app::DragOut { items: v.sequences.clone(), version: v, sel, origin: rect });
                 }
             }
         }
         TreeAction::ToggleShot(n) => {
-            if app.expanded.contains(&n) {
-                app.expanded.remove(&n);
+            if app.browser.expanded.contains(&n) {
+                app.browser.expanded.remove(&n);
             } else {
                 app.expand_shot(&n);
             }
         }
         TreeAction::ToggleDept(s, d) => {
             let k = (s, d);
-            if !app.collapsed_depts.remove(&k) {
-                app.collapsed_depts.insert(k);
+            if !app.browser.collapsed_depts.remove(&k) {
+                app.browser.collapsed_depts.insert(k);
             }
         }
         TreeAction::ToggleGroup(s, d, g) => {
             let k = (s, d, g);
-            if !app.collapsed_groups.remove(&k) {
-                app.collapsed_groups.insert(k);
+            if !app.browser.collapsed_groups.remove(&k) {
+                app.browser.collapsed_groups.insert(k);
             }
         }
         TreeAction::ToggleIgnored(s, d) => {
             let k = (s, d);
-            if !app.expanded_ignored.remove(&k) {
-                app.expanded_ignored.insert(k);
+            if !app.browser.expanded_ignored.remove(&k) {
+                app.browser.expanded_ignored.insert(k);
             }
         }
-        TreeAction::Select(s) => app.selected = Some(s),
+        TreeAction::Select(s) => app.browser.selected = Some(s),
         TreeAction::LoadA(s, k) => {
-            app.selected = Some(Selection::Version(s.clone(), k.clone()));
+            app.browser.selected = Some(Selection::Version(s.clone(), k.clone()));
             if let Some(v) = app.version(&s, &k).cloned() {
                 app.defer(crate::app::Deferred::LoadA(v, None, true));
             }
         }
         TreeAction::LoadAKeepB(s, k) => {
-            app.selected = Some(Selection::Version(s.clone(), k.clone()));
+            app.browser.selected = Some(Selection::Version(s.clone(), k.clone()));
             if let Some(v) = app.version(&s, &k).cloned() {
                 app.defer(crate::app::Deferred::LoadA(v, None, false));
             }

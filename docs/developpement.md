@@ -51,7 +51,7 @@ build.rs          ressources Windows (icône, pile)
 | Module | Rôle |
 |---|---|
 | `main.rs` | point d'entrée, fenêtre eframe / wgpu, journal et capture des plantages |
-| `app.rs` | état de l'application : versions chargées, lecture, couleur, cache, session |
+| `app/` | état de l'application et sa logique, un sujet par fichier (voir ci-dessous) |
 | `ui/` | interface, une zone par fichier (voir ci-dessous) |
 | `settings.rs`, `settings_ui.rs` | réglages mémorisés (`settings.json`) et fenêtre Réglages |
 | `scanner.rs` | lecture de l'arborescence projet et détection des séquences (en tâche de fond) |
@@ -69,6 +69,43 @@ build.rs          ressources Windows (icône, pile)
 | `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
 | `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
+
+### L'état de l'application (`src/app/`)
+
+`App` (dans `app/mod.rs`) garde l'état partagé : réglages, cache, annotations, clips `a` / `b`, canal des
+tâches de fond (`poll_background`), fenêtres ouvertes. Le reste est rangé par sujet, dans un champ de `App` dont la
+structure est définie avec les méthodes de `App` qui s'en occupent :
+
+| Fichier | Champ de `App` | Contenu |
+|---|---|---|
+| `browser.rs` | `browser: BrowserState` | scan de la racine, shots, arbre déplié, sélection, filtres, validation |
+| `drag_out.rs` | `dragout: DragOutState` | glisser une version vers l'Explorateur |
+| `media.rs` | — | préparation des séquences en tâche de fond, chargement d'une version, ouvertures en attente |
+| `meta.rs` | `meta: MediaInfo` | fenêtres d'infos et de métadonnées |
+| `playback.rs` | `play: Playback` | frame courante, plage, entrée / sortie, cadence, timecode, timeline |
+| `compare.rs` | `cmp: Compare` | choix de B, modes A / B, wipe, superposition, différence |
+| `view.rs` | `view: ViewState` | zoom, pan, canaux, HUD, zébras, taille des slots, pixel aspect ratio |
+| `colors.rs` | `cc: ColorCorrection` | espace d'entrée, view, display, AOV, cache 8 bits, correction couleur |
+| `sound.rs` | `audio: AudioState` | pistes son, source, volume |
+| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | outils d'annotation, formes, notes |
+| `probe.rs` | `probe: Probe` | pipette et loupe |
+| `session.rs` | `layout: Layout` | panneaux, largeurs, plein écran ; session mémorisée et reprise |
+| `diagnostic.rs` | — | diagnostic de vitesse |
+
+Comme dans `ui/`, chaque fichier commence par `use super::*;` ; les méthodes internes sont `pub(super)`.
+
+### Ajouter une fonction
+
+Une nouvelle fonction de l'application va de préférence dans ses propres fichiers plutôt que dans les
+fichiers existants :
+
+- son état dans une structure à elle, ajoutée comme champ de `App` (sur le modèle de `updater` ou `probe`),
+  avec ses méthodes dans `src/app/<sujet>.rs`, ou dans un module à part comme `updater.rs` si elle ne dépend
+  presque pas du reste ;
+- son interface dans `src/ui/<sujet>.rs` (ou un `<sujet>_ui.rs` pour une fenêtre à part), appelée depuis
+  `ui::draw` ou la barre d'outils.
+
+Ainsi une PR touche surtout ses fichiers à elle, et deux branches en cours se gênent moins.
 
 ### L'interface (`src/ui/`)
 

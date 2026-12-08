@@ -87,18 +87,19 @@ pub(super) fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
 }
 
 pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
-    if !app.hud {
+    if !app.view.hud {
         return;
     }
     let Some(a) = &app.a else { return };
-    let f = app.frame;
+    let f = app.play.frame;
     let bg = Color32::from_black_alpha(150);
     let x0 = rect.left() + 8.0;
     let y0 = rect.top() + 8.0;
-    let big = if app.show_tc { app.timecode(f) } else { format!("{f}") };
+    let big = if app.view.show_tc { app.timecode(f) } else { format!("{f}") };
     let fw = hud_box(p, pos2(x0, y0), &big, bold(22.0), Color32::WHITE, bg, 30.0, false).max(120.0);
     // frames manquantes
-    let bad: Vec<i64> = a.shared.bad_frames().into_iter().filter(|b| *b >= app.first && *b <= app.last).collect();
+    let bad: Vec<i64> =
+        a.shared.bad_frames().into_iter().filter(|b| *b >= app.play.first && *b <= app.play.last).collect();
     let mut miss = String::new();
     if !bad.is_empty() {
         let pl = if bad.len() > 1 { "s" } else { "" };
@@ -128,7 +129,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     // lignes de droite
     let res = |which: usize| -> String {
         let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        if let Some(fr) = &app.shown[which] {
+        if let Some(fr) = &app.view.shown[which] {
             return format!("{}×{}{}", fr.w, fr.h, par_suffix(c));
         }
         c.and_then(|c| *c.shared.size.lock())
@@ -136,11 +137,11 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
             .unwrap_or_else(|| "…".into())
     };
     let mut right = vec![];
-    if app.hud_info {
+    if app.view.hud_info {
         right.push(format!("A : {}   ·   {}", res(0), a.label()));
     }
-    if let Some(b) = app.b.as_ref().filter(|_| app.hud_info) {
-        if app.mode != Mode::A {
+    if let Some(b) = app.b.as_ref().filter(|_| app.view.hud_info) {
+        if app.cmp.mode != Mode::A {
             right.push(format!("B : {}   ·   {}", res(1), b.label()));
         }
     }
@@ -159,8 +160,8 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         p.rect_filled(Rect::from_min_size(pos2(xm, y0), vec2(g.size().x + 14.0, 30.0)), 0.0, bg);
         p.galley(pos2(xm + 7.0, y0 + (30.0 - g.size().y) / 2.0), g, WARN_C);
     }
-    let n = f - app.first + 1;
-    let tot = app.last - app.first + 1;
+    let n = f - app.play.first + 1;
+    let tot = app.play.last - app.play.first + 1;
     let mut sub = format!("{n} / {tot}");
     if app.b.is_some() && app.b_offset() != 0 {
         sub += &format!(
@@ -171,7 +172,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     if app.loading {
         sub += crate::i18n::tr("   ·   chargement…");
     }
-    if app.playing && app.waiting {
+    if app.play.playing && app.play.waiting {
         sub += crate::i18n::tr("   ·   attente du cache");
     }
     let mut y = y0 + 36.0;
@@ -202,7 +203,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     hud_box(
         p,
         pos2(x0, yb),
-        &format!("{:.0} %", app.zoom * 100.0),
+        &format!("{:.0} %", app.view.zoom * 100.0),
         small,
         Color32::WHITE,
         Color32::from_black_alpha(140),
