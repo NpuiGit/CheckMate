@@ -1,5 +1,6 @@
 # Automatic updates: GitHub Actions monthly, Rust dependencies (minor / patch) grouped monthly.
-# egui / eframe / wgpu upgrades are done by hand (chore/… branch): they need code changes.
+# Breaking Rust upgrades (semver-major, which includes 0.x -> 0.y) and egui / eframe / wgpu
+# are done by hand (chore/… branch): they often need code changes.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -23,6 +24,8 @@ updates:
       - dependency-name: "egui*"
       - dependency-name: "eframe"
       - dependency-name: "wgpu"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       cargo:
         patterns: ["*"]
