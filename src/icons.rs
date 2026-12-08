@@ -154,6 +154,31 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[t[0], t[1], t[2], t[3], t[0]], 4.5);
             line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
         }
+        "zebra" => {
+            // cadre et bandes diagonales (zébras d'appareil photo)
+            let (a, b) = (10.0f32, 54.0f32);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, a, a), map(r, b, b)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            let mut c = a + 9.0;
+            while c < 2.0 * b - 6.0 {
+                // segment x + y = c dans le carré [a, b]
+                let x0 = (c - b).max(a);
+                let x1 = (c - a).min(b);
+                line(&[(x0, c - x0), (x1, c - x1)], 3.5);
+                c += 11.0;
+            }
+        }
+        "grade" => {
+            // trois curseurs (réglages de correction couleur)
+            for (y, k) in [(16.0f32, 40.0f32), (32.0, 22.0), (48.0, 34.0)] {
+                line(&[(8.0, y), (56.0, y)], 4.0);
+                p.circle_filled(map(r, k, y), 6.5 * s, fg);
+            }
+        }
         "info" => {
             p.circle_stroke(map(r, 32.0, 32.0), 24.0 * s, Stroke::new(4.0 * s, fg));
             p.circle_filled(map(r, 32.0, 19.0), 3.8 * s, fg);

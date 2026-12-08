@@ -13,7 +13,14 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 - Le dépôt étant privé, chacun saisit son **jeton GitHub** dans Réglages > Général > Mises à jour (jeton « fine-grained », lecture seule sur le dépôt) ; il est rangé dans le Gestionnaire d'identification de Windows. Dans la même section : recherche au lancement (activée par défaut) et **« Proposer aussi les préversions (bêta) »**.
 - Installateur : option `/RELAUNCH` (relance CheckMate après l'installation) ; en silencieux, il attend jusqu'à 30 s que CheckMate soit fermé.
 
+## [0.5.1]
+
 - **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.
+- **Zébras** : nouveau bouton sous la pipette. Il marque de bandes animées les zones dont une valeur dépasse 1 (valeur linéaire de l'image, après correction couleur). Clic droit sur le bouton : zébras animés ou aplat de couleur fuchsia.
+- **Correction couleur** : nouveau bouton au-dessus de la pipette. Sa fenêtre règle saturation, contraste, gamma, gain, offset et teinte (vert ↔ magenta), sur A, B ou les deux (cases à cocher), avec un bouton Réinitialiser. Bouton éteint : les réglages sont gardés mais plus appliqués ; rallumé, ils reviennent. La copie d'image (Ctrl+C) suit l'affichage, et l'export vidéo propose une case « Appliquer la correction couleur ».
+- **Images .hdr** (Radiance) lues comme les autres images, en flottant ; entrée couleur par défaut Linear Rec.709 (sRGB).
+- **Pipeline** : nouveau département « edit_cut » (organisation libre : tous ses sous-dossiers sont lus), ajouté aussi au profil MTC déjà enregistré. Au premier lancement, tous les départements sont cochés dans le filtre (flame n'est plus décoché d'office), et un département ajouté au profil arrive coché. Le shot d'exemple de « Tester la nomenclature » est « shot_0120 ».
+- **Annotations** : un média déposé à la place de A affichait encore les annotations du média précédent quand les deux venaient du même dossier. Chaque fichier déposé a maintenant ses propres annotations et sa propre note.
 - **Ctrl+C** copie l'image affichée dans le presse-papiers (comme le bouton Copier), sauf quand on écrit dans un champ texte.
 
 ## [0.5.0]
