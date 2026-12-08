@@ -1,6 +1,6 @@
 # Releasing a version
 
-Maintainer only. An AI agent may run these steps **only under the maintainer's direct control**: the maintainer
+Maintainer and Paul (collaborator in charge of releases) only. An AI agent may run these steps **only under the maintainer's direct control**: the maintainer
 follows the session and explicitly asks for the release, with the version number. An autonomous agent
 (scheduled, triggered by a comment or by another agent) doesn't change the version, doesn't tag and doesn't run
 the Release. Full conditions: [AGENTS.md](../AGENTS.md#merge-and-release-only-under-direct-control).
@@ -36,6 +36,8 @@ notes just say "Version X.Y.Z-beta.N").
    ```
 
    or: **Actions > Release > Run workflow**, branch `main`, tag `vX.Y.Z` (the tag is created on publish).
+   `v*` tags are protected: only the maintainer can push a tag; Paul and other collaborators use **Run workflow**
+   (see [ci-cd.md](ci-cd.md#main-and-tag-protection)).
 
 The `.github/workflows/release.yml` workflow:
 

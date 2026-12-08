@@ -86,41 +86,46 @@ title. Downloads go, like updates, through `github.com` then release file storag
 For one version: the feature PR (1 CI), the version PR (nothing), merges to `main` (nothing, unless a new
 dependency), the tag (the Release).
 
-## `main` protection
+## `main` and tag protection
 
-Set up for a small team (2 or 3 people) that wants to iterate fast. Configured once by the maintainer
-(**Settings > Branches**):
+The repository is public: the rules are two GitHub **rulesets**, stored in [`.github/rulesets/`](../.github/rulesets/).
+Change them there first (through a PR), then re-import them.
 
-- Pull request required before merging, **no required approval**: ask for a review when it's useful; it doesn't
-  block every fix.
-- A single required check: **`CI`**. Branch **not** required to be up to date before merging (no cascade of
-  "Update branch" + new CI when several PRs merge the same day): CI on `main` catches the rare case where two PRs
-  that pass separately don't pass together.
-- Linear history; force-push and deletion forbidden.
+**`main`** ([main.json](../.github/rulesets/main.json)):
 
-Repository settings (**Settings > General > Pull Requests**):
+- pull request required, no direct push;
+- **1 approval** required; a new commit dismisses it. GitHub never lets the author approve their own PR: PRs by
+  Npui (and those an agent opens with Npui's account) are approved by Paul (`paul-charp`), Paul's by Npui;
+- required check: **`CI`** (format, Linux and Windows clippy, tests), and branch **up to date with `main`**
+  before merging ("Update branch" button);
+- **squash** merge only, linear history; force-push and deletion forbidden;
+- bypass: the repository **admin** role (Npui, owner), in "pull requests only" mode: they can merge a PR without
+  approval by ticking "Merge without waiting for requirements to be met", but cannot push to `main` directly.
+  An agent never uses this bypass (see AGENTS.md).
 
-- allow only **Squash merging** (PR title and description as message);
-- **Automatically delete head branches**.
+**`v*` tags** ([tags.json](../.github/rulesets/tags.json)): creating, moving and deleting are forbidden except for
+the admin role (Npui) and **GitHub Actions**. A collaborator with write access (Paul) therefore releases through
+**Actions > Release > Run workflow**: the workflow creates the tag (see [releasing.md](releasing.md)). A personal
+repository doesn't accept a named account in the bypass list: for Paul to push a tag by hand too, the repository
+would have to move to a (free) GitHub organization where he can be admin or in an allowed team.
 
-Same from the command line (run by the maintainer, with `gh` logged in):
+### Setup (once, by the maintainer)
+
+1. **Settings > General > Pull Requests**: untick *Allow merge commits* and *Allow rebase merging*, keep *Allow
+   squash merging* with *Default to pull request title and description*; tick *Always suggest updating pull
+   request branches* and *Automatically delete head branches*.
+2. **Settings > Rules > Rulesets > New ruleset > Import a ruleset**: import `.github/rulesets/main.json`, check it,
+   **Create**. Repeat with `.github/rulesets/tags.json`.
+
+Same from the command line (with `gh` logged in as the maintainer):
 
 ```bash
-gh api -X PATCH repos/NpuiGit/CheckMate -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
+gh api -X PATCH repos/NpuiGit/CheckMate -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -F allow_update_branch=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
 ```
 
 ```bash
-gh api -X PUT repos/NpuiGit/CheckMate/branches/main/protection --input - <<'EOF'
-{
-  "required_status_checks": { "strict": false, "contexts": ["CI"] },
-  "enforce_admins": false,
-  "required_pull_request_reviews": { "required_approving_review_count": 0 },
-  "restrictions": null,
-  "required_linear_history": true,
-  "allow_force_pushes": false,
-  "allow_deletions": false
-}
-EOF
+gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/main.json
+gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/tags.json
 ```
 
-An agent driven live by the maintainer can merge on request; protection applies to it as to a human.
+An agent driven live by the maintainer can merge on request; the rules apply to it as to a human, bypass excluded.
