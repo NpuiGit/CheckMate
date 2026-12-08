@@ -2,7 +2,8 @@
 //!
 //! Chaîne (voir tools/bake_ocio.py) :
 //!   entrée  : lin = M_in · courbe_in(code)
-//!   view    : matrice (Un-tone-mapped, Video) ou LUT 3D ACES 2.0 (ACEScct -> XYZ, stockée en |v|^(1/2.4))
+//!   view    : matrice (Un-tone-mapped, Video) ou LUT 3D ACES 2.0 / ACES 1.0 (ACEScct -> XYZ, stockée en |v|^(1/2.4)),
+//!             ou « direct » (view sRGB : courbe écran sur les valeurs linéaires d'entrée)
 //!   écran   : code = courbe_disp(M_disp · xyz)  (miroir pour les négatifs)
 //!   écrans non séparables (HLG) : LUT 3D complète ACEScct -> code écran.
 
@@ -413,6 +414,12 @@ impl ColorConfig {
         t.disp_xmax = disp.xmax as f32;
         let m_disp = m32(&disp.matrix);
         match vi.vt_kind.as_str() {
+            // view « sRGB » : courbe de l'écran appliquée directement aux valeurs linéaires d'entrée
+            // (sans changement de primaires ni tone mapping, comme la view sRGB de nuke-default)
+            "direct" => {
+                t.mode = 1;
+                t.m1 = IDENT;
+            }
             "matrix" => {
                 t.mode = 1;
                 let m_vt = m32(vi.vt_matrix.as_ref().unwrap());
@@ -952,5 +959,36 @@ mod grade_tests {
         let g = Grade { saturation: 0.0, ..Grade::default() };
         let o = g.apply([1.0, 0.0, 0.0]);
         assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+    /// ACES 1.0 - SDR Video : valeurs de référence d'OCIO 2.6, studio-config ACES 1.3 (celle de Nuke).
+    #[test]
+    fn aces1_comme_ocio() {
+        let c = config();
+        let t = c.transform("ACEScg", "sRGB - Display", "ACES 1.0 - SDR Video");
+        assert_eq!(t.mode, 2, "view ACES 1.0 absente du bake");
+        for (src, want) in
+            [([0.18, 0.18, 0.18], [0.35595, 0.35595, 0.35595]), ([1.5, 0.4, 0.1], [0.98360, 0.55837, 0.20159])]
+        {
+            let got = c.apply(&t, src);
+            for k in 0..3 {
+                assert!((got[k] - want[k]).abs() < 2.0 / 255.0, "{src:?} -> {got:?}, attendu {want:?}");
+            }
+        }
+    }
+    /// View « sRGB » : courbe sRGB sur les valeurs linéaires d'entrée, sans changement de primaires.
+    #[test]
+    fn srgb_direct() {
+        let c = config();
+        let t = c.transform("ACEScg", "sRGB - Display", "sRGB");
+        let got = c.apply(&t, [0.18, 0.5, 1.0]);
+        let oetf = |x: f32| if x <= 0.0031308 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+        for (k, x) in [0.18f32, 0.5, 1.0].iter().enumerate() {
+            assert!((got[k] - oetf(*x)).abs() < 1.0 / 255.0, "{got:?}");
+        }
     }
 }

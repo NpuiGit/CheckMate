@@ -11,6 +11,7 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Zébras (bouton sous la pipette) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Réinitialiser remet tout par défaut. Suivie par Ctrl+C ; case dans l'export vidéo.

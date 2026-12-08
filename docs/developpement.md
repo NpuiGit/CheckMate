@@ -84,6 +84,13 @@ de CheckMate 0.1 : ne le cassez pas sans migration.
 
 ## Couleur
 
-`assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6).
-Le script qui la génère (`tools/bake_ocio.py`, cité dans `src/color.rs`) n'est pas encore dans le dépôt :
-ne modifiez pas ce fichier à la main.
+`assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6), plus la
+view « ACES 1.0 - SDR Video » prise dans la studio-config ACES 1.3 et une view « sRGB » directe (courbe écran sur
+les valeurs linéaires d'entrée). Ne modifiez pas ce fichier à la main : régénérez-le avec
+
+```bash
+pip install opencolorio numpy
+python tools/bake_ocio.py assets/ocio_bake.bin
+```
+
+Le script affiche l'écart avec OCIO pour chaque combinaison entrée / écran / view (en niveaux sur 255).

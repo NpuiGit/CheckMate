@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Views ACES 1.0 et sRGB** : la view « ACES 1.0 - SDR Video » (celle de Nuke avec la config ACES 1.3) est disponible sur les écrans SDR (sRGB, Display P3, Rec.1886, Gamma 2.2 / 2.6), à côté d'ACES 2.0. Écart mesuré avec OCIO : moins d'un niveau sur 255 pour 99 % des pixels. Nouvelle view « sRGB » sur l'écran sRGB : courbe sRGB appliquée directement aux valeurs linéaires, sans tone mapping ni changement de primaires (view sRGB de la config nuke-default). La view choisie est mémorisée.
+
 ## [0.5.1]
 
 - **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.
