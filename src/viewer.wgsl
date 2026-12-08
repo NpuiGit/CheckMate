@@ -16,6 +16,8 @@ struct Slot {
     lut_n: f32,
     _pad: f32,
     rect: vec4<f32>,   // place de l'image dans l'espace d'affichage : origine (xy), taille (zw)
+    cc0: vec4<f32>,    // correction couleur : gain, offset, gamma, saturation
+    cc1: vec4<f32>,    // contraste, teinte, active (1) ou non (0), -
 };
 
 struct Params {
@@ -39,6 +41,8 @@ struct Params {
     opacity: f32,
     tint: vec4<f32>,
     bg: vec4<f32>,
+    zebra: u32,             // 0 sans, 1 zébras animés, 2 aplat fuchsia : valeurs au-dessus de 1
+    time: f32,              // secondes (animation des zébras)
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -130,9 +134,32 @@ fn disp_curve(s: Slot, v: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
+// correction couleur (même calcul que Grade::apply dans color.rs) sur les valeurs linéaires d'entrée
+fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
+    if (s.cc1.z < 0.5) {
+        return rgb;
+    }
+    let pivot = 0.18;
+    var v = rgb * s.cc0.x + vec3<f32>(s.cc0.y);
+    let inv_g = 1.0 / max(s.cc0.z, 0.01);
+    for (var k = 0; k < 3; k = k + 1) {
+        if (v[k] > 0.0) {
+            v[k] = pow(pivot * pow(v[k] / pivot, s.cc1.x), inv_g);
+        }
+    }
+    let t = s.cc1.y;
+    v = v * vec3<f32>(exp2(t * 0.25), exp2(-t * 0.5), exp2(t * 0.25));
+    let l = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
+}
+
+// valeur linéaire d'entrée (après correction) : sert aussi aux zébras
+var<private> g_lin: vec3<f32>;
+
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
-        return rgb;
+        g_lin = grade(s, rgb);
+        return g_lin;
     }
     var lin = rgb;
     if (s.in_curve >= 0) {
@@ -140,6 +167,8 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
                         curve_eval(s.in_curve, s.in_lo, s.in_hi, rgb.g),
                         curve_eval(s.in_curve, s.in_lo, s.in_hi, rgb.b));
     }
+    lin = grade(s, lin);
+    g_lin = lin;
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
@@ -174,7 +203,21 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
         if (which == 0u) { raw = textureSampleLevel(tex_a, samp, uv, 0.0); } else { raw = textureSampleLevel(tex_b, samp, uv, 0.0); }
     }
     let c = clamp(convert(s, which, raw.rgb), vec3<f32>(0.0), vec3<f32>(1.0));
-    return view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0)));
+    return zebra(view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
+}
+
+// zébras : zones dont une composante dépasse 1 (valeur linéaire d'entrée, après correction couleur)
+fn zebra(c: vec4<f32>) -> vec4<f32> {
+    if (P.zebra == 0u || P.mode == 3u || max(max(g_lin.r, g_lin.g), g_lin.b) <= 1.0) {
+        return c;
+    }
+    if (P.zebra == 2u) {
+        return vec4<f32>(1.0, 0.0, 1.0, c.a);
+    }
+    // bandes diagonales de 6 px écran (3 noires, 3 blanches) qui défilent
+    let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
+    let v = select(0.0, 1.0, k < 0.5);
+    return vec4<f32>(vec3<f32>(v), c.a);
 }
 
 // boutons R V B A : un seul canal coché = ce canal en niveaux de gris ; plusieurs = les autres à zéro

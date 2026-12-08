@@ -131,6 +131,8 @@ impl Default for Pipeline {
             departments: vec![
                 DeptDef::new("animation", Layout::Standard),
                 DeptDef::new("compositing", Layout::Standard),
+                // montage : arborescence libre, tous les sous-dossiers sont lus
+                DeptDef::new("edit_cut", Layout::Free),
                 DeptDef::new("flame", Layout::Standard),
                 DeptDef::new("fx", Layout::Standard),
                 DeptDef::new("ia", Layout::Free),
@@ -141,9 +143,9 @@ impl Default for Pipeline {
                 roto,
             ],
             plate_groups: vec!["graded".into(), "".into(), "flat".into(), "graded_proxy".into(), "flat_proxy".into()],
-            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff"].map(String::from).to_vec(),
+            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr"].map(String::from).to_vec(),
             movie_ext: ["mov", "mp4", "m4v", "avi", "mkv", "mxf"].map(String::from).to_vec(),
-            format_order: ["exr", "jpg", "png", "tif"].map(String::from).to_vec(),
+            format_order: ["exr", "hdr", "jpg", "png", "tif"].map(String::from).to_vec(),
         }
     }
 }
@@ -351,11 +353,56 @@ pub fn write_file(p: &Pipeline, path: &Path) -> Result<(), String> {
 }
 
 /// Profil par défaut (MTC), avec les modifications de l'utilisateur s'il en a enregistré.
+/// Un département ajouté au profil par défaut après coup (ex. « edit_cut ») est ajouté une seule fois au profil
+/// MTC déjà enregistré ; un fichier témoin évite de le remettre si l'utilisateur l'a supprimé ensuite.
 pub fn builtin_profile() -> Pipeline {
-    match read_file(&profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)))) {
-        Ok(p) if p.name == BUILTIN_NAME => p,
+    let path = profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
+    match read_file(&path) {
+        Ok(mut p) if p.name == BUILTIN_NAME => {
+            if add_new_depts(&mut p, &profiles_dir()) {
+                let _ = write_file(&p, &path);
+            }
+            p
+        }
         _ => Pipeline::default(),
     }
+}
+
+/// Départements apparus dans le profil par défaut après sa première version.
+pub const ADDED_DEPTS: [&str; 1] = ["edit_cut"];
+/// Extensions d'image apparues dans le profil par défaut après sa première version.
+const ADDED_EXT: [&str; 1] = ["hdr"];
+
+fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
+    let mut changed = false;
+    let def = Pipeline::default();
+    for e in ADDED_EXT {
+        let marker = dir.join(format!(".ajout_ext_{e}"));
+        if marker.exists() {
+            continue;
+        }
+        let _ = std::fs::write(&marker, "");
+        if !p.image_ext.iter().any(|x| x.eq_ignore_ascii_case(e)) {
+            p.image_ext.push(e.into());
+            changed = true;
+        }
+    }
+    for name in ADDED_DEPTS {
+        let marker = dir.join(format!(".ajout_{name}"));
+        if marker.exists() {
+            continue;
+        }
+        let _ = std::fs::write(&marker, "");
+        if p.departments.iter().any(|d| d.name.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        if let Some(d) = def.departments.iter().find(|d| d.name == name) {
+            p.departments.push(d.clone());
+            p.departments.sort_by_key(|d| d.name.to_lowercase());
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Profils enregistrés (le profil par défaut d'abord).

@@ -7,7 +7,9 @@ use half::f16;
 use std::sync::Arc;
 
 pub const SHADER: &str = include_str!("viewer.wgsl");
-const PARAMS_SIZE: usize = 432;
+const PARAMS_SIZE: usize = 512;
+/// taille d'un `Slot` dans le tampon de paramètres (voir viewer.wgsl)
+const SLOT_SIZE: usize = 192;
 
 /// Réglages d'un slot (A ou B) pour une image.
 #[derive(Clone)]
@@ -17,6 +19,8 @@ pub struct SlotDraw {
     pub color: Arc<ColorTransform>,
     /// rectangle occupé par l'image dans l'espace d'affichage (pixels de A désanamorphosés) : origine, taille
     pub rect: [f32; 4],
+    /// correction couleur (None = aucune)
+    pub grade: Option<crate::color::Grade>,
 }
 
 #[derive(Clone)]
@@ -40,6 +44,10 @@ pub struct DrawParams {
     pub img_origin: [f32; 2],
     /// pixels physiques par pixel image
     pub scale: f32,
+    /// 0 sans zébras, 1 zébras animés, 2 aplat fuchsia
+    pub zebra: u32,
+    /// secondes, pour animer les zébras
+    pub time: f32,
 }
 
 /// Une zone d'affichage (une moitié en côte à côte) : index du tampon de paramètres utilisé.
@@ -391,6 +399,13 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     for k in 0..4 {
         put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
+    if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
+        let v = g.gpu();
+        for (k, x) in v.iter().enumerate() {
+            put_f32(b, o + 160 + k * 4, *x);
+        }
+        put_f32(b, o + 184, 1.0);
+    }
 }
 
 impl egui_wgpu::CallbackTrait for ViewerCallback {
@@ -417,34 +432,36 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         let an = lut_of(r, &self.a);
         let bn = lut_of(r, &self.b);
         write_slot(&mut b, 0, &self.a, an);
-        write_slot(&mut b, 160, &self.b, bn);
+        write_slot(&mut b, SLOT_SIZE, &self.b, bn);
         let p = &self.p;
-        put_f32(&mut b, 320, self.rect_px[0]);
-        put_f32(&mut b, 324, self.rect_px[1]);
-        put_f32(&mut b, 328, p.img_origin[0]);
-        put_f32(&mut b, 332, p.img_origin[1]);
-        put_f32(&mut b, 336, p.scale);
-        put_u32(&mut b, 340, p.mode);
-        put_u32(&mut b, 344, p.ov_style);
-        put_u32(&mut b, 348, p.matte_mask);
-        put_u32(&mut b, 352, p.matte_from_b as u32);
-        put_u32(&mut b, 356, p.nearest as u32);
-        put_u32(&mut b, 360, p.taps);
-        put_u32(&mut b, 364, p.view_chan);
-        put_f32(&mut b, 368, p.base_size[0]);
-        put_f32(&mut b, 372, p.base_size[1]);
-        put_f32(&mut b, 376, p.wipe_c[0]);
-        put_f32(&mut b, 380, p.wipe_c[1]);
-        put_f32(&mut b, 384, p.wipe_n[0]);
-        put_f32(&mut b, 388, p.wipe_n[1]);
-        put_f32(&mut b, 392, p.diff_gain);
-        put_f32(&mut b, 396, p.opacity);
+        put_f32(&mut b, 384, self.rect_px[0]);
+        put_f32(&mut b, 388, self.rect_px[1]);
+        put_f32(&mut b, 392, p.img_origin[0]);
+        put_f32(&mut b, 396, p.img_origin[1]);
+        put_f32(&mut b, 400, p.scale);
+        put_u32(&mut b, 404, p.mode);
+        put_u32(&mut b, 408, p.ov_style);
+        put_u32(&mut b, 412, p.matte_mask);
+        put_u32(&mut b, 416, p.matte_from_b as u32);
+        put_u32(&mut b, 420, p.nearest as u32);
+        put_u32(&mut b, 424, p.taps);
+        put_u32(&mut b, 428, p.view_chan);
+        put_f32(&mut b, 432, p.base_size[0]);
+        put_f32(&mut b, 436, p.base_size[1]);
+        put_f32(&mut b, 440, p.wipe_c[0]);
+        put_f32(&mut b, 444, p.wipe_c[1]);
+        put_f32(&mut b, 448, p.wipe_n[0]);
+        put_f32(&mut b, 452, p.wipe_n[1]);
+        put_f32(&mut b, 456, p.diff_gain);
+        put_f32(&mut b, 460, p.opacity);
         for k in 0..3 {
-            put_f32(&mut b, 400 + k * 4, p.tint[k]);
-            put_f32(&mut b, 416 + k * 4, p.bg[k]);
+            put_f32(&mut b, 464 + k * 4, p.tint[k]);
+            put_f32(&mut b, 480 + k * 4, p.bg[k]);
         }
-        put_f32(&mut b, 412, 1.0);
-        put_f32(&mut b, 428, 1.0);
+        put_f32(&mut b, 476, 1.0);
+        put_f32(&mut b, 492, 1.0);
+        put_u32(&mut b, 496, p.zebra);
+        put_f32(&mut b, 500, p.time);
         let i = self.index.min(1);
         queue.write_buffer(&r.params[i], 0, &b);
         // groupe de liaisons (recréé si une texture a changé)

@@ -111,6 +111,8 @@ pub struct ExportWin {
     yuv444: bool,
     burn_annot: bool,
     burn_frame: bool,
+    /// appliquer la correction couleur du lecteur (slots cochés dans sa fenêtre)
+    apply_cc: bool,
     r_in: i64,
     r_out: i64,
     preview_f: i64,
@@ -180,6 +182,7 @@ impl ExportWin {
             yuv444: false,
             burn_annot: app.settings.get_bool("export/burn_annot", true),
             burn_frame: app.settings.get_bool("export/burn_frame", false),
+            apply_cc: app.cc_on && !app.cc.is_identity(),
             r_in,
             r_out,
             preview_f: app.frame.clamp(r_in, r_out),
@@ -214,7 +217,9 @@ impl ExportWin {
     }
 
     fn snap(&self, app: &App) -> Snap {
-        Snap::from_app(app, self.mode())
+        let mut s = Snap::from_app(app, self.mode());
+        s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slots[i] && !app.cc.is_identity()).then_some(app.cc));
+        s
     }
 
     fn ext(&self) -> &'static str {
@@ -604,6 +609,24 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
         });
         ui.end_row();
+        // correction couleur
+        label(ui, crate::i18n::tr("Couleur"));
+        ui.vertical(|ui| {
+            let neutral = app.cc.is_identity();
+            ui.add_enabled(!neutral, egui::Checkbox::new(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur")))
+                .on_hover_text(crate::i18n::tr("Réglages de la fenêtre Correction couleur, sur les slots qui y sont cochés"));
+            if neutral {
+                hint(ui, crate::i18n::tr("Aucune correction couleur réglée"));
+            } else {
+                let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc_slots[*i]).map(|(_, t)| t).collect();
+                if on.is_empty() {
+                    hint(ui, crate::i18n::tr("Aucun slot coché dans la fenêtre Correction couleur"));
+                } else {
+                    hint(ui, &crate::tf!("Sur {}", "On {}", on.join(" + ")));
+                }
+            }
+        });
+        ui.end_row();
         // son
         label(ui, crate::i18n::tr("Son"));
         ui.vertical(|ui| {
@@ -681,7 +704,8 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
     let key = format!(
-        "{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
+        "{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
+        w.snap(app).grade,
         w.source,
         w.cmp,
         w.preview_f,

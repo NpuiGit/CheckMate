@@ -703,6 +703,7 @@ pub fn save_filter(app: &mut App) {
         names.iter().filter(|d| app.dept_filter.contains(*d)).cloned().collect::<Vec<_>>().join(",")
     };
     app.settings.set("filter/depts", v);
+    app.settings.set("filter/known", names.join(","));
     app.settings.set("filter/active", app.filter_active);
     app.settings.save();
 }
@@ -2271,6 +2272,67 @@ fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         });
 }
 
+/// Fenêtre de correction couleur (même style que les infos générales), à gauche du bouton.
+fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
+    egui::Area::new(egui::Id::unique("color_correction"))
+        .order(egui::Order::Foreground)
+        .pivot(Align2::RIGHT_CENTER)
+        .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(Color32::from_black_alpha(215))
+                .corner_radius(6)
+                .stroke(Stroke::new(1.0, Color32::from_gray(70)))
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.set_width(330.0);
+                    ui.label(RichText::new(crate::i18n::tr("Correction couleur")).color(Color32::WHITE).strong());
+                    ui.add_space(4.0);
+                    let mut changed = false;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(crate::i18n::tr("Appliquer à")).color(Color32::from_gray(170)));
+                        for (w, tag, col) in [(0usize, "A", A_C), (1, "B", B_C)] {
+                            changed |=
+                                ui.checkbox(&mut app.cc_slots[w], RichText::new(tag).color(col).strong()).changed();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    let g = &mut app.cc;
+                    egui::Grid::new("cc_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                        let rows: [(&str, &mut f32, std::ops::RangeInclusive<f32>); 6] = [
+                            (crate::i18n::tr("Saturation"), &mut g.saturation, 0.0..=3.0),
+                            (crate::i18n::tr("Contraste"), &mut g.contrast, 0.25..=3.0),
+                            (crate::i18n::tr("Gamma"), &mut g.gamma, 0.2..=4.0),
+                            (crate::i18n::tr("Gain"), &mut g.gain, 0.0..=8.0),
+                            (crate::i18n::tr("Offset"), &mut g.offset, -0.5..=0.5),
+                            (crate::i18n::tr("Teinte (vert ↔ magenta)"), &mut g.tint, -1.0..=1.0),
+                        ];
+                        for (label, v, range) in rows {
+                            ui.label(RichText::new(label).color(Color32::from_gray(200)));
+                            changed |= ui
+                                .add(egui::Slider::new(v, range).max_decimals(3).clamping(egui::SliderClamping::Never))
+                                .changed();
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(6.0);
+                    let neutral = app.cc.is_identity();
+                    if ui
+                        .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser")))
+                        .on_hover_text(crate::i18n::tr("Remet toutes les valeurs par défaut"))
+                        .clicked()
+                    {
+                        app.cc = crate::color::Grade::default();
+                        changed = true;
+                    }
+                    if changed {
+                        app.save_cc();
+                    }
+                });
+        });
+}
+
 /// Ligne de séparation entre deux groupes de la barre d'outils.
 fn bar_sep(ui: &mut egui::Ui) {
     ui.add_space(6.0);
@@ -2334,10 +2396,40 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "eye", s, app.show_annotations, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
             app.show_annotations = !app.show_annotations;
         }
+        let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
+        let r = icons::button(ui, "grade", s, app.cc_on, tip);
+        if r.clicked() {
+            app.cc_on = !app.cc_on;
+        }
+        if app.cc_on {
+            cc_overlay(app, ui.ctx(), r.rect);
+        }
         if icons::button(ui, "probe", s, app.probe_on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
             app.probe_on = !app.probe_on;
             app.probe_text.clear();
         }
+        let tip = if app.zebra_style == 1 {
+            crate::i18n::tr("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
+        } else {
+            crate::i18n::tr("Zébras : aplat fuchsia sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
+        };
+        let r = icons::button(ui, "zebra", s, app.zebra_on, tip);
+        if r.clicked() {
+            app.zebra_on = !app.zebra_on;
+        }
+        menu_mark(ui, r.rect);
+        r.context_menu(|ui| {
+            ui.label(RichText::new(crate::i18n::tr("Type de zébras")).color(Color32::from_gray(170)));
+            let mut z = app.zebra_style;
+            ui.radio_value(&mut z, 1, crate::i18n::tr("Zébras animés"));
+            ui.radio_value(&mut z, 2, crate::i18n::tr("Aplat de couleur (fuchsia)"));
+            if z != app.zebra_style {
+                app.zebra_style = z;
+                app.zebra_on = true;
+                app.settings.set("view/zebra_style", z as i64);
+                ui.close();
+            }
+        });
         let tip = if app.info_kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
         let r = icons::button(ui, "info", s, app.info_open, if busy { "" } else { tip });
@@ -2934,7 +3026,14 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
         missing: app.missing[which].is_some(),
         color: tr(which),
         rect: app.slot_rect(which),
+        grade: app.grade_for(which),
     };
+    let zebra = if app.zebra_on { app.zebra_style as u32 } else { 0 };
+    if zebra == 1 {
+        // zébras animés : environ 30 images/s
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    let time = (ctx.input(|i| i.time) % 3600.0) as f32;
     let mode_code = |m: Mode| match m {
         Mode::A => 0u32,
         Mode::B => 1,
@@ -2978,6 +3077,8 @@ fn viewer(app: &mut App, ui: &mut egui::Ui) {
             bg: [BG.r() as f32 / 255.0, BG.g() as f32 / 255.0, BG.b() as f32 / 255.0],
             img_origin: [origin.x, origin.y],
             scale,
+            zebra,
+            time,
         };
         let cb = ViewerCallback { index: i, rect_px: [vp.min.x * ppp, vp.min.y * ppp], a: slot(0), b: slot(1), p };
         painter.add(egui_wgpu::Callback::new_paint_callback(*vp, cb));

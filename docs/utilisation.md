@@ -12,7 +12,10 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Pipette (P) : valeur source flottante + valeur affichée.
-- Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt).
+- Zébras (bouton sous la pipette) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence.
+- Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Réinitialiser remet tout par défaut. Suivie par Ctrl+C ; case dans l'export vidéo.
+- Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
+- Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
@@ -55,6 +58,7 @@ Un profil décrit comment lire un projet :
 - **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}` (défaut), `shots/{shot}/{dept}`…
 - **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange).
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
+- Profil intégré MTC : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil MTC déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.

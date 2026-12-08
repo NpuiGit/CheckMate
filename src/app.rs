@@ -110,32 +110,29 @@ impl ClipState {
     }
 }
 
-/// Départements décochés tant que l'utilisateur ne les a pas cochés lui-même.
-const OFF_BY_DEFAULT: [&str; 1] = ["flame"];
-
 /// Filtre des départements lu dans les réglages : (départements cochés, filtre actif).
-/// « flame » arrive décoché (une seule fois : ensuite c'est le choix de l'utilisateur qui compte).
-fn filter_from_settings(settings: &mut Settings, depts: &[String]) -> (HashSet<String>, bool) {
+/// Premier lancement : tous les départements sont cochés. Un département apparu depuis le dernier
+/// enregistrement du filtre (ex. « edit_cut ») arrive coché lui aussi.
+fn filter_from_settings(settings: &Settings, depts: &[String]) -> (HashSet<String>, bool) {
     let saved = settings.get_str("filter/depts", "__all__");
     let mut set: HashSet<String> = if saved == "__all__" {
         depts.iter().cloned().collect()
     } else {
         saved.split(',').filter(|s| depts.iter().any(|d| d == s)).map(String::from).collect()
     };
-    let mut active = settings.get_bool("filter/active", false);
-    for d in OFF_BY_DEFAULT {
-        let key = format!("filter/default_off/{d}");
-        if depts.iter().any(|x| x == d) && !settings.get_bool(&key, false) {
-            settings.set(&key, true);
-            if set.remove(d) {
-                active = true;
-                let v = depts.iter().filter(|x| set.contains(*x)).cloned().collect::<Vec<_>>().join(",");
-                settings.set("filter/depts", v);
-                settings.set("filter/active", true);
+    if saved != "__all__" {
+        // réglages d'avant « filter/known » : seuls les départements ajoutés depuis sont nouveaux
+        let known = settings.get_str("filter/known", "");
+        let new = |d: &String| {
+            if known.is_empty() {
+                pipeline::ADDED_DEPTS.contains(&d.as_str())
+            } else {
+                !known.split(',').any(|k| k == d)
             }
-            settings.save();
-        }
+        };
+        set.extend(depts.iter().filter(|d| new(d)).cloned());
     }
+    let active = settings.get_bool("filter/active", false);
     (set.clone(), active && set.len() < depts.len())
 }
 
@@ -239,7 +236,13 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
             }
         }
     }
-    let kind = if is_exr || float_tiff { FileKind::Exr } else { FileKind::Ldr };
+    let kind = if is_exr || float_tiff {
+        FileKind::Exr
+    } else if seq.ext.eq_ignore_ascii_case(".hdr") {
+        FileKind::Hdr
+    } else {
+        FileKind::Ldr
+    };
     Ok(Arc::new(Prep { meta, kind, movie: None, layers, size, exr_half }))
 }
 
@@ -268,6 +271,14 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
         })
         .cloned()?;
     v.name = seq.label();
+    // Chemin propre au média (comme les fichiers isolés du navigateur) : deux médias déposés depuis le
+    // même dossier n'ont pas les mêmes annotations ni la même note.
+    v.path = match seq.kind {
+        SeqKind::Movie => seq.movie_path.clone(),
+        SeqKind::Images if seq.frames.len() == 1 => seq.frames.values().next().cloned().unwrap_or_default(),
+        SeqKind::Images => dir.join(format!("{}{}{}", seq.prefix, "#".repeat(seq.padding.max(1)), seq.ext)),
+    };
+    v.loose = true;
     Some((v, seq))
 }
 
@@ -445,6 +456,15 @@ pub struct App {
     /// afficher un timecode à la place du n° de frame
     pub show_tc: bool,
     pub probe_on: bool,
+    /// zébras sur les valeurs au-dessus de 1
+    pub zebra_on: bool,
+    /// 1 zébras animés, 2 aplat fuchsia (clic droit sur le bouton)
+    pub zebra_style: u8,
+    /// correction couleur appliquée (bouton) ; les réglages restent gardés quand elle est coupée
+    pub cc_on: bool,
+    pub cc: crate::color::Grade,
+    /// slots corrigés : A, B
+    pub cc_slots: [bool; 2],
     pub probe_text: String,
     pub probe_last: Vec<(f32, f32, usize)>,
     /// une relecture de fichier pour la pipette est en cours
@@ -499,7 +519,7 @@ fn version_from_path(path: &Path) -> Version {
 
 impl App {
     pub fn new(ctx: egui::Context, root_arg: Option<String>) -> Self {
-        let mut settings = Settings::load();
+        let settings = Settings::load();
         crate::i18n::set_lang(&settings.get_str("lang", "fr"));
         let cache_8bit = settings.get_bool("cache/8bit", false);
         let ram = crate::cache::total_ram_mb();
@@ -513,9 +533,19 @@ impl App {
             display = cfg.default_display.clone();
         }
         let depts = pipeline::current().dept_names();
-        let (dept_filter, filter_active) = filter_from_settings(&mut settings, &depts);
+        let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
         let chans = settings.get_str("overlay/channels", "");
         // RVB à chaque lancement (choix non mémorisé)
+        let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
+        let l_cc = crate::color::Grade {
+            saturation: settings.get_f64("cc/saturation", 1.0) as f32,
+            contrast: settings.get_f64("cc/contrast", 1.0) as f32,
+            gamma: settings.get_f64("cc/gamma", 1.0) as f32,
+            gain: settings.get_f64("cc/gain", 1.0) as f32,
+            offset: settings.get_f64("cc/offset", 0.0) as f32,
+            tint: settings.get_f64("cc/tint", 0.0) as f32,
+        };
+        let l_cc_slots = [settings.get_bool("cc/a", true), settings.get_bool("cc/b", true)];
         let l_view_chan = 0u8;
         let root = root_arg.unwrap_or_else(|| settings.get_str("root", ""));
         let l_show_browser = settings.get_bool("layout/browser", true);
@@ -644,6 +674,11 @@ impl App {
             hud_info: l_hud_info,
             show_tc: l_show_tc,
             probe_on: false,
+            zebra_on: false,
+            zebra_style: l_zebra_style,
+            cc_on: false,
+            cc: l_cc,
+            cc_slots: l_cc_slots,
             probe_text: String::new(),
             probe_last: vec![],
             probe_busy: false,
@@ -739,7 +774,7 @@ impl App {
         self.pipe_source = src;
         // filtre des départements : relu pour la liste de départements du profil
         let depts = pipeline::current().dept_names();
-        let (f, active) = filter_from_settings(&mut self.settings, &depts);
+        let (f, active) = filter_from_settings(&self.settings, &depts);
         self.dept_filter = f;
         self.filter_active = active || (self.filter_active && self.dept_filter.len() < depts.len());
     }
@@ -1263,7 +1298,11 @@ impl App {
         }
         c.transform = cfg.transform(&c.colorspace, &self.display, &c.view);
         // cache 8 bits : seules les images flottantes (EXR, TIFF flottant) sont converties au chargement
-        c.bake = if self.cache_8bit && c.kind == FileKind::Exr { Some(color::Baker::get(&c.transform)) } else { None };
+        c.bake = if self.cache_8bit && matches!(c.kind, FileKind::Exr | FileKind::Hdr) {
+            Some(color::Baker::get(&c.transform))
+        } else {
+            None
+        };
     }
 
     pub fn load_version(&mut self, v: &Version, seq: Option<Arc<Sequence>>, auto_b: bool) {
@@ -2244,6 +2283,28 @@ impl App {
             self.last = last;
             self.frame = self.frame.clamp(first, last);
         }
+    }
+
+    // ============================================================ correction couleur
+    /// Correction couleur du slot (None = coupée, slot non coché ou valeurs neutres).
+    pub fn grade_for(&self, which: usize) -> Option<crate::color::Grade> {
+        (self.cc_on && self.cc_slots[which.min(1)] && !self.cc.is_identity()).then_some(self.cc)
+    }
+
+    pub fn save_cc(&mut self) {
+        let g = self.cc;
+        for (k, v) in [
+            ("cc/saturation", g.saturation),
+            ("cc/contrast", g.contrast),
+            ("cc/gamma", g.gamma),
+            ("cc/gain", g.gain),
+            ("cc/offset", g.offset),
+            ("cc/tint", g.tint),
+        ] {
+            self.settings.set(k, v as f64);
+        }
+        self.settings.set("cc/a", self.cc_slots[0]);
+        self.settings.set("cc/b", self.cc_slots[1]);
     }
 
     // ============================================================ notes / annotations
