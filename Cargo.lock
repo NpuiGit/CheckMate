@@ -495,7 +495,7 @@ dependencies = [
  "half",
  "image",
  "log",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "parking_lot 0.13.0",
  "rayon",
  "regex",
