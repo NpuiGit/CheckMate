@@ -14,7 +14,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Zebras** follow the input color space instead of linear 1.0: they mark the components clipped at its bounds
   (0 and 1 for sRGB / Rec.709 and 8-bit or video files, black to 1 for camera logs, up to 1.468 for ACEScct,
   0 to 65504 for linear EXRs), i.e. where information is lost. Clipped blacks now get their own cyan zebras,
-  shown together with the highlight ones. Solid mode: fuchsia highlights, cyan blacks.
+  shown together with the highlight ones; two boxes in the button's right-click menu turn each kind on or off.
+  Solid mode: fuchsia highlights, cyan blacks. The color correction no longer changes what the zebras mark.
 - Toolbar: the previous / next annotated frame half-buttons are centered like the other buttons.
 - New colour-picker icon in the right toolbar (drawn by the maintainer).
 - File > Open: the file dialog now lists Radiance `.hdr` images (they could already be opened from the browser

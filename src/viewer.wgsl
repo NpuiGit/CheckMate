@@ -42,7 +42,7 @@ struct Params {
     opacity: f32,
     tint: vec4<f32>,
     bg: vec4<f32>,
-    zebra: u32,             // 0 none, 1 animated zebras, 2 solid colours: clipped values
+    zebra: u32,             // 0 none; bits 0-1: 1 animated zebras, 2 solid colours; bit 2 highlights, bit 3 blacks
     time: f32,              // seconds (zebra animation)
 };
 
@@ -208,14 +208,16 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
 
 // Zebras on clipped values: highlights (a component at the top of the input color space) and blacks
 // (a component at its bottom), both at once.
-fn zebra(high: bool, low: bool, c: vec4<f32>) -> vec4<f32> {
+fn zebra(high_in: bool, low_in: bool, c: vec4<f32>) -> vec4<f32> {
     if (P.zebra == 0u || P.mode == 3u) {
         return c;
     }
+    let high = high_in && (P.zebra & 4u) != 0u;
+    let low = low_in && (P.zebra & 8u) != 0u;
     if (!high && !low) {
         return c;
     }
-    if (P.zebra == 2u) {
+    if ((P.zebra & 3u) == 2u) {
         // solid: fuchsia highlights, cyan shadows
         return select(vec4<f32>(0.0, 0.85, 1.0, c.a), vec4<f32>(1.0, 0.0, 1.0, c.a), high);
     }

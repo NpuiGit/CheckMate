@@ -74,4 +74,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucune image", "No image"),
     ("Scopes", "Scopes"),
     ("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée", "Scopes: RGB parade, waveform, vectorscope, histogram of the displayed image"),
+    ("Zones marquées", "Marked areas"),
+    ("Hautes lumières écrêtées", "Clipped highlights"),
+    ("Noirs écrêtés", "Clipped blacks"),
 ];

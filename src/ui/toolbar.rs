@@ -235,7 +235,16 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.view.zebra_style = z;
                 app.view.zebra_on = true;
                 app.settings.set("view/zebra_style", z as i64);
-                ui.close();
+            }
+            ui.separator();
+            ui.label(RichText::new(crate::i18n::tr("Zones marquées")).color(Color32::from_gray(170)));
+            if ui.checkbox(&mut app.view.zebra_high, crate::i18n::tr("Hautes lumières écrêtées")).changed() {
+                app.view.zebra_on = true;
+                app.settings.set("view/zebra_high", app.view.zebra_high);
+            }
+            if ui.checkbox(&mut app.view.zebra_low, crate::i18n::tr("Noirs écrêtés")).changed() {
+                app.view.zebra_on = true;
+                app.settings.set("view/zebra_low", app.view.zebra_low);
             }
         });
         let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
