@@ -100,27 +100,37 @@ pub(super) fn cc_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                     });
                     ui.add_space(4.0);
                     let g = &mut app.cc.grade;
-                    egui::Grid::new("cc_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                        let rows: [(&str, &mut f32, std::ops::RangeInclusive<f32>); 6] = [
-                            (crate::i18n::tr("Saturation"), &mut g.saturation, 0.0..=3.0),
-                            (crate::i18n::tr("Contraste"), &mut g.contrast, 0.25..=3.0),
-                            (crate::i18n::tr("Gamma"), &mut g.gamma, 0.2..=4.0),
-                            (crate::i18n::tr("Gain"), &mut g.gain, 0.0..=8.0),
-                            (crate::i18n::tr("Offset"), &mut g.offset, -0.5..=0.5),
-                            (crate::i18n::tr("Teinte (vert ↔ magenta)"), &mut g.tint, -1.0..=1.0),
+                    let def = crate::color::Grade::default();
+                    egui::Grid::new("cc_grid").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+                        let rows: [(&str, &mut f32, f32, std::ops::RangeInclusive<f32>); 6] = [
+                            (crate::i18n::tr("Saturation"), &mut g.saturation, def.saturation, 0.0..=3.0),
+                            (crate::i18n::tr("Contraste"), &mut g.contrast, def.contrast, 0.25..=3.0),
+                            (crate::i18n::tr("Gamma"), &mut g.gamma, def.gamma, 0.2..=4.0),
+                            (crate::i18n::tr("Gain"), &mut g.gain, def.gain, 0.0..=8.0),
+                            (crate::i18n::tr("Offset"), &mut g.offset, def.offset, -0.5..=0.5),
+                            (crate::i18n::tr("Teinte (vert ↔ magenta)"), &mut g.tint, def.tint, -1.0..=1.0),
                         ];
-                        for (label, v, range) in rows {
+                        for (label, v, d, range) in rows {
                             ui.label(RichText::new(label).color(Color32::from_gray(200)));
                             changed |= ui
                                 .add(egui::Slider::new(v, range).max_decimals(3).clamping(egui::SliderClamping::Never))
                                 .changed();
+                            // petit bouton : remet cette ligne seule à sa valeur par défaut
+                            let tip = crate::tf!("Réinitialiser {} ({})", "Reset {} ({})", label.to_lowercase(), d);
+                            let r = ui
+                                .add_enabled_ui(*v != d, |ui| icons::button(ui, "reset", vec2(20.0, 20.0), false, &tip))
+                                .inner;
+                            if r.clicked() {
+                                *v = d;
+                                changed = true;
+                            }
                             ui.end_row();
                         }
                     });
                     ui.add_space(6.0);
                     let neutral = app.cc.grade.is_identity();
                     if ui
-                        .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser")))
+                        .add_enabled(!neutral, egui::Button::new(crate::i18n::tr("Réinitialiser tout")))
                         .on_hover_text(crate::i18n::tr("Remet toutes les valeurs par défaut"))
                         .clicked()
                     {
@@ -312,4 +322,88 @@ pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                 }
             });
     });
+}
+/// Couleurs proposées pour les annotations (5 lignes de 6).
+const ANNOT_PALETTE: [u32; 30] = [
+    0x000000, 0xFFFFFF, 0xD1D3D4, 0xA7A9AC, 0x808285, 0x58595B, //
+    0xB31564, 0xE61B1B, 0xFF5500, 0xFFAA00, 0xFFCE00, 0xFFE600, //
+    0xA2E61B, 0x26E600, 0x008055, 0x00AACC, 0x004DE6, 0x3D00B8, //
+    0x6600CC, 0x600080, 0xF7D7C4, 0xBB9167, 0x8E562E, 0x613D30, //
+    0xFF80FF, 0xFFC680, 0xFFFF80, 0x80FF9E, 0x80D4FF, 0xB8B0FF,
+];
+
+fn rgb_hex(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// Pastille de couleur des annotations : un clic ouvre une palette de couleurs prédéfinies.
+pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::click());
+    let resp = resp.on_hover_text(crate::i18n::tr("Couleur des annotations"));
+    ui.painter().rect(rect, 3.0, app.annot.color, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+    egui::Popup::menu(&resp)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(egui::RectAlign::LEFT_START)
+        .show(|ui| {
+            ui.label(RichText::new(crate::i18n::tr("Couleurs")).color(Color32::WHITE).strong());
+            ui.add_space(4.0);
+            let cell = 26.0;
+            for row in ANNOT_PALETTE.chunks(6) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for &v in row {
+                        let c = rgb_hex(v);
+                        let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
+                        let cur = app.annot.color == c;
+                        let stroke = if cur {
+                            Stroke::new(2.0, Color32::WHITE)
+                        } else if resp.hovered() {
+                            Stroke::new(1.5, Color32::from_gray(200))
+                        } else {
+                            Stroke::new(1.0, Color32::from_gray(70))
+                        };
+                        ui.painter().rect(r, 2.0, c, stroke, egui::StrokeKind::Inside);
+                        if resp.clicked() {
+                            app.annot.color = c;
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+}
+
+/// Confirmation de « Effacer toutes les annotations » (menu de la corbeille).
+pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
+    let n = app.notes_path().map(|p| app.store.notes(&p).frames.len()).unwrap_or(0);
+    egui::Area::new(egui::Id::unique("confirm_clear_all"))
+        .order(egui::Order::Foreground)
+        .pivot(Align2::RIGHT_CENTER)
+        .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(10).show(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::tf!(
+                        "Effacer les annotations des {n} frames annotées de cette version ?",
+                        "Delete the annotations of the {n} annotated frames of this version?"
+                    ))
+                    .color(Color32::WHITE),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::tr("La note et le statut de la version sont gardés."))
+                        .color(Color32::from_gray(170)),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(n > 0, egui::Button::new(crate::i18n::tr("Effacer tout"))).clicked() {
+                        app.clear_all_shapes();
+                        app.annot.confirm_clear_all = false;
+                    }
+                    if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        app.annot.confirm_clear_all = false;
+                    }
+                });
+            });
+        });
 }

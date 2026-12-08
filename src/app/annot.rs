@@ -12,6 +12,8 @@ pub struct AnnotTools {
     pub shape_kind: &'static str,
     pub text_prompt: Option<([f32; 2], String)>,
     pub draft: Option<Shape>,
+    /// demande de confirmation « effacer toutes les annotations » (menu de la corbeille)
+    pub confirm_clear_all: bool,
 }
 
 /// Panneau des notes.
@@ -52,6 +54,16 @@ impl App {
         let f = self.play.frame;
         let n = self.store.notes(&p);
         n.clear(f);
+        self.timeline.annotated = n.frames.keys().copied().collect();
+    }
+    /// Efface les annotations de toutes les frames de la version (la note et le statut restent).
+    pub fn clear_all_shapes(&mut self) {
+        let Some(p) = self.notes_path() else { return };
+        let n = self.store.notes(&p);
+        if !n.frames.is_empty() {
+            n.frames.clear();
+            n.save();
+        }
         self.timeline.annotated = n.frames.keys().copied().collect();
     }
     pub fn jump_annot(&mut self, d: i64) {

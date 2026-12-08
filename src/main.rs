@@ -18,6 +18,7 @@ mod pipeline;
 mod readers;
 mod render;
 mod scanner;
+mod scopes;
 mod settings;
 mod settings_ui;
 mod timeline;

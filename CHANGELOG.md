@@ -9,7 +9,13 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Scopes** : nouveau bouton sous la pipette. Il ouvre une fenêtre façon DaVinci Resolve avec parade RVB, waveform, vecteurscope (cibles à 75 %, ligne des tons chair) et histogramme, sur 1, 2 ou 4 panneaux (menu de chaque panneau pour choisir le scope). Ils lisent l'image affichée (B en mode B, sinon A), après conversion couleur et correction, en niveaux 0-1023.
+- Le bouton afficher / masquer les annotations est passé au-dessus du bouton Annuler.
+- **Barre d'outils des annotations** : l'outil Texte rejoint le bouton Rectangle / Ellipse / Flèche (clic long ou clic droit pour choisir ; T reste le raccourci). Frame annotée précédente / suivante sur une seule ligne, en deux demi-boutons. Clic droit (ou clic long) sur la corbeille : « Effacer toutes les annotations » de la version, avec sa propre icône et une confirmation (la note et le statut sont gardés). La couleur des annotations se choisit dans une palette de 30 couleurs.
+- **Correction couleur** : un petit bouton par ligne remet ce réglage seul à sa valeur par défaut ; le bouton du bas s'appelle « Réinitialiser tout ».
+- **Views ACES 1.0 et sRGB** : la view « ACES 1.0 - SDR Video » (celle de Nuke avec la config ACES 1.3) est disponible sur les écrans SDR (sRGB, Display P3, Rec.1886, Gamma 2.2 / 2.6), à côté d'ACES 2.0. Écart mesuré avec OCIO : moins d'un niveau sur 255 pour 99 % des pixels. Nouvelle view « sRGB » sur l'écran sRGB : courbe sRGB appliquée directement aux valeurs linéaires, sans tone mapping ni changement de primaires (view sRGB de la config nuke-default). La view choisie est mémorisée.
 - Interface en anglais : la fenêtre de copie après un glisser vers l'Explorateur (« Média à copier », dossier de dépôt) et deux messages restaient en français.
+
 ## [0.5.2]
 
 - **Mises à jour depuis l'application** : CheckMate cherche au lancement s'il existe une version plus récente sur GitHub ; si oui, un bouton « ⬆ CheckMate X.Y.Z disponible » apparaît à droite de la barre de menus. La fenêtre Mise à jour montre les notes de version, télécharge l'installateur (empreinte vérifiée) puis, sur « Installer et redémarrer », ferme CheckMate, installe et le relance. Aussi par **Aide > Rechercher une mise à jour…**.

@@ -61,6 +61,7 @@ build.rs          ressources Windows (icône, pile)
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg ; son via cpal |
 | `cache.rs` | cache mémoire des frames décodées, fils de décodage, budget mémoire |
 | `color.rs` | couleur OCIO / ACES précalculée (`assets/ocio_bake.bin`) |
+| `scopes.rs` | scopes (parade, waveform, vecteurscope, histogramme) calculés sur le processeur à partir de l'image affichée échantillonnée |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | rendu du viewer sur la carte graphique, conversions YUV / RGB, zébras ; correction couleur dans le shader (`grade`), même calcul sur le processeur dans `color::Grade` (copie, export) |
 | `timeline.rs` | barre de temps |
 | `annotations.rs` | annotations par frame, notes, statut |
@@ -191,6 +192,13 @@ ensuite avec `pngquant`. Refaites celles qui changent quand l'interface évolue.
 
 ## Couleur
 
-`assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6).
-Le script qui la génère (`tools/bake_ocio.py`, cité dans `src/color.rs`) n'est pas encore dans le dépôt :
-ne modifiez pas ce fichier à la main.
+`assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6), plus la
+view « ACES 1.0 - SDR Video » prise dans la studio-config ACES 1.3 et une view « sRGB » directe (courbe écran sur
+les valeurs linéaires d'entrée). Ne modifiez pas ce fichier à la main : régénérez-le avec
+
+```bash
+pip install opencolorio numpy
+python tools/bake_ocio.py assets/ocio_bake.bin
+```
+
+Le script affiche l'écart avec OCIO pour chaque combinaison entrée / écran / view (en niveaux sur 255).

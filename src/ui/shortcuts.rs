@@ -123,7 +123,7 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     for (k, t) in [(Key::E, "ellipse"), (Key::R, "rect"), (Key::W, "arrow"), (Key::D, "free"), (Key::T, "text")] {
         if pressed(k, none) {
             app.annot.tool = Some(t);
-            if t == "rect" || t == "ellipse" || t == "arrow" {
+            if t == "rect" || t == "ellipse" || t == "arrow" || t == "text" {
                 app.annot.shape_kind = t;
             }
         }

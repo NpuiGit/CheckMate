@@ -123,13 +123,13 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "hand", s, app.annot.tool.is_none(), crate::i18n::tr("Naviguer (Échap)")).clicked() {
             app.annot.tool = None;
         }
-        for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("text", crate::i18n::tr("Texte (T)")), ("shape", "")] {
+        for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("shape", "")] {
             if k == "shape" {
-                // carré / ellipse / flèche dans un seul bouton : appui long (ou clic droit) pour choisir
+                // carré / ellipse / flèche / texte dans un seul bouton : appui long (ou clic droit) pour choisir
                 let sk = app.annot.shape_kind;
-                let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)"))];
+                let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)")), ("text", crate::i18n::tr("Texte (T)"))];
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
-                let tip = crate::tf!("{} — maintenir le clic pour choisir Rectangle (R), Ellipse (E) ou Flèche (W)", "{} — hold the click to choose Rectangle (R), Ellipse (E) or Arrow (W)", items[cur].1);
+                let tip = crate::tf!("{} — maintenir le clic (ou clic droit) pour choisir Rectangle (R), Ellipse (E), Flèche (W) ou Texte (T)", "{} — hold the click (or right-click) to choose Rectangle (R), Ellipse (E), Arrow (W) or Text (T)", items[cur].1);
                 let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
                 let r = icons::button(ui, sk, s, app.annot.tool == Some(sk), if busy { "" } else { &tip });
                 menu_mark(ui, r.rect);
@@ -151,26 +151,54 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         ui.add_space(6.0);
-        ui.color_edit_button_srgba(&mut app.annot.color).on_hover_text(crate::i18n::tr("Couleur des annotations"));
+        color_palette_button(app, ui);
         ui.add(egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
-        bar_sep(ui);
-        if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
-            app.undo_shape();
-        }
-        if icons::button(ui, "trash", s, false, crate::i18n::tr("Effacer les annotations de cette frame")).clicked() {
-            app.clear_shapes();
-        }
-        ui.add_space(6.0);
-        if icons::button(ui, "prev", s, false, crate::i18n::tr("Frame annotée précédente ([)")).clicked() {
-            app.jump_annot(-1);
-        }
-        if icons::button(ui, "next", s, false, crate::i18n::tr("Frame annotée suivante (])")).clicked() {
-            app.jump_annot(1);
-        }
         bar_sep(ui);
         if icons::button(ui, "eye", s, app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
             app.annot.show = !app.annot.show;
         }
+        if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
+            app.undo_shape();
+        }
+        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
+        let tip = crate::i18n::tr("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations");
+        let r = icons::button(ui, "trash", s, false, if busy { "" } else { tip });
+        menu_mark(ui, r.rect);
+        let (clicked, open) = hold_menu(ui, &r, "trash_menu");
+        if clicked {
+            app.clear_shapes();
+        }
+        if open {
+            let items = [("trash", crate::i18n::tr("Effacer cette frame")), ("trash_all", crate::i18n::tr("Effacer toutes les annotations"))];
+            if let Some(i) = popup_menu(ui, "trash_menu", r.rect, &items, usize::MAX) {
+                if i == 0 {
+                    app.clear_shapes();
+                } else {
+                    app.annot.confirm_clear_all = true;
+                }
+            }
+        }
+        if app.annot.confirm_clear_all {
+            confirm_clear_all(app, ui.ctx(), r.rect);
+        }
+        ui.add_space(6.0);
+        // précédente / suivante sur une ligne : deux demi-boutons dans la largeur des autres
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let half = vec2((s.x - 2.0) / 2.0, s.y);
+            for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
+                // bouton sans icône, triangle dessiné à la taille des autres icônes (pas réduit à la demi-largeur)
+                let r = icons::button(ui, "", half, false, tip);
+                let c = r.rect.center();
+                let (w, h) = (-6.5 * d as f32, 9.5);
+                let pts = vec![pos2(c.x - w / 2.0, c.y), pos2(c.x + w / 2.0, c.y - h / 2.0), pos2(c.x + w / 2.0, c.y + h / 2.0)];
+                ui.painter().add(egui::Shape::convex_polygon(pts, icons::FG, Stroke::NONE));
+                if r.clicked() {
+                    app.jump_annot(d);
+                }
+            }
+        });
+        bar_sep(ui);
         let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
         let r = icons::button(ui, "grade", s, app.cc.on, tip);
         if r.clicked() {
@@ -182,6 +210,11 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "probe", s, app.probe.on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
             app.probe.on = !app.probe.on;
             app.probe.text.clear();
+        }
+        let open = app.scopes_win.is_some();
+        let tip = crate::i18n::tr("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée");
+        if icons::button(ui, "scope", s, open, tip).clicked() {
+            app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
         }
         let tip = if app.view.zebra_style == 1 {
             crate::i18n::tr("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")

@@ -150,6 +150,8 @@ pub struct App {
     pub toast: Option<(String, Instant)>,
     /// fenêtre d'export vidéo
     pub export_win: Option<crate::export_ui::ExportWin>,
+    /// fenêtre des scopes (None = fermée)
+    pub scopes_win: Option<crate::scopes::ScopesWin>,
     /// en-têtes / ffprobe déjà lus, par séquence
     pub prep_cache: HashMap<String, PrepResult>,
     /// médias isolés (fichier ou dossier déposé) préparés en tâche de fond
@@ -276,6 +278,7 @@ impl App {
         let l_shape_kind = match settings.get_str("view/shape", "rect").as_str() {
             "ellipse" => "ellipse",
             "arrow" => "arrow",
+            "text" => "text",
             _ => "rect",
         };
         let l_loop_mode = settings.get_i64("play/loop_mode", 1).clamp(0, 2) as u8;
@@ -296,6 +299,7 @@ impl App {
             cache_8bit,
             toast: None,
             export_win: None,
+            scopes_win: None,
             prep_cache: HashMap::new(),
             media_cache: HashMap::new(),
             deferred: std::collections::VecDeque::new(),
@@ -404,6 +408,7 @@ impl App {
                 shape_kind: l_shape_kind,
                 text_prompt: None,
                 draft: None,
+                confirm_clear_all: false,
             },
             notes: NotesState { text: String::new(), dirty: None },
             meta: MediaInfo {

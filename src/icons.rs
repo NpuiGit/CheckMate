@@ -111,6 +111,29 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(28.0, 26.0), (28.0, 46.0)], 5.5);
             line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
         }
+        "trash_all" => {
+            // deux corbeilles décalées : tout effacer
+            line(&[(4.0, 18.0), (36.0, 18.0)], 4.5);
+            line(&[(8.0, 18.0), (11.0, 52.0), (29.0, 52.0), (32.0, 18.0)], 4.5);
+            line(&[(28.0, 10.0), (60.0, 10.0)], 4.5);
+            line(&[(39.0, 10.0), (40.0, 5.0), (48.0, 5.0), (49.0, 10.0)], 4.5);
+            line(&[(36.0, 30.0), (53.0, 30.0)], 4.5);
+            line(&[(56.0, 10.0), (53.0, 44.0), (37.0, 44.0)], 4.5);
+            line(&[(20.0, 26.0), (20.0, 44.0)], 4.5);
+        }
+        "reset" => {
+            // flèche circulaire (revenir à la valeur par défaut)
+            let pts: Vec<(f32, f32)> = (0..=20)
+                .map(|i| {
+                    let a = (-60.0 + 300.0 * i as f32 / 20.0f32).to_radians();
+                    (32.0 + 20.0 * a.cos(), 32.0 + 20.0 * a.sin())
+                })
+                .collect();
+            line(&pts, 6.0);
+            let a = (-60.0f32).to_radians();
+            let (ex, ey) = (32.0 + 20.0 * a.cos(), 32.0 + 20.0 * a.sin());
+            poly(&[(ex - 12.0, ey - 4.0), (ex + 6.0, ey - 10.0), (ex + 2.0, ey + 10.0)]);
+        }
         "play" => poly(&[(20.0, 12.0), (52.0, 32.0), (20.0, 52.0)]),
         "pause" => {
             p.rect_filled(Rect::from_min_max(map(r, 16.0, 12.0), map(r, 27.0, 52.0)), 2.0 * s, fg);
@@ -153,6 +176,16 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             let t = quad(-4.0, -9.0, 4.0, 13.0);
             line(&[t[0], t[1], t[2], t[3], t[0]], 4.5);
             line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
+        }
+        "scope" => {
+            // écran de waveform : cadre et trace
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 12.0), map(r, 56.0, 52.0)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
         }
         "zebra" => {
             // cadre et bandes diagonales (zébras d'appareil photo)

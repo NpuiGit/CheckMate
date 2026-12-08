@@ -185,6 +185,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
+    crate::scopes::window(app, &ui.ctx().clone());
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
