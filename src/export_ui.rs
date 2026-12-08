@@ -152,8 +152,8 @@ fn default_dir(app: &App) -> PathBuf {
 impl ExportWin {
     pub fn open(app: &App) -> ExportWin {
         let b_on = app.b.is_some() && app.b_active();
-        let source = if b_on && app.mode != Mode::A {
-            if app.mode == Mode::B {
+        let source = if b_on && app.cmp.mode != Mode::A {
+            if app.cmp.mode == Mode::B {
                 1
             } else {
                 2
@@ -161,8 +161,8 @@ impl ExportWin {
         } else {
             0
         };
-        let cmp = if matches!(app.mode, Mode::Side | Mode::Wipe | Mode::Diff | Mode::Overlay) {
-            app.mode
+        let cmp = if matches!(app.cmp.mode, Mode::Side | Mode::Wipe | Mode::Diff | Mode::Overlay) {
+            app.cmp.mode
         } else {
             Mode::Wipe
         };
@@ -175,17 +175,17 @@ impl ExportWin {
             ch: 1080,
             lock: true,
             fps: app.fps(),
-            fps_text: app.fps_text.clone(),
+            fps_text: app.play.fps_text.clone(),
             format: app.settings.get_i64("export/format", 0).clamp(0, 2) as u8,
             crf: app.settings.get_i64("export/crf", 18).clamp(0, 51) as u32,
             preset: app.settings.get_i64("export/preset", 5).clamp(0, 8) as usize,
             yuv444: false,
             burn_annot: app.settings.get_bool("export/burn_annot", true),
             burn_frame: app.settings.get_bool("export/burn_frame", false),
-            apply_cc: app.cc_on && !app.cc.is_identity(),
+            apply_cc: app.cc.on && !app.cc.grade.is_identity(),
             r_in,
             r_out,
-            preview_f: app.frame.clamp(r_in, r_out),
+            preview_f: app.play.frame.clamp(r_in, r_out),
             drag: 0,
             audio: true,
             audio_from: None,
@@ -218,7 +218,8 @@ impl ExportWin {
 
     fn snap(&self, app: &App) -> Snap {
         let mut s = Snap::from_app(app, self.mode());
-        s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slots[i] && !app.cc.is_identity()).then_some(app.cc));
+        s.grade =
+            [0, 1].map(|i| (self.apply_cc && app.cc.slots[i] && !app.cc.grade.is_identity()).then_some(app.cc.grade));
         s
     }
 
@@ -311,7 +312,7 @@ impl ExportWin {
             0 => has(0).then_some(0),
             1 => has(1).then_some(1),
             _ => {
-                let pref = self.audio_from.unwrap_or(if app.audio_src == 2 { 1 } else { 0 });
+                let pref = self.audio_from.unwrap_or(if app.audio.src == 2 { 1 } else { 0 });
                 if has(pref) {
                     Some(pref)
                 } else if has(1 - pref) {
@@ -612,13 +613,13 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
         // correction couleur
         label(ui, crate::i18n::tr("Couleur"));
         ui.vertical(|ui| {
-            let neutral = app.cc.is_identity();
+            let neutral = app.cc.grade.is_identity();
             ui.add_enabled(!neutral, egui::Checkbox::new(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur")))
                 .on_hover_text(crate::i18n::tr("Réglages de la fenêtre Correction couleur, sur les slots qui y sont cochés"));
             if neutral {
                 hint(ui, crate::i18n::tr("Aucune correction couleur réglée"));
             } else {
-                let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc_slots[*i]).map(|(_, t)| t).collect();
+                let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc.slots[*i]).map(|(_, t)| t).collect();
                 if on.is_empty() {
                     hint(ui, crate::i18n::tr("Aucun slot coché dans la fenêtre Correction couleur"));
                 } else {
@@ -788,7 +789,7 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
 
 /// Mini-timeline : poignées de début et de fin à glisser, clic pour choisir la frame d'aperçu.
 fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
-    let (first, last) = (app.first, app.last.max(app.first));
+    let (first, last) = (app.play.first, app.play.last.max(app.play.first));
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click_and_drag());
     let p = ui.painter_at(rect.expand(2.0));
     let bar =
@@ -873,7 +874,7 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         }
         if ui
             .add_enabled(
-                app.inp.is_some() || app.out.is_some(),
+                app.play.inp.is_some() || app.play.out.is_some(),
                 egui::Button::new(crate::i18n::tr("In / Out du lecteur")).small(),
             )
             .clicked()

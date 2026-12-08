@@ -196,8 +196,8 @@ fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Lecture"));
         ui.vertical(|ui| {
-            if ui.checkbox(&mut app.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.wait_cache);
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
                 app.settings.save();
             }
             let txt = if crate::i18n::en() {
@@ -333,7 +333,7 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 .color(egui::Color32::from_gray(185)),
         );
     });
-    let root = PathBuf::from(app.root_text.trim().trim_matches('"'));
+    let root = PathBuf::from(app.browser.root_text.trim().trim_matches('"'));
     ui.horizontal_wrapped(|ui| {
         let has_root = !root.as_os_str().is_empty() && root.is_dir();
         if ui

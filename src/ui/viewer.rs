@@ -1,0 +1,525 @@
+//! Viewer : zoom, pan, wipe, interactions et dessin des annotations.
+
+use super::*;
+
+// ====================================================================== viewer
+pub(super) fn content_size(app: &App) -> Vec2 {
+    // espace d'affichage : A désanamorphosée (largeur × pixel aspect ratio)
+    let (w, h) = app.base_size();
+    vec2(w, h)
+}
+
+pub(super) fn viewports(rect: Rect, mode: Mode) -> Vec<Rect> {
+    if mode == Mode::Side {
+        let half = (rect.width() - SEP) / 2.0;
+        vec![
+            Rect::from_min_size(rect.min, vec2(half, rect.height())),
+            Rect::from_min_size(rect.min + vec2(half + SEP, 0.0), vec2(half, rect.height())),
+        ]
+    } else {
+        vec![rect]
+    }
+}
+
+pub(super) fn to_screen(app: &App, vp: Rect, c: Vec2, p: [f32; 2]) -> Pos2 {
+    vp.center() + app.view.pan + (vec2(p[0], p[1]) - c / 2.0) * app.view.zoom
+}
+pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
+    let v = (s - vp.center() - app.view.pan) / app.view.zoom + c / 2.0;
+    [v.x, v.y]
+}
+
+pub(super) fn fit(app: &mut App, vp: Rect, c: Vec2) {
+    app.view.zoom = ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01);
+    app.view.pan = Vec2::ZERO;
+    app.view.need_fit = false;
+    app.view.fit_auto = true;
+    app.view.fit_vp = vp.size();
+}
+
+pub(super) fn set_zoom(app: &mut App, vp: Rect, c: Vec2, z: f32, anchor: Pos2) {
+    app.view.fit_auto = false;
+    let z = z.clamp(0.02, 64.0);
+    let before = to_image(app, vp, c, anchor);
+    app.view.zoom = z;
+    let after = to_screen(app, vp, c, before);
+    app.view.pan += anchor - after;
+}
+
+pub(super) fn wipe_dir(app: &App) -> (Vec2, Vec2) {
+    let a = app.cmp.wipe_angle.to_radians();
+    let d = vec2(a.cos(), a.sin());
+    (d, vec2(-d.y, d.x))
+}
+
+pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
+    let rect = ui.available_rect_before_wrap();
+    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+    app.view.size = rect.size();
+    let painter = ui.painter_at(rect);
+    if app.a.is_none() {
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            crate::i18n::tr("Double-cliquez une version dans le navigateur\n(Ctrl+double-clic : charger en B)"),
+            FontId::proportional(16.0),
+            Color32::from_gray(150),
+        );
+        return;
+    }
+    // images de la frame courante
+    let f = app.play.frame;
+    let (ia, ma) = app.image_for(0, f);
+    let b_frame = f + app.b_offset();
+    let (ib, mb) = if app.b.is_some() { app.image_for(1, b_frame) } else { (None, None) };
+    app.loading = (ia.is_none() && ma.is_none()) || (app.b_active() && ib.is_none() && mb.is_none());
+    if ia.is_some() || ma.is_some() {
+        app.view.shown[0] = ia;
+    }
+    if app.b.is_some() && (ib.is_some() || mb.is_some()) {
+        app.view.shown[1] = ib;
+    }
+    if app.b.is_none() {
+        app.view.shown[1] = None;
+    }
+    app.missing = [ma, mb];
+    if app.view.shown[0].is_none() && app.missing[0].is_none() && !app.loading {
+        app.view.shown[0] = None;
+    }
+    let c = content_size(app);
+    let vps = viewports(rect, app.cmp.mode);
+    if app.view.fit_auto && app.view.fit_vp != vps[0].size() {
+        app.view.need_fit = true;
+    }
+    if app.view.need_fit
+        && (app.view.shown[0].is_some()
+            || app.missing[0].is_some()
+            || app.a.as_ref().map(|a| a.shared.size.lock().is_some()).unwrap_or(false))
+    {
+        fit(app, vps[0], c);
+    }
+    let wipe_c = app.cmp.wipe_pos.unwrap_or([c.x / 2.0, c.y / 2.0]);
+    let vp_at = |pos: Pos2| -> (usize, Rect) {
+        for (i, v) in vps.iter().enumerate() {
+            if v.contains(pos) {
+                return (i, *v);
+            }
+        }
+        (0, vps[0])
+    };
+    // ---------------------------------------------------------------- souris
+    let ctx = ui.ctx().clone();
+    if resp.hovered() {
+        let (scroll, zd, hover) = ctx.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
+        if let Some(hp) = hover {
+            let (_, vp) = vp_at(hp);
+            if scroll.abs() > 0.0 {
+                let k = (1.0f32 + 0.0030 * scroll).clamp(0.5, 2.0);
+                set_zoom(app, vp, c, app.view.zoom * k, hp);
+            } else if (zd - 1.0).abs() > 1e-4 {
+                set_zoom(app, vp, c, app.view.zoom * zd, hp);
+            }
+        }
+    }
+    let (pointer, mods, middle_down, primary_pressed) =
+        ctx.input(|i| (i.pointer.interact_pos(), i.modifiers, i.pointer.middle_down(), i.pointer.primary_pressed()));
+    if resp.drag_started() {
+        let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
+        let (_, vp) = vp_at(pos);
+        if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
+            app.view.drag = Some("pan");
+        } else if let Some(t) = app.annot.tool {
+            if t != "text" {
+                let ip = to_image(app, vp, c, pos);
+                app.annot.draft = Some(Shape {
+                    kind: t.into(),
+                    pts: vec![ip, ip],
+                    color: color_hex(app.annot.color),
+                    width: app.annot.pen_width,
+                    text: None,
+                    size: None,
+                });
+                app.view.drag = Some("draw");
+            }
+        } else if app.cmp.mode == Mode::Wipe {
+            let cs = to_screen(app, vp, c, wipe_c);
+            let (d, _) = wipe_dir(app);
+            let handle = cs - d * 90.0;
+            let v = pos - cs;
+            let dist = (v.x * -d.y + v.y * d.x).abs();
+            if (pos - handle).length() < 14.0 {
+                app.view.drag = Some("wipe_rot");
+            } else if dist < 12.0 || (pos - cs).length() < 16.0 {
+                app.view.drag = Some("wipe_move");
+            } else {
+                app.view.drag = Some("pan");
+            }
+        } else {
+            app.view.drag = Some("pan");
+        }
+    }
+    if resp.dragged() {
+        let delta = resp.drag_delta();
+        if let Some(pos) = pointer {
+            let (_, vp) = vp_at(pos);
+            match app.view.drag {
+                Some("pan") => {
+                    app.view.pan += delta;
+                    app.view.fit_auto = false;
+                }
+                Some("draw") => {
+                    let ip = to_image(app, vp, c, pos);
+                    if let Some(d) = app.annot.draft.as_mut() {
+                        if d.kind == "free" {
+                            d.pts.push(ip);
+                        } else if let Some(l) = d.pts.last_mut() {
+                            *l = ip;
+                        }
+                    }
+                }
+                Some("wipe_move") => app.cmp.wipe_pos = Some(to_image(app, vp, c, pos)),
+                Some("wipe_rot") => {
+                    let cs = to_screen(app, vp, c, wipe_c);
+                    let v = cs - pos;
+                    let mut ang = v.y.atan2(v.x).to_degrees();
+                    if mods.shift {
+                        ang = (ang / 15.0).round() * 15.0;
+                    }
+                    app.cmp.wipe_angle = ang;
+                }
+                _ => {}
+            }
+        }
+    }
+    if resp.drag_stopped() {
+        if app.view.drag == Some("draw") {
+            if let Some(mut d) = app.annot.draft.take() {
+                let (p0, p1) = (d.pts[0], *d.pts.last().unwrap());
+                let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.view.zoom.max(1e-3);
+                if big || (d.kind == "free" && d.pts.len() > 3) {
+                    if d.kind == "free" && d.pts.len() > 400 {
+                        let step = d.pts.len() / 400;
+                        d.pts = d.pts.iter().step_by(step.max(1)).copied().collect();
+                    }
+                    app.add_shape(d);
+                }
+            }
+        }
+        app.view.drag = None;
+    }
+    if resp.clicked() && app.annot.tool == Some("text") {
+        if let Some(pos) = pointer {
+            let (_, vp) = vp_at(pos);
+            app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
+        }
+    }
+    if resp.double_clicked() && app.annot.tool.is_none() {
+        app.view.need_fit = true;
+    }
+    let _ = primary_pressed;
+    if app.cmp.mode == Mode::Wipe && app.annot.tool.is_none() {
+        if let Some(hp) = resp.hover_pos() {
+            let cs = to_screen(app, vps[0], c, wipe_c);
+            let (d, _) = wipe_dir(app);
+            if (hp - (cs - d * 90.0)).length() < 14.0 {
+                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+        }
+    }
+    if app.annot.tool.is_some() && resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+    // pipette
+    if app.probe.on {
+        if let Some(hp) = resp.hover_pos() {
+            let (vi, vp) = vp_at(hp);
+            let ip = to_image(app, vp, c, hp);
+            let mut which = 0;
+            if app.cmp.mode == Mode::B {
+                which = 1;
+            } else if app.cmp.mode == Mode::Side {
+                which = vi;
+            } else if app.cmp.mode == Mode::Wipe && app.view.shown[1].is_some() {
+                let (_, n) = wipe_dir(app);
+                which = if (ip[0] - wipe_c[0]) * n.x + (ip[1] - wipe_c[1]) * n.y > 0.0 { 0 } else { 1 };
+            }
+            // coordonnées d'affichage -> pixels du fichier (place du slot, pixel aspect ratio)
+            let to_file = |which: usize| -> Option<(f32, f32, usize)> {
+                let f = app.view.shown[which].as_ref()?;
+                let r = app.slot_rect(which);
+                Some(((ip[0] - r[0]) * f.w as f32 / r[2], (ip[1] - r[1]) * f.h as f32 / r[3], which))
+            };
+            // superposition / différence : A et B sont au même endroit, on donne les deux
+            let both = matches!(app.cmp.mode, Mode::Overlay | Mode::Diff) && app.view.shown[1].is_some();
+            let pts: Vec<(f32, f32, usize)> = if both {
+                [0, 1].into_iter().filter_map(to_file).collect()
+            } else {
+                to_file(which).into_iter().collect()
+            };
+            app.probe.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
+            if pts.is_empty() {
+                app.probe.text.clear();
+            } else {
+                app.update_probes(pts);
+            }
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        } else {
+            app.probe.loupe = None;
+            if !app.probe.text.is_empty() {
+                app.probe.text.clear();
+                app.probe.last.clear();
+            }
+        }
+    } else {
+        app.probe.loupe = None;
+    }
+    // ---------------------------------------------------------------- rendu GPU
+    let ppp = ctx.pixels_per_point();
+    let tr = |which: usize| -> Arc<crate::color::ColorTransform> {
+        let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
+        // cache 8 bits : image déjà convertie, le GPU l'affiche telle quelle
+        let baked = app.view.shown[which].as_ref().map(|f| f.baked).unwrap_or(false);
+        cl.filter(|_| !baked)
+            .map(|c| c.transform.clone())
+            .unwrap_or_else(|| Arc::new(crate::color::ColorTransform::passthrough()))
+    };
+    let slot = |which: usize| SlotDraw {
+        frame: app.view.shown[which].clone(),
+        missing: app.missing[which].is_some(),
+        color: tr(which),
+        rect: app.slot_rect(which),
+        grade: app.grade_for(which),
+    };
+    let zebra = if app.view.zebra_on { app.view.zebra_style as u32 } else { 0 };
+    if zebra == 1 {
+        // zébras animés : environ 30 images/s
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    let time = (ctx.input(|i| i.time) % 3600.0) as f32;
+    let mode_code = |m: Mode| match m {
+        Mode::A => 0u32,
+        Mode::B => 1,
+        Mode::Side => 0,
+        Mode::Wipe => 2,
+        Mode::Diff => 3,
+        Mode::Overlay => 4,
+    };
+    let scale = app.view.zoom * ppp;
+    let outline = app.cmp.mode == Mode::Overlay && (app.cmp.ov_style == 1 || app.cmp.ov_style == 2);
+    let taps = ((1.0 / scale).ceil() as u32).clamp(1, if outline { 2 } else { 4 });
+    let (_, n) = wipe_dir(app);
+    let mask = (0..4).filter(|i| app.cmp.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i));
+    let tint = [app.cmp.tint.r() as f32 / 255.0, app.cmp.tint.g() as f32 / 255.0, app.cmp.tint.b() as f32 / 255.0];
+    for (i, vp) in vps.iter().enumerate() {
+        let mode = if app.cmp.mode == Mode::Side {
+            if i == 0 {
+                0
+            } else {
+                1
+            }
+        } else {
+            mode_code(app.cmp.mode)
+        };
+        let mode = if app.b.is_none() { 0 } else { mode };
+        let origin = ((vp.center() - vp.min + app.view.pan) - c / 2.0 * app.view.zoom) * ppp;
+        let p = DrawParams {
+            mode,
+            ov_style: app.cmp.ov_style as u32,
+            matte_mask: mask,
+            matte_from_b: app.matte_from_b(),
+            nearest: scale >= 1.5,
+            taps,
+            view_chan: app.view.chan as u32,
+            base_size: [c.x, c.y],
+            wipe_c,
+            wipe_n: [n.x, n.y],
+            diff_gain: app.cmp.diff_gain,
+            opacity: app.cmp.opacity,
+            tint,
+            bg: [BG.r() as f32 / 255.0, BG.g() as f32 / 255.0, BG.b() as f32 / 255.0],
+            img_origin: [origin.x, origin.y],
+            scale,
+            zebra,
+            time,
+        };
+        let cb = ViewerCallback { index: i, rect_px: [vp.min.x * ppp, vp.min.y * ppp], a: slot(0), b: slot(1), p };
+        painter.add(egui_wgpu::Callback::new_paint_callback(*vp, cb));
+    }
+    // ---------------------------------------------------------------- superpositions
+    let shapes: Vec<Shape> = if app.annot.show {
+        let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f).to_vec()).unwrap_or_default();
+        if let Some(d) = &app.annot.draft {
+            v.push(d.clone());
+        }
+        v
+    } else {
+        vec![]
+    };
+    for (i, vp) in vps.iter().enumerate() {
+        let p = painter.with_clip_rect(*vp);
+        let img_rect = Rect::from_min_max(to_screen(app, *vp, c, [0.0, 0.0]), to_screen(app, *vp, c, [c.x, c.y]));
+        let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
+            app.missing[i].clone()
+        } else {
+            match app.cmp.mode {
+                Mode::B => app.missing[1].clone(),
+                Mode::Wipe => app.missing[0]
+                    .clone()
+                    .map(|m| format!("A : {m}"))
+                    .or_else(|| app.missing[1].clone().map(|m| format!("B : {m}"))),
+                _ => app.missing[0].clone(),
+            }
+        };
+        if let Some(m) = which_missing {
+            p.text(
+                img_rect.center(),
+                Align2::CENTER_CENTER,
+                m,
+                bold((img_rect.height() / 14.0).clamp(12.0, 48.0)),
+                Color32::from_rgb(255, 80, 80),
+            );
+        } else if matches!(app.cmp.mode, Mode::Diff | Mode::Overlay) {
+            if let Some(m) = &app.missing[1] {
+                let h = (img_rect.height() / 25.0).max(12.0);
+                let r = Rect::from_min_size(img_rect.min, vec2(img_rect.width(), h * 2.0));
+                p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 200));
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    format!("B : {}", m.replace('\n', " ")),
+                    bold(h),
+                    Color32::from_rgb(255, 200, 200),
+                );
+            }
+        }
+        // noms des AOV sur la mosaïque ContactSheet
+        let is_cs = |w: usize| {
+            let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
+            c.map(|c| c.layer.as_deref() == Some(crate::readers::CONTACT)).unwrap_or(false)
+        };
+        let label_slot = match app.cmp.mode {
+            Mode::Side => Some(i).filter(|&w| is_cs(w)),
+            Mode::B => Some(1).filter(|&w| is_cs(w)),
+            Mode::A => Some(0).filter(|&w| is_cs(w)),
+            _ => [0, 1].into_iter().find(|&w| is_cs(w) && (w == 0 || app.b_active())),
+        };
+        if let Some(w) = label_slot {
+            contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
+        }
+        if i == 0 || app.cmp.mode != Mode::Side {
+            draw_shapes(&p, &shapes, |q| to_screen(app, *vp, c, q), 1.0);
+        }
+        if app.cmp.mode == Mode::Side {
+            let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
+            p.rect_filled(r, 0.0, Color32::from_black_alpha(160));
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                if i == 0 { "A" } else { "B" },
+                bold(14.0),
+                if i == 0 { A_C } else { B_C },
+            );
+        }
+    }
+    if app.cmp.mode == Mode::Side && vps.len() > 1 {
+        let sep = Rect::from_min_max(pos2(vps[0].right(), rect.top()), pos2(vps[1].left(), rect.bottom()));
+        painter.rect_filled(sep, 0.0, Color32::from_gray(10));
+        painter.vline(sep.center().x, rect.y_range(), Stroke::new(1.0, Color32::from_rgb(90, 90, 95)));
+    }
+    if app.cmp.mode == Mode::Wipe && app.b.is_some() {
+        let cs = to_screen(app, vps[0], c, wipe_c);
+        let (d, n) = wipe_dir(app);
+        painter.line_segment([cs - d * 4000.0, cs + d * 4000.0], Stroke::new(1.5, Color32::from_white_alpha(220)));
+        painter.circle_filled(cs, 6.0, Color32::from_white_alpha(200));
+        painter.circle_filled(cs - d * 90.0, 7.0, Color32::from_rgba_unmultiplied(255, 200, 0, 230));
+        painter.text(cs + n * 40.0 + d * 30.0, Align2::CENTER_CENTER, "A", bold(12.0), Color32::WHITE);
+        painter.text(cs - n * 40.0 + d * 30.0, Align2::CENTER_CENTER, "B", bold(12.0), Color32::WHITE);
+    }
+    hud(app, &painter, rect);
+    if app.probe.on {
+        draw_loupe(app, &painter, rect);
+    }
+}
+
+/// Nom de chaque AOV en haut à gauche de sa vignette (même grille que `readers::contact_f32`).
+pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
+    let n = c.layers.len();
+    if n == 0 {
+        return;
+    }
+    let (cols, rows) = crate::readers::contact_grid(n);
+    let r = app.slot_rect(which);
+    let (fw, fh) = app.view.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
+    let (tw, th) = ((fw / cols as f32).floor().max(1.0) * r[2] / fw, (fh / rows as f32).floor().max(1.0) * r[3] / fh);
+    for (k, l) in c.layers.iter().enumerate() {
+        let (x, y) = (r[0] + (k % cols) as f32 * tw, r[1] + (k / cols) as f32 * th);
+        let a = map([x, y]);
+        let b = map([x + tw, y + th]);
+        let tile = Rect::from_min_max(a, b);
+        let size = (tile.width() / 12.0).clamp(9.0, 14.0);
+        let tp = p.with_clip_rect(tile.intersect(p.clip_rect()));
+        let g =
+            tp.layout_no_wrap(crate::readers::layer_label(l).to_string(), FontId::proportional(size), Color32::WHITE);
+        let bg = Rect::from_min_size(tile.min, g.size() + vec2(8.0, 4.0));
+        tp.rect_filled(bg, 0.0, Color32::from_black_alpha(170));
+        tp.galley(tile.min + vec2(4.0, 2.0), g, Color32::WHITE);
+        tp.rect_stroke(tile, 0.0, Stroke::new(1.0, Color32::from_white_alpha(40)), egui::StrokeKind::Inside);
+    }
+}
+
+/// Dessine les annotations ; `map` convertit les coordonnées image en écran ; `k` = échelle des épaisseurs.
+pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -> Pos2, k: f32) {
+    for s in shapes {
+        let col = parse_color(&s.color);
+        let w = s.width * k;
+        let st = Stroke::new(w, col);
+        let pts: Vec<Pos2> = s.pts.iter().map(|q| map(*q)).collect();
+        match s.kind.as_str() {
+            "ellipse" | "rect" if pts.len() >= 2 => {
+                let r = Rect::from_two_pos(pts[0], *pts.last().unwrap());
+                if s.kind == "rect" {
+                    p.rect_stroke(r, 0.0, st, egui::StrokeKind::Middle);
+                } else {
+                    let n = 96;
+                    let e: Vec<Pos2> = (0..n)
+                        .map(|i| {
+                            let t = i as f32 / n as f32 * std::f32::consts::TAU;
+                            pos2(r.center().x + r.width() / 2.0 * t.cos(), r.center().y + r.height() / 2.0 * t.sin())
+                        })
+                        .collect();
+                    p.add(egui::Shape::closed_line(e, st));
+                }
+            }
+            "arrow" if pts.len() >= 2 => {
+                let (a, b) = (pts[0], *pts.last().unwrap());
+                p.line_segment([a, b], st);
+                let ang = (b.y - a.y).atan2(b.x - a.x);
+                let l = (12.0 * k).max(w * 4.0);
+                let h1 = pos2(b.x - l * (ang - 0.45).cos(), b.y - l * (ang - 0.45).sin());
+                let h2 = pos2(b.x - l * (ang + 0.45).cos(), b.y - l * (ang + 0.45).sin());
+                p.add(egui::Shape::convex_polygon(vec![b, h1, h2], col, Stroke::new(w * 0.5, col)));
+            }
+            "free" if pts.len() >= 2 => {
+                p.add(egui::Shape::line(pts, st));
+            }
+            "text" if !pts.is_empty() => {
+                let size = (s.size.unwrap_or(22.0) * k).max(6.0);
+                let t = s.text.clone().unwrap_or_default();
+                let font = bold(size);
+                let o = (size / 12.0).max(1.0);
+                for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o), (-o, -o), (o, o), (-o, o), (o, -o)] {
+                    p.text(
+                        pts[0] + vec2(dx, dy),
+                        Align2::LEFT_BOTTOM,
+                        &t,
+                        font.clone(),
+                        Color32::from_black_alpha(200),
+                    );
+                }
+                p.text(pts[0], Align2::LEFT_BOTTOM, &t, font, col);
+            }
+            _ => {}
+        }
+    }
+}

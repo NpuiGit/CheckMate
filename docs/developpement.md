@@ -51,8 +51,8 @@ build.rs          ressources Windows (icône, pile)
 | Module | Rôle |
 |---|---|
 | `main.rs` | point d'entrée, fenêtre eframe / wgpu, journal et capture des plantages |
-| `app.rs` | état de l'application : versions chargées, lecture, couleur, cache, session |
-| `ui.rs` | interface : menus, navigateur, en-tête A / B, barre de comparaison, viewer, lecture, notes |
+| `app/` | état de l'application et sa logique, un sujet par fichier (voir ci-dessous) |
+| `ui/` | interface, une zone par fichier (voir ci-dessous) |
 | `settings.rs`, `settings_ui.rs` | réglages mémorisés (`settings.json`) et fenêtre Réglages |
 | `scanner.rs` | lecture de l'arborescence projet et détection des séquences (en tâche de fond) |
 | `pipeline.rs` | profils pipeline (arborescence, départements, nomenclature) |
@@ -68,15 +68,94 @@ build.rs          ressources Windows (icône, pile)
 | `updater.rs`, `updater_ui.rs` | mises à jour : Releases GitHub (ureq, TLS du système), jeton, téléchargement, installateur ; fenêtre et réglages |
 | `dev_builds.rs`, `dev_builds_ui.rs` | builds de dev des PR : artefacts GitHub Actions, téléchargement, lancement à côté ; fenêtre Aide > Builds de dev |
 | `icons.rs` | icônes vectorielles |
-| `i18n.rs`, `i18n_en.rs` | langue de l'interface et traductions anglaises |
+| `i18n/` | langue de l'interface (`tr`, `tf!`) ; traductions anglaises dans `i18n/en/`, une table par zone |
+
+### L'état de l'application (`src/app/`)
+
+`App` (dans `app/mod.rs`) garde l'état partagé : réglages, cache, annotations, clips `a` / `b`, canal des
+tâches de fond (`poll_background`), fenêtres ouvertes. Le reste est rangé par sujet, dans un champ de `App` dont la
+structure est définie avec les méthodes de `App` qui s'en occupent :
+
+| Fichier | Champ de `App` | Contenu |
+|---|---|---|
+| `browser.rs` | `browser: BrowserState` | scan de la racine, shots, arbre déplié, sélection, filtres, validation |
+| `drag_out.rs` | `dragout: DragOutState` | glisser une version vers l'Explorateur |
+| `media.rs` | — | préparation des séquences en tâche de fond, chargement d'une version, ouvertures en attente |
+| `meta.rs` | `meta: MediaInfo` | fenêtres d'infos et de métadonnées |
+| `playback.rs` | `play: Playback` | frame courante, plage, entrée / sortie, cadence, timecode, timeline |
+| `compare.rs` | `cmp: Compare` | choix de B, modes A / B, wipe, superposition, différence |
+| `view.rs` | `view: ViewState` | zoom, pan, canaux, HUD, zébras, taille des slots, pixel aspect ratio |
+| `colors.rs` | `cc: ColorCorrection` | espace d'entrée, view, display, AOV, cache 8 bits, correction couleur |
+| `sound.rs` | `audio: AudioState` | pistes son, source, volume |
+| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | outils d'annotation, formes, notes |
+| `probe.rs` | `probe: Probe` | pipette et loupe |
+| `session.rs` | `layout: Layout` | panneaux, largeurs, plein écran ; session mémorisée et reprise |
+| `diagnostic.rs` | — | diagnostic de vitesse |
+
+Comme dans `ui/`, chaque fichier commence par `use super::*;` ; les méthodes internes sont `pub(super)`.
+
+### Ajouter une fonction
+
+Une nouvelle fonction de l'application va de préférence dans ses propres fichiers plutôt que dans les
+fichiers existants :
+
+- son état dans une structure à elle, ajoutée comme champ de `App` (sur le modèle de `updater` ou `probe`),
+  avec ses méthodes dans `src/app/<sujet>.rs`, ou dans un module à part comme `updater.rs` si elle ne dépend
+  presque pas du reste ;
+- son interface dans `src/ui/<sujet>.rs` (ou un `<sujet>_ui.rs` pour une fenêtre à part), appelée depuis
+  `ui::draw` ou la barre d'outils ;
+- ses traductions dans la table de sa zone sous `src/i18n/en/`, ou dans une table à elle.
+
+Ainsi une PR touche surtout ses fichiers à elle, et deux branches en cours se gênent moins.
+
+### L'interface (`src/ui/`)
+
+`ui/mod.rs` garde la mise en page générale (`draw`) et les constantes partagées (couleurs, `SEP`…). Chaque zone
+de l'interface a son fichier :
+
+| Fichier | Zone |
+|---|---|
+| `browser.rs` | navigateur : arbre des shots / départements / versions, filtres, détails |
+| `drag_out.rs` | glisser une version vers l'Explorateur, choix du média |
+| `drop.rs` | fichiers déposés sur la fenêtre |
+| `menus.rs` | barre de menus, choix de dossiers et de fichiers |
+| `shortcuts.rs` | raccourcis clavier |
+| `header.rs` | en-tête A / B (blocs des slots) |
+| `compare.rs` | barre de comparaison |
+| `transport.rs` | barre de lecture, son, texte d'état |
+| `toolbar.rs` | barre d'outils de droite et ses menus |
+| `overlays.rs` | fenêtres d'infos, de métadonnées, de correction couleur |
+| `viewer.rs` | viewer : zoom, pan, wipe, dessin des annotations |
+| `hud.rs`, `loupe.rs` | HUD et menu PAR ; loupe de la pipette |
+| `notes.rs` | panneau des notes |
+| `dialogs.rs` | dialogues, toast, fenêtres flottantes (`show_win`) |
+
+Chaque sous-module commence par `use super::*;` et voit ainsi les imports et constantes de `ui/mod.rs` ; ses
+fonctions sont `pub(super)` (visibles dans tout `ui`), ou `pub` si un autre module de l'application s'en sert.
+Une nouvelle zone de l'interface va dans un nouveau fichier plutôt qu'au bout d'un fichier existant.
 
 Les commentaires et les messages de commit sont en français.
 
 ## Textes de l'interface
 
 Les textes sont écrits **en français** directement dans le code. Chaque nouveau texte doit avoir sa traduction
-anglaise dans `src/i18n_en.rs` (la clé est le texte français exact). `tr("…")` renvoie la traduction, `tf!`
+anglaise dans `src/i18n/en/` (la clé est le texte français exact). `tr("…")` renvoie la traduction, `tf!`
 choisit entre deux gabarits de `format!`.
+
+Les traductions sont rangées par zone, pour que deux PR n'ajoutent pas leurs lignes au même endroit :
+
+| Table | Zone |
+|---|---|
+| `browser.rs` | navigateur, glisser vers l'Explorateur |
+| `header.rs` | en-tête A / B, comparaison, couleur (entrée, view, display, AOV) |
+| `playback.rs` | barre de lecture, son, timeline |
+| `viewer.rs` | viewer, HUD, pipette, loupe |
+| `toolbar.rs` | barre d'outils de droite, fenêtres d'infos / métadonnées / correction couleur, annotations, notes |
+| `settings.rs`, `export.rs`, `updater.rs`, `dev_builds.rs` | fenêtres Réglages, Export, Mise à jour, Builds de dev |
+| `general.rs` | textes communs à plusieurs zones, menus, raccourcis, dialogues |
+
+Une nouvelle zone peut avoir sa table : un fichier de plus dans `src/i18n/en/`, ajouté à `TABLES` dans
+`src/i18n/en/mod.rs`. Un test vérifie qu'une même clé n'est pas dans deux tables.
 
 ## Données utilisateur
 

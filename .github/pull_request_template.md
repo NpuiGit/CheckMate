@@ -22,7 +22,7 @@
 
 - [ ] La CI est verte
 - [ ] Un seul sujet
-- [ ] Textes de l'interface traduits dans `src/i18n_en.rs`
+- [ ] Textes de l'interface traduits dans `src/i18n/en/` (table de la zone)
 - [ ] Ligne ajoutée sous « ## [Non publié] » dans `CHANGELOG.md` si la modification est visible
 - [ ] Documentation à jour (`docs/utilisation.md`, raccourcis…) si le comportement change
 - [ ] Pas de changement de version dans `Cargo.toml` (réservé à la publication)

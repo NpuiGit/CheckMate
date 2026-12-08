@@ -1,6 +1,8 @@
 //! Langue de l'interface : français (par défaut) ou anglais.
-//! Les textes sont écrits en français dans le code ; `tr` donne la traduction anglaise (table `i18n_en`),
+//! Les textes sont écrits en français dans le code ; `tr` donne la traduction anglaise (tables de `i18n/en/`, une par zone),
 //! et `tf!` choisit entre deux gabarits de `format!`.
+
+mod en;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +29,7 @@ pub fn en() -> bool {
 
 fn table() -> &'static HashMap<&'static str, &'static str> {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    T.get_or_init(|| crate::i18n_en::PAIRS.iter().copied().collect())
+    T.get_or_init(|| en::TABLES.iter().flat_map(|t| t.iter().copied()).collect())
 }
 
 /// Texte dans la langue choisie (le français sert de clé).

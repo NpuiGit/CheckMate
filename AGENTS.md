@@ -68,14 +68,17 @@ mainteneur. Avant toute action de ce genre, annoncez ce que vous allez faire ; a
 
 ## Règles de code
 
+- **Un fichier par sujet** : une nouvelle fonction a son état et ses méthodes dans `src/app/<sujet>.rs`, son
+  interface dans `src/ui/<sujet>.rs` (voir « Ajouter une fonction » dans [docs/developpement.md](docs/developpement.md)),
+  plutôt que de grossir `App` ou un fichier existant.
 - **Un sujet par branche.** Ce que vous remarquez en passant (bug, code mort, doc périmée) se signale, ne
   s'ajoute pas à la PR.
 - **Langue** : commentaires, messages de commit, titres de PR et documentation en **français**.
 - **Noms internes en anglais** : types, fonctions, variables, modules et fichiers de code, clés de réglages,
   options de ligne de commande, variables de scripts et de workflows. Seuls les commentaires, la documentation et
   les textes de l'interface sont en français.
-- **Textes de l'interface** : en français dans le code, et leur traduction anglaise dans `src/i18n_en.rs`
-  (la clé est le texte français exact). Un texte sans traduction est un oubli.
+- **Textes de l'interface** : en français dans le code, et leur traduction anglaise dans `src/i18n/en/<zone>.rs`
+  (une table par zone de l'interface, `general.rs` pour les textes communs ; la clé est le texte français exact). Un texte sans traduction est un oubli.
 - **Formatage** : le code suit `rustfmt.toml` ; lancez `cargo fmt` avant de committer. Ne changez pas
   `rustfmt.toml` dans une PR fonctionnelle.
 - **Interface fluide** : rien de bloquant sur le fil de l'interface (accès au serveur, ffprobe, décodage) ;
