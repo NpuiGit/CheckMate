@@ -282,9 +282,33 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         bar_sep(ui);
-        let tip = crate::i18n::tr("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison) — Ctrl+C");
-        if icons::button(ui, "copy", s, false, tip).clicked() {
-            app.copy_view(&ui.ctx().clone());
+        // copy: viewport as displayed (Ctrl+C) or image at 100 % (Ctrl+Shift+C); hold / right-click to choose
+        let items = [
+            ("copy", crate::i18n::tr("Copier le viewport (Ctrl+C)")),
+            ("copy_full", crate::i18n::tr("Copier l'image à 100 % (Ctrl+Shift+C)")),
+        ];
+        let cur = app.view.copy_full as usize;
+        let tip = if app.view.copy_full {
+            crate::i18n::tr("Copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) — Ctrl+Shift+C. Maintenir le clic (ou clic droit) pour copier le viewport")
+        } else {
+            crate::i18n::tr("Copier le viewport tel qu'affiché, zoom compris — Ctrl+C. Maintenir le clic (ou clic droit) pour copier l'image à 100 %")
+        };
+        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("copy_menu", "open")))).unwrap_or(false);
+        let r = icons::button(ui, items[cur].0, s, false, if busy { "" } else { tip });
+        menu_mark(ui, r.rect);
+        let (clicked, open) = hold_menu(ui, &r, "copy_menu");
+        let mut run = clicked.then_some(app.view.copy_full);
+        if open {
+            if let Some(i) = popup_menu(ui, "copy_menu", r.rect, &items, cur) {
+                app.view.copy_full = i == 1;
+                app.settings.set("view/copy_full", app.view.copy_full);
+                run = Some(app.view.copy_full);
+            }
+        }
+        match run {
+            Some(true) => app.copy_view(&ui.ctx().clone()),
+            Some(false) => app.copy_viewport(&ui.ctx().clone()),
+            None => {}
         }
         let open = app.export_win.is_some();
         let tip = crate::i18n::tr("Exporter une vidéo (MP4 / ProRes) : source, taille, cadence, plage, son…");

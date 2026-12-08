@@ -240,6 +240,7 @@ impl App {
         let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
+        let l_copy_full = settings.get_bool("view/copy_full", false);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
         let l_cc = crate::color::Grade {
             saturation: settings.get_f64("cc/saturation", 1.0) as f32,
@@ -389,6 +390,9 @@ impl App {
                 zebra_style: l_zebra_style,
                 drag: None,
                 shown: [None, None],
+                rect: egui::Rect::NOTHING,
+                shot: None,
+                copy_full: l_copy_full,
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
             probe: Probe {

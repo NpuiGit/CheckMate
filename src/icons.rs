@@ -290,8 +290,8 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 line(&[(22.0, y), (56.0, y)], 4.5);
             }
         }
-        "copy" => {
-            // two offset sheets
+        "copy" | "copy_full" => {
+            // two offset sheets; image at 100 %: "1:1" on the front sheet
             p.rect_stroke(
                 Rect::from_min_max(map(r, 22.0, 8.0), map(r, 54.0, 44.0)),
                 4.0 * s,
@@ -299,6 +299,15 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 egui::StrokeKind::Middle,
             );
             p.rect_filled(Rect::from_min_max(map(r, 10.0, 20.0), map(r, 42.0, 56.0)), 4.0 * s, fg);
+            if kind == "copy_full" {
+                p.text(
+                    map(r, 26.0, 38.5),
+                    egui::Align2::CENTER_CENTER,
+                    "1:1",
+                    egui::FontId::proportional(24.0 * s),
+                    Color32::from_rgb(36, 37, 43),
+                );
+            }
         }
         "export" => {
             // supplied icon (assets/ic_exportFile.svg, rendered as white PNG) tinted like the others

@@ -77,6 +77,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.restore_session();
     }
     app.tick();
+    app.take_viewport_shot(ui.ctx());
     drag_out(app, &ui.ctx().clone());
     drag_choice(app, &ui.ctx().clone());
     let errs: Vec<String> = std::mem::take(&mut *app.dragout.copy_errors.lock());

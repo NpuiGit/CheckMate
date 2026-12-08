@@ -11,6 +11,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Copy**: Ctrl+C now copies the viewport as it is on screen, zoom and pan included. Ctrl+Shift+C copies the
+  displayed image at 100 %, whole, whatever the zoom (what Ctrl+C did before). The Copy button does either one:
+  hold it (or right-click) to choose; the "1:1" icon is the image at 100 %.
 ## [0.5.5]
 
 - Installer: the `examples\` folder now holds a single example pipeline profile (`example_other_studio.json`);

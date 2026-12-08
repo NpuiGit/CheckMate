@@ -42,7 +42,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Statut :", "Status:"),
     ("Remarques générales sur cette version…", "General remarks on this version…"),
     ("Exporter la review (PNG + notes)…", "Export review (PNG + notes)…"),
-    ("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison) — Ctrl+C", "Copy the displayed image to the clipboard (with annotations and frame number, following the comparison mode) — Ctrl+C"),
     ("Exporter une vidéo (MP4 / ProRes) : source, taille, cadence, plage, son…", "Export a video (MP4 / ProRes): source, size, rate, range, sound…"),
     ("Aplat de couleur (fuchsia)", "Solid colour (fuchsia)"),
     ("Appliquer à", "Apply to"),
@@ -74,4 +73,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucune image", "No image"),
     ("Scopes", "Scopes"),
     ("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée", "Scopes: RGB parade, waveform, vectorscope, histogram of the displayed image"),
+    ("Copier le viewport (Ctrl+C)", "Copy the viewport (Ctrl+C)"),
+    ("Copier l'image à 100 % (Ctrl+Shift+C)", "Copy the image at 100 % (Ctrl+Shift+C)"),
+    ("Copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) — Ctrl+Shift+C. Maintenir le clic (ou clic droit) pour copier le viewport", "Copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) — Ctrl+Shift+C. Hold the click (or right-click) to copy the viewport"),
+    ("Copier le viewport tel qu'affiché, zoom compris — Ctrl+C. Maintenir le clic (ou clic droit) pour copier l'image à 100 %", "Copy the viewport as displayed, zoom included — Ctrl+C. Hold the click (or right-click) to copy the image at 100 %"),
 ];

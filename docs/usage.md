@@ -107,7 +107,8 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | E R W D T | ellipse, rectangle, arrow, freehand, text (Esc: navigate) |
 | A | channels: RGB → A → checkerboard to view A → RGB |
 | Ctrl+Z | undo the last annotation |
-| Ctrl+C | copy the displayed image to the clipboard (not in a text field) |
+| Ctrl+C | copy the viewport as displayed, zoom and pan included, to the clipboard (not in a text field) |
+| Ctrl+Shift+C | copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) |
 | [ / ] | previous / next annotated frame |
 | P | color picker |
 | H | on-screen info: without plate info → all hidden → all shown |

@@ -23,6 +23,12 @@ pub struct ViewState {
     pub zebra_style: u8,
     pub drag: Option<&'static str>,
     pub shown: [Option<Arc<Frame>>; 2],
+    /// viewer area on screen (points), for the viewport copy
+    pub rect: egui::Rect,
+    /// viewport copy asked: area to crop (points) and the window screenshot once it arrives
+    pub shot: Option<(egui::Rect, Arc<std::sync::Mutex<Option<Arc<egui::ColorImage>>>>)>,
+    /// copy button: false viewport as displayed (Ctrl+C), true image at 100 % (Ctrl+Shift+C)
+    pub copy_full: bool,
 }
 
 impl App {
