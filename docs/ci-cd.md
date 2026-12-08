@@ -50,6 +50,8 @@ labeled and on every push. The **Publish the dev build** job then puts it in the
 pre-release (created on the first build, never marked "Latest"): file `checkmate-dev-pr<N>.zip` (`checkmate.exe` +
 `dev-build.json`), labeled "branch @ commit". Each build replaces the file; when the PR closes, it is deleted.
 Without the label, nothing is built.
+No PR gets the label by default: a person adds it by hand when they want to try the PR, or asks an agent to
+(agents never add it on their own, see [AGENTS.md](../AGENTS.md)).
 
 The build job (PR code) only has read access; only the publish job, which runs no PR code, can write to the repo.
 A PR from a fork doesn't get that right: it has no dev build. The `dev-builds` tag doesn't start with `v`: it
@@ -94,20 +96,23 @@ Change them there first (through a PR), then re-import them.
 **`main`** ([main.json](../.github/rulesets/main.json)):
 
 - pull request required, no direct push;
-- **1 approval** required; a new commit dismisses it. GitHub never lets the author approve their own PR: PRs by
-  Npui (and those an agent opens with Npui's account) are approved by Paul (`paul-charp`), Paul's by Npui;
+- **no required approval**: Npui or Paul (`paul-charp`) can merge any PR, including their own, without waiting
+  for the other. GitHub never lets the author approve their own PR, and agents open PRs with Npui's account, so
+  a required approval would make every agent PR wait for Paul. Review stays recommended and is requested
+  automatically (`.github/CODEOWNERS`);
 - required check: **`CI`** (format, Linux and Windows clippy, tests), and branch **up to date with `main`**
   before merging ("Update branch" button);
 - **squash** merge only, linear history; force-push and deletion forbidden;
-- bypass: the repository **admin** role (Npui, owner), in "pull requests only" mode: they can merge a PR without
-  approval by ticking "Merge without waiting for requirements to be met", but cannot push to `main` directly.
-  An agent never uses this bypass (see AGENTS.md).
+- bypass, for emergencies only (e.g. CI broken by an outside service): the repository **admin** role (Npui,
+  owner), in "pull requests only" mode: they can merge a PR with red CI by ticking "Merge without waiting for
+  requirements to be met", but cannot push to `main` directly. An agent never uses this bypass (see AGENTS.md).
 
-**`v*` tags** ([tags.json](../.github/rulesets/tags.json)): creating, moving and deleting are forbidden except for
-the admin role (Npui) and **GitHub Actions**. A collaborator with write access (Paul) therefore releases through
-**Actions > Release > Run workflow**: the workflow creates the tag (see [releasing.md](releasing.md)). A personal
-repository doesn't accept a named account in the bypass list: for Paul to push a tag by hand too, the repository
-would have to move to a (free) GitHub organization where he can be admin or in an allowed team.
+**`v*` tags** ([tags.json](../.github/rulesets/tags.json)): moving, deleting and force-pushing a published tag
+are forbidden except for the admin role (Npui). Creating a tag stays open to anyone with write access (Npui, Paul)
+and to the Release workflow, which creates the tag on **Actions > Release > Run workflow** (see
+[releasing.md](releasing.md)). A personal repository accepts neither a named account nor GitHub Actions in the
+bypass list ("invalid actor" on import): restricting creation would block the Release workflow and Paul. To restrict
+it, the repository would have to move to a (free) GitHub organization.
 
 ### Setup (once, by the maintainer)
 

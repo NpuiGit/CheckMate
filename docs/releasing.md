@@ -36,7 +36,7 @@ notes just say "Version X.Y.Z-beta.N").
    ```
 
    or: **Actions > Release > Run workflow**, branch `main`, tag `vX.Y.Z` (the tag is created on publish).
-   `v*` tags are protected: only the maintainer can push a tag; Paul and other collaborators use **Run workflow**
+   `v*` tags are protected: once published, only the maintainer can move or delete one
    (see [ci-cd.md](ci-cd.md#main-and-tag-protection)).
 
 The `.github/workflows/release.yml` workflow:
