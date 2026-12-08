@@ -9,6 +9,10 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Pipeline** : le profil par défaut s'appelle désormais **CheckMate** (au lieu de MTC). Un profil MTC déjà
+  enregistré est repris automatiquement sous ce nom, avec ses modifications, et reste le profil actif.
+- Texte d'exemple du champ racine du navigateur remplacé par un chemin générique.
+
 ## [0.5.3]
 
 - **Scopes** : nouveau bouton sous la pipette. Il ouvre une fenêtre façon DaVinci Resolve avec parade RVB, waveform, vecteurscope (cibles à 75 %, ligne des tons chair) et histogramme, sur 1, 2 ou 4 panneaux (menu de chaque panneau pour choisir le scope). Ils lisent l'image affichée (B en mode B, sinon A), après conversion couleur et correction, en niveaux 0-1023.

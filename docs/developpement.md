@@ -178,7 +178,7 @@ de CheckMate 0.1 : ne le cassez pas sans migration.
 ## Captures d'écran de la documentation
 
 Les captures de `README.md` et de `docs/utilisation.md` sont dans `docs/images/`, en français, fenêtre de
-1600 × 950, sur un projet de démonstration (images de synthèse, profil MTC, jamais de médias de projet réels)
+1600 × 950, sur un projet de démonstration (images de synthèse, profil par défaut, jamais de médias de projet réels)
 créé par `tools/demo_project.py` (Python 3 avec numpy et Pillow) :
 
 ```bash
