@@ -3,8 +3,10 @@
 ## Prérequis
 
 - Rust stable (`rustup`), édition 2021.
+- `cmake`, `git`, un compilateur C++17 et le réseau au premier build : `build.rs` télécharge et compile
+  OpenColorIO (voir [Couleur](#couleur)).
 - Pour compiler l'exe Windows depuis Linux : `rustup target add x86_64-pc-windows-gnu` et les paquets
-  `gcc-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64` (ou tout `mingw-w64`).
+  `gcc-mingw-w64-x86-64`, `g++-mingw-w64-x86-64` et `binutils-mingw-w64-x86-64` (ou tout `mingw-w64`).
 - Pour lancer depuis les sources : `ffmpeg` et `ffprobe` dans le `PATH` (ou dans un dossier `ffmpeg/` à côté de
   l'exécutable) pour les QuickTime et l'export vidéo.
 
@@ -43,7 +45,8 @@ assets/           icônes, logo, table couleur précalculée (ocio_bake.bin), in
 packaging/        installateur Windows (NSIS), script d'assemblage, profils pipeline d'exemple
 docs/             documentation
 .github/          CI, Release, modèle de PR, Dependabot, CODEOWNERS
-build.rs          ressources Windows (icône, pile)
+native/           interface C++ vers OpenColorIO (ocio_shim.cpp)
+build.rs          ressources Windows (icône, pile), compilation d'OpenColorIO et de native/
 ```
 
 ## Architecture du code
@@ -59,7 +62,8 @@ build.rs          ressources Windows (icône, pile)
 | `readers.rs` | décodage EXR / JPG / PNG / TIFF et métadonnées |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg ; son via cpal |
 | `cache.rs` | cache mémoire des frames décodées, fils de décodage, budget mémoire |
-| `color.rs` | couleur OCIO / ACES précalculée (`assets/ocio_bake.bin`) |
+| `color.rs` | couleur OCIO / ACES : config intégrée précalculée (`assets/ocio_bake.bin`), choix de la config (Réglages) |
+| `color_ocio.rs`, `ocio.rs` | config OCIO externe : lecture par OpenColorIO (`native/ocio_shim.cpp`) et échantillonnage en courbes / LUT 3D |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | rendu du viewer sur la carte graphique, conversions YUV / RGB, zébras ; correction couleur dans le shader (`grade`), même calcul sur le processeur dans `color::Grade` (copie, export) |
 | `timeline.rs` | barre de temps |
 | `annotations.rs`, `export.rs` | annotations par frame, notes, export de la review |
@@ -90,3 +94,19 @@ de CheckMate 0.1 : ne le cassez pas sans migration.
 `assets/ocio_bake.bin` contient la config OCIO ACES studio (ACES 2.0) précalculée (PyOpenColorIO 2.6).
 Le script qui la génère (`tools/bake_ocio.py`, cité dans `src/color.rs`) n'est pas encore dans le dépôt :
 ne modifiez pas ce fichier à la main.
+
+Une config OCIO externe (Réglages > Général > Config couleur) est lue par **OpenColorIO 2.6**, lié en statique.
+`build.rs` clone le tag d'OCIO, applique deux correctifs pour MinGW, le compile avec CMake (dépendances
+téléchargées par OCIO : yaml-cpp, expat, Imath, pystring, zlib, minizip-ng), une fois par cible, dans
+`target/ocio/<cible>/` (environ 2 minutes, partagé par tous les profils), puis compile `native/ocio_shim.cpp`
+(petite interface C appelée par `src/ocio.rs`). Variables utiles : `CHECKMATE_OCIO_CACHE` (dossier de ces
+compilations, utilisé par la CI), `CHECKMATE_OCIO_DIR` (installation d'OCIO déjà compilée), `CHECKMATE_OCIO_SRC`
+(sources déjà téléchargées). Pour changer de version ou d'options, modifier `VERSION` / `REV` dans `build.rs`.
+
+Sans cmake ni réseau, `cargo build --no-default-features` compile CheckMate sans OpenColorIO (feature `ocio`) :
+seule la config intégrée est alors proposée.
+
+OCIO ne tourne pas pendant l'affichage : `color_ocio.rs` ramène chaque entrée à « courbe 1D puis matrice » vers le
+rôle `scene_linear` (sinon LUT 3D complète par view), chaque view à « matrice puis courbe d'écran » (mode 1 du
+shader, exact) ou à une LUT 3D 65³ indexée en ACEScct (mode 3). Les tests de `color_ocio.rs` comparent le
+résultat à OCIO appliqué pixel par pixel sur la config ACES studio d'OCIO.

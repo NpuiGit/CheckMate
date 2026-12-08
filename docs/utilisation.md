@@ -20,6 +20,27 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
 - Mises à jour : voir ci-dessous.
+- Config couleur : voir ci-dessous.
+
+## Config couleur
+
+**Réglages > Général > Config couleur** choisit d'où viennent les Entrées, Écrans et Views :
+
+- **Intégrée** (par défaut) : config OCIO ACES studio (ACES 2.0), précalculée dans l'exe.
+- **Variable d'environnement OCIO** : le fichier désigné par `OCIO` (valeur affichée à côté).
+- **Fichier .ocio** : chemin d'un `config.ocio` (bouton Parcourir… sous Windows), ou une config intégrée à
+  OpenColorIO comme `ocio://studio-config-latest` ou `ocio://cg-config-latest`.
+
+Le choix est pris en compte **au lancement suivant**. La ligne « En cours » indique la config utilisée ; si la
+config choisie ne se charge pas (fichier absent, erreur dans la config, variable non définie), CheckMate garde la
+config intégrée et affiche l'erreur en rouge.
+
+Avec une config externe, OpenColorIO est lu au lancement (quelques dixièmes de seconde) puis chaque conversion
+est échantillonnée, comme la config intégrée : la lecture reste aussi fluide. Les views « matrice + courbe »
+(Un-tone-mapped, Video…) sont calculées exactement ; les autres (rendus ACES, LUT) passent par une LUT 3D
+65×65×65, préparée en fond au lancement. Les entrées qui ne se ramènent pas à « courbe puis matrice » (LUT 3D
+caméra, ADX…) ont leur propre LUT, calculée au premier affichage ; pour elles, la correction couleur et les zébras
+portent sur une valeur approchée de la valeur linéaire.
 
 ## Mises à jour
 

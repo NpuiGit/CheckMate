@@ -1,5 +1,5 @@
 # Intégration continue, en une seule tâche rapide (environ 1 min avec le cache) :
-# rustfmt, clippy Linux, clippy Windows (sans MinGW), tests.
+# rustfmt, clippy Linux, clippy Windows (sans MinGW, donc sans OpenColorIO), tests.
 # Rien n'est compilé pour une PR de doc seule ou de changement de version seul.
 # L'exe Windows n'est compilé qu'à la demande (Run workflow) : voir docs/ci-cd.md.
 name: CI
@@ -68,13 +68,22 @@ jobs:
         # main écrit le cache lu par toutes les PR ; une PR qui change les dépendances écrit le sien (lu par ses
         # pushs suivants). Rien n'est écrit si le cache restauré correspondait déjà.
         uses: Swatinem/rust-cache@v2
+      # OpenColorIO compilé par build.rs (environ 2 min) : gardé hors de target, dans son propre cache
+      - if: steps.diff.outputs.code != 'false'
+        run: echo "CHECKMATE_OCIO_CACHE=$HOME/.cache/checkmate-ocio" >> "$GITHUB_ENV"
+      - if: steps.diff.outputs.code != 'false'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/checkmate-ocio
+          key: ocio-linux-${{ hashFiles('build.rs') }}
       - if: steps.diff.outputs.code != 'false'
         run: cargo fmt --check
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens)
+      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens) ; sans OpenColorIO, qui
+      # demanderait le compilateur C++ MinGW (son code est le même sous Linux, vérifié juste au-dessus)
       - if: steps.diff.outputs.code != 'false'
-        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu --no-default-features -- -D warnings
       - if: steps.diff.outputs.code != 'false'
         run: cargo test --locked
 
@@ -88,12 +97,18 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64 nsis
           rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
           rustup default stable
+          echo "CHECKMATE_OCIO_CACHE=$HOME/.cache/checkmate-ocio" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/checkmate-ocio
+          key: ocio-windows-gnu-${{ hashFiles('build.rs') }}
       - name: Compiler CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres

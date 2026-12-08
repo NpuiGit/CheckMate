@@ -485,6 +485,7 @@ version = "0.5.2"
 dependencies = [
  "ab_glyph",
  "bytemuck",
+ "cc",
  "chrono",
  "cpal",
  "crossbeam-channel",

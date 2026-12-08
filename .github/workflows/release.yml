@@ -54,8 +54,10 @@ jobs:
       - name: Outils de compilation Windows
         run: |
           sudo apt-get update -q
-          # seulement la chaîne x86_64 (gcc + binutils, dont windres), comme la CI : voir docs/ci-cd.md
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+          # seulement la chaîne x86_64 (gcc, g++ pour OpenColorIO, binutils dont windres), comme la CI : voir
+          # docs/ci-cd.md
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64 nsis
           rustup target add x86_64-pc-windows-gnu
 
       - uses: actions/cache@v6

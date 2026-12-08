@@ -251,7 +251,7 @@ impl GpuResources {
                 dimension: Some(wgpu::TextureViewDimension::D3),
                 ..Default::default()
             }),
-            luts: (0..cfg.luts.len()).map(|_| None).collect(),
+            luts: (0..cfg.lut_count()).map(|_| None).collect(),
             slots: [None, None],
             params,
             bind_groups: vec![None, None],
@@ -270,7 +270,7 @@ impl GpuResources {
         if self.luts[idx].is_some() {
             return;
         }
-        let l = &config().luts[idx];
+        let l = config().lut(idx);
         let n = l.n as u32;
         let mut data: Vec<u16> = Vec::with_capacity(l.data.len() / 3 * 4);
         for px in l.data.as_chunks::<3>().0.iter() {

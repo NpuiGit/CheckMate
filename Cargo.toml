@@ -53,6 +53,14 @@ type_complexity = "allow"
 
 [build-dependencies]
 winresource = "0.1"
+# interface C d'OpenColorIO (native/ocio_shim.cpp)
+cc = "1"
+
+[features]
+default = ["ocio"]
+# configs OCIO externes (fichier .ocio, variable OCIO) : OpenColorIO compilé et lié en statique (voir build.rs).
+# Sans elle (--no-default-features), seule la config intégrée précalculée est disponible.
+ocio = []
 
 [profile.release]
 opt-level = 3

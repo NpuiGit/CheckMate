@@ -1,6 +1,10 @@
 //! Gestion couleur : données OCIO précalculées (studio-config ACES) appliquées sur la carte graphique.
 //!
-//! Chaîne (voir tools/bake_ocio.py) :
+//! Config intégrée (`assets/ocio_bake.bin`, voir tools/bake_ocio.py) ou config OCIO externe (fichier .ocio,
+//! variable OCIO) : celle-ci est lue par OpenColorIO et échantillonnée dans les mêmes courbes et LUT 3D
+//! (`color_ocio.rs`), si bien que l'affichage suit le même chemin dans les deux cas.
+//!
+//! Chaîne de la config intégrée :
 //!   entrée  : lin = M_in · courbe_in(code)
 //!   view    : matrice (Un-tone-mapped, Video) ou LUT 3D ACES 2.0 (ACEScct -> XYZ, stockée en |v|^(1/2.4))
 //!   écran   : code = courbe_disp(M_disp · xyz)  (miroir pour les négatifs)
@@ -13,6 +17,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 static BAKE_BYTES: &[u8] = include_bytes!("../assets/ocio_bake.bin");
+
+#[cfg(feature = "ocio")]
+#[path = "color_ocio.rs"]
+mod ocio_config;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct CsInfo {
@@ -90,7 +98,8 @@ pub struct ColorConfig {
     pub config_name: String,
     pub curve_n: usize,
     pub curves: Vec<Curve>,
-    pub luts: Vec<Lut3d>,
+    /// LUT 3D : toutes remplies pour la config intégrée, calculées à la première demande pour une config OCIO
+    luts: Vec<OnceLock<Lut3d>>,
     pub colorspaces: Vec<CsInfo>,
     pub displays: Vec<DisplayInfo>,
     identity: Vec<[String; 3]>,
@@ -98,11 +107,133 @@ pub struct ColorConfig {
     pub default_view: String,
     pub ap0_to_ap1: [[f32; 3]; 3],
     lookup: HashMap<String, usize>,
+    /// config OCIO externe : de quoi calculer les conversions et les LUT
+    #[cfg(feature = "ocio")]
+    ocio: Option<ocio_config::Backend>,
+}
+
+/// Config couleur choisie dans les réglages (Réglages > Général > Config couleur), lue au lancement.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// config ACES studio précalculée, intégrée à l'exe
+    Builtin,
+    /// fichier désigné par la variable d'environnement OCIO
+    Env,
+    /// fichier .ocio choisi (ou config intégrée à OCIO : « ocio://studio-config-latest »…)
+    File(String),
+}
+
+pub const SETTING_SOURCE: &str = "color/config";
+pub const SETTING_FILE: &str = "color/config_file";
+
+impl Source {
+    pub fn from_settings(s: &crate::settings::Settings) -> Source {
+        match s.get_str(SETTING_SOURCE, "builtin").as_str() {
+            "env" => Source::Env,
+            "file" => Source::File(s.get_str(SETTING_FILE, "")),
+            _ => Source::Builtin,
+        }
+    }
+    pub fn key(&self) -> &'static str {
+        match self {
+            Source::Builtin => "builtin",
+            Source::Env => "env",
+            Source::File(_) => "file",
+        }
+    }
+}
+
+/// Résultat du chargement de la config, affiché dans les réglages.
+#[derive(Clone, Debug)]
+pub struct Status {
+    /// config demandée
+    pub source: Source,
+    /// fichier lu (config externe), vide pour la config intégrée
+    pub path: String,
+    /// erreur de chargement : la config intégrée est alors utilisée
+    pub error: Option<String>,
+}
+
+static CONFIG: OnceLock<ColorConfig> = OnceLock::new();
+static STATUS: OnceLock<Status> = OnceLock::new();
+
+fn builtin() -> ColorConfig {
+    ColorConfig::load(BAKE_BYTES).expect("données couleur intégrées illisibles")
+}
+
+/// Charge la config couleur demandée, une fois, au lancement (avant le premier appel à `config()`).
+/// En cas d'erreur, la config intégrée est utilisée et l'erreur est gardée dans `status()`.
+pub fn init(source: Source) {
+    if CONFIG.get().is_some() {
+        return;
+    }
+    let mut status = Status { source: source.clone(), path: String::new(), error: None };
+    let path = match &source {
+        Source::Builtin => None,
+        Source::Env => match std::env::var("OCIO") {
+            Ok(p) if !p.trim().is_empty() => Some(p.trim().to_string()),
+            _ => {
+                status.error = Some(crate::i18n::tr("variable d'environnement OCIO non définie").into());
+                None
+            }
+        },
+        Source::File(p) if p.trim().is_empty() => {
+            status.error = Some(crate::i18n::tr("aucun fichier .ocio choisi").into());
+            None
+        }
+        Source::File(p) => Some(p.trim().to_string()),
+    };
+    let cfg = match path {
+        None => builtin(),
+        Some(p) => {
+            status.path = p.clone();
+            match load_external(&p) {
+                Ok(c) => {
+                    log::info!("config OCIO externe : {p} ({})", c.config_name);
+                    c
+                }
+                Err(e) => {
+                    log::error!("config OCIO {p} illisible, config intégrée utilisée : {e}");
+                    status.error = Some(e);
+                    builtin()
+                }
+            }
+        }
+    };
+    let external = cfg.is_external();
+    if CONFIG.set(cfg).is_ok() {
+        let _ = STATUS.set(status);
+        if external {
+            #[cfg(feature = "ocio")]
+            ocio_config::warm_up();
+        }
+    }
+}
+
+#[cfg(feature = "ocio")]
+fn load_external(path: &str) -> Result<ColorConfig, String> {
+    ocio_config::load(path)
+}
+#[cfg(not(feature = "ocio"))]
+fn load_external(_path: &str) -> Result<ColorConfig, String> {
+    Err(crate::i18n::tr("cette version de CheckMate est compilée sans OpenColorIO").into())
+}
+
+/// Version d'OpenColorIO intégrée, si elle l'est (configs externes possibles).
+pub fn ocio_version() -> Option<String> {
+    #[cfg(feature = "ocio")]
+    return Some(crate::ocio::version());
+    #[cfg(not(feature = "ocio"))]
+    None
+}
+
+/// Config chargée au lancement et éventuelle erreur.
+pub fn status() -> &'static Status {
+    STATUS.get_or_init(|| Status { source: Source::Builtin, path: String::new(), error: None })
 }
 
 pub fn config() -> &'static ColorConfig {
-    static C: OnceLock<ColorConfig> = OnceLock::new();
-    C.get_or_init(|| ColorConfig::load(BAKE_BYTES).expect("données couleur intégrées illisibles"))
+    CONFIG.get_or_init(builtin)
 }
 
 fn m32(m: &[[f64; 3]; 3]) -> [[f32; 3]; 3] {
@@ -236,7 +367,7 @@ impl ColorConfig {
             .iter()
             .map(|l| {
                 let n = l.n * l.n * l.n * 3;
-                Lut3d {
+                OnceLock::from(Lut3d {
                     n: l.n,
                     data: blob[l.offset..l.offset + n * 2]
                         .as_chunks::<2>()
@@ -244,16 +375,10 @@ impl ColorConfig {
                         .iter()
                         .map(|b| u16::from_le_bytes(*b))
                         .collect(),
-                }
+                })
             })
             .collect();
-        let mut lookup = HashMap::new();
-        for (i, cs) in hdr.colorspaces.iter().enumerate() {
-            lookup.insert(cs.name.to_lowercase(), i);
-            for a in &cs.aliases {
-                lookup.entry(a.to_lowercase()).or_insert(i);
-            }
-        }
+        let lookup = build_lookup(&hdr.colorspaces, &[]);
         Ok(ColorConfig {
             config_name: hdr.config,
             curve_n: hdr.curve_n,
@@ -266,6 +391,31 @@ impl ColorConfig {
             default_view: hdr.default_view,
             ap0_to_ap1: m32(&hdr.ap0_to_ap1),
             lookup,
+            #[cfg(feature = "ocio")]
+            ocio: None,
+        })
+    }
+
+    /// Vrai pour une config OCIO externe (fichier .ocio ou variable OCIO).
+    pub fn is_external(&self) -> bool {
+        #[cfg(feature = "ocio")]
+        return self.ocio.is_some();
+        #[cfg(not(feature = "ocio"))]
+        false
+    }
+
+    pub fn lut_count(&self) -> usize {
+        self.luts.len()
+    }
+
+    /// LUT 3D n° `i` (calculée à la première demande pour une config externe).
+    pub fn lut(&self, i: usize) -> &Lut3d {
+        self.luts[i].get_or_init(|| {
+            #[cfg(feature = "ocio")]
+            if let Some(b) = &self.ocio {
+                return b.build_lut(i);
+            }
+            unreachable!("LUT {i} absente de la config intégrée")
         })
     }
 
@@ -383,9 +533,25 @@ impl ColorConfig {
             FileKind::Movie => ("sRGB Encoded Rec.709 (sRGB)", "MOVIE"),
         };
         (
-            self.resolve(def).unwrap_or_else(|| self.colorspaces[0].name.clone()),
+            self.resolve(def).or_else(|| self.fallback(kind)).unwrap_or_else(|| self.colorspaces[0].name.clone()),
             crate::tf!("défaut {tag} (aucune métadonnée)", "{tag} default (no metadata)"),
         )
+    }
+
+    /// Défaut d'une config externe sans les noms ACES habituels : rôle scene_linear pour les images
+    /// flottantes, premier color space « sRGB » non linéaire pour les autres.
+    fn fallback(&self, kind: FileKind) -> Option<String> {
+        match kind {
+            FileKind::Exr | FileKind::Hdr => self.cs("scene_linear").map(|c| c.name.clone()),
+            FileKind::Ldr | FileKind::Movie => self
+                .colorspaces
+                .iter()
+                .find(|c| {
+                    let l = c.name.to_lowercase();
+                    l.contains("srgb") && !l.contains("linear") && !c.raw
+                })
+                .map(|c| c.name.clone()),
+        }
     }
 
     fn is_identity(&self, cs: &str, display: &str, view: &str) -> bool {
@@ -394,6 +560,10 @@ impl ColorConfig {
 
     /// Paramètres de conversion d'un color space d'entrée vers un écran / une view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
+        #[cfg(feature = "ocio")]
+        if let Some(b) = &self.ocio {
+            return Arc::new(b.transform(self, cs, display, view));
+        }
         let csi = self.cs(cs);
         let disp = self.display(display).or_else(|| self.displays.first()).unwrap();
         let vi = disp.views.iter().find(|v| v.name == view).or_else(|| disp.views.first()).unwrap();
@@ -445,7 +615,7 @@ impl ColorConfig {
 
     #[inline]
     fn lut_eval(&self, idx: usize, x: [f32; 3]) -> [f32; 3] {
-        let l = &self.luts[idx];
+        let l = self.lut(idx);
         let n = l.n;
         let g = |r: usize, gg: usize, b: usize| -> [f32; 3] {
             let o = ((b * n + gg) * n + r) * 3;
@@ -533,6 +703,25 @@ impl ColorConfig {
             }
         }
     }
+}
+
+/// Table nom (minuscules) -> indice de color space : noms, alias, puis `extra` (rôles OCIO…) s'ils sont libres.
+fn build_lookup(colorspaces: &[CsInfo], extra: &[(String, String)]) -> HashMap<String, usize> {
+    let mut lookup = HashMap::new();
+    for (i, cs) in colorspaces.iter().enumerate() {
+        lookup.insert(cs.name.to_lowercase(), i);
+    }
+    for (i, cs) in colorspaces.iter().enumerate() {
+        for a in &cs.aliases {
+            lookup.entry(a.to_lowercase()).or_insert(i);
+        }
+    }
+    for (k, target) in extra {
+        if let Some(&i) = lookup.get(&target.to_lowercase()) {
+            lookup.entry(k.to_lowercase()).or_insert(i);
+        }
+    }
+    lookup
 }
 
 #[inline]
@@ -677,7 +866,7 @@ impl Baker {
         };
         let (lut, lut_n) = match t.lut {
             Some(i) if t.mode >= 2 => {
-                let l = &cfg.luts[i];
+                let l = cfg.lut(i);
                 (
                     l.data
                         .as_chunks::<3>()

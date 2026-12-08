@@ -37,7 +37,8 @@ En cas de plantage, le détail est écrit dans `%APPDATA%\CheckMate\crash.log` e
 
 - **Navigateur projet** : shots, départements, versions, pastilles d'état (frames manquantes, plage différente…).
 - **Comparaison A / B** : A, B, côte à côte, split pivotable, différence, superposition de masques.
-- **Couleur** : config OCIO ACES studio (ACES 2.0) précalculée, appliquée par la carte graphique.
+- **Couleur** : config OCIO ACES studio (ACES 2.0) précalculée, ou config OCIO du studio (fichier .ocio, variable
+  OCIO) lue par OpenColorIO ; appliquée par la carte graphique.
 - **Annotations** par frame, note et statut par version, export de la review.
 - **Export vidéo** : MP4 H.264, ProRes 422 HQ / 4444, avec comparaison, incrustations et son.
 - **Profils pipeline** : l'arborescence et la nomenclature d'un studio se décrivent sans toucher au code.
@@ -59,3 +60,6 @@ En cas de plantage, le détail est écrit dans `%APPDATA%\CheckMate\crash.log` e
 
 Le dossier `ffmpeg\` livré par l'installateur est une build GPL de [BtbN](https://github.com/BtbN/FFmpeg-Builds)
 (avec x264) ; sa licence est dans `ffmpeg\LICENSE.txt`.
+
+OpenColorIO et ses dépendances (yaml-cpp, Expat, Imath, pystring, zlib, minizip-ng) sont compilés dans
+`CheckMate.exe` ; leurs licences sont dans `licences-tierces.txt`.

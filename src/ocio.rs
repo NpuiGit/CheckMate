@@ -1,0 +1,207 @@
+//! Accès à OpenColorIO (lié en statique, voir build.rs et native/ocio_shim.cpp).
+//!
+//! Sert seulement à lire une config externe et à échantillonner ses conversions : `color.rs` en tire ses courbes
+//! et LUT 3D, appliquées ensuite par la carte graphique comme la config intégrée.
+
+use serde::Deserialize;
+use std::ffi::{c_char, c_int, CStr, CString};
+
+#[repr(C)]
+struct Raw {
+    _p: [u8; 0],
+}
+
+extern "C" {
+    fn cm_ocio_open(path: *const c_char, err: *mut c_char, errlen: usize) -> *mut Raw;
+    fn cm_ocio_close(h: *mut Raw);
+    fn cm_ocio_version() -> *const c_char;
+    fn cm_ocio_describe(h: *mut Raw, err: *mut c_char, errlen: usize) -> *mut c_char;
+    fn cm_ocio_free_str(s: *mut c_char);
+    fn cm_ocio_apply_cs(
+        h: *mut Raw,
+        src: *const c_char,
+        dst: *const c_char,
+        rgb: *mut f32,
+        npix: usize,
+        is_noop: *mut c_int,
+        err: *mut c_char,
+        errlen: usize,
+    ) -> c_int;
+    fn cm_ocio_apply_view(
+        h: *mut Raw,
+        src: *const c_char,
+        display: *const c_char,
+        view: *const c_char,
+        inverse: c_int,
+        rgb: *mut f32,
+        npix: usize,
+        is_noop: *mut c_int,
+        err: *mut c_char,
+        errlen: usize,
+    ) -> c_int;
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct OcioColorSpace {
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub encoding: String,
+    #[allow(dead_code)]
+    pub family: String,
+    pub data: bool,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct OcioView {
+    pub name: String,
+    pub raw: bool,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct OcioDisplay {
+    pub name: String,
+    pub views: Vec<OcioView>,
+}
+
+/// Contenu d'une config, tel que décrit par OCIO.
+#[derive(Deserialize, Debug, Clone)]
+pub struct Description {
+    pub name: String,
+    pub colorspaces: Vec<OcioColorSpace>,
+    pub roles: Vec<(String, String)>,
+    pub displays: Vec<OcioDisplay>,
+    pub default_display: String,
+    pub default_view: String,
+}
+
+/// Config OCIO ouverte. OCIO garantit la lecture d'une config depuis plusieurs fils.
+pub struct Config {
+    h: *mut Raw,
+}
+unsafe impl Send for Config {}
+unsafe impl Sync for Config {}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        unsafe { cm_ocio_close(self.h) }
+    }
+}
+
+const ERR: usize = 2048;
+
+fn err_string(buf: &[c_char]) -> String {
+    let s = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().trim().to_string();
+    if s.is_empty() {
+        crate::i18n::tr("erreur OCIO").into()
+    } else {
+        s
+    }
+}
+
+fn cstr(s: &str) -> Result<CString, String> {
+    CString::new(s).map_err(|_| crate::tf!("nom invalide : {s:?}", "invalid name: {s:?}"))
+}
+
+/// Version d'OpenColorIO intégrée (ex. « 2.6.0 »).
+pub fn version() -> String {
+    unsafe { CStr::from_ptr(cm_ocio_version()) }.to_string_lossy().into_owned()
+}
+
+impl Config {
+    /// Ouvre un fichier .ocio, ou une config intégrée à OCIO (« ocio://studio-config-latest »…).
+    pub fn open(path: &str) -> Result<Config, String> {
+        let p = cstr(path)?;
+        let mut err = vec![0 as c_char; ERR];
+        let h = unsafe { cm_ocio_open(p.as_ptr(), err.as_mut_ptr(), ERR) };
+        if h.is_null() {
+            return Err(err_string(&err));
+        }
+        Ok(Config { h })
+    }
+
+    pub fn describe(&self) -> Result<Description, String> {
+        let mut err = vec![0 as c_char; ERR];
+        let s = unsafe { cm_ocio_describe(self.h, err.as_mut_ptr(), ERR) };
+        if s.is_null() {
+            return Err(err_string(&err));
+        }
+        let json = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
+        unsafe { cm_ocio_free_str(s) };
+        serde_json::from_str(&json).map_err(|e| e.to_string())
+    }
+
+    /// Convertit sur place des pixels RGB entrelacés d'un color space vers un autre. Renvoie « sans effet ».
+    pub fn apply_cs(&self, src: &str, dst: &str, rgb: &mut [f32]) -> Result<bool, String> {
+        let (s, d) = (cstr(src)?, cstr(dst)?);
+        let mut err = vec![0 as c_char; ERR];
+        let mut noop: c_int = 0;
+        let r = unsafe {
+            cm_ocio_apply_cs(
+                self.h,
+                s.as_ptr(),
+                d.as_ptr(),
+                rgb.as_mut_ptr(),
+                rgb.len() / 3,
+                &mut noop,
+                err.as_mut_ptr(),
+                ERR,
+            )
+        };
+        if r != 0 {
+            return Err(err_string(&err));
+        }
+        Ok(noop != 0)
+    }
+
+    /// Convertit sur place des pixels RGB d'un color space vers un écran / une view (ou l'inverse : valeurs écran
+    /// -> color space). Renvoie « sans effet ».
+    pub fn apply_view(
+        &self,
+        src: &str,
+        display: &str,
+        view: &str,
+        inverse: bool,
+        rgb: &mut [f32],
+    ) -> Result<bool, String> {
+        let (s, d, v) = (cstr(src)?, cstr(display)?, cstr(view)?);
+        let mut err = vec![0 as c_char; ERR];
+        let mut noop: c_int = 0;
+        let r = unsafe {
+            cm_ocio_apply_view(
+                self.h,
+                s.as_ptr(),
+                d.as_ptr(),
+                v.as_ptr(),
+                inverse as c_int,
+                rgb.as_mut_ptr(),
+                rgb.len() / 3,
+                &mut noop,
+                err.as_mut_ptr(),
+                ERR,
+            )
+        };
+        if r != 0 {
+            return Err(err_string(&err));
+        }
+        Ok(noop != 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_studio_config() {
+        assert!(version().starts_with('2'));
+        let c = Config::open("ocio://studio-config-latest").unwrap();
+        let d = c.describe().unwrap();
+        assert!(d.colorspaces.iter().any(|c| c.name == "ACEScg"));
+        assert!(d.displays.iter().any(|x| x.name == "sRGB - Display"));
+        let mut px = [0.18f32, 0.18, 0.18];
+        let noop = c.apply_view("ACEScg", "sRGB - Display", "Un-tone-mapped", false, &mut px).unwrap();
+        assert!(!noop);
+        assert!((px[0] - 0.4613).abs() < 0.003, "{px:?}");
+        assert!(Config::open("/nexiste/pas.ocio").is_err());
+    }
+}

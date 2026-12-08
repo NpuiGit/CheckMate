@@ -32,12 +32,19 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64
           rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
           rustup default stable
+          echo "CHECKMATE_OCIO_CACHE=$HOME/.cache/checkmate-ocio" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
+      # OpenColorIO compilé par build.rs : même cache que la tâche Exe Windows de la CI
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/checkmate-ocio
+          key: ocio-windows-gnu-${{ hashFiles('build.rs') }}
       - name: Compiler CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres

@@ -194,6 +194,9 @@ fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Config couleur"));
+        ui.vertical(|ui| color_config(app, ui));
+        ui.end_row();
         grid_label(ui, crate::i18n::tr("Lecture"));
         ui.vertical(|ui| {
             if ui.checkbox(&mut app.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
@@ -216,6 +219,95 @@ fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
         ui.end_row();
         crate::updater_ui::settings_section(app, ui, &mut w.token_input);
     });
+}
+
+/// Config couleur : intégrée, variable OCIO ou fichier .ocio. Lue au lancement : un changement attend le suivant.
+fn color_config(app: &mut App, ui: &mut egui::Ui) {
+    use crate::color::{Source, SETTING_FILE, SETTING_SOURCE};
+    let grey = Color32::from_gray(185);
+    let ocio = crate::color::ocio_version();
+    let chosen = Source::from_settings(&app.settings);
+    let mut key = chosen.key();
+    ui.radio_value(&mut key, "builtin", crate::i18n::tr("Intégrée : ACES studio (ACES 2.0), précalculée"));
+    ui.add_enabled_ui(ocio.is_some(), |ui| {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut key, "env", crate::i18n::tr("Variable d'environnement OCIO"));
+            let env = std::env::var("OCIO").unwrap_or_default();
+            let txt = if env.trim().is_empty() { crate::i18n::tr("(non définie)").to_string() } else { env };
+            ui.label(RichText::new(txt).color(grey));
+        });
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut key, "file", crate::i18n::tr("Fichier .ocio"));
+            let mut path = app.settings.get_str(SETTING_FILE, "");
+            let edit = egui::TextEdit::singleline(&mut path)
+                .desired_width(420.0)
+                .hint_text(crate::i18n::tr("chemin du fichier config.ocio, ou ocio://studio-config-latest"));
+            if ui.add(edit).changed() {
+                app.settings.set(SETTING_FILE, path.clone());
+                app.settings.set(SETTING_SOURCE, "file");
+                key = "file";
+                app.settings.save();
+            }
+            if let Some(f) = pick_ocio_file(ui) {
+                app.settings.set(SETTING_FILE, f);
+                app.settings.set(SETTING_SOURCE, "file");
+                key = "file";
+                app.settings.save();
+            }
+        });
+    });
+    if key != chosen.key() {
+        app.settings.set(SETTING_SOURCE, key);
+        app.settings.save();
+    }
+    // état : config en cours, erreur, changement en attente du prochain lancement
+    let st = crate::color::status();
+    let cfg = config();
+    let mut now = if cfg.is_external() {
+        crate::tf!("En cours : {} ({})", "In use: {} ({})", cfg.config_name, st.path)
+    } else {
+        crate::tf!("En cours : config intégrée ({})", "In use: built-in config ({})", cfg.config_name)
+    };
+    if let Some(v) = &ocio {
+        now += &crate::tf!(" · OpenColorIO {v}", " · OpenColorIO {v}");
+    }
+    ui.label(RichText::new(now).color(grey));
+    if let Some(e) = &st.error {
+        ui.label(
+            RichText::new(crate::tf!(
+                "⚠ Config OCIO non chargée, config intégrée utilisée : {e}",
+                "⚠ OCIO config not loaded, built-in config used: {e}"
+            ))
+            .color(Color32::from_rgb(235, 110, 90)),
+        );
+    }
+    if Source::from_settings(&app.settings) != st.source {
+        ui.label(
+            RichText::new(crate::i18n::tr("Pris en compte au prochain lancement de CheckMate."))
+                .color(Color32::from_rgb(240, 190, 80)),
+        );
+    }
+    if ocio.is_none() {
+        ui.label(
+            RichText::new(crate::i18n::tr("Configs OCIO externes : non disponibles dans cette version.")).color(grey),
+        );
+    }
+}
+
+#[cfg(windows)]
+fn pick_ocio_file(ui: &mut egui::Ui) -> Option<String> {
+    if !ui.button(crate::i18n::tr("Parcourir…")).clicked() {
+        return None;
+    }
+    rfd::FileDialog::new()
+        .set_title(crate::i18n::tr("Config OCIO"))
+        .add_filter("OCIO", &["ocio"])
+        .pick_file()
+        .map(|f| f.display().to_string())
+}
+#[cfg(not(windows))]
+fn pick_ocio_file(_ui: &mut egui::Ui) -> Option<String> {
+    None
 }
 
 fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {

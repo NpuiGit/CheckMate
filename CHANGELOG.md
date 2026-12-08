@@ -9,6 +9,9 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Config couleur OCIO externe** : Réglages > Général > **Config couleur** propose, à côté de la config intégrée (ACES studio, ACES 2.0, précalculée, toujours par défaut), la config désignée par la **variable d'environnement OCIO** ou un **fichier .ocio** choisi (les configs intégrées à OpenColorIO s'écrivent aussi, ex. `ocio://studio-config-latest`). Entrées, écrans et views viennent alors de cette config. Le choix est pris en compte au lancement suivant ; si la config est illisible, CheckMate garde la config intégrée et affiche l'erreur dans les Réglages.
+- OpenColorIO 2.6 est intégré à l'exe (sans DLL à installer). Ses licences et celles de ses dépendances sont dans `licences-tierces.txt`, à côté de `CheckMate.exe`.
+
 ## [0.5.2]
 
 - **Mises à jour depuis l'application** : CheckMate cherche au lancement s'il existe une version plus récente sur GitHub ; si oui, un bouton « ⬆ CheckMate X.Y.Z disponible » apparaît à droite de la barre de menus. La fenêtre Mise à jour montre les notes de version, télécharge l'installateur (empreinte vérifiée) puis, sur « Installer et redémarrer », ferme CheckMate, installe et le relance. Aussi par **Aide > Rechercher une mise à jour…**.

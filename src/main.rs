@@ -16,6 +16,8 @@ mod i18n;
 mod i18n_en;
 mod icons;
 mod movie;
+#[cfg(feature = "ocio")]
+mod ocio;
 mod pipeline;
 mod readers;
 mod scanner;
@@ -143,6 +145,9 @@ fn main() -> eframe::Result<()> {
     // disposition mémorisée : taille, position, plein écran
     {
         let st = settings::Settings::load();
+        // config couleur choisie dans les réglages, chargée avant le premier affichage
+        i18n::set_lang(&st.get_str("lang", "fr"));
+        color::init(color::Source::from_settings(&st));
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
         if w >= 900.0 && h >= 560.0 {
             viewport = viewport.with_inner_size([w, h]);

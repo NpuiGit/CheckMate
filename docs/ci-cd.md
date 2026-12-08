@@ -16,11 +16,17 @@ Une seule tâche, environ **1 minute** avec le cache, dans cet ordre :
 1. `cargo fmt --check` (réglages dans `rustfmt.toml`) ;
 2. `cargo clippy --locked --all-targets -- -D warnings` : aucun avertissement accepté ; les lints écartés pour tout
    le dépôt sont dans `[lints.clippy]` de `Cargo.toml` ;
-3. la même chose avec `--target x86_64-pc-windows-gnu` : vérifie le code `#[cfg(windows)]` **sans installer
-   MinGW** (clippy n'édite pas les liens) ;
+3. la même chose avec `--target x86_64-pc-windows-gnu --no-default-features` : vérifie le code `#[cfg(windows)]`
+   **sans installer MinGW** (clippy n'édite pas les liens ; sans OpenColorIO, dont la compilation demanderait le
+   C++ de MinGW, et dont le code Rust est le même que sous Linux) ;
 4. `cargo test --locked`.
 
 `--locked` : une PR qui ajoute une dépendance doit aussi committer `Cargo.lock`.
+
+OpenColorIO, compilé par `build.rs` (voir [developpement.md](developpement.md#couleur)), est gardé dans
+`~/.cache/checkmate-ocio` (variable `CHECKMATE_OCIO_CACHE`) avec son propre cache `actions/cache`, dont la clé
+suit `build.rs` : environ 2 minutes de plus seulement quand `build.rs` change. Les tâches qui compilent l'exe
+Windows (Exe Windows, Dev build, Release) installent aussi `g++-mingw-w64-x86-64`.
 
 Tout tourne avec une **version fixe de Rust** (`RUST_VERSION` en tête de `ci.yml`) : une sortie de Rust apporte
 de nouveaux lints et ne doit pas casser `main`. Pour la monter : changer `RUST_VERSION`, lancer
@@ -29,7 +35,7 @@ de nouveaux lints et ne doit pas casser `main`. Pour la monter : changer `RUST_V
 Même vérification en local, avant de pousser :
 
 ```bash
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings && cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu --no-default-features -- -D warnings && cargo test
 ```
 
 (une fois : `rustup target add x86_64-pc-windows-gnu`, MinGW n'est pas nécessaire.)
