@@ -51,6 +51,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | [ / ] | frame annotée précédente / suivante |
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
+| Ctrl+F | viewer en plein écran : seule l'image reste, raccourcis actifs ; Ctrl+F, Échap ou le bouton en haut à droite pour en sortir |
 | Ctrl+, | réglages |
 
 ## Données enregistrées sur le poste

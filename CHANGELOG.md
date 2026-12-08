@@ -9,6 +9,7 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.
 - **Ctrl+C** copie l'image affichée dans le presse-papiers (comme le bouton Copier), sauf quand on écrit dans un champ texte.
 
 ## [0.5.0]

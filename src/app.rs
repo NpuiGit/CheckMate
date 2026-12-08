@@ -463,6 +463,8 @@ pub struct App {
     pub show_browser: bool,
     pub show_notes: bool,
     pub show_annot_bar: bool,
+    /// viewer en plein écran : fenêtre en plein écran, panneaux et barres masqués (non mémorisé)
+    pub viewer_full: bool,
     /// largeur des panneaux navigateur / notes (mémorisée)
     pub browser_w: f32,
     pub notes_w: f32,
@@ -655,6 +657,7 @@ impl App {
             browser_w: l_browser_w,
             notes_w: l_notes_w,
             win_geom: None,
+            viewer_full: false,
             dialog: None,
             cache_dialog: None,
             show_help: false,
