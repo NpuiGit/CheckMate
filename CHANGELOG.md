@@ -14,6 +14,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Pipeline**: the default profile is now called **CheckMate** (instead of MTC). An already-saved MTC profile is
   picked up automatically under that name, with its changes, and stays the active profile.
 - Placeholder text of the browser's root field replaced by a generic path.
+- Installer: the example pipeline profiles are now installed in `examples\` (was `exemples\`), and the user guide
+  ships in English and French (`docs\usage.md`, `docs\usage.fr.md`).
 
 ## [0.5.3]
 

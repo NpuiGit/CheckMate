@@ -1,7 +1,7 @@
-# Build de dev d'une PR : exe Windows compilé à chaque push d'une PR qui porte l'étiquette « dev-build ».
-# CheckMate le liste dans Aide > Builds de dev… et le lance à côté de la version installée (voir docs/ci-cd.md).
-# L'artefact « checkmate-dev-pr<N> » contient checkmate.exe et dev-build.json ; il est supprimé à la fermeture
-# de la PR, sinon au bout de 14 jours.
+# PR dev build: Windows exe built on every push of a PR that carries the "dev-build" label.
+# CheckMate lists it in Help > Dev builds… and runs it next to the installed version (see docs/ci-cd.md).
+# The "checkmate-dev-pr<N>" artifact contains checkmate.exe and dev-build.json; it is deleted when the PR
+# closes, otherwise after 14 days.
 name: Dev build
 
 on:
@@ -11,14 +11,14 @@ on:
 permissions:
   contents: read
 
-# un nouveau push annule la compilation en cours de la même PR
+# a new push cancels the running build of the same PR
 concurrency:
   group: dev-build-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Exe Windows (dev)
+    name: Windows exe (dev)
     if: >-
       github.event.action != 'closed'
       && contains(github.event.pull_request.labels.*.name, 'dev-build')
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # le commit de la branche, pas sa fusion avec main : c'est ce qui est affiché dans CheckMate
+      # the branch commit, not its merge with main: that's what CheckMate displays
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -38,15 +38,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
-      - name: Compiler CheckMate.exe
+      - name: Build CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
-          # lus à la compilation (option_env!) : CheckMate se sait build de dev et l'affiche
+          # read at compile time (option_env!): CheckMate knows it's a dev build and shows it
           CHECKMATE_DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
           CHECKMATE_DEV_SHA: ${{ github.event.pull_request.head.sha }}
           CHECKMATE_DEV_PR: ${{ github.event.pull_request.number }}
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
-      - name: Description du build
+      - name: Build description
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           SHA: ${{ github.event.pull_request.head.sha }}
@@ -64,12 +64,12 @@ jobs:
           name: checkmate-dev-pr${{ github.event.pull_request.number }}
           path: dev/
           retention-days: 14
-          # une seule version par PR : le build précédent est remplacé
+          # one version per PR: the previous build is replaced
           overwrite: true
 
-  # PR fermée ou fusionnée : son build de dev disparaît de la liste
+  # PR closed or merged: its dev build disappears from the list
   cleanup:
-    name: Suppression du build de dev
+    name: Delete the dev build
     if: github.event.action == 'closed'
     runs-on: ubuntu-latest
     permissions:
@@ -80,6 +80,6 @@ jobs:
           NAME: checkmate-dev-pr${{ github.event.pull_request.number }}
         run: |
           for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '.artifacts[].id'); do
-            echo "suppression de l'artefact $id"
+            echo "deleting artifact $id"
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
           done
