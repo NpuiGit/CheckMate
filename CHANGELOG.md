@@ -10,11 +10,15 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 ## [Non publié]
 
 - **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.
+- **Ctrl+C** copie l'image affichée dans le presse-papiers (comme le bouton Copier), sauf quand on écrit dans un champ texte.
 
 ## [0.5.0]
 
 - **Installateur** : CheckMate est désormais livré sous forme d'installateur, `CheckMate_vX.Y.Z_Setup.exe`, à la place du zip. Il installe pour l'utilisateur seul, sans droits administrateur (`%LOCALAPPDATA%\Programs\CheckMate`), propose un raccourci dans le menu Démarrer et sur le Bureau, met à jour par-dessus une installation existante et se désinstalle depuis « Applications installées ». Réglages, annotations et profils (`%APPDATA%\CheckMate`) sont conservés. Installation silencieuse possible (`/S`, voir le README).
 - `CheckMate.bat` et le dossier `source\` ne sont plus livrés (les sources restent jointes à chaque Release GitHub). Une ancienne installation dézippée peut être supprimée après installation : ses réglages sont repris, ils sont dans `%APPDATA%\CheckMate`.
+- **Export vidéo, bandes noires** : case « Supprimer les bandes noires en haut et en bas ». CheckMate cherche les lignes entièrement noires en haut et en bas (début, milieu et fin de la plage ; A et B en côte à côte) et réduit la hauteur exportée. Les tailles Moitié et Personnalisée suivent la nouvelle résolution. S'il n'y a pas de bandes dans l'image, un message le dit : le noir autour de l'aperçu n'est pas exporté (l'aperçu a maintenant un liseré qui montre le bord de l'image).
+- **Export vidéo, son sans recompression** : « Identique à la source » recopie la piste son telle quelle. Si le format ne l'accepte pas (ex. PCM dans un MP4), l'option est grisée et le son est réencodé.
+- **Export vidéo, choix de la bande son** : en A + B, si les deux médias ont du son, on choisit celui de A ou de B.
 
 ## [0.4.11]
 

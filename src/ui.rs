@@ -340,6 +340,16 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     if pressed(Key::Z, Modifiers::COMMAND) {
         app.undo_shape();
     }
+    // Ctrl+C : copier l'image affichée (egui transmet Ctrl+C comme événement « Copy », pas comme touche).
+    // Ignoré quand un champ texte a le focus (retour plus haut) : le texte sélectionné est copié normalement.
+    let copy = ctx.input_mut(|i| {
+        let n = i.events.len();
+        i.events.retain(|e| !matches!(e, egui::Event::Copy));
+        i.events.len() != n
+    }) || pressed(Key::C, Modifiers::COMMAND);
+    if copy && app.a.is_some() {
+        crate::export::copy_view(app, &ctx);
+    }
     for (i, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
         if pressed(k, Modifiers::COMMAND) {
             app.set_mode(MODES[i].0);
@@ -2358,7 +2368,7 @@ fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         bar_sep(ui);
-        let tip = crate::i18n::tr("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison)");
+        let tip = crate::i18n::tr("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison) — Ctrl+C");
         if icons::button(ui, "copy", s, false, tip).clicked() {
             crate::export::copy_view(app, &ui.ctx().clone());
         }
@@ -3593,6 +3603,7 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     ("E R W D T", crate::i18n::tr("ellipse, rectangle, flèche, main levée, texte — Échap : naviguer")),
                     ("A", crate::i18n::tr("alterner RVB → A → damier pour visualiser A")),
                     ("Ctrl+Z", crate::i18n::tr("annuler la dernière annotation")),
+                    ("Ctrl+C", crate::i18n::tr("copier l'image affichée dans le presse-papiers")),
                     ("[ / ]", crate::i18n::tr("frame annotée précédente / suivante")),
                     ("P", crate::i18n::tr("pipette (valeurs du pixel)")),
                     ("H", crate::i18n::tr("masquer les infos à l'écran")),

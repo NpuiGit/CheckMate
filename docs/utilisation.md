@@ -13,6 +13,7 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Annotations par frame (main levée, texte, ellipse, rectangle, flèche), note et statut par version, export de la review (PNG + notes.txt).
+- Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
 
@@ -46,6 +47,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | E R W D T | ellipse, rectangle, flèche, main levée, texte (Échap : naviguer) |
 | A | canaux : RVB → A → damier pour visualiser A → RVB |
 | Ctrl+Z | annuler la dernière annotation |
+| Ctrl+C | copier l'image affichée dans le presse-papiers (pas dans un champ texte) |
 | [ / ] | frame annotée précédente / suivante |
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
