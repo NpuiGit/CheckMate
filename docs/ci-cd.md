@@ -46,16 +46,20 @@ always builds the full exe.
 
 To try a PR in CheckMate before merging it: give it the **`dev-build`** label (create it once in the repo). The
 **Dev build** workflow then builds the branch's Windows exe (the branch commit, not its merge with `main`) when
-labeled and on every push, and attaches it as artifact `checkmate-dev-pr<N>` (`checkmate.exe` +
-`dev-build.json`) for 14 days; each build replaces the previous one. When the PR closes, the artifact is
-deleted. Without the label, nothing is built.
+labeled and on every push. The **Publish the dev build** job then puts it in the **`dev-builds`** GitHub
+pre-release (created on the first build, never marked "Latest"): file `checkmate-dev-pr<N>.zip` (`checkmate.exe` +
+`dev-build.json`), labeled "branch @ commit". Each build replaces the file; when the PR closes, it is deleted.
+Without the label, nothing is built.
 
-In CheckMate, **Help > Dev builds…** lists these artifacts (one row per PR: branch, commit, date), downloads them
-to `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` and launches them **next to** the installed version, with its ffmpeg
-(`CHECKMATE_FFMPEG_DIR` variable). The build knows its branch, commit and PR (`CHECKMATE_DEV_BRANCH`,
-`CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, read at compile time) and shows them in its title. The GitHub token
-needs the **Actions: read** permission. Downloads go through `productionresultssa*.blob.core.windows.net`
-(GitHub artifact storage): a studio firewall must allow it.
+The build job (PR code) only has read access; only the publish job, which runs no PR code, can write to the repo.
+A PR from a fork doesn't get that right: it has no dev build. The `dev-builds` tag doesn't start with `v`: it
+doesn't trigger the Release workflow, and CheckMate never offers it as an update.
+
+In CheckMate, **Help > Dev builds…** reads this pre-release (public API, no token), lists its builds (one row per
+PR: branch, commit, date), downloads them to `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` and launches them **next to**
+the installed version, with its ffmpeg (`CHECKMATE_FFMPEG_DIR` variable). The build knows its branch, commit and PR
+(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, read at compile time) and shows them in its
+title. Downloads go, like updates, through `github.com` then release file storage (`*.githubusercontent.com`).
 
 ### Speed
 

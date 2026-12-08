@@ -6,8 +6,6 @@ use crate::updater::{self, State};
 use egui::{Color32, RichText};
 
 const GREY: Color32 = Color32::from_gray(185);
-/// GitHub page where a fine-grained token is created
-const TOKEN_PAGE: &str = "https://github.com/settings/personal-access-tokens/new";
 
 pub fn include_prereleases(app: &App) -> bool {
     app.settings.get_bool("update/prereleases", false)
@@ -165,38 +163,9 @@ fn release_notes(ui: &mut egui::Ui, r: &updater::Release) {
 }
 
 /// "Updates" section of Settings > General (in the two-column grid).
-/// `token_input`: text of the token field, kept by the Settings window.
-pub fn settings_section(app: &mut App, ui: &mut egui::Ui, token_input: &mut String) {
+pub fn settings_section(app: &mut App, ui: &mut egui::Ui) {
     crate::settings_ui::grid_label(ui, tr("Mises à jour"));
     ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr("Jeton GitHub"));
-            ui.add(egui::TextEdit::singleline(token_input).password(true).desired_width(260.0).hint_text("github_pat_…"));
-            if ui.add_enabled(!token_input.trim().is_empty(), egui::Button::new(tr("Enregistrer"))).clicked() {
-                match updater::token::write(token_input) {
-                    Ok(()) => {
-                        token_input.clear();
-                        app.updater.check(ui.ctx(), include_prereleases(app));
-                    }
-                    Err(e) => app.warn(&crate::tf!("Jeton non enregistré : {e}", "Token not saved: {e}")),
-                }
-            }
-            match updater::token::preview() {
-                Some(a) => {
-                    ui.label(RichText::new(crate::tf!("enregistré ({a})", "saved ({a})")).color(GREY));
-                    if ui.button(tr("Supprimer")).clicked() {
-                        updater::token::delete();
-                    }
-                }
-                None => {
-                    ui.label(RichText::new(tr("aucun")).color(GREY));
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(tr("Le dépôt est privé : créez un jeton « fine-grained » limité au dépôt NpuiGit/CheckMate, avec les droits « Contents » et « Actions » en lecture seule (Actions sert aux builds de dev).")).color(GREY));
-            ui.hyperlink_to(tr("Créer un jeton"), TOKEN_PAGE);
-        });
         let mut auto = app.settings.get_bool("update/auto", true);
         if ui.checkbox(&mut auto, tr("Rechercher une nouvelle version au lancement")).changed() {
             app.settings.set("update/auto", auto);
@@ -221,9 +190,10 @@ pub fn settings_section(app: &mut App, ui: &mut egui::Ui, token_input: &mut Stri
                 State::Checking => (tr("recherche…").to_string(), GREY),
                 State::UpToDate => (tr("CheckMate est à jour.").to_string(), GREY),
                 State::Error(e) => (e, Color32::from_rgb(255, 140, 120)),
-                State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => {
-                    (crate::tf!("Version {} disponible", "Version {} available", r.version), Color32::from_rgb(120, 200, 255))
-                }
+                State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => (
+                    crate::tf!("Version {} disponible", "Version {} available", r.version),
+                    Color32::from_rgb(120, 200, 255),
+                ),
             };
             ui.label(RichText::new(text).color(c));
         });

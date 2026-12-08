@@ -1,7 +1,8 @@
 # PR dev build: Windows exe built on every push of a PR that carries the "dev-build" label.
 # CheckMate lists it in Help > Dev builds… and runs it next to the installed version (see docs/ci-cd.md).
-# The "checkmate-dev-pr<N>" artifact contains checkmate.exe and dev-build.json; it is deleted when the PR
-# closes, otherwise after 14 days.
+# The build is published as file "checkmate-dev-pr<N>.zip" (checkmate.exe and dev-build.json) of the
+# "dev-builds" pre-release, readable without a token since the repo is public; the file's label gives the branch
+# and commit ("feat/x @ <sha>"). The file is replaced on every push and deleted when the PR closes.
 name: Dev build
 
 on:
@@ -26,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # the branch commit, not its merge with main: that's what CheckMate displays
+      # the branch commit, not its merge with main: that's what CheckMate shows
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -59,27 +60,59 @@ jobs:
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
           cat dev/dev-build.json
+      # hand-off artifact for the publish job
       - uses: actions/upload-artifact@v7
         with:
           name: checkmate-dev-pr${{ github.event.pull_request.number }}
           path: dev/
-          retention-days: 14
-          # one version per PR: the previous build is replaced
+          retention-days: 1
           overwrite: true
 
-  # PR closed or merged: its dev build disappears from the list
-  cleanup:
-    name: Delete the dev build
-    if: github.event.action == 'closed'
+  # Publishing to the dev-builds pre-release: a separate job, the only one that can write to the repo, and it
+  # runs no PR code. A PR from a fork doesn't have that right: no dev build for it.
+  publish:
+    name: Publish the dev build
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
-      actions: write
+      contents: write
+      actions: read
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          NAME: checkmate-dev-pr${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: "${{ github.event.pull_request.head.ref }} @ ${{ github.event.pull_request.head.sha }}"
+          MAIN: ${{ github.event.repository.default_branch }}
         run: |
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '.artifacts[].id'); do
-            echo "deleting artifact $id"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-          done
+          gh run download "$GITHUB_RUN_ID" -n "checkmate-dev-pr$PR" -D dev
+          (cd dev && zip -q -r "../checkmate-dev-pr$PR.zip" .)
+          # the pre-release is created on the first build; two PRs may try to create it at the same time
+          if ! gh release view dev-builds >/dev/null 2>&1; then
+            gh release create dev-builds --prerelease --latest=false --target "$MAIN" --title "Dev builds" \
+              --notes "Windows builds of PRs that carry the dev-build label, for Help > Dev builds… in CheckMate. These are not releases: don't install them." \
+              || gh release view dev-builds >/dev/null
+          fi
+          # --clobber: the PR's previous build is replaced
+          gh release upload dev-builds "checkmate-dev-pr$PR.zip#$LABEL" --clobber
+
+  # PR closed or merged: its dev build leaves the list
+  cleanup:
+    name: Delete the dev build
+    if: >-
+      github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: checkmate-dev-pr${{ github.event.pull_request.number }}.zip
+        run: |
+          # PR without a dev build, or no dev-builds pre-release yet: nothing to delete
+          if gh release view dev-builds --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$NAME"; then
+            gh release delete-asset dev-builds "$NAME" -y
+          fi

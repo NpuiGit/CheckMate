@@ -55,18 +55,13 @@ If it finds one, a **⬆ CheckMate X.Y.Z available** button appears on the right
 (CheckMate closes, the installer silently replaces the files and restarts it; session and settings are kept).
 Only a copy set up by the installer can update itself this way.
 
-The repository is private: you need a personal **GitHub token**, entered in **Settings > General > Updates**.
+No GitHub account or token is needed: the repository is public. Without a token, GitHub allows 60 requests per
+hour per IP address; in a studio where every machine goes out through the same address, the check can be refused
+for an hour ("GitHub is limiting requests…"): try again later. The token entered in versions 0.5.2 and 0.5.3 is
+erased from the Windows Credential Manager at launch; it can also be revoked on GitHub.
 
-1. On GitHub: *Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
-   token* ("Create a token" link in Settings).
-2. *Repository access*: **Only select repositories** > `NpuiGit/CheckMate`.
-3. *Permissions*: **Contents: Read-only** and **Actions: Read-only** (for dev builds), nothing else.
-   Choose an expiration date.
-4. Paste the token in CheckMate, then **Save**. It is stored in the Windows Credential Manager
-   ("CheckMate/github"), not in `settings.json`; **Delete** erases it.
-
-In the same section: check at launch (on by default) and **Also offer pre-releases (beta)** (`X.Y.Z-beta.N`
-versions, published before the final version).
+Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
+(`X.Y.Z-beta.N` versions, published before the final version).
 
 ### Dev builds
 
@@ -129,6 +124,5 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Annotations, notes and statuses | `annotations\` |
 | This machine's pipeline profiles | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
-| GitHub token (updates) | Windows Credential Manager, "CheckMate/github" |
 
 A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.
