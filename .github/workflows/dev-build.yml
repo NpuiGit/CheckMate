@@ -3,39 +3,58 @@
 # The build is published as file "checkmate-dev-pr<N>.zip" (checkmate.exe and dev-build.json) of the
 # "dev-builds" pre-release, readable without a token since the repo is public; the file's label gives the branch
 # and commit ("feat/x @ <sha>"). The file is replaced on every push and deleted when the PR closes.
+# A push to main that changes Cargo.lock (or this file) runs the same build without publishing anything: it only
+# writes the Rust cache that every PR then reads (a PR can't read another PR's cache), so a dev build never starts
+# from scratch.
 name: Dev build
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, closed]
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/dev-build.yml]
 
 permissions:
   contents: read
 
+env:
+  # pinned, same as ci.yml (bump both by hand): the Rust cache key contains the compiler version, so a floating
+  # "stable" would invalidate the cache written by main every time the runner image moves
+  RUST_VERSION: "1.100.1"
+
 # a new push cancels the running build of the same PR
 concurrency:
-  group: dev-build-${{ github.event.pull_request.number }}
+  group: dev-build-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Windows exe (dev)
     if: >-
-      github.event.action != 'closed'
-      && contains(github.event.pull_request.labels.*.name, 'dev-build')
-      && (github.event.action != 'labeled' || github.event.label.name == 'dev-build')
+      github.event_name == 'push'
+      || (github.event.action != 'closed'
+          && contains(github.event.pull_request.labels.*.name, 'dev-build')
+          && (github.event.action != 'labeled' || github.event.label.name == 'dev-build'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       # the branch commit, not its merge with main: that's what CheckMate shows
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
-          rustup default stable
+          # the runner image usually has a usable apt index: refresh it (slow) only if the install fails. Some
+          # runners start with an index that lacks "universe" and a plain update doesn't fix it (seen on
+          # ubuntu-26.04): then rebuild the lists from scratch.
+          PKGS="gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64"
+          sudo apt-get install -y -q --no-install-recommends $PKGS || {
+            sudo rm -rf /var/lib/apt/lists/*
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends $PKGS
+          }
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
@@ -48,6 +67,7 @@ jobs:
           CHECKMATE_DEV_PR: ${{ github.event.pull_request.number }}
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
       - name: Build description
+        if: github.event_name == 'pull_request'
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           SHA: ${{ github.event.pull_request.head.sha }}
@@ -61,7 +81,8 @@ jobs:
             '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
           cat dev/dev-build.json
       # hand-off artifact for the publish job
-      - uses: actions/upload-artifact@v7
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
         with:
           name: checkmate-dev-pr${{ github.event.pull_request.number }}
           path: dev/
@@ -73,7 +94,7 @@ jobs:
   publish:
     name: Publish the dev build
     needs: build
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -101,7 +122,8 @@ jobs:
   cleanup:
     name: Delete the dev build
     if: >-
-      github.event.action == 'closed'
+      github.event_name == 'pull_request'
+      && github.event.action == 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:

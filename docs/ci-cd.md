@@ -53,6 +53,12 @@ Without the label, nothing is built.
 No PR gets the label by default: a person adds it by hand when they want to try the PR, or asks an agent to
 (agents never add it on their own, see [AGENTS.md](../AGENTS.md)).
 
+**Speed**: a PR can only read the cache of `main`, never another PR's. So a push to `main` that changes
+`Cargo.lock` or `dev-build.yml` runs the same build job (nothing is published) to write that cache: a dev build
+then only recompiles CheckMate itself. The Rust version is pinned (`RUST_VERSION`, same as `ci.yml`, bump both
+by hand) because the cache key contains it. MinGW is installed without `apt-get update` (run only if the install
+fails).
+
 The build job (PR code) only has read access; only the publish job, which runs no PR code, can write to the repo.
 A PR from a fork doesn't get that right: it has no dev build. The `dev-builds` tag doesn't start with `v`: it
 doesn't trigger the Release workflow, and CheckMate never offers it as an update.
