@@ -9,6 +9,8 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+## [0.5.4]
+
 - **Mises à jour sans jeton GitHub** : le dépôt est public, la recherche et le téléchargement des mises à jour et des builds de dev se font sans compte. Le champ « Jeton GitHub » disparaît des Réglages, et le jeton déjà enregistré est effacé du Gestionnaire d'identification de Windows au lancement (il peut aussi être révoqué sur GitHub).
 - **Builds de dev** : ils sont maintenant publiés dans la préversion GitHub « dev-builds » au lieu des artefacts Actions, et restent disponibles tant que la PR est ouverte (plus de limite de 14 jours). Les copies déjà téléchargées se lancent toujours ; « Mettre à jour et lancer » les remplace par le build publié.
 - **Pipeline** : le profil par défaut s'appelle désormais **CheckMate** (au lieu de MTC). Un profil MTC déjà
