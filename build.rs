@@ -26,8 +26,7 @@ fn main() {
     for var in ["CHECKMATE_DEV_BRANCH", "CHECKMATE_DEV_SHA", "CHECKMATE_DEV_PR"] {
         println!("cargo:rerun-if-env-changed={var}");
     }
-    // clippy ne fait pas d'édition de liens : inutile de compiler OpenColorIO (la CI vérifie ainsi le code
-    // Windows sans le C++ de MinGW)
+    // clippy doesn't link: no need to build OpenColorIO (so CI checks the Windows code without MinGW's C++)
     println!("cargo:rerun-if-env-changed=RUSTC_WORKSPACE_WRAPPER");
     let clippy = std::env::var("RUSTC_WORKSPACE_WRAPPER").is_ok_and(|w| w.contains("clippy-driver"));
     if !clippy {
@@ -35,23 +34,23 @@ fn main() {
     }
 }
 
-/// OpenColorIO compilé depuis ses sources (bibliothèque statique) et l'interface C de `native/ocio_shim.cpp`.
+/// OpenColorIO built from source (static library) and the C interface in `native/ocio_shim.cpp`.
 ///
-/// Les sources (tag `VERSION`) et leurs dépendances (yaml-cpp, expat, Imath, pystring, zlib, minizip-ng) sont
-/// téléchargées (git, réseau) et compilées une fois par cible dans `target/ocio/<cible>/`, partagé par tous les
-/// profils (environ 2 minutes la première fois ; cmake, git et un compilateur C++ sont nécessaires).
-/// Variables :
-/// - `CHECKMATE_OCIO_CACHE` : dossier où garder ces compilations à la place de `target/ocio` (cache de la CI) ;
-/// - `CHECKMATE_OCIO_DIR` : installation déjà compilée (include/, lib/, ext/) à utiliser telle quelle ;
-/// - `CHECKMATE_OCIO_SRC` : sources d'OpenColorIO déjà téléchargées (pas de git clone).
+/// The sources (tag `VERSION`) and their dependencies (yaml-cpp, expat, Imath, pystring, zlib, minizip-ng) are
+/// downloaded (git, network) and built once per target into `target/ocio/<target>/`, shared by all profiles
+/// (about 2 minutes the first time; cmake, git and a C++ compiler are needed).
+/// Variables:
+/// - `CHECKMATE_OCIO_CACHE`: folder that keeps these builds instead of `target/ocio` (CI cache);
+/// - `CHECKMATE_OCIO_DIR`: an already built install (include/, lib/, ext/) used as is;
+/// - `CHECKMATE_OCIO_SRC`: already downloaded OpenColorIO sources (no git clone).
 mod ocio {
     use super::*;
 
     const VERSION: &str = "v2.6.0";
-    /// à augmenter quand les options de compilation ou les correctifs changent (recompilation)
+    /// bump when build options or patches change (forces a rebuild)
     const REV: u32 = 1;
     const REPO: &str = "https://github.com/AcademySoftwareFoundation/OpenColorIO.git";
-    /// bibliothèques à lier, dans l'ordre (OpenColorIO d'abord, ses dépendances ensuite)
+    /// libraries to link, in order (OpenColorIO first, then its dependencies)
     const LIBS: [&str; 6] = ["OpenColorIO", "yaml-cpp", "pystring", "Imath-3_2", "minizip-ng", "expat"];
 
     fn env(k: &str) -> Option<String> {
@@ -60,25 +59,25 @@ mod ocio {
     }
 
     fn run(cmd: &mut Command, what: &str) {
-        let st = cmd.status().unwrap_or_else(|e| panic!("OpenColorIO : {what} impossible à lancer ({e}) : {cmd:?}"));
-        assert!(st.success(), "OpenColorIO : échec de {what} : {cmd:?}");
+        let st = cmd.status().unwrap_or_else(|e| panic!("OpenColorIO: can't run {what} ({e}): {cmd:?}"));
+        assert!(st.success(), "OpenColorIO: {what} failed: {cmd:?}");
     }
 
-    /// Dossier `target` : premier parent de OUT_DIR qui contient CACHEDIR.TAG (posé par cargo).
+    /// `target` folder: first parent of OUT_DIR that holds CACHEDIR.TAG (written by cargo).
     fn target_dir(out: &Path) -> PathBuf {
         out.ancestors().find(|p| p.join("CACHEDIR.TAG").is_file()).map(Path::to_path_buf).unwrap_or_else(|| out.into())
     }
 
-    /// Corrections des sources 2.6.0 pour MinGW (GCC) : chaque remplacement est fait une seule fois.
+    /// Fixes to the 2.6.0 sources for MinGW (GCC): each replacement is done only once.
     fn patch(src: &Path) {
         let fixes = [
-            // zlib 1.3.2 : l'alias « zlibstatic » ne vaut que pour MSVC (MinGW produit libzs.a)
+            // zlib 1.3.2: the "zlibstatic" alias only applies to MSVC (MinGW produces libzs.a)
             (
                 "share/cmake/modules/install/InstallZLIB.cmake",
                 "if(WIN32 AND NOT _ZLIB_STATIC_LIB_NAME STREQUAL \"zlibstatic\")",
                 "if(MSVC AND NOT _ZLIB_STATIC_LIB_NAME STREQUAL \"zlibstatic\")",
             ),
-            // libstdc++ n'a pas de constructeur std::ifstream(std::wstring) (extension MSVC)
+            // libstdc++ has no std::ifstream(std::wstring) constructor (MSVC extension)
             (
                 "src/OpenColorIO/transforms/FileTransform.cpp",
                 "        Platform::filenameToUTF(filepath), mode));",
@@ -91,12 +90,12 @@ mod ocio {
             if s.contains(to) {
                 continue;
             }
-            assert!(s.contains(from), "OpenColorIO : correctif introuvable dans {file}");
+            assert!(s.contains(from), "OpenColorIO: patch target not found in {file}");
             std::fs::write(&p, s.replace(from, to)).unwrap();
         }
     }
 
-    /// Compile et installe OpenColorIO dans `root/install` si ce n'est pas déjà fait.
+    /// Builds and installs OpenColorIO into `root/install` unless already done.
     fn build_ocio(root: &Path, target: &str, host: &str) -> PathBuf {
         let inst = root.join("install");
         if inst.join("ok").is_file() {
@@ -137,7 +136,7 @@ mod ocio {
         ]);
         cfg.arg(format!("-DCMAKE_INSTALL_PREFIX={}", inst.display()));
         if target.contains("windows-gnu") && !host.contains("windows") {
-            // compilation croisée Linux -> Windows avec MinGW
+            // cross-compiling Linux -> Windows with MinGW
             let tc = root.join("mingw.cmake");
             let cc = env("CC_x86_64_pc_windows_gnu").unwrap_or_else(|| "x86_64-w64-mingw32-gcc".into());
             let cxx = env("CXX_x86_64_pc_windows_gnu").unwrap_or_else(|| "x86_64-w64-mingw32-g++".into());
@@ -154,13 +153,13 @@ mod ocio {
             .unwrap();
             cfg.arg(format!("-DCMAKE_TOOLCHAIN_FILE={}", tc.display()));
         }
-        run(&mut cfg, "la configuration CMake (cmake est-il installé ?)");
+        run(&mut cfg, "the CMake configuration (is cmake installed?)");
         let jobs = std::env::var("NUM_JOBS").unwrap_or_else(|_| "4".into());
         run(
             Command::new("cmake").arg("--build").arg(&bld).args(["--target", "install", "--parallel", &jobs]),
-            "la compilation",
+            "the build",
         );
-        // dépendances compilées par OCIO, gardées à côté de l'installation
+        // dependencies built by OCIO, kept next to the install
         let ext = inst.join("ext");
         std::fs::create_dir_all(&ext).unwrap();
         for e in std::fs::read_dir(bld.join("ext/dist/lib")).unwrap().flatten() {
@@ -190,9 +189,9 @@ mod ocio {
         let mut cc = cc::Build::new();
         cc.cpp(true).std("c++17").file("native/ocio_shim.cpp").include(inst.join("include")).warnings(false);
         if windows {
-            // bibliothèque statique : pas de __declspec(dllimport)
+            // static library: no __declspec(dllimport)
             cc.define("OpenColorIO_SKIP_IMPORTS", None);
-            // libstdc++ liée en statique plus bas : pas de libstdc++-6.dll à livrer
+            // libstdc++ linked statically below: no libstdc++-6.dll to ship
             cc.cpp_link_stdlib(None);
         }
         cc.compile("checkmate_ocio_shim");
@@ -203,7 +202,7 @@ mod ocio {
         }
         println!("cargo:rustc-link-lib=static={}", if windows { "zs" } else { "z" });
         if windows && target.contains("gnu") {
-            // libstdc++ de MinGW, en statique
+            // MinGW's libstdc++, static
             let cxx = env("CXX_x86_64_pc_windows_gnu").unwrap_or_else(|| "x86_64-w64-mingw32-g++".into());
             let o = Command::new(&cxx).arg("-print-file-name=libstdc++.a").output().expect("g++ MinGW");
             let p = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());

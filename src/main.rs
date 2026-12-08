@@ -144,7 +144,7 @@ fn main() -> eframe::Result<()> {
     // remembered layout: size, position, full screen
     {
         let st = settings::Settings::load();
-        // config couleur choisie dans les réglages, chargée avant le premier affichage
+        // color config chosen in the settings, loaded before the first frame
         i18n::set_lang(&st.get_str("lang", "fr"));
         color::init(color::Source::from_settings(&st));
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);

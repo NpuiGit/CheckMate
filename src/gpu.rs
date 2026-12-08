@@ -433,7 +433,7 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         let bn = lut_of(r, &self.b);
         write_slot(&mut b, 0, &self.a, an);
         write_slot(&mut b, SLOT_SIZE, &self.b, bn);
-        // champs de Params après les deux Slot
+        // Params fields after the two Slots
         const P: usize = 2 * SLOT_SIZE;
         let p = &self.p;
         put_f32(&mut b, P, self.rect_px[0]);
@@ -510,7 +510,7 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
 mod layout_tests {
     use super::{PARAMS_SIZE, SLOT_SIZE};
 
-    /// Les emplacements écrits par `write_slot` et `prepare` sont ceux des structures de viewer.wgsl.
+    /// The offsets written by `write_slot` and `prepare` match the structs in viewer.wgsl.
     #[test]
     fn params_layout_matches_shader() {
         let m = naga::front::wgsl::parse_str(include_str!("viewer.wgsl")).unwrap();

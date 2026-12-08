@@ -1,9 +1,8 @@
-// CheckMate : petite interface C au-dessus d'OpenColorIO, appelée depuis src/ocio.rs.
+// CheckMate: small C interface on top of OpenColorIO, called from src/ocio.rs.
 //
-// Seules quelques opérations sont exposées : ouvrir une config, la décrire (JSON), et appliquer sur des pixels
-// RGB flottants une conversion color space -> color space ou color space -> écran / view. CheckMate échantillonne
-// ensuite ces conversions dans ses propres courbes et LUT 3D (voir src/color.rs) : OCIO n'est pas appelé pendant
-// l'affichage.
+// Only a few operations are exposed: open a config, describe it (JSON), and apply to floating-point RGB pixels a
+// color space -> color space or color space -> display / view conversion. CheckMate then samples these
+// conversions into its own curves and 3D LUTs (see src/color_ocio.rs): OCIO isn't called while displaying.
 
 #include <OpenColorIO/OpenColorIO.h>
 
@@ -92,7 +91,7 @@ int apply(const OCIO::ConstProcessorRcPtr & proc, float * rgb, size_t npix, int 
         return 0;
     }
     OCIO::ConstCPUProcessorRcPtr cpu = proc->getOptimizedCPUProcessor(OCIO::OPTIMIZATION_DEFAULT);
-    // par paquets : une image décrite d'une seule ligne, largeur limitée
+    // in chunks: the image is described as a single row, whose width is limited
     const size_t chunk = 1 << 20;
     for (size_t o = 0; o < npix; o += chunk)
     {
@@ -107,7 +106,7 @@ int apply(const OCIO::ConstProcessorRcPtr & proc, float * rgb, size_t npix, int 
 
 extern "C" {
 
-// Ouvre une config : chemin d'un fichier .ocio ou URI « ocio://… » (configs intégrées à OCIO).
+// Opens a config: path of a .ocio file or "ocio://…" URI (configs built into OCIO).
 cm_ocio * cm_ocio_open(const char * path, char * err, size_t errlen)
 {
     try
@@ -124,7 +123,7 @@ cm_ocio * cm_ocio_open(const char * path, char * err, size_t errlen)
     }
     catch (...)
     {
-        set_err(err, errlen, "erreur inconnue");
+        set_err(err, errlen, "unknown error");
     }
     return nullptr;
 }
@@ -134,10 +133,10 @@ void cm_ocio_close(cm_ocio * h)
     delete h;
 }
 
-// Vide le cache des processeurs de la config (gardés par OCIO après chaque conversion demandée).
+// Clears the config's processor cache (OCIO keeps a processor after each conversion asked for).
 void cm_ocio_clear_cache(cm_ocio * h)
 {
-    // méthode non const, mais elle ne touche que le cache, protégé par un verrou d'OCIO
+    // non-const method, but it only touches the cache, guarded by an OCIO mutex
     std::const_pointer_cast<OCIO::Config>(h->config)->clearProcessorCache();
 }
 
@@ -146,7 +145,7 @@ const char * cm_ocio_version()
     return OCIO::GetVersion();
 }
 
-// Description de la config en JSON (à libérer avec cm_ocio_free_str).
+// The config described as JSON (free with cm_ocio_free_str).
 char * cm_ocio_describe(cm_ocio * h, char * err, size_t errlen)
 {
     try
@@ -156,7 +155,7 @@ char * cm_ocio_describe(cm_ocio * h, char * err, size_t errlen)
         o << "{\"name\":";
         json_str(o, cfg->getName());
         o << ",\"colorspaces\":[";
-        // color spaces de scène et d'écran : un fichier HDR (PQ, HLG) ou vidéo est encodé pour un écran
+        // scene and display color spaces: an HDR (PQ, HLG) or video file is encoded for a display
         const OCIO::SearchReferenceSpaceType ref = OCIO::SEARCH_REFERENCE_SPACE_ALL;
         const int ncs = cfg->getNumColorSpaces(ref, OCIO::COLORSPACE_ACTIVE);
         bool first_cs = true;
@@ -245,7 +244,7 @@ char * cm_ocio_describe(cm_ocio * h, char * err, size_t errlen)
     }
     catch (...)
     {
-        set_err(err, errlen, "erreur inconnue");
+        set_err(err, errlen, "unknown error");
     }
     return nullptr;
 }
@@ -255,7 +254,7 @@ void cm_ocio_free_str(char * s)
     delete[] s;
 }
 
-// Color space -> color space, sur place (RGB flottant entrelacé). 0 = réussi.
+// Color space -> color space, in place (interleaved float RGB). 0 = success.
 int cm_ocio_apply_cs(cm_ocio * h, const char * src, const char * dst, float * rgb, size_t npix, int * is_noop,
                      char * err, size_t errlen)
 {
@@ -269,12 +268,12 @@ int cm_ocio_apply_cs(cm_ocio * h, const char * src, const char * dst, float * rg
     }
     catch (...)
     {
-        set_err(err, errlen, "erreur inconnue");
+        set_err(err, errlen, "unknown error");
     }
     return 1;
 }
 
-// Color space -> écran / view (ou l'inverse si `inverse`), sur place. 0 = réussi.
+// Color space -> display / view (or the reverse if `inverse`), in place. 0 = success.
 int cm_ocio_apply_view(cm_ocio * h, const char * src, const char * display, const char * view, int inverse,
                        float * rgb, size_t npix, int * is_noop, char * err, size_t errlen)
 {
@@ -296,13 +295,41 @@ int cm_ocio_apply_view(cm_ocio * h, const char * src, const char * display, cons
     }
     catch (...)
     {
-        set_err(err, errlen, "erreur inconnue");
+        set_err(err, errlen, "unknown error");
     }
     return 1;
 }
 
-// Color space donné par les règles de fichiers de la config (file_rules) pour un chemin.
-// 1 = trouvé (nom écrit dans `out`) ; 0 = seule la règle par défaut s'applique (ou erreur).
+// View transform `vt` of the config, scene reference -> display reference, in place. 0 = success.
+int cm_ocio_apply_vt(cm_ocio * h, const char * vt, float * rgb, size_t npix, char * err, size_t errlen)
+{
+    try
+    {
+        OCIO::ConstViewTransformRcPtr v = h->config->getViewTransform(vt);
+        if (!v)
+        {
+            throw OCIO::Exception("view transform not found");
+        }
+        OCIO::ConstTransformRcPtr t = v->getTransform(OCIO::VIEWTRANSFORM_DIR_FROM_REFERENCE);
+        if (!t)
+        {
+            throw OCIO::Exception("view transform without from_reference");
+        }
+        return apply(h->config->getProcessor(t), rgb, npix, nullptr);
+    }
+    catch (const std::exception & e)
+    {
+        set_err(err, errlen, e.what());
+    }
+    catch (...)
+    {
+        set_err(err, errlen, "unknown error");
+    }
+    return 1;
+}
+
+// Color space given by the config's file rules (file_rules) for a path.
+// 1 = found (name written to `out`); 0 = only the default rule applies (or error).
 int cm_ocio_file_rule(cm_ocio * h, const char * path, char * out, size_t outlen)
 {
     try

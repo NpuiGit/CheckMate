@@ -29,7 +29,7 @@ démonstration.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
-- Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image.
+- Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image. Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
 - Zébras (bouton sous les scopes) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire de l'espace de référence de la config, ACEScg pour la config ACES, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence. Une vidéo HDR est linéarisée : 1 = 100 nits (le blanc HLG de référence, 75 %, vaut environ 2).
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 
@@ -53,7 +53,8 @@ démonstration.
 
 **Réglages > Général > Config couleur** choisit d'où viennent les Entrées, Écrans et Views :
 
-- **Intégrée** (par défaut) : config ACES studio (ACES 2.0) fournie par OpenColorIO (`ocio://studio-config-latest`).
+- **Intégrée** (par défaut) : config ACES studio (ACES 2.0) fournie par OpenColorIO (`ocio://studio-config-latest`),
+  plus la view « ACES 1.0 - SDR Video » (config ACES 1.3 d'OCIO, comme Nuke) et la view directe « sRGB ».
 - **Variable d'environnement OCIO** : le fichier désigné par `OCIO` (valeur affichée à côté).
 - **Fichier .ocio** : chemin d'un `config.ocio` (bouton Parcourir… sous Windows), ou une config intégrée à
   OpenColorIO comme `ocio://studio-config-latest` ou `ocio://cg-config-latest`.

@@ -1,7 +1,7 @@
-//! Accès à OpenColorIO (lié en statique, voir build.rs et native/ocio_shim.cpp).
+//! Access to OpenColorIO (statically linked, see build.rs and native/ocio_shim.cpp).
 //!
-//! Sert seulement à lire une config externe et à échantillonner ses conversions : `color.rs` en tire ses courbes
-//! et LUT 3D, appliquées ensuite par la carte graphique comme la config intégrée.
+//! Only used to read a config and sample its conversions: `color_ocio.rs` turns them into curves and 3D LUTs,
+//! then applied by the GPU.
 
 use serde::Deserialize;
 use std::ffi::{c_char, c_int, CStr, CString};
@@ -18,6 +18,14 @@ extern "C" {
     fn cm_ocio_clear_cache(h: *mut Raw);
     fn cm_ocio_describe(h: *mut Raw, err: *mut c_char, errlen: usize) -> *mut c_char;
     fn cm_ocio_free_str(s: *mut c_char);
+    fn cm_ocio_apply_vt(
+        h: *mut Raw,
+        vt: *const c_char,
+        rgb: *mut f32,
+        npix: usize,
+        err: *mut c_char,
+        errlen: usize,
+    ) -> c_int;
     fn cm_ocio_file_rule(h: *mut Raw, path: *const c_char, out: *mut c_char, outlen: usize) -> c_int;
     fn cm_ocio_apply_cs(
         h: *mut Raw,
@@ -65,7 +73,7 @@ pub struct OcioDisplay {
     pub views: Vec<OcioView>,
 }
 
-/// Contenu d'une config, tel que décrit par OCIO.
+/// Contents of a config, as described by OCIO.
 #[derive(Deserialize, Debug, Clone)]
 pub struct Description {
     pub name: String,
@@ -76,7 +84,7 @@ pub struct Description {
     pub default_view: String,
 }
 
-/// Config OCIO ouverte. OCIO garantit la lecture d'une config depuis plusieurs fils.
+/// An open OCIO config. OCIO guarantees reading a config from several threads.
 pub struct Config {
     h: *mut Raw,
 }
@@ -104,13 +112,13 @@ fn cstr(s: &str) -> Result<CString, String> {
     CString::new(s).map_err(|_| crate::tf!("nom invalide : {s:?}", "invalid name: {s:?}"))
 }
 
-/// Version d'OpenColorIO intégrée (ex. « 2.6.0 »).
+/// Built-in OpenColorIO version (e.g. "2.6.0").
 pub fn version() -> String {
     unsafe { CStr::from_ptr(cm_ocio_version()) }.to_string_lossy().into_owned()
 }
 
 impl Config {
-    /// Ouvre un fichier .ocio, ou une config intégrée à OCIO (« ocio://studio-config-latest »…).
+    /// Opens a .ocio file, or a config built into OCIO ("ocio://studio-config-latest"…).
     pub fn open(path: &str) -> Result<Config, String> {
         let p = cstr(path)?;
         let mut err = vec![0 as c_char; ERR];
@@ -121,7 +129,7 @@ impl Config {
         Ok(Config { h })
     }
 
-    /// Libère les processeurs gardés en cache par OCIO (plusieurs dizaines de Mo après l'analyse d'une config).
+    /// Frees the processors OCIO keeps in cache (several tens of MB after analysing a config).
     pub fn clear_cache(&self) {
         unsafe { cm_ocio_clear_cache(self.h) }
     }
@@ -137,8 +145,8 @@ impl Config {
         serde_json::from_str(&json).map_err(|e| e.to_string())
     }
 
-    /// Color space donné par les règles de fichiers de la config (`file_rules`) pour ce chemin, si une règle
-    /// autre que celle par défaut s'applique.
+    /// Color space given by the config's file rules (`file_rules`) for this path, if a rule other than the
+    /// default one applies.
     pub fn file_rule(&self, path: &str) -> Option<String> {
         let p = cstr(path).ok()?;
         let mut out = vec![0 as c_char; 512];
@@ -146,7 +154,7 @@ impl Config {
         (r == 1).then(|| unsafe { CStr::from_ptr(out.as_ptr()) }.to_string_lossy().into_owned())
     }
 
-    /// Convertit sur place des pixels RGB entrelacés d'un color space vers un autre. Renvoie « sans effet ».
+    /// Converts interleaved RGB pixels in place from one color space to another. Returns "no-op".
     pub fn apply_cs(&self, src: &str, dst: &str, rgb: &mut [f32]) -> Result<bool, String> {
         let (s, d) = (cstr(src)?, cstr(dst)?);
         let mut err = vec![0 as c_char; ERR];
@@ -169,8 +177,19 @@ impl Config {
         Ok(noop != 0)
     }
 
-    /// Convertit sur place des pixels RGB d'un color space vers un écran / une view (ou l'inverse : valeurs écran
-    /// -> color space). Renvoie « sans effet ».
+    /// Applies the config's view transform `vt` in place (scene reference -> display reference).
+    pub fn apply_vt(&self, vt: &str, rgb: &mut [f32]) -> Result<(), String> {
+        let v = cstr(vt)?;
+        let mut err = vec![0 as c_char; ERR];
+        let r = unsafe { cm_ocio_apply_vt(self.h, v.as_ptr(), rgb.as_mut_ptr(), rgb.len() / 3, err.as_mut_ptr(), ERR) };
+        if r != 0 {
+            return Err(err_string(&err));
+        }
+        Ok(())
+    }
+
+    /// Converts RGB pixels in place from a color space to a display / view (or the reverse: display values ->
+    /// color space). Returns "no-op".
     pub fn apply_view(
         &self,
         src: &str,

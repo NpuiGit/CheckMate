@@ -11,6 +11,32 @@ Entries up to 0.5.4 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
+  (OpenColorIO's ACES studio config, ACES 2.0, still the default), the config named by the **OCIO environment
+  variable** or a chosen **.ocio file** (OpenColorIO's built-in configs work too, e.g. `ocio://cg-config-latest`).
+  Inputs, displays and views then come from that config. The choice applies at the next launch; if the config
+  can't be read, CheckMate keeps the built-in one and shows the error in Settings.
+- OpenColorIO 2.6 is built into the exe (no DLL to install) and also reads the built-in config, which is no longer
+  pre-baked: same inputs, displays and views as before (including ACES 1.0 - SDR Video and sRGB), plus ADX10 /
+  ADX16 and the display-encoded inputs (Rec.2100-PQ, Rec.2100-HLG, ST2084-P3-D65, sRGB - Display…). Launch takes
+  about 0.2 s longer. Licenses of OpenColorIO and its dependencies are in `third-party-licenses.txt`, next to
+  `CheckMate.exe`.
+- **OCIO file rules** (`file_rules`): a file's input color space comes first from its metadata (EXR), then from
+  the config's rules (file name or extension), then from CheckMate's usual rules (ACES container, primaries,
+  video, default per type). The reason is still shown next to the input.
+- **HDR and wide gamut videos**: a video's input follows its transfer and primaries (ffprobe): PQ → Rec.2100-PQ
+  (or ST2084-P3-D65 for P3), HLG → Rec.2100-HLG, sRGB P3 → sRGB Encoded P3-D65, linear Rec.2020 / P3… ffprobe's
+  transfer names ("bt2020-10", lower case) weren't recognized. Primaries the config has no match for (Rec.2020
+  SDR) are reported in the reason. Videos are still decoded in 8 bits: a 10-bit PQ file may show banding.
+- **Zebras in HDR / wide gamut**: they now measure the **reference** linear value (ACEScg in the ACES config),
+  after color correction, whatever the input: a PQ or HLG video is linearized (100 nits = 1), and so is an image
+  shown as is (sRGB to the sRGB display…). Values are read in the reference primaries: a very saturated color of
+  a Rec.2020 file may exceed 1 on one channel there.
+- **Scopes in HDR / wide gamut**: on a PQ display the level scale is in nits (100, 203, 1000… nits), on an HLG
+  display the 75 % reference white is marked; the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100
+  displays; the share of the image outside the display range (HDR without tone mapping, out-of-gamut colors),
+  clipped in the plots, is shown above the scopes.
+
 - Installer: the `examples\` folder now holds a single example pipeline profile (`example_other_studio.json`);
   `example_pipeline_profile.json`, an exact copy of it, is removed.
 
@@ -36,12 +62,6 @@ Entries up to 0.5.4 were written in French and translated; the notes of those Gi
 - **Color correction**: a small button on each row resets that setting alone to its default; the bottom button is called "Reset all".
 - **ACES 1.0 and sRGB views**: the "ACES 1.0 - SDR Video" view (Nuke's with the ACES 1.3 config) is available on SDR displays (sRGB, Display P3, Rec.1886, Gamma 2.2 / 2.6), next to ACES 2.0. Measured difference from OCIO: under one level out of 255 for 99 % of pixels. New "sRGB" view on the sRGB display: sRGB curve applied directly to linear values, no tone mapping or primaries change (the nuke-default config's sRGB view). The chosen view is remembered.
 - English interface: the copy window after a drag to Explorer ("Media to copy", drop folder) and two messages were still in French.
-
-- **Config couleur OCIO externe** : Réglages > Général > **Config couleur** propose, à côté de la config intégrée (ACES studio d'OpenColorIO, ACES 2.0, toujours par défaut), la config désignée par la **variable d'environnement OCIO** ou un **fichier .ocio** choisi (les configs intégrées à OpenColorIO s'écrivent aussi, ex. `ocio://cg-config-latest`). Entrées, écrans et views viennent alors de cette config. Le choix est pris en compte au lancement suivant ; si la config est illisible, CheckMate garde la config intégrée et affiche l'erreur dans les Réglages.
-- OpenColorIO 2.6 est intégré à l'exe (sans DLL à installer) et lit aussi la config intégrée, qui n'est plus précalculée : mêmes entrées, écrans et views qu'avant, plus ADX10 / ADX16 et les entrées « écran » (Rec.2100-PQ, Rec.2100-HLG, ST2084-P3-D65, sRGB - Display…). Lancement plus long d'environ 0,2 s. Ses licences et celles de ses dépendances sont dans `licences-tierces.txt`, à côté de `CheckMate.exe`.
-- **Règles de fichiers OCIO** (`file_rules`) : l'entrée couleur d'un fichier vient d'abord de ses métadonnées (EXR), puis des règles de la config (nom ou extension du fichier), puis des règles habituelles de CheckMate (conteneur ACES, primaires, vidéo, défaut par type). La raison du choix reste affichée à côté de l'entrée.
-- **Vidéos HDR et gamut large** : l'entrée d'une vidéo suit sa courbe et ses primaires (ffprobe) : PQ → Rec.2100-PQ (ou ST2084-P3-D65 en P3), HLG → Rec.2100-HLG, sRGB P3 → sRGB Encoded P3-D65, linéaire Rec.2020 / P3… Les noms de courbe de ffprobe (« bt2020-10 », minuscules) n'étaient pas reconnus. Primaires sans équivalent dans la config (Rec.2020 SDR) : signalé dans la raison. Les vidéos restent décodées en 8 bits : un fichier PQ 10 bits peut montrer des bandes.
-- **Zébras en HDR / gamut large** : ils mesurent maintenant la valeur linéaire de **référence** (ACEScg dans la config ACES), après correction couleur, quelle que soit l'entrée : une vidéo PQ ou HLG est linéarisée (100 nits = 1), et une image en lecture directe (sRGB vers l'écran sRGB…) aussi. Les valeurs sont lues dans les primaires de la référence : une couleur très saturée d'un fichier Rec.2020 peut y dépasser 1 sur un canal.
 
 ## [0.5.2]
 

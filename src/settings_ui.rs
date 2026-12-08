@@ -218,7 +218,7 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// Config couleur : intégrée, variable OCIO ou fichier .ocio. Lue au lancement : un changement attend le suivant.
+/// Color config: built-in, OCIO variable or .ocio file. Read at launch: a change waits for the next one.
 fn color_config(app: &mut App, ui: &mut egui::Ui) {
     use crate::color::{Source, SETTING_FILE, SETTING_SOURCE};
     let grey = Color32::from_gray(185);
@@ -257,7 +257,7 @@ fn color_config(app: &mut App, ui: &mut egui::Ui) {
         app.settings.set(SETTING_SOURCE, key);
         app.settings.save();
     }
-    // état : config en cours, erreur, changement en attente du prochain lancement
+    // status: current config, error, change waiting for the next launch
     let st = crate::color::status();
     let cfg = config();
     let now = crate::tf!(

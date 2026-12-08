@@ -158,7 +158,7 @@ var<private> g_lin: vec3<f32>;
 
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
-        // lecture directe : la courbe d'entrée ne sert qu'aux zébras
+        // direct read: the input curve is only used by the zebras
         let v = grade(s, rgb);
         var l = v;
         if (s.in_curve >= 0) {
