@@ -14,6 +14,7 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 - **Pipeline** : le profil par défaut s'appelle désormais **CheckMate** (au lieu de MTC). Un profil MTC déjà
   enregistré est repris automatiquement sous ce nom, avec ses modifications, et reste le profil actif.
 - Texte d'exemple du champ racine du navigateur remplacé par un chemin générique.
+- Installateur : le dossier `exemples\` ne contient plus qu'un profil pipeline d'exemple (`exemple_autre_studio.json`) ; `profil_pipeline_exemple.json`, qui en était la copie exacte, est retiré.
 
 ## [0.5.3]
 

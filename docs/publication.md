@@ -73,7 +73,7 @@ Les sources de chaque version sont jointes automatiquement par GitHub à la Rele
 |---|---|
 | `CheckMate.exe` | `cargo build --release --target x86_64-pc-windows-gnu` |
 | `README.md`, `CHANGELOG.md`, `docs\utilisation.md` | racine du dépôt |
-| `exemples\` | `packaging/exemples/` (profils pipeline d'exemple) |
+| `exemples\` | `packaging/exemples/` (profil pipeline d'exemple `exemple_autre_studio.json`) |
 | `ffmpeg\` | ffmpeg.exe, ffprobe.exe et leurs DLL, `LICENSE.txt` (non versionné ici : binaires lourds) |
 | `Uninstall.exe` | créé par l'installateur |
 
