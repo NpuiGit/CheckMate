@@ -1,4 +1,4 @@
-//! Config OCIO externe (fichier .ocio, variable OCIO) échantillonnée dans le format de `color.rs`.
+//! Config OCIO (intégrée à OpenColorIO, fichier .ocio, variable OCIO) échantillonnée pour `color.rs`.
 //!
 //! Tout passe par l'espace linéaire de référence de la config (rôle `scene_linear`) :
 //! - entrée : chaque color space est ramené à « courbe 1D identique sur R, V, B puis matrice 3×3 » vers cet
@@ -15,11 +15,11 @@ use super::*;
 use crate::ocio;
 use parking_lot::Mutex;
 
-/// points par côté des LUT 3D (comme la config intégrée)
+/// points par côté des LUT 3D
 const LUT_N: usize = 65;
-/// points des courbes 1D (comme la config intégrée)
+/// points des courbes 1D
 const CURVE_N: usize = 4096;
-/// domaine des courbes d'entrée non linéaires (comme la config intégrée)
+/// domaine des courbes d'entrée non linéaires
 const CURVE_LO: f32 = -0.36;
 const CURVE_HI: f32 = 1.5;
 /// courbe 0 : mise en forme ACEScct inverse sur 0..1, pour les LUT complètes indexées par la valeur du fichier
@@ -202,9 +202,7 @@ fn classify(
     }
     match decompose(&|p: &[[f32; 3]]| eval_cs(cfg, &cs.name, reference, p))? {
         Some(Decomp::Linear(m)) => Ok(Input::Linear(m)),
-        Some(Decomp::Curve(data, m)) => {
-            Ok(Input::Curve { curve: push(curves, Curve { lo: CURVE_LO, hi: CURVE_HI, data }), m })
-        }
+        Some(Decomp::Curve(data, m)) => Ok(Input::Curve { curve: push(curves, Curve { data }), m }),
         None => {
             let mut full = full.lock();
             full.push(cs.name.clone());
@@ -260,7 +258,7 @@ fn classify_view(cfg: &ocio::Config, reference: &str, dv: &(String, String), cur
     }
     let curve = match disp {
         None => -1,
-        Some(data) => push(curves, Curve { lo: 0.0, hi: 1.0, data }),
+        Some(data) => push(curves, Curve { data }),
     };
     View::Matrix { m, curve, xmax }
 }
@@ -280,21 +278,7 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
         .filter(|x| !x.views.is_empty())
         .map(|x| DisplayInfo {
             name: x.name.clone(),
-            hdr: false,
-            xmax: 1.0,
-            matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-            curve: -1,
-            views: x
-                .views
-                .iter()
-                .map(|v| ViewInfo {
-                    name: v.name.clone(),
-                    raw: v.raw,
-                    vt_kind: "ocio".into(),
-                    vt_matrix: None,
-                    lut: None,
-                })
-                .collect(),
+            views: x.views.iter().map(|v| ViewInfo { name: v.name.clone(), raw: v.raw }).collect(),
         })
         .collect();
     if displays.is_empty() || d.colorspaces.is_empty() {
@@ -304,7 +288,7 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
         displays.iter().flat_map(|x| x.views.iter().map(|v| (x.name.clone(), v.name.clone()))).collect();
     // courbe 0 : ACEScct inverse sur 0..1
     let shaper = (0..CURVE_N).map(|i| acescct_inv(i as f32 / (CURVE_N - 1) as f32)).collect();
-    let curves = Mutex::new(vec![Curve { lo: 0.0, hi: 1.0, data: shaper }]);
+    let curves = Mutex::new(vec![Curve { data: shaper }]);
     let full = Mutex::new(vec![]);
     let t0 = std::time::Instant::now();
     // analyse en parallèle (avant l'ouverture de la fenêtre)
@@ -331,14 +315,7 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
     let colorspaces: Vec<CsInfo> = d
         .colorspaces
         .iter()
-        .map(|c| CsInfo {
-            name: c.name.clone(),
-            aliases: c.aliases.clone(),
-            encoding: c.encoding.clone(),
-            curve: -1,
-            matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-            raw: c.data,
-        })
+        .map(|c| CsInfo { name: c.name.clone(), aliases: c.aliases.clone(), encoding: c.encoding.clone(), raw: c.data })
         .collect();
     // rôles (scene_linear…) et « raw » cherchables comme des noms
     let mut extra = d.roles.clone();
@@ -364,12 +341,10 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
         luts: (0..n_luts).map(|_| OnceLock::new()).collect(),
         colorspaces,
         displays,
-        identity: vec![],
         default_display,
         default_view: d.default_view.clone(),
-        ap0_to_ap1: IDENT,
         lookup,
-        ocio: Some(Backend { cfg, reference, inputs, full, dv, views, noop: Default::default() }),
+        ocio: Backend { cfg, reference, inputs, full, dv, views, noop: Default::default() },
     })
 }
 
@@ -378,7 +353,7 @@ pub fn warm_up() {
     std::thread::spawn(|| {
         crate::cache::lower_thread_priority();
         let c = config();
-        let Some(b) = &c.ocio else { return };
+        let b = &c.ocio;
         let mut order: Vec<usize> = (0..b.dv.len()).filter(|&i| matches!(b.views[i], View::Lut)).collect();
         order.sort_by_key(|&i| (b.dv[i].0 != c.default_display, b.dv[i].1 != c.default_view));
         let t0 = std::time::Instant::now();
@@ -393,7 +368,7 @@ pub fn warm_up() {
 impl Backend {
     /// Conversion d'un color space vers un écran / une view.
     pub fn transform(&self, c: &ColorConfig, cs: &str, display: &str, view: &str) -> ColorTransform {
-        let mut t = ColorTransform::passthrough();
+        let t = ColorTransform::passthrough();
         let Some(&ci) = c.lookup.get(&cs.to_lowercase()) else { return t };
         let disp = c.display(display).or_else(|| c.displays.first()).unwrap();
         let vi = disp.views.iter().find(|v| v.name == view).or_else(|| disp.views.first()).unwrap();
@@ -401,15 +376,37 @@ impl Backend {
             return t;
         }
         let Some(k) = self.dv.iter().position(|(d, v)| *d == disp.name && *v == vi.name) else { return t };
+        let t = self.build_transform(ci, k);
+        // sans effet selon OCIO, ou identité à la mesure (fichier sRGB vers l'écran sRGB sans rendu… : les
+        // matrices aller-retour d'OCIO ne s'annulent pas exactement) : lecture directe, exacte et plus rapide
         let noop = *self.noop.lock().entry((ci, k)).or_insert_with(|| {
-            self.cfg.apply_view(&c.colorspaces[ci].name, &disp.name, &vi.name, false, &mut []).unwrap_or_else(|e| {
-                log::warn!("OCIO : {} -> {} / {} : {e}", c.colorspaces[ci].name, disp.name, vi.name);
-                true
-            })
+            let ocio_noop = self
+                .cfg
+                .apply_view(&c.colorspaces[ci].name, &disp.name, &vi.name, false, &mut [])
+                .unwrap_or_else(|e| {
+                    log::warn!("OCIO : {} -> {} / {} : {e}", c.colorspaces[ci].name, disp.name, vi.name);
+                    true
+                });
+            ocio_noop
+                || (t.mode == 1
+                    && test_points(64, 0.0, 1.0, 5).into_iter().all(|p| {
+                        let o = c.apply(&t, p);
+                        (0..3).all(|k| (o[k] - p[k]).abs() < 1e-4)
+                    }))
         });
         if noop {
-            return t;
+            return ColorTransform::passthrough();
         }
+        t
+    }
+
+    /// Color space des règles de fichiers de la config pour ce chemin (hors règle par défaut).
+    pub fn file_rule(&self, path: &str) -> Option<String> {
+        self.cfg.file_rule(path)
+    }
+
+    fn build_transform(&self, ci: usize, k: usize) -> ColorTransform {
+        let mut t = ColorTransform::passthrough();
         // vue « matrice + courbe d'écran » et entrée séparable : calcul exact, sans LUT
         if let View::Matrix { m, curve, xmax } = &self.views[k] {
             let input = match &self.inputs[ci] {
@@ -504,7 +501,7 @@ mod tests {
     #[test]
     fn studio_config_matches_ocio() {
         let ext = load("ocio://studio-config-latest").unwrap();
-        let be = ext.ocio.as_ref().unwrap();
+        let be = &ext.ocio;
         assert!(be.inputs.iter().filter(|i| matches!(i, Input::Curve { .. })).count() > 10);
         // ACEScc (aller-retour AP0 non séparable dans OCIO) et ADX (matrice avant la courbe) : LUT complètes
         assert!(be.full.iter().all(|n| n == "ACEScc" || n.starts_with("ADX")), "{:?}", be.full);
@@ -585,6 +582,9 @@ mod tests {
             "ocio_profile_version: 2\n\
              search_path: .\n\
              roles:\n  scene_linear: lin\n  default: lin\n\
+             file_rules:\n\
+             \x20 - !<Rule> {name: gamma, pattern: \"*_g22*\", extension: \"*\", colorspace: g22}\n\
+             \x20 - !<Rule> {name: Default, colorspace: default}\n\
              displays:\n  sRGB:\n    - !<View> {name: Gamma, colorspace: g22}\n    - !<View> {name: Raw, colorspace: raw}\n\
              colorspaces:\n\
              \x20 - !<ColorSpace> {name: lin, encoding: scene-linear}\n\
@@ -594,7 +594,7 @@ mod tests {
         )
         .unwrap();
         let c = load(dir.join("config.ocio").to_str().unwrap()).unwrap();
-        let b = c.ocio.as_ref().unwrap();
+        let b = &c.ocio;
         assert!(matches!(b.inputs[0], Input::Linear(_)));
         assert!(matches!(b.inputs[1], Input::Curve { .. }));
         assert!(matches!(b.inputs[2], Input::Full { .. }));
@@ -611,6 +611,14 @@ mod tests {
         let want = [0.125f32, 0.5, 0.75].map(|x| x.powf(1.0 / 2.2));
         assert!(close_to(o, want, 0.004), "{o:?} / {want:?}");
         assert_eq!(c.transform("lin", "sRGB", "Raw").mode, 0);
+        // règles de fichiers : après le color space écrit dans le fichier, avant les défauts
+        let p = std::path::Path::new("/projet/plate_g22.0001.exr");
+        let (cs, why) = c.detect(&Meta::default(), FileKind::Exr, Some(p));
+        assert_eq!(cs, "g22", "{why}");
+        let (cs, _) = c.detect(&Meta::default(), FileKind::Exr, Some(std::path::Path::new("/projet/plate.0001.exr")));
+        assert_eq!(cs, "lin");
+        let meta = Meta { text: vec![("colorspace".into(), "mixed".into())], ..Meta::default() };
+        assert_eq!(c.detect(&meta, FileKind::Exr, Some(p)).0, "mixed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -296,4 +296,28 @@ int cm_ocio_apply_view(cm_ocio * h, const char * src, const char * display, cons
     return 1;
 }
 
+// Color space donné par les règles de fichiers de la config (file_rules) pour un chemin.
+// 1 = trouvé (nom écrit dans `out`) ; 0 = seule la règle par défaut s'applique (ou erreur).
+int cm_ocio_file_rule(cm_ocio * h, const char * path, char * out, size_t outlen)
+{
+    try
+    {
+        if (h->config->filepathOnlyMatchesDefaultRule(path))
+        {
+            return 0;
+        }
+        const char * cs = h->config->getColorSpaceFromFilepath(path);
+        if (!cs || !*cs)
+        {
+            return 0;
+        }
+        std::snprintf(out, outlen, "%s", cs);
+        return 1;
+    }
+    catch (...)
+    {
+    }
+    return 0;
+}
+
 } // extern "C"

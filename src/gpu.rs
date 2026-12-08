@@ -7,9 +7,9 @@ use half::f16;
 use std::sync::Arc;
 
 pub const SHADER: &str = include_str!("viewer.wgsl");
-const PARAMS_SIZE: usize = 512;
+const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
 /// taille d'un `Slot` dans le tampon de paramètres (voir viewer.wgsl)
-const SLOT_SIZE: usize = 192;
+const SLOT_SIZE: usize = 144;
 
 /// Réglages d'un slot (A ou B) pour une image.
 #[derive(Clone)]
@@ -391,20 +391,19 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     put_f32(b, o + 24, t.disp_xmax);
     put_u32(b, o + 28, s.frame.as_ref().map(|f| f.alpha_varies as u32).unwrap_or(0));
     put_mat3(b, o + 32, &t.m1);
-    put_mat3(b, o + 80, &t.m2);
     let (w, h) = s.frame.as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((1.0, 1.0));
-    put_f32(b, o + 128, w);
-    put_f32(b, o + 132, h);
-    put_f32(b, o + 136, lut_n);
+    put_f32(b, o + 80, w);
+    put_f32(b, o + 84, h);
+    put_f32(b, o + 88, lut_n);
     for k in 0..4 {
-        put_f32(b, o + 144 + k * 4, s.rect[k]);
+        put_f32(b, o + 96 + k * 4, s.rect[k]);
     }
     if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
         let v = g.gpu();
         for (k, x) in v.iter().enumerate() {
-            put_f32(b, o + 160 + k * 4, *x);
+            put_f32(b, o + 112 + k * 4, *x);
         }
-        put_f32(b, o + 184, 1.0);
+        put_f32(b, o + 136, 1.0);
     }
 }
 
@@ -433,35 +432,37 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         let bn = lut_of(r, &self.b);
         write_slot(&mut b, 0, &self.a, an);
         write_slot(&mut b, SLOT_SIZE, &self.b, bn);
+        // champs de Params après les deux Slot
+        const P: usize = 2 * SLOT_SIZE;
         let p = &self.p;
-        put_f32(&mut b, 384, self.rect_px[0]);
-        put_f32(&mut b, 388, self.rect_px[1]);
-        put_f32(&mut b, 392, p.img_origin[0]);
-        put_f32(&mut b, 396, p.img_origin[1]);
-        put_f32(&mut b, 400, p.scale);
-        put_u32(&mut b, 404, p.mode);
-        put_u32(&mut b, 408, p.ov_style);
-        put_u32(&mut b, 412, p.matte_mask);
-        put_u32(&mut b, 416, p.matte_from_b as u32);
-        put_u32(&mut b, 420, p.nearest as u32);
-        put_u32(&mut b, 424, p.taps);
-        put_u32(&mut b, 428, p.view_chan);
-        put_f32(&mut b, 432, p.base_size[0]);
-        put_f32(&mut b, 436, p.base_size[1]);
-        put_f32(&mut b, 440, p.wipe_c[0]);
-        put_f32(&mut b, 444, p.wipe_c[1]);
-        put_f32(&mut b, 448, p.wipe_n[0]);
-        put_f32(&mut b, 452, p.wipe_n[1]);
-        put_f32(&mut b, 456, p.diff_gain);
-        put_f32(&mut b, 460, p.opacity);
+        put_f32(&mut b, P, self.rect_px[0]);
+        put_f32(&mut b, P + 4, self.rect_px[1]);
+        put_f32(&mut b, P + 8, p.img_origin[0]);
+        put_f32(&mut b, P + 12, p.img_origin[1]);
+        put_f32(&mut b, P + 16, p.scale);
+        put_u32(&mut b, P + 20, p.mode);
+        put_u32(&mut b, P + 24, p.ov_style);
+        put_u32(&mut b, P + 28, p.matte_mask);
+        put_u32(&mut b, P + 32, p.matte_from_b as u32);
+        put_u32(&mut b, P + 36, p.nearest as u32);
+        put_u32(&mut b, P + 40, p.taps);
+        put_u32(&mut b, P + 44, p.view_chan);
+        put_f32(&mut b, P + 48, p.base_size[0]);
+        put_f32(&mut b, P + 52, p.base_size[1]);
+        put_f32(&mut b, P + 56, p.wipe_c[0]);
+        put_f32(&mut b, P + 60, p.wipe_c[1]);
+        put_f32(&mut b, P + 64, p.wipe_n[0]);
+        put_f32(&mut b, P + 68, p.wipe_n[1]);
+        put_f32(&mut b, P + 72, p.diff_gain);
+        put_f32(&mut b, P + 76, p.opacity);
         for k in 0..3 {
-            put_f32(&mut b, 464 + k * 4, p.tint[k]);
-            put_f32(&mut b, 480 + k * 4, p.bg[k]);
+            put_f32(&mut b, P + 80 + k * 4, p.tint[k]);
+            put_f32(&mut b, P + 96 + k * 4, p.bg[k]);
         }
-        put_f32(&mut b, 476, 1.0);
-        put_f32(&mut b, 492, 1.0);
-        put_u32(&mut b, 496, p.zebra);
-        put_f32(&mut b, 500, p.time);
+        put_f32(&mut b, P + 92, 1.0);
+        put_f32(&mut b, P + 108, 1.0);
+        put_u32(&mut b, P + 112, p.zebra);
+        put_f32(&mut b, P + 116, p.time);
         let i = self.index.min(1);
         queue.write_buffer(&r.params[i], 0, &b);
         // groupe de liaisons (recréé si une texture a changé)
@@ -501,5 +502,77 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         rp.set_pipeline(&r.pipeline);
         rp.set_bind_group(0, bg, &[]);
         rp.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{PARAMS_SIZE, SLOT_SIZE};
+
+    /// Les emplacements écrits par `write_slot` et `prepare` sont ceux des structures de viewer.wgsl.
+    #[test]
+    fn params_layout_matches_shader() {
+        let m = naga::front::wgsl::parse_str(include_str!("viewer.wgsl")).unwrap();
+        let layout = |name: &str| -> (Vec<(String, u32)>, u32) {
+            m.types
+                .iter()
+                .find_map(|(_, t)| match &t.inner {
+                    naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some(name) => Some((
+                        members.iter().map(|mb| (mb.name.clone().unwrap_or_default(), mb.offset)).collect(),
+                        *span,
+                    )),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (slot, slot_span) = layout("Slot");
+        let want_slot = [
+            ("mode", 0),
+            ("in_curve", 4),
+            ("disp_curve", 8),
+            ("present", 12),
+            ("in_lo", 16),
+            ("in_hi", 20),
+            ("disp_xmax", 24),
+            ("alpha_varies", 28),
+            ("m1", 32),
+            ("size", 80),
+            ("lut_n", 88),
+            ("rect", 96),
+            ("cc0", 112),
+            ("cc1", 128),
+        ];
+        for (n, o) in want_slot {
+            assert!(slot.contains(&(n.to_string(), o)), "Slot.{n} : {slot:?}");
+        }
+        assert_eq!(slot_span as usize, SLOT_SIZE);
+        let (params, params_span) = layout("Params");
+        let p = 2 * SLOT_SIZE as u32;
+        let want = [
+            ("slot_b", SLOT_SIZE as u32),
+            ("vp_origin", p),
+            ("img_origin", p + 8),
+            ("scale", p + 16),
+            ("mode", p + 20),
+            ("ov_style", p + 24),
+            ("matte_mask", p + 28),
+            ("matte_from_b", p + 32),
+            ("nearest", p + 36),
+            ("taps", p + 40),
+            ("view_chan", p + 44),
+            ("base_size", p + 48),
+            ("wipe_c", p + 56),
+            ("wipe_n", p + 64),
+            ("diff_gain", p + 72),
+            ("opacity", p + 76),
+            ("tint", p + 80),
+            ("bg", p + 96),
+            ("zebra", p + 112),
+            ("time", p + 116),
+        ];
+        for (n, o) in want {
+            assert!(params.contains(&(n.to_string(), o)), "Params.{n} : {params:?}");
+        }
+        assert!(params_span as usize <= PARAMS_SIZE, "{params_span}");
     }
 }

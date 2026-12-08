@@ -17,6 +17,7 @@ extern "C" {
     fn cm_ocio_version() -> *const c_char;
     fn cm_ocio_describe(h: *mut Raw, err: *mut c_char, errlen: usize) -> *mut c_char;
     fn cm_ocio_free_str(s: *mut c_char);
+    fn cm_ocio_file_rule(h: *mut Raw, path: *const c_char, out: *mut c_char, outlen: usize) -> c_int;
     fn cm_ocio_apply_cs(
         h: *mut Raw,
         src: *const c_char,
@@ -128,6 +129,15 @@ impl Config {
         let json = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
         unsafe { cm_ocio_free_str(s) };
         serde_json::from_str(&json).map_err(|e| e.to_string())
+    }
+
+    /// Color space donné par les règles de fichiers de la config (`file_rules`) pour ce chemin, si une règle
+    /// autre que celle par défaut s'applique.
+    pub fn file_rule(&self, path: &str) -> Option<String> {
+        let p = cstr(path).ok()?;
+        let mut out = vec![0 as c_char; 512];
+        let r = unsafe { cm_ocio_file_rule(self.h, p.as_ptr(), out.as_mut_ptr(), out.len()) };
+        (r == 1).then(|| unsafe { CStr::from_ptr(out.as_ptr()) }.to_string_lossy().into_owned())
     }
 
     /// Convertit sur place des pixels RGB entrelacés d'un color space vers un autre. Renvoie « sans effet ».

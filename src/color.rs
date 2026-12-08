@@ -1,90 +1,45 @@
-//! Gestion couleur : données OCIO précalculées (studio-config ACES) appliquées sur la carte graphique.
+//! Gestion couleur : config OCIO lue par OpenColorIO, échantillonnée en courbes et LUT 3D appliquées par la
+//! carte graphique (`viewer.wgsl`) et, à l'identique, par le processeur (`apply`, `Baker`).
 //!
-//! Config intégrée (`assets/ocio_bake.bin`, voir tools/bake_ocio.py) ou config OCIO externe (fichier .ocio,
-//! variable OCIO) : celle-ci est lue par OpenColorIO et échantillonnée dans les mêmes courbes et LUT 3D
-//! (`color_ocio.rs`), si bien que l'affichage suit le même chemin dans les deux cas.
-//!
-//! Chaîne de la config intégrée :
-//!   entrée  : lin = M_in · courbe_in(code)
-//!   view    : matrice (Un-tone-mapped, Video) ou LUT 3D ACES 2.0 (ACEScct -> XYZ, stockée en |v|^(1/2.4))
-//!   écran   : code = courbe_disp(M_disp · xyz)  (miroir pour les négatifs)
-//!   écrans non séparables (HLG) : LUT 3D complète ACEScct -> code écran.
+//! Config : celle d'OpenColorIO intégrée (ACES studio, `ocio://studio-config-latest`), un fichier .ocio ou la
+//! variable OCIO (Réglages > Général > Config couleur). L'échantillonnage est dans `color_ocio.rs` :
+//!   entrée : lin = M_in · courbe_in(code)          (ou LUT complète si non séparable)
+//!   mode 1 : code = courbe_écran(M · lin)         (views « matrice + courbe », exact)
+//!   mode 3 : code = LUT3D(ACEScct(M · lin))        (rendus ACES, LUT…)
 
 use half::f16;
 use rayon::prelude::*;
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-static BAKE_BYTES: &[u8] = include_bytes!("../assets/ocio_bake.bin");
-
-#[cfg(feature = "ocio")]
 #[path = "color_ocio.rs"]
 mod ocio_config;
 
-#[derive(Deserialize, Clone, Debug)]
+/// Config intégrée à OpenColorIO (configs de OpenColorIO-Config-ACES embarquées dans la bibliothèque).
+pub const BUILTIN_CONFIG: &str = "ocio://studio-config-latest";
+
+#[derive(Clone, Debug)]
 pub struct CsInfo {
     pub name: String,
     pub aliases: Vec<String>,
     pub encoding: String,
-    pub curve: i32,
-    pub matrix: [[f64; 3]; 3],
     pub raw: bool,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct ViewInfo {
     pub name: String,
     pub raw: bool,
-    #[serde(default)]
-    pub vt_kind: String,
-    #[serde(default)]
-    pub vt_matrix: Option<[[f64; 3]; 3]>,
-    #[serde(default)]
-    pub lut: Option<usize>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct DisplayInfo {
     pub name: String,
-    /// présent dans le bake OCIO, pas encore utilisé
-    #[allow(dead_code)]
-    pub hdr: bool,
-    pub xmax: f64,
-    pub matrix: [[f64; 3]; 3],
-    pub curve: i32,
     pub views: Vec<ViewInfo>,
 }
 
-#[derive(Deserialize)]
-struct CurveMeta {
-    lo: f64,
-    hi: f64,
-    offset: usize,
-}
-#[derive(Deserialize)]
-struct LutMeta {
-    n: usize,
-    offset: usize,
-}
-
-#[derive(Deserialize)]
-struct Header {
-    config: String,
-    curve_n: usize,
-    curves: Vec<CurveMeta>,
-    luts: Vec<LutMeta>,
-    colorspaces: Vec<CsInfo>,
-    displays: Vec<DisplayInfo>,
-    identity: Vec<[String; 3]>,
-    default_display: String,
-    default_view: String,
-    ap0_to_ap1: [[f64; 3]; 3],
-}
-
+/// Courbe 1D échantillonnée (son domaine est porté par chaque `ColorTransform`).
 pub struct Curve {
-    pub lo: f32,
-    pub hi: f32,
     pub data: Vec<f32>,
 }
 
@@ -98,24 +53,21 @@ pub struct ColorConfig {
     pub config_name: String,
     pub curve_n: usize,
     pub curves: Vec<Curve>,
-    /// LUT 3D : toutes remplies pour la config intégrée, calculées à la première demande pour une config OCIO
+    /// LUT 3D, calculées par OCIO à la première demande
     luts: Vec<OnceLock<Lut3d>>,
     pub colorspaces: Vec<CsInfo>,
     pub displays: Vec<DisplayInfo>,
-    identity: Vec<[String; 3]>,
     pub default_display: String,
     pub default_view: String,
-    pub ap0_to_ap1: [[f32; 3]; 3],
     lookup: HashMap<String, usize>,
-    /// config OCIO externe : de quoi calculer les conversions et les LUT
-    #[cfg(feature = "ocio")]
-    ocio: Option<ocio_config::Backend>,
+    /// de quoi calculer les conversions et les LUT
+    ocio: ocio_config::Backend,
 }
 
 /// Config couleur choisie dans les réglages (Réglages > Général > Config couleur), lue au lancement.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
-    /// config ACES studio précalculée, intégrée à l'exe
+    /// config ACES studio intégrée à OpenColorIO
     Builtin,
     /// fichier désigné par la variable d'environnement OCIO
     Env,
@@ -148,7 +100,7 @@ impl Source {
 pub struct Status {
     /// config demandée
     pub source: Source,
-    /// fichier lu (config externe), vide pour la config intégrée
+    /// config lue (fichier ou URI ocio://)
     pub path: String,
     /// erreur de chargement : la config intégrée est alors utilisée
     pub error: Option<String>,
@@ -158,7 +110,7 @@ static CONFIG: OnceLock<ColorConfig> = OnceLock::new();
 static STATUS: OnceLock<Status> = OnceLock::new();
 
 fn builtin() -> ColorConfig {
-    ColorConfig::load(BAKE_BYTES).expect("données couleur intégrées illisibles")
+    ocio_config::load(BUILTIN_CONFIG).expect("config OCIO intégrée illisible")
 }
 
 /// Charge la config couleur demandée, une fois, au lancement (avant le premier appel à `config()`).
@@ -184,10 +136,13 @@ pub fn init(source: Source) {
         Source::File(p) => Some(p.trim().to_string()),
     };
     let cfg = match path {
-        None => builtin(),
+        None => {
+            status.path = BUILTIN_CONFIG.into();
+            builtin()
+        }
         Some(p) => {
             status.path = p.clone();
-            match load_external(&p) {
+            match ocio_config::load(&p) {
                 Ok(c) => {
                     log::info!("config OCIO externe : {p} ({})", c.config_name);
                     c
@@ -195,56 +150,32 @@ pub fn init(source: Source) {
                 Err(e) => {
                     log::error!("config OCIO {p} illisible, config intégrée utilisée : {e}");
                     status.error = Some(e);
+                    status.path = BUILTIN_CONFIG.into();
                     builtin()
                 }
             }
         }
     };
-    let external = cfg.is_external();
     if CONFIG.set(cfg).is_ok() {
         let _ = STATUS.set(status);
-        if external {
-            #[cfg(feature = "ocio")]
-            ocio_config::warm_up();
-        }
+        ocio_config::warm_up();
     }
 }
 
-#[cfg(feature = "ocio")]
-fn load_external(path: &str) -> Result<ColorConfig, String> {
-    ocio_config::load(path)
-}
-#[cfg(not(feature = "ocio"))]
-fn load_external(_path: &str) -> Result<ColorConfig, String> {
-    Err(crate::i18n::tr("cette version de CheckMate est compilée sans OpenColorIO").into())
-}
-
-/// Version d'OpenColorIO intégrée, si elle l'est (configs externes possibles).
-pub fn ocio_version() -> Option<String> {
-    #[cfg(feature = "ocio")]
-    return Some(crate::ocio::version());
-    #[cfg(not(feature = "ocio"))]
-    None
+/// Version d'OpenColorIO intégrée.
+pub fn ocio_version() -> String {
+    crate::ocio::version()
 }
 
 /// Config chargée au lancement et éventuelle erreur.
 pub fn status() -> &'static Status {
-    STATUS.get_or_init(|| Status { source: Source::Builtin, path: String::new(), error: None })
+    STATUS.get_or_init(|| Status { source: Source::Builtin, path: BUILTIN_CONFIG.into(), error: None })
 }
 
 pub fn config() -> &'static ColorConfig {
     CONFIG.get_or_init(builtin)
 }
 
-fn m32(m: &[[f64; 3]; 3]) -> [[f32; 3]; 3] {
-    let mut o = [[0f32; 3]; 3];
-    for i in 0..3 {
-        for j in 0..3 {
-            o[i][j] = m[i][j] as f32;
-        }
-    }
-    o
-}
 pub fn mat_mul(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
     let mut o = [[0f32; 3]; 3];
     for i in 0..3 {
@@ -336,87 +267,13 @@ pub enum FileKind {
 }
 
 impl ColorConfig {
-    fn load(bytes: &[u8]) -> Result<Self, String> {
-        if &bytes[..8] != b"CMOCIO1\0" {
-            return Err("signature".into());
-        }
-        let rd = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as usize;
-        let (hl, raw_len, comp_len) = (rd(8), rd(12), rd(16));
-        let hdr: Header = serde_json::from_slice(&bytes[20..20 + hl]).map_err(|e| e.to_string())?;
-        let blob = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[20 + hl..20 + hl + comp_len])
-            .map_err(|e| format!("{e:?}"))?;
-        if blob.len() != raw_len {
-            return Err("taille".into());
-        }
-        let curves = hdr
-            .curves
-            .iter()
-            .map(|c| Curve {
-                lo: c.lo as f32,
-                hi: c.hi as f32,
-                data: blob[c.offset..c.offset + hdr.curve_n * 4]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|b| f32::from_le_bytes(*b))
-                    .collect(),
-            })
-            .collect();
-        let luts = hdr
-            .luts
-            .iter()
-            .map(|l| {
-                let n = l.n * l.n * l.n * 3;
-                OnceLock::from(Lut3d {
-                    n: l.n,
-                    data: blob[l.offset..l.offset + n * 2]
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|b| u16::from_le_bytes(*b))
-                        .collect(),
-                })
-            })
-            .collect();
-        let lookup = build_lookup(&hdr.colorspaces, &[]);
-        Ok(ColorConfig {
-            config_name: hdr.config,
-            curve_n: hdr.curve_n,
-            curves,
-            luts,
-            colorspaces: hdr.colorspaces,
-            displays: hdr.displays,
-            identity: hdr.identity,
-            default_display: hdr.default_display,
-            default_view: hdr.default_view,
-            ap0_to_ap1: m32(&hdr.ap0_to_ap1),
-            lookup,
-            #[cfg(feature = "ocio")]
-            ocio: None,
-        })
-    }
-
-    /// Vrai pour une config OCIO externe (fichier .ocio ou variable OCIO).
-    pub fn is_external(&self) -> bool {
-        #[cfg(feature = "ocio")]
-        return self.ocio.is_some();
-        #[cfg(not(feature = "ocio"))]
-        false
-    }
-
     pub fn lut_count(&self) -> usize {
         self.luts.len()
     }
 
-    /// LUT 3D n° `i` (calculée à la première demande pour une config externe).
+    /// LUT 3D n° `i` (calculée par OCIO à la première demande).
     pub fn lut(&self, i: usize) -> &Lut3d {
-        self.luts[i].get_or_init(|| {
-            #[cfg(feature = "ocio")]
-            if let Some(b) = &self.ocio {
-                return b.build_lut(i);
-            }
-            unreachable!("LUT {i} absente de la config intégrée")
-        })
+        self.luts[i].get_or_init(|| self.ocio.build_lut(i))
     }
 
     pub fn colorspace_names(&self) -> Vec<String> {
@@ -489,8 +346,10 @@ impl ColorConfig {
         }
     }
 
-    /// Retourne (color space, explication) depuis les métadonnées.
-    pub fn detect(&self, meta: &Meta, kind: FileKind) -> (String, String) {
+    /// Retourne (color space, explication) depuis les métadonnées et le chemin du fichier, dans cet ordre :
+    /// color space écrit dans le fichier, règles de fichiers de la config OCIO (`file_rules`, hors règle par
+    /// défaut), conteneur ACES, primaires de l'EXR, transfert / primaires du QuickTime, défaut par type.
+    pub fn detect(&self, meta: &Meta, kind: FileKind, path: Option<&std::path::Path>) -> (String, String) {
         if kind != FileKind::Movie {
             for k in CS_KEYS {
                 let kl = k.to_lowercase();
@@ -501,6 +360,13 @@ impl ColorConfig {
                             return (r, crate::tf!("métadonnée « {mk} = {mvv} »", "metadata “{mk} = {mvv}”"));
                         }
                     }
+                }
+            }
+        }
+        if let Some(p) = path {
+            if let Some(rule) = self.ocio.file_rule(&p.to_string_lossy()) {
+                if let Some(r) = self.resolve(&rule) {
+                    return (r, crate::tf!("règle de fichiers OCIO « {rule} »", "OCIO file rule “{rule}”"));
                 }
             }
         }
@@ -538,7 +404,7 @@ impl ColorConfig {
         )
     }
 
-    /// Défaut d'une config externe sans les noms ACES habituels : rôle scene_linear pour les images
+    /// Défaut d'une config sans les noms ACES habituels : rôle scene_linear pour les images
     /// flottantes, premier color space « sRGB » non linéaire pour les autres.
     fn fallback(&self, kind: FileKind) -> Option<String> {
         match kind {
@@ -554,53 +420,9 @@ impl ColorConfig {
         }
     }
 
-    fn is_identity(&self, cs: &str, display: &str, view: &str) -> bool {
-        self.identity.iter().any(|t| t[0] == cs && t[1] == display && t[2] == view)
-    }
-
     /// Paramètres de conversion d'un color space d'entrée vers un écran / une view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
-        #[cfg(feature = "ocio")]
-        if let Some(b) = &self.ocio {
-            return Arc::new(b.transform(self, cs, display, view));
-        }
-        let csi = self.cs(cs);
-        let disp = self.display(display).or_else(|| self.displays.first()).unwrap();
-        let vi = disp.views.iter().find(|v| v.name == view).or_else(|| disp.views.first()).unwrap();
-        let mut t = ColorTransform::passthrough();
-        let Some(csi) = csi else { return Arc::new(t) };
-        if csi.raw || vi.raw || self.is_identity(&csi.name, &disp.name, &vi.name) {
-            return Arc::new(t);
-        }
-        t.in_curve = csi.curve;
-        if csi.curve >= 0 {
-            let c = &self.curves[csi.curve as usize];
-            t.in_lo = c.lo;
-            t.in_hi = c.hi;
-        }
-        let m_in = m32(&csi.matrix);
-        t.disp_curve = disp.curve;
-        t.disp_xmax = disp.xmax as f32;
-        let m_disp = m32(&disp.matrix);
-        match vi.vt_kind.as_str() {
-            "matrix" => {
-                t.mode = 1;
-                let m_vt = m32(vi.vt_matrix.as_ref().unwrap());
-                t.m1 = mat_mul(&m_disp, &mat_mul(&m_vt, &m_in));
-            }
-            "lut" => {
-                t.mode = 2;
-                t.lut = vi.lut;
-                t.m1 = mat_mul(&self.ap0_to_ap1, &m_in);
-                t.m2 = m_disp;
-            }
-            _ => {
-                t.mode = 3;
-                t.lut = vi.lut;
-                t.m1 = mat_mul(&self.ap0_to_ap1, &m_in);
-            }
-        }
-        Arc::new(t)
+        Arc::new(self.ocio.transform(self, cs, display, view))
     }
 
     #[inline]
@@ -687,19 +509,9 @@ impl ColorConfig {
         };
         match t.mode {
             1 => disp(mv(&t.m1, lin)),
-            2 => {
-                let ap1 = mv(&t.m1, lin);
-                let y = self.lut_eval(t.lut.unwrap(), [acescct(ap1[0]), acescct(ap1[1]), acescct(ap1[2])]);
-                let xyz = [
-                    y[0].abs().powf(2.4).copysign(y[0]),
-                    y[1].abs().powf(2.4).copysign(y[1]),
-                    y[2].abs().powf(2.4).copysign(y[2]),
-                ];
-                disp(mv(&t.m2, xyz))
-            }
             _ => {
-                let ap1 = mv(&t.m1, lin);
-                self.lut_eval(t.lut.unwrap(), [acescct(ap1[0]), acescct(ap1[1]), acescct(ap1[2])])
+                let r = mv(&t.m1, lin);
+                self.lut_eval(t.lut.unwrap(), [acescct(r[0]), acescct(r[1]), acescct(r[2])])
             }
         }
     }
@@ -736,7 +548,7 @@ pub fn acescct(x: f32) -> f32 {
 /// Conversion prête pour le GPU / le CPU.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorTransform {
-    /// 0 lecture directe, 1 matrice + courbes, 2 LUT 3D de view, 3 LUT 3D complète
+    /// 0 lecture directe, 1 matrice + courbes, 3 LUT 3D (le n° 2, LUT de l'ancienne config précalculée, n'existe plus)
     pub mode: u32,
     pub in_curve: i32,
     pub in_lo: f32,
@@ -744,7 +556,6 @@ pub struct ColorTransform {
     pub disp_curve: i32,
     pub disp_xmax: f32,
     pub m1: [[f32; 3]; 3],
-    pub m2: [[f32; 3]; 3],
     pub lut: Option<usize>,
 }
 
@@ -758,7 +569,6 @@ impl ColorTransform {
             disp_curve: -1,
             disp_xmax: 1.0,
             m1: IDENT,
-            m2: IDENT,
             lut: None,
         }
     }
@@ -856,7 +666,7 @@ impl Baker {
             .map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x })
             .collect();
         // ACEScct indexé par les 16 bits de poids fort du f32 (milieu de l'intervalle) : rapide et précis à ~0,2 %
-        let cct: Vec<f32> = if t.mode >= 2 {
+        let cct: Vec<f32> = if t.mode == 3 {
             (0..=u16::MAX)
                 .map(|b| f32::from_bits(((b as u32) << 16) | 0x8000))
                 .map(|x| if x.is_nan() { 0.0 } else { acescct(x) })
@@ -865,7 +675,7 @@ impl Baker {
             vec![]
         };
         let (lut, lut_n) = match t.lut {
-            Some(i) if t.mode >= 2 => {
+            Some(i) if t.mode == 3 => {
                 let l = cfg.lut(i);
                 (
                     l.data
@@ -885,30 +695,11 @@ impl Baker {
             }
             _ => (vec![], 0),
         };
-        let mut lut: Vec<[f32; 3]> = lut;
         let disp = if t.disp_curve >= 0 {
             (0..=TAB).map(|i| cfg.curve_eval(t.disp_curve, 0.0, 1.0, i as f32 / TAB as f32)).collect()
         } else {
             vec![]
         };
-        // mode 2 : la suite (puissance 2.4, matrice, courbe d'écran) est intégrée à la LUT -> sortie écran directe
-        let fold = t.mode == 2;
-        if fold {
-            let tmp = Baker {
-                id,
-                t: t.clone(),
-                lin: vec![],
-                cct: vec![],
-                lut: vec![],
-                lut_n: 0,
-                disp: disp.clone(),
-                alpha: vec![],
-            };
-            for y in lut.iter_mut() {
-                let xyz = y.map(|v| v.abs().powf(2.4).copysign(v));
-                *y = tmp.disp_eval(mv(&t.m2, xyz)).map(|v| v.clamp(-0.5, 1.5));
-            }
-        }
         let alpha = f16s().map(|a| if a.is_nan() { 0 } else { (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }).collect();
         Baker { id, t: t.clone(), lin, cct, lut, lut_n, disp, alpha }
     }
@@ -969,12 +760,9 @@ impl Baker {
         match t.mode {
             0 => lin,
             1 => self.disp_eval(mv(&t.m1, lin)),
-            m => {
-                let ap1 = mv(&t.m1, lin);
-                let c = ap1.map(|v| self.cct[(v.to_bits() >> 16) as usize]);
-                // mode 2 : puissance, matrice et courbe d'écran déjà intégrées à la LUT
-                let _ = m;
-                self.lut_eval(c)
+            _ => {
+                let r = mv(&t.m1, lin);
+                self.lut_eval(r.map(|v| self.cct[(v.to_bits() >> 16) as usize]))
             }
         }
     }

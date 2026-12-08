@@ -1,5 +1,5 @@
 # Intégration continue, en une seule tâche rapide (environ 1 min avec le cache) :
-# rustfmt, clippy Linux, clippy Windows (sans MinGW, donc sans OpenColorIO), tests.
+# rustfmt, clippy Linux, clippy Windows (sans MinGW), tests.
 # Rien n'est compilé pour une PR de doc seule ou de changement de version seul.
 # L'exe Windows n'est compilé qu'à la demande (Run workflow) : voir docs/ci-cd.md.
 name: CI
@@ -80,10 +80,10 @@ jobs:
         run: cargo fmt --check
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens) ; sans OpenColorIO, qui
-      # demanderait le compilateur C++ MinGW (son code est le même sous Linux, vérifié juste au-dessus)
+      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens ; sous clippy, build.rs ne
+      # compile pas OpenColorIO)
       - if: steps.diff.outputs.code != 'false'
-        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu --no-default-features -- -D warnings
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
       - if: steps.diff.outputs.code != 'false'
         run: cargo test --locked
 

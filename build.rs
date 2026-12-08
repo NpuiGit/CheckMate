@@ -26,7 +26,11 @@ fn main() {
     for var in ["CHECKMATE_DEV_BRANCH", "CHECKMATE_DEV_SHA", "CHECKMATE_DEV_PR"] {
         println!("cargo:rerun-if-env-changed={var}");
     }
-    if std::env::var_os("CARGO_FEATURE_OCIO").is_some() {
+    // clippy ne fait pas d'édition de liens : inutile de compiler OpenColorIO (la CI vérifie ainsi le code
+    // Windows sans le C++ de MinGW)
+    println!("cargo:rerun-if-env-changed=RUSTC_WORKSPACE_WRAPPER");
+    let clippy = std::env::var("RUSTC_WORKSPACE_WRAPPER").is_ok_and(|w| w.contains("clippy-driver"));
+    if !clippy {
         ocio::build();
     }
 }

@@ -228,8 +228,8 @@ fn color_config(app: &mut App, ui: &mut egui::Ui) {
     let ocio = crate::color::ocio_version();
     let chosen = Source::from_settings(&app.settings);
     let mut key = chosen.key();
-    ui.radio_value(&mut key, "builtin", crate::i18n::tr("Intégrée : ACES studio (ACES 2.0), précalculée"));
-    ui.add_enabled_ui(ocio.is_some(), |ui| {
+    ui.radio_value(&mut key, "builtin", crate::i18n::tr("Intégrée à OpenColorIO : ACES studio (ACES 2.0)"));
+    {
         ui.horizontal(|ui| {
             ui.radio_value(&mut key, "env", crate::i18n::tr("Variable d'environnement OCIO"));
             let env = std::env::var("OCIO").unwrap_or_default();
@@ -255,7 +255,7 @@ fn color_config(app: &mut App, ui: &mut egui::Ui) {
                 app.settings.save();
             }
         });
-    });
+    }
     if key != chosen.key() {
         app.settings.set(SETTING_SOURCE, key);
         app.settings.save();
@@ -263,14 +263,12 @@ fn color_config(app: &mut App, ui: &mut egui::Ui) {
     // état : config en cours, erreur, changement en attente du prochain lancement
     let st = crate::color::status();
     let cfg = config();
-    let mut now = if cfg.is_external() {
-        crate::tf!("En cours : {} ({})", "In use: {} ({})", cfg.config_name, st.path)
-    } else {
-        crate::tf!("En cours : config intégrée ({})", "In use: built-in config ({})", cfg.config_name)
-    };
-    if let Some(v) = &ocio {
-        now += &crate::tf!(" · OpenColorIO {v}", " · OpenColorIO {v}");
-    }
+    let now = crate::tf!(
+        "En cours : {} ({}) · OpenColorIO {ocio}",
+        "In use: {} ({}) · OpenColorIO {ocio}",
+        cfg.config_name,
+        st.path
+    );
     ui.label(RichText::new(now).color(grey));
     if let Some(e) = &st.error {
         ui.label(
@@ -285,11 +283,6 @@ fn color_config(app: &mut App, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(crate::i18n::tr("Pris en compte au prochain lancement de CheckMate."))
                 .color(Color32::from_rgb(240, 190, 80)),
-        );
-    }
-    if ocio.is_none() {
-        ui.label(
-            RichText::new(crate::i18n::tr("Configs OCIO externes : non disponibles dans cette version.")).color(grey),
         );
     }
 }

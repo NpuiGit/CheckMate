@@ -1,7 +1,7 @@
-// CheckMate : affichage des images A / B avec conversion couleur OCIO précalculée et modes de comparaison.
+// CheckMate : affichage des images A / B avec conversion couleur OCIO échantillonnée et modes de comparaison.
 
 struct Slot {
-    // mode couleur : 0 direct, 1 matrice + courbes, 2 LUT de view, 3 LUT complète
+    // mode couleur : 0 direct, 1 matrice + courbes, 3 LUT 3D (voir color.rs)
     mode: u32,
     in_curve: i32,
     disp_curve: i32,
@@ -11,7 +11,6 @@ struct Slot {
     disp_xmax: f32,
     alpha_varies: u32,
     m1: mat3x3<f32>,
-    m2: mat3x3<f32>,
     size: vec2<f32>,   // taille de la texture (pixels)
     lut_n: f32,
     _pad: f32,
@@ -172,13 +171,8 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
-    let ap1 = s.m1 * lin;
-    let y = lut_eval(which, s.lut_n, vec3<f32>(acescct(ap1.r), acescct(ap1.g), acescct(ap1.b)));
-    if (s.mode == 3u) {
-        return y;
-    }
-    let xyz = sign(y) * pow(abs(y), vec3<f32>(2.4));
-    return disp_curve(s, s.m2 * xyz);
+    let r = s.m1 * lin;
+    return lut_eval(which, s.lut_n, vec3<f32>(acescct(r.r), acescct(r.g), acescct(r.b)));
 }
 
 // pixel affiché (0..1) d'un slot en coordonnées de A
