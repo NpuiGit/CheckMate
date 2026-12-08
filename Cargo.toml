@@ -30,7 +30,7 @@ env_logger = { version = "0.11", default-features = false }
 log = "0.4"
 # updates from GitHub: system TLS (SChannel on Windows, OpenSSL elsewhere)
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
-sha2 = "0.10"
+sha2 = "0.11"
 # dev builds: GitHub Actions artifacts (zip), pure-Rust deflate decompression
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
