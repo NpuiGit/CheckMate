@@ -67,8 +67,8 @@ build.rs          Windows resources (icon, stack)
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |
-| `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS), token, download, installer; window and settings |
-| `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: GitHub Actions artifacts, download, side-by-side launch; Help > Dev builds window |
+| `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
+| `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
 | `icons.rs` | vector icons |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
@@ -167,8 +167,9 @@ through a variable (`MODES`, `STATUSES` arrays…) are not checked.
 ## User data
 
 Everything CheckMate stores is in `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` outside Windows):
-`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. The GitHub token for updates is in
-the Windows Credential Manager (outside Windows: `github_token` file, mode 600). The annotation format is the
+`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. The GitHub token of versions 0.5.2
+and 0.5.3 (Windows Credential Manager, "CheckMate/github"; outside Windows: `github_token` file) is erased at
+launch by `updater::forget_legacy_token`. The annotation format is the
 one from CheckMate 0.1: don't break it without a migration.
 
 ## Documentation screenshots

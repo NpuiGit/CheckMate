@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Updates without a GitHub token**: the repository is public, so checking for and downloading updates and dev
+  builds works without an account. The "GitHub token" field is gone from Settings, and an already-saved token is
+  erased from the Windows Credential Manager at launch (it can also be revoked on GitHub).
+- **Dev builds**: now published in the "dev-builds" GitHub pre-release instead of Actions artifacts, and available
+  as long as the PR is open (no more 14-day limit). Copies already downloaded still launch; "Update and launch"
+  replaces them with the published build.
 - **Pipeline**: the default profile is now called **CheckMate** (instead of MTC). An already-saved MTC profile is
   picked up automatically under that name, with its changes, and stays the active profile.
 - Placeholder text of the browser's root field replaced by a generic path.
