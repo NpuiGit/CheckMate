@@ -249,6 +249,15 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             let sq = Rect::from_center_size(r.center(), vec2(side, side));
             p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
         }
+        "full" | "full_exit" => {
+            // quatre coins : vers l'extérieur (entrer en plein écran) ou vers l'intérieur (en sortir)
+            let (a, b) = if kind == "full" { (8.0, 24.0) } else { (24.0, 8.0) };
+            for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                let x = |v: f32| if sx > 0.0 { v } else { 64.0 - v };
+                let y = |v: f32| if sy > 0.0 { v } else { 64.0 - v };
+                line(&[(x(a), y(b)), (x(a), y(a)), (x(b), y(a))], 5.0);
+            }
+        }
         "tc" => {
             p.text(r.center(), egui::Align2::CENTER_CENTER, "TC", egui::FontId::proportional(r.height() * 0.62), fg);
         }

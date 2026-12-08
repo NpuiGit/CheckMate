@@ -79,12 +79,19 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     shortcuts(app, ui);
 
-    egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
-    egui::Panel::top("header").show(ui, |ui| header(app, ui));
-    // géométrie de la fenêtre, mémorisée à la fermeture
+    let full = app.viewer_full;
+    if !full {
+        egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
+        egui::Panel::top("header").show(ui, |ui| header(app, ui));
+    } else {
+        // cadres A / B masqués : pas de zone de dépôt fantôme
+        app.a_drop_rect = None;
+        app.b_drop_rect = None;
+    }
+    // géométrie de la fenêtre, mémorisée à la fermeture (pas celle du plein écran)
     let (outer, inner, maxi) =
         ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
-    if let (Some(o), Some(r)) = (outer, inner) {
+    if let (Some(o), Some(r), false) = (outer, inner, full) {
         app.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
     }
     // disposition enregistrée aussi en cours de route (toutes les 3 s si elle a changé), pas seulement à la fermeture
@@ -95,7 +102,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.data_mut(|d| d.insert_temp(lid, now));
         app.save_layout();
     }
-    if app.show_browser {
+    if app.show_browser && !full {
         let bw = app.browser_w;
         let r = egui::Panel::left("browser")
             .resizable(true)
@@ -104,7 +111,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             .show(ui, |ui| browser(app, ui));
         app.browser_w = r.response.rect.width();
     }
-    if app.show_notes {
+    if app.show_notes && !full {
         let nw = app.notes_w;
         let r = egui::Panel::right("notes")
             .resizable(true)
@@ -113,13 +120,19 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             .show(ui, |ui| notes_panel(app, ui));
         app.notes_w = r.response.rect.width();
     }
-    egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
+    if !full {
+        egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
+    }
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
         // boutons de comparaison alignés sur le bord gauche du viewer
-        egui::Panel::top("compare")
-            .frame(egui::Frame::side_top_panel(&ui.ctx().global_style()).inner_margin(egui::Margin::symmetric(6, 2)))
-            .show(ui, |ui| compare_row(app, ui));
-        if app.show_annot_bar {
+        if !full {
+            egui::Panel::top("compare")
+                .frame(
+                    egui::Frame::side_top_panel(&ui.ctx().global_style()).inner_margin(egui::Margin::symmetric(6, 2)),
+                )
+                .show(ui, |ui| compare_row(app, ui));
+        }
+        if app.show_annot_bar && !full {
             egui::Panel::right("annot_bar")
                 .exact_size(44.0)
                 .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
@@ -127,6 +140,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| viewer(app, ui));
     });
+    if full {
+        full_exit_button(app, ui.ctx());
+    }
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
@@ -241,6 +257,41 @@ fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+// ====================================================================== plein écran
+/// Entre dans le viewer plein écran (fenêtre en plein écran, panneaux et barres masqués) ou en sort.
+pub fn set_viewer_full(app: &mut App, ctx: &egui::Context, on: bool) {
+    if app.viewer_full == on {
+        return;
+    }
+    app.viewer_full = on;
+    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+}
+
+/// En plein écran : bouton de sortie en haut à droite, visible quand la souris approche du haut de l'écran.
+fn full_exit_button(app: &mut App, ctx: &egui::Context) {
+    let r = ctx.content_rect();
+    let near = ctx.input(|i| i.pointer.latest_pos()).map(|p| p.y < r.top() + 60.0 && r.contains(p)).unwrap_or(false);
+    if !near {
+        return;
+    }
+    egui::Area::new(egui::Id::unique("full_exit"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(r.right() - 48.0, r.top() + 10.0))
+        .show(ctx, |ui| {
+            if icons::button(
+                ui,
+                "full_exit",
+                vec2(36.0, 28.0),
+                false,
+                crate::i18n::tr("Quitter le plein écran (Ctrl+F, Échap)"),
+            )
+            .clicked()
+            {
+                set_viewer_full(app, ctx, false);
+            }
+        });
+}
+
 // ====================================================================== raccourcis
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
@@ -252,6 +303,10 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let none = Modifiers::NONE;
+    if pressed(Key::F, Modifiers::COMMAND) {
+        let on = !app.viewer_full;
+        set_viewer_full(app, &ctx, on);
+    }
     if pressed(Key::Space, none) {
         app.toggle_play();
     }
@@ -329,6 +384,10 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if pressed(Key::Escape, none) {
+        // Échap : d'abord quitter l'outil d'annotation, puis le plein écran
+        if app.tool.is_none() && app.draft.is_none() {
+            set_viewer_full(app, &ctx, false);
+        }
         app.tool = None;
         app.draft = None;
     }
@@ -1808,6 +1867,13 @@ fn compare_row(app: &mut App, ui: &mut egui::Ui) {
                 app.request();
             }
         }
+        // plein écran, calé à droite de la barre
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icons::button(ui, "full", vec2(32.0, 24.0), false, crate::i18n::tr("Viewer en plein écran (Ctrl+F)")).clicked() {
+                let ctx = ui.ctx().clone();
+                set_viewer_full(app, &ctx, true);
+            }
+        });
     });
     ui.add_space(2.0);
 }
@@ -3530,6 +3596,7 @@ fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     ("[ / ]", crate::i18n::tr("frame annotée précédente / suivante")),
                     ("P", crate::i18n::tr("pipette (valeurs du pixel)")),
                     ("H", crate::i18n::tr("masquer les infos à l'écran")),
+                    ("Ctrl+F", crate::i18n::tr("viewer en plein écran (Échap : en sortir)")),
                     (crate::i18n::tr("Clic long"), crate::i18n::tr("(ou clic droit) sur une icône avec une encoche en haut à droite : ouvre un menu avec des options supplémentaires")),
                     (crate::i18n::tr("Glisser-déposer"), crate::i18n::tr("depuis l'Explorateur : sur le viewer remplace tout, sur le cadre A remplace A, sur le cadre B charge en B")),
                 ] {
