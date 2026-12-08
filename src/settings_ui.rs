@@ -715,7 +715,7 @@ fn test_section(w: &mut SettingsWin, ui: &mut egui::Ui) {
 fn add_imported(w: &mut SettingsWin, path: &std::path::Path) {
     match pipeline::read_file(path) {
         Ok(mut p) => {
-            if p.name == BUILTIN_NAME {
+            if pipeline::current_profile_name(&p.name) == BUILTIN_NAME {
                 p.name = crate::i18n::tr("Profil importé").into();
             }
             match pipeline::save_profile(&p) {

@@ -69,7 +69,8 @@ impl App {
     /// Choisit le profil pipeline : fichier posé à la racine du projet, sinon profil choisi dans les réglages.
     pub fn select_pipeline(&mut self, root: &Path) {
         let named = || {
-            let name = self.settings.get_str("pipeline/active", pipeline::BUILTIN_NAME);
+            let saved = self.settings.get_str("pipeline/active", pipeline::BUILTIN_NAME);
+            let name = pipeline::current_profile_name(&saved);
             pipeline::list_profiles().into_iter().find(|p| p.name == name).unwrap_or_default()
         };
         let (p, src) = match pipeline::project_profile(root) {

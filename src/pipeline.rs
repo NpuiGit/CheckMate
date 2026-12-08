@@ -1,6 +1,6 @@
 //! Profil de pipeline : tout ce qui décrit l'arborescence d'un projet et la façon de lire les versions.
 //!
-//! Le profil par défaut (« MTC ») reproduit l'organisation actuelle :
+//! Le profil par défaut (« CheckMate ») suit cette organisation :
 //!   <racine>/WORK/shots/<shot>/images/<département>/<shot>-<département>-<branche>_v###
 //!
 //! Les profils sont des fichiers JSON (%APPDATA%\CheckMate\pipelines\*.json), qu'on peut exporter / importer.
@@ -12,7 +12,18 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-pub const BUILTIN_NAME: &str = "MTC";
+pub const BUILTIN_NAME: &str = "CheckMate";
+/// Anciens noms du profil par défaut : un profil enregistré sous l'un d'eux est repris sous `BUILTIN_NAME`.
+const LEGACY_BUILTIN_NAMES: [&str; 1] = ["MTC"];
+
+/// Nom de profil à jour : un ancien nom du profil par défaut (ex. dans les réglages) devient `BUILTIN_NAME`.
+pub fn current_profile_name(name: &str) -> &str {
+    if LEGACY_BUILTIN_NAMES.contains(&name) {
+        BUILTIN_NAME
+    } else {
+        name
+    }
+}
 pub const PROJECT_FILE: &str = "checkmate_pipeline.json";
 
 /// Organisation des versions dans le dossier d'un département.
@@ -352,10 +363,11 @@ pub fn write_file(p: &Pipeline, path: &Path) -> Result<(), String> {
     std::fs::write(path, t).map_err(|e| e.to_string())
 }
 
-/// Profil par défaut (MTC), avec les modifications de l'utilisateur s'il en a enregistré.
+/// Profil par défaut, avec les modifications de l'utilisateur s'il en a enregistré.
 /// Un département ajouté au profil par défaut après coup (ex. « edit_cut ») est ajouté une seule fois au profil
-/// MTC déjà enregistré ; un fichier témoin évite de le remettre si l'utilisateur l'a supprimé ensuite.
+/// par défaut déjà enregistré ; un fichier témoin évite de le remettre si l'utilisateur l'a supprimé ensuite.
 pub fn builtin_profile() -> Pipeline {
+    migrate_legacy_builtin(&profiles_dir());
     let path = profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
     match read_file(&path) {
         Ok(mut p) if p.name == BUILTIN_NAME => {
@@ -365,6 +377,30 @@ pub fn builtin_profile() -> Pipeline {
             p
         }
         _ => Pipeline::default(),
+    }
+}
+
+/// Reprise d'un profil par défaut enregistré sous un ancien nom (ex. `MTC.json`) : il est réécrit sous
+/// `BUILTIN_NAME`, avec les modifications de l'utilisateur, et l'ancien fichier est supprimé.
+/// Rien ne change si un profil existe déjà sous le nouveau nom.
+fn migrate_legacy_builtin(dir: &Path) {
+    let new_path = dir.join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
+    if new_path.exists() {
+        return;
+    }
+    for old in LEGACY_BUILTIN_NAMES {
+        let old_path = dir.join(format!("{}.json", safe_file_name(old)));
+        match read_file(&old_path) {
+            Ok(mut p) if p.name == old => {
+                p.name = BUILTIN_NAME.into();
+                if write_file(&p, &new_path).is_ok() {
+                    let _ = std::fs::remove_file(&old_path);
+                    log::info!("profil « {old} » repris sous le nom « {BUILTIN_NAME} »");
+                }
+                return;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -416,7 +452,7 @@ pub fn list_profiles() -> Vec<Pipeline> {
     files.sort();
     for f in files {
         match read_file(&f) {
-            Ok(p) if p.name != BUILTIN_NAME => out.push(p),
+            Ok(p) if current_profile_name(&p.name) != BUILTIN_NAME => out.push(p),
             Ok(_) => {}
             Err(e) => log::warn!("profil {} ignoré : {e}", f.display()),
         }
@@ -455,16 +491,40 @@ pub fn project_profile(root: &Path) -> Option<(PathBuf, Result<Pipeline, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_builtin_name() {
+        assert_eq!(current_profile_name("MTC"), BUILTIN_NAME);
+        assert_eq!(current_profile_name("Studio B"), "Studio B");
+    }
+
+    #[test]
+    fn migrate_legacy_builtin_profile() {
+        let dir = std::env::temp_dir().join(format!("checkmate_migrate_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut old = Pipeline { name: "MTC".into(), ..Pipeline::default() };
+        old.version_depth = 3;
+        write_file(&old, &dir.join("MTC.json")).unwrap();
+        migrate_legacy_builtin(&dir);
+        assert!(!dir.join("MTC.json").exists());
+        let p = read_file(&dir.join(format!("{BUILTIN_NAME}.json"))).unwrap();
+        assert_eq!((p.name.as_str(), p.version_depth), (BUILTIN_NAME, 3));
+        // déjà repris : un nouveau MTC.json (ex. import) ne remplace pas le profil en place
+        write_file(&old, &dir.join("MTC.json")).unwrap();
+        migrate_legacy_builtin(&dir);
+        assert!(dir.join("MTC.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn pattern() {
         let p = Pipeline::default();
         let d = p.dept("compositing").unwrap();
-        let rx = p.version_rx("lexus_intro_0020", d);
-        let m = rx.captures("lexus_intro_0020-compositing-work_v004").unwrap();
+        let rx = p.version_rx("demo_intro_0020", d);
+        let m = rx.captures("demo_intro_0020-compositing-work_v004").unwrap();
         assert_eq!((m.branch.as_str(), m.number, m.nonstandard), ("work", 4, false));
-        let m = rx.captures("lexus_intro_0020-compositing-work-v003").unwrap();
+        let m = rx.captures("demo_intro_0020-compositing-work-v003").unwrap();
         assert!(m.nonstandard);
-        assert!(rx.captures("lexus_intro_0020_compositing_v002_test").is_none());
+        assert!(rx.captures("demo_intro_0020_compositing_v002_test").is_none());
         let rx = compile_pattern("{shot}_{dept}_v{ver}", "sh010", "comp");
         let m = rx.captures("SH010_comp_v012").unwrap();
         assert_eq!(m.number, 12);

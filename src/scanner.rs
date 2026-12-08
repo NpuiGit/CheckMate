@@ -475,7 +475,7 @@ pub fn scan_shot(shot: &mut Shot) {
     shot.scanned = true;
 }
 
-/// (sujet, n° de version) d'un nom libre : lexus_intro_0010_arbre1_morph_v003 -> ("arbre1_morph", 3).
+/// (sujet, n° de version) d'un nom libre : demo_intro_0010_arbre1_morph_v003 -> ("arbre1_morph", 3).
 fn loose_parts(shot: &str, stem: &str) -> (String, i64) {
     let (base, ver) = match ver_tail().captures(stem) {
         Some(m) => (stem[..m.get(0).unwrap().start()].to_string(), m[1].parse().unwrap_or(1)),
@@ -730,18 +730,18 @@ mod tests {
     use super::*;
     #[test]
     fn loose() {
-        let r = loose_regex("lexus_intro_0030");
-        let m = r.captures("lexus_intro_0030_A_V2").unwrap();
+        let r = loose_regex("demo_intro_0030");
+        let m = r.captures("demo_intro_0030_A_V2").unwrap();
         assert_eq!(m.name("take").unwrap().as_str(), "A");
         assert_eq!(m.name("ver").unwrap().as_str(), "2");
-        let m = r.captures("lexus_intro_0030_A").unwrap();
+        let m = r.captures("demo_intro_0030_A").unwrap();
         assert_eq!(m.name("take").unwrap().as_str(), "A");
         assert!(m.name("ver").is_none());
-        let m = loose_regex("lexus_intro_0090").captures("lexus_intro_0090_A_V2_roto_output_v003").unwrap();
+        let m = loose_regex("demo_intro_0090").captures("demo_intro_0090_A_V2_roto_output_v003").unwrap();
         assert_eq!(m.name("ver").unwrap().as_str(), "003");
-        assert_eq!(loose_parts("lexus_intro_0010", "lexus_intro_0010_arbre1_morph_v003"), ("arbre1_morph".into(), 3));
-        assert!(shot_matches("lexus_intro_0120", "20"));
-        assert!(!shot_matches("lexus_intro_0200", "20"));
+        assert_eq!(loose_parts("demo_intro_0010", "demo_intro_0010_arbre1_morph_v003"), ("arbre1_morph".into(), 3));
+        assert!(shot_matches("demo_intro_0120", "20"));
+        assert!(!shot_matches("demo_intro_0200", "20"));
         assert_eq!(ranges(&[1, 2, 3, 7, 9, 10]), "1-3, 7, 9-10");
     }
 }
