@@ -367,7 +367,7 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             let is_default = w.edit == pipeline::Pipeline::default();
             if ui
                 .add_enabled(!is_default, egui::Button::new(crate::i18n::tr("Restaurer la configuration par défaut")))
-                .on_hover_text(crate::i18n::tr("Remet le profil MTC tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)"))
+                .on_hover_text(crate::i18n::tr("Remet le profil par défaut tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)"))
                 .clicked()
             {
                 w.edit = pipeline::Pipeline::default();
