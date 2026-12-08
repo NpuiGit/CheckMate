@@ -5,7 +5,7 @@
 //! jeton n'est jamais compilé dans l'exe. Sans jeton, la recherche marche quand même si le dépôt est public.
 //!
 //! Tout le réseau passe par des tâches de fond : l'interface lit l'état partagé (`Etat`) à chaque image.
-//! L'installation lance l'installateur NSIS en silencieux (`/S /RELANCER /D=dossier`), puis ferme CheckMate :
+//! L'installation lance l'installateur NSIS en silencieux (`/S /RELAUNCH /D=dossier`), puis ferme CheckMate :
 //! l'installateur attend la fermeture, remplace les fichiers et relance l'application.
 
 use parking_lot::Mutex;
@@ -15,7 +15,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const DEPOT: &str = "NpuiGit/CheckMate";
+pub const REPO: &str = "NpuiGit/CheckMate";
 const API: &str = "https://api.github.com";
 
 // ====================================================================== versions
@@ -48,7 +48,7 @@ impl Version {
         }
         Some(Version { nums, pre })
     }
-    pub fn est_preversion(&self) -> bool {
+    pub fn is_prerelease(&self) -> bool {
         !self.pre.is_empty()
     }
 }
@@ -102,23 +102,22 @@ pub fn version_actuelle() -> Version {
 #[derive(Clone, Debug)]
 pub struct Release {
     pub version: Version,
-    pub titre: String,
+    pub title: String,
     pub notes: String,
     pub page: String,
     pub prerelease: bool,
     /// URL API de l'installateur (`/releases/assets/<id>`), lue avec `Accept: application/octet-stream`
     pub asset_url: String,
-    pub asset_nom: String,
-    pub taille: u64,
+    pub asset_name: String,
+    pub size: u64,
     /// empreinte SHA-256 donnée par GitHub (champ `digest` : « sha256:… »), en hexadécimal minuscule
     pub sha256: Option<String>,
 }
 
 /// Choisit, dans la liste rendue par `GET /repos/…/releases`, la release la plus récente qui a un
 /// installateur `*_Setup.exe` ; les préversions seulement si `avec_pre`. Les brouillons sont ignorés.
-pub fn choisir(liste: &Value, avec_pre: bool) -> Option<Release> {
-    liste
-        .as_array()?
+pub fn pick_release(list: &Value, include_pre: bool) -> Option<Release> {
+    list.as_array()?
         .iter()
         .filter_map(|r| {
             if r["draft"].as_bool().unwrap_or(false) {
@@ -126,7 +125,7 @@ pub fn choisir(liste: &Value, avec_pre: bool) -> Option<Release> {
             }
             let prerelease = r["prerelease"].as_bool().unwrap_or(false);
             let version = Version::parse(r["tag_name"].as_str()?)?;
-            if (prerelease || version.est_preversion()) && !avec_pre {
+            if (prerelease || version.is_prerelease()) && !include_pre {
                 return None;
             }
             let asset = r["assets"]
@@ -134,7 +133,7 @@ pub fn choisir(liste: &Value, avec_pre: bool) -> Option<Release> {
                 .iter()
                 .find(|a| a["name"].as_str().is_some_and(|n| n.to_ascii_lowercase().ends_with("_setup.exe")))?;
             Some(Release {
-                titre: r["name"]
+                title: r["name"]
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .map(String::from)
@@ -144,8 +143,8 @@ pub fn choisir(liste: &Value, avec_pre: bool) -> Option<Release> {
                 page: r["html_url"].as_str().unwrap_or("").to_string(),
                 prerelease,
                 asset_url: asset["url"].as_str()?.to_string(),
-                asset_nom: asset["name"].as_str()?.to_string(),
-                taille: asset["size"].as_u64().unwrap_or(0),
+                asset_name: asset["name"].as_str()?.to_string(),
+                size: asset["size"].as_u64().unwrap_or(0),
                 sha256: asset["digest"]
                     .as_str()
                     .and_then(|d| d.strip_prefix("sha256:"))
@@ -158,39 +157,39 @@ pub fn choisir(liste: &Value, avec_pre: bool) -> Option<Release> {
 // ====================================================================== état partagé
 
 #[derive(Clone, Debug)]
-pub enum Etat {
-    Inactif,
-    Recherche,
-    AJour,
-    Disponible(Release),
-    Telechargement { rel: Release, recu: u64 },
-    Pret { rel: Release, chemin: PathBuf },
-    Erreur(String),
+pub enum State {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Downloading { release: Release, received: u64 },
+    Ready { release: Release, path: PathBuf },
+    Error(String),
 }
 
-pub struct Maj {
-    etat: Arc<Mutex<Etat>>,
+pub struct Updater {
+    state: Arc<Mutex<State>>,
     /// fenêtre « Mise à jour » ouverte
-    pub fenetre: bool,
+    pub window_open: bool,
 }
 
-impl Default for Maj {
+impl Default for Updater {
     fn default() -> Self {
-        Maj { etat: Arc::new(Mutex::new(Etat::Inactif)), fenetre: false }
+        Updater { state: Arc::new(Mutex::new(State::Idle)), window_open: false }
     }
 }
 
-impl Maj {
-    pub fn etat(&self) -> Etat {
-        self.etat.lock().clone()
+impl Updater {
+    pub fn state(&self) -> State {
+        self.state.lock().clone()
     }
-    pub fn occupe(&self) -> bool {
-        matches!(*self.etat.lock(), Etat::Recherche | Etat::Telechargement { .. })
+    pub fn busy(&self) -> bool {
+        matches!(*self.state.lock(), State::Checking | State::Downloading { .. })
     }
     /// Version proposée (bouton de la barre de menus), s'il y en a une.
-    pub fn proposee(&self) -> Option<Version> {
-        match &*self.etat.lock() {
-            Etat::Disponible(r) | Etat::Telechargement { rel: r, .. } | Etat::Pret { rel: r, .. } => {
+    pub fn offered(&self) -> Option<Version> {
+        match &*self.state.lock() {
+            State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => {
                 Some(r.version.clone())
             }
             _ => None,
@@ -198,21 +197,21 @@ impl Maj {
     }
 
     /// Cherche une version plus récente que celle-ci, en tâche de fond.
-    pub fn rechercher(&self, ctx: &egui::Context, avec_pre: bool) {
-        if self.occupe() {
+    pub fn check(&self, ctx: &egui::Context, include_pre: bool) {
+        if self.busy() {
             return;
         }
-        *self.etat.lock() = Etat::Recherche;
-        let etat = self.etat.clone();
+        *self.state.lock() = State::Checking;
+        let state = self.state.clone();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("maj-recherche".into())
+            .name("update-check".into())
             .spawn(move || {
-                let res = derniere_release(avec_pre);
-                *etat.lock() = match res {
-                    Ok(Some(r)) if r.version > version_actuelle() => Etat::Disponible(r),
-                    Ok(_) => Etat::AJour,
-                    Err(e) => Etat::Erreur(e),
+                let res = latest_release(include_pre);
+                *state.lock() = match res {
+                    Ok(Some(r)) if r.version > version_actuelle() => State::Available(r),
+                    Ok(_) => State::UpToDate,
+                    Err(e) => State::Error(e),
                 };
                 ctx.request_repaint();
             })
@@ -220,26 +219,26 @@ impl Maj {
     }
 
     /// Télécharge l'installateur de la release proposée, en tâche de fond.
-    pub fn telecharger(&self, ctx: &egui::Context) {
-        let rel = match &*self.etat.lock() {
-            Etat::Disponible(r) => r.clone(),
+    pub fn download(&self, ctx: &egui::Context) {
+        let release = match &*self.state.lock() {
+            State::Available(r) => r.clone(),
             _ => return,
         };
-        *self.etat.lock() = Etat::Telechargement { rel: rel.clone(), recu: 0 };
-        let etat = self.etat.clone();
+        *self.state.lock() = State::Downloading { release: release.clone(), received: 0 };
+        let state = self.state.clone();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("maj-telechargement".into())
+            .name("update-download".into())
             .spawn(move || {
-                let res = telecharger_installateur(&rel, |recu| {
-                    if let Etat::Telechargement { recu: r, .. } = &mut *etat.lock() {
-                        *r = recu;
+                let res = download_installer(&release, |received| {
+                    if let State::Downloading { received: r, .. } = &mut *state.lock() {
+                        *r = received;
                     }
                     ctx.request_repaint();
                 });
-                *etat.lock() = match res {
-                    Ok(chemin) => Etat::Pret { rel, chemin },
-                    Err(e) => Etat::Erreur(e),
+                *state.lock() = match res {
+                    Ok(path) => State::Ready { release, path },
+                    Err(e) => State::Error(e),
                 };
                 ctx.request_repaint();
             })
@@ -265,20 +264,20 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn requete(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
+fn request(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
     let mut req = agent().get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28");
-    let jeton = jeton::lire();
-    if let Some(j) = &jeton {
+    let token = token::read();
+    if let Some(j) = &token {
         req = req.header("Authorization", &format!("Bearer {j}"));
     }
-    let rep = req.call().map_err(|e| crate::tf!("GitHub injoignable : {e}", "Cannot reach GitHub: {e}"))?;
-    match rep.status().as_u16() {
-        200..=299 => Ok(rep),
+    let resp = req.call().map_err(|e| crate::tf!("GitHub injoignable : {e}", "Cannot reach GitHub: {e}"))?;
+    match resp.status().as_u16() {
+        200..=299 => Ok(resp),
         401 => {
             Err(crate::i18n::tr("Jeton GitHub refusé (expiré ou révoqué) : changez-le dans Réglages > Général.").into())
         }
         // dépôt privé vu sans jeton, ou par un jeton qui n'a pas accès au dépôt
-        403 | 404 if jeton.is_none() => {
+        403 | 404 if token.is_none() => {
             Err(crate::i18n::tr("Jeton GitHub nécessaire (dépôt privé) : ajoutez-le dans Réglages > Général.").into())
         }
         403 | 404 => Err(crate::i18n::tr(
@@ -289,35 +288,38 @@ fn requete(url: &str, accept: &str) -> Result<ureq::http::Response<ureq::Body>, 
     }
 }
 
-fn derniere_release(avec_pre: bool) -> Result<Option<Release>, String> {
-    let url = format!("{API}/repos/{DEPOT}/releases?per_page=30");
-    let texte = requete(&url, "application/vnd.github+json")?
+fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
+    let url = format!("{API}/repos/{REPO}/releases?per_page=30");
+    let text = request(&url, "application/vnd.github+json")?
         .body_mut()
         .read_to_string()
         .map_err(|e| crate::tf!("Lecture de la réponse de GitHub : {e}", "Reading GitHub's response: {e}"))?;
-    let liste: Value = serde_json::from_str(&texte).map_err(|e| format!("JSON : {e}"))?;
-    Ok(choisir(&liste, avec_pre))
+    let list: Value = serde_json::from_str(&text).map_err(|e| format!("JSON : {e}"))?;
+    Ok(pick_release(&list, include_pre))
 }
 
 /// Télécharge l'installateur dans le dossier temporaire et vérifie son empreinte. Rend son chemin.
-fn telecharger_installateur(rel: &Release, mut progres: impl FnMut(u64)) -> Result<PathBuf, String> {
-    let dossier = std::env::temp_dir().join("CheckMate-maj");
-    std::fs::create_dir_all(&dossier).map_err(|e| e.to_string())?;
+fn download_installer(release: &Release, mut progress: impl FnMut(u64)) -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("CheckMate-update");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // le nom vient de GitHub : on n'en garde que des caractères sûrs
-    let nom: String =
-        rel.asset_nom.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    let chemin = dossier.join(&nom);
-    let partiel = dossier.join(format!("{nom}.part"));
+    let name: String = release
+        .asset_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+        .collect();
+    let path = dir.join(&name);
+    let partial = dir.join(format!("{name}.part"));
 
     // GitHub redirige vers un stockage signé ; ureq n'y renvoie pas l'en-tête Authorization
-    let mut rep = requete(&rel.asset_url, "application/octet-stream")?;
-    let mut lecteur = rep.body_mut().with_config().limit(2 << 30).reader();
-    let mut f = std::fs::File::create(&partiel).map_err(|e| e.to_string())?;
+    let mut resp = request(&release.asset_url, "application/octet-stream")?;
+    let mut reader = resp.body_mut().with_config().limit(2 << 30).reader();
+    let mut f = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
     let mut hash = <sha2::Sha256 as sha2::Digest>::new();
     let mut buf = vec![0u8; 1 << 16];
-    let mut recu = 0u64;
+    let mut received = 0u64;
     loop {
-        let n = lecteur
+        let n = reader
             .read(&mut buf)
             .map_err(|e| crate::tf!("Téléchargement interrompu : {e}", "Download interrupted: {e}"))?;
         if n == 0 {
@@ -325,31 +327,31 @@ fn telecharger_installateur(rel: &Release, mut progres: impl FnMut(u64)) -> Resu
         }
         sha2::Digest::update(&mut hash, &buf[..n]);
         f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        recu += n as u64;
-        progres(recu);
+        received += n as u64;
+        progress(received);
     }
     f.flush().map_err(|e| e.to_string())?;
     drop(f);
 
     let hex: String = sha2::Digest::finalize(hash).iter().map(|b| format!("{b:02x}")).collect();
-    let attendu_ok = match &rel.sha256 {
+    let matches = match &release.sha256 {
         Some(h) => *h == hex,
-        None => rel.taille == 0 || rel.taille == recu,
+        None => release.size == 0 || release.size == received,
     };
-    if !attendu_ok {
-        let _ = std::fs::remove_file(&partiel);
+    if !matches {
+        let _ = std::fs::remove_file(&partial);
         return Err(crate::i18n::tr("Installateur téléchargé corrompu (empreinte différente) : réessayez.").into());
     }
-    let _ = std::fs::remove_file(&chemin);
-    std::fs::rename(&partiel, &chemin).map_err(|e| e.to_string())?;
-    Ok(chemin)
+    let _ = std::fs::remove_file(&path);
+    std::fs::rename(&partial, &path).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 // ====================================================================== installation
 
 /// Dossier d'installation de l'exe en cours, si c'est une copie posée par l'installateur
 /// (Uninstall.exe à côté) : c'est elle que l'installateur doit remplacer.
-pub fn dossier_installe() -> Option<PathBuf> {
+pub fn installed_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     dir.join("Uninstall.exe").is_file().then(|| dir.to_path_buf())
@@ -357,8 +359,8 @@ pub fn dossier_installe() -> Option<PathBuf> {
 
 /// Lance l'installateur en silencieux ; l'appelant ferme ensuite CheckMate.
 /// L'installateur attend la fermeture, remplace les fichiers puis relance CheckMate.
-pub fn lancer_installateur(installateur: &Path) -> Result<(), String> {
-    let Some(dir) = dossier_installe() else {
+pub fn launch_installer(installer: &Path) -> Result<(), String> {
+    let Some(dir) = installed_dir() else {
         return Err(crate::i18n::tr(
             "Cette copie de CheckMate n'a pas été posée par l'installateur : lancez l'installateur téléchargé vous-même.",
         )
@@ -368,9 +370,9 @@ pub fn lancer_installateur(installateur: &Path) -> Result<(), String> {
         return Err(crate::i18n::tr("Installation automatique : Windows seulement.").into());
     }
     // /D= doit être le dernier argument, sans guillemets (règle de NSIS)
-    std::process::Command::new(installateur)
+    std::process::Command::new(installer)
         .arg("/S")
-        .arg("/RELANCER")
+        .arg("/RELAUNCH")
         .arg(format!("/D={}", dir.display()))
         .spawn()
         .map(|_| ())
@@ -381,7 +383,7 @@ pub fn lancer_installateur(installateur: &Path) -> Result<(), String> {
 
 /// Jeton GitHub de l'utilisateur. Windows : Gestionnaire d'identification (« CheckMate/github »).
 /// Ailleurs (développement) : fichier `github_token` dans le dossier de données, lisible par son seul propriétaire.
-pub mod jeton {
+pub mod token {
     #[cfg(windows)]
     mod imp {
         use windows::core::{PCWSTR, PWSTR};
@@ -390,30 +392,30 @@ pub mod jeton {
             CRED_TYPE_GENERIC,
         };
 
-        fn cible() -> Vec<u16> {
+        fn target() -> Vec<u16> {
             "CheckMate/github".encode_utf16().chain(Some(0)).collect()
         }
 
-        pub fn lire() -> Option<String> {
-            let cible = cible();
+        pub fn read() -> Option<String> {
+            let target = target();
             let mut p: *mut CREDENTIALW = std::ptr::null_mut();
             unsafe {
-                CredReadW(PCWSTR(cible.as_ptr()), CRED_TYPE_GENERIC, None, &mut p).ok()?;
+                CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut p).ok()?;
                 let c = &*p;
-                let octets = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
+                let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
                 CredFree(p as *const _);
-                String::from_utf8(octets).ok()
+                String::from_utf8(bytes).ok()
             }
         }
 
-        pub fn ecrire(j: &str) -> Result<(), String> {
-            let mut cible = cible();
+        pub fn write(j: &str) -> Result<(), String> {
+            let mut target = target();
             let mut user: Vec<u16> = "CheckMate".encode_utf16().chain(Some(0)).collect();
             let mut blob = j.as_bytes().to_vec();
             let c = CREDENTIALW {
                 Flags: CRED_FLAGS(0),
                 Type: CRED_TYPE_GENERIC,
-                TargetName: PWSTR(cible.as_mut_ptr()),
+                TargetName: PWSTR(target.as_mut_ptr()),
                 CredentialBlobSize: blob.len() as u32,
                 CredentialBlob: blob.as_mut_ptr(),
                 Persist: CRED_PERSIST_LOCAL_MACHINE,
@@ -423,26 +425,26 @@ pub mod jeton {
             unsafe { CredWriteW(&c, 0) }.map_err(|e| e.to_string())
         }
 
-        pub fn effacer() {
-            let cible = cible();
+        pub fn delete() {
+            let target = target();
             unsafe {
-                let _ = CredDeleteW(PCWSTR(cible.as_ptr()), CRED_TYPE_GENERIC, None);
+                let _ = CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None);
             }
         }
     }
 
     #[cfg(not(windows))]
     mod imp {
-        fn fichier() -> std::path::PathBuf {
+        fn file() -> std::path::PathBuf {
             crate::annotations::data_dir().join("github_token")
         }
-        pub fn lire() -> Option<String> {
-            std::fs::read_to_string(fichier()).ok()
+        pub fn read() -> Option<String> {
+            std::fs::read_to_string(file()).ok()
         }
-        pub fn ecrire(j: &str) -> Result<(), String> {
+        pub fn write(j: &str) -> Result<(), String> {
             use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
-            let f = fichier();
+            let f = file();
             if let Some(d) = f.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -455,25 +457,25 @@ pub mod jeton {
                 .map_err(|e| e.to_string())?;
             o.write_all(j.as_bytes()).map_err(|e| e.to_string())
         }
-        pub fn effacer() {
-            let _ = std::fs::remove_file(fichier());
+        pub fn delete() {
+            let _ = std::fs::remove_file(file());
         }
     }
 
-    pub fn lire() -> Option<String> {
-        imp::lire().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    pub fn read() -> Option<String> {
+        imp::read().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     }
-    pub fn ecrire(j: &str) -> Result<(), String> {
-        imp::ecrire(j.trim())
+    pub fn write(j: &str) -> Result<(), String> {
+        imp::write(j.trim())
     }
-    pub fn effacer() {
-        imp::effacer()
+    pub fn delete() {
+        imp::delete()
     }
     /// Fin du jeton enregistré (« …ab12 »), pour montrer lequel est en place sans l'afficher.
-    pub fn apercu() -> Option<String> {
-        let j = lire()?;
-        let fin: String = j.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
-        Some(format!("…{fin}"))
+    pub fn preview() -> Option<String> {
+        let j = read()?;
+        let tail: String = j.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+        Some(format!("…{tail}"))
     }
 }
 
@@ -486,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn ordre_des_versions() {
+    fn version_ordering() {
         assert!(v("0.5.1") > v("0.5.0"));
         assert!(v("v0.10.0") > v("0.9.9"));
         assert!(v("1.0.0") > v("1.0.0-rc.1"));
@@ -496,13 +498,13 @@ mod tests {
         assert!(v("1.0.0-alpha.beta") > v("1.0.0-alpha.1"));
         assert_eq!(v("1.2.3+build.5"), v("1.2.3"));
         assert_eq!(v("v0.6.0-beta.1").to_string(), "0.6.0-beta.1");
-        for faux in ["", "1.2", "1.2.3.4", "a.b.c", "1.2.3-", "1.2.3-a..b"] {
-            assert!(Version::parse(faux).is_none(), "{faux}");
+        for bad in ["", "1.2", "1.2.3.4", "a.b.c", "1.2.3-", "1.2.3-a..b"] {
+            assert!(Version::parse(bad).is_none(), "{bad}");
         }
         assert!(Version::parse(crate::app::VERSION).is_some());
     }
 
-    fn rel(tag: &str, pre: bool, draft: bool, asset: Option<&str>) -> Value {
+    fn release(tag: &str, pre: bool, draft: bool, asset: Option<&str>) -> Value {
         let assets: Vec<Value> = asset
             .map(|n| {
                 serde_json::json!({
@@ -518,25 +520,25 @@ mod tests {
     }
 
     #[test]
-    fn choix_de_la_release() {
-        let liste = Value::Array(vec![
-            rel("v0.5.0", false, false, Some("CheckMate_v0.5.0_Setup.exe")),
-            rel("v0.6.0-beta.1", true, false, Some("CheckMate_v0.6.0-beta.1_Setup.exe")),
-            rel("v0.5.2", false, false, Some("CheckMate_v0.5.2_Setup.exe")),
-            rel("v0.7.0", false, true, Some("CheckMate_v0.7.0_Setup.exe")), // brouillon
-            rel("v0.5.3", false, false, None),                              // sans installateur
-            rel("pas-une-version", false, false, Some("x_Setup.exe")),
+    fn release_selection() {
+        let list = Value::Array(vec![
+            release("v0.5.0", false, false, Some("CheckMate_v0.5.0_Setup.exe")),
+            release("v0.6.0-beta.1", true, false, Some("CheckMate_v0.6.0-beta.1_Setup.exe")),
+            release("v0.5.2", false, false, Some("CheckMate_v0.5.2_Setup.exe")),
+            release("v0.7.0", false, true, Some("CheckMate_v0.7.0_Setup.exe")), // brouillon
+            release("v0.5.3", false, false, None),                              // sans installateur
+            release("pas-une-version", false, false, Some("x_Setup.exe")),
         ]);
-        let r = choisir(&liste, false).unwrap();
+        let r = pick_release(&list, false).unwrap();
         assert_eq!(r.version, v("0.5.2"));
-        assert_eq!(r.titre, "CheckMate 0.5.2");
+        assert_eq!(r.title, "CheckMate 0.5.2");
         assert_eq!(r.notes, "notes\nici");
         assert_eq!(r.sha256.as_deref(), Some("abcdef"));
-        assert_eq!(r.taille, 42);
-        let r = choisir(&liste, true).unwrap();
+        assert_eq!(r.size, 42);
+        let r = pick_release(&list, true).unwrap();
         assert_eq!(r.version, v("0.6.0-beta.1"));
         assert!(r.prerelease);
-        assert!(choisir(&Value::Array(vec![]), true).is_none());
-        assert!(choisir(&serde_json::json!({"message": "Not Found"}), true).is_none());
+        assert!(pick_release(&Value::Array(vec![]), true).is_none());
+        assert!(pick_release(&serde_json::json!({"message": "Not Found"}), true).is_none());
     }
 }

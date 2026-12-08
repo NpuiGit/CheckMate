@@ -146,7 +146,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
-    crate::maj_ui::fenetre(app, &ui.ctx().clone());
+    crate::updater_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
     if app.playing || app.waiting {
         ui.ctx().request_repaint();
@@ -504,7 +504,7 @@ fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.show_help = true;
             }
             if ui.button(crate::i18n::tr("Rechercher une mise à jour…")).clicked() {
-                crate::maj_ui::rechercher_depuis_menu(app, &ui.ctx().clone());
+                crate::updater_ui::check_from_menu(app, &ui.ctx().clone());
             }
             if ui.button(crate::tf!("À propos de {APP_NAME}", "About {APP_NAME}")).clicked() {
                 app.dialog = Some(crate::app::Dialog {
@@ -516,7 +516,7 @@ fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         });
-        crate::maj_ui::bouton_barre(app, ui);
+        crate::updater_ui::menu_bar_button(app, ui);
     });
 }
 

@@ -5,14 +5,14 @@
 ; - Raccourcis au choix : menu Démarrer (coché) et Bureau (décoché). Lors d'une mise à jour, les choix de
 ;   l'installation précédente sont repris.
 ; - Mise à jour : relancer l'installateur d'une version plus récente, par-dessus (ou depuis CheckMate :
-;   Aide > Rechercher une mise à jour, qui le lance avec /S /RELANCER /D=dossier).
+;   Aide > Rechercher une mise à jour, qui le lance avec /S /RELAUNCH /D=dossier).
 ; - Les données de l'utilisateur (%APPDATA%\CheckMate : réglages, annotations, profils) ne sont jamais touchées,
 ;   ni à la mise à jour ni à la désinstallation.
 ;
 ; Ligne de commande (déploiement) :
 ;   /S             installation silencieuse (raccourci menu Démarrer seulement, ou les choix précédents)
 ;   /DESKTOP        ajoute le raccourci sur le Bureau        /NOSTARTMENU   pas de raccourci dans le menu Démarrer
-;   /RELANCER      relance CheckMate une fois l'installation finie (mise à jour lancée par l'application)
+;   /RELAUNCH      relance CheckMate une fois l'installation finie (mise à jour lancée par l'application)
 ;   /D=chemin      dossier d'installation (toujours en dernier, sans guillemets)
 ;
 ; Variables passées par makensis :
@@ -176,10 +176,10 @@ Section "-Nettoyage des raccourcis"
   ${EndIf}
 SectionEnd
 
-Var Relancer
+Var Relaunch
 
 Function .onInit
-  StrCpy $Relancer 0
+  StrCpy $Relaunch 0
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "$(Pas64)" /SD IDOK
     Abort
@@ -210,15 +210,15 @@ Function .onInit
     !insertmacro UnselectSection ${SEC_MENU}
   ${EndIf}
   ClearErrors
-  ${GetOptions} $1 "/RELANCER" $2
+  ${GetOptions} $1 "/RELAUNCH" $2
   ${IfNot} ${Errors}
-    StrCpy $Relancer 1
+    StrCpy $Relaunch 1
   ${EndIf}
 FunctionEnd
 
 ; mise à jour lancée depuis CheckMate : le relancer
 Function .onInstSuccess
-  ${If} $Relancer == 1
+  ${If} $Relaunch == 1
     Exec '"$INSTDIR\${EXE}"'
   ${EndIf}
 FunctionEnd

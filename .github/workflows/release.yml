@@ -111,8 +111,8 @@ jobs:
             gh release edit "$T" --notes-file notes.md
           else
             case "$V" in
-              *-*) GENRE="--prerelease --latest=false" ;;
-              *)   GENRE="--latest" ;;
+              *-*) KIND="--prerelease --latest=false" ;;
+              *)   KIND="--latest" ;;
             esac
-            gh release create "$T" "CheckMate_v${V}_Setup.exe" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md $GENRE
+            gh release create "$T" "CheckMate_v${V}_Setup.exe" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md $KIND
           fi
