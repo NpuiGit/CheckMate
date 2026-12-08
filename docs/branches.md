@@ -16,10 +16,13 @@ no release branch: a version is a `vX.Y.Z` **tag** on a `main` commit.
 
 - Always buildable and shippable: CI must be green there.
 - **No direct push**, not even by the maintainer: everything goes through a PR.
+- **1 approval** required, by someone other than the author: Paul approves Npui's PRs (and agents' PRs, opened
+  with Npui's account), Npui approves Paul's.
+- Green CI and a branch up to date with `main` before merging.
 - No force-push, no deletion.
 - Linear history: PRs are **squash**-merged (one commit per PR, PR title as message).
 
-These rules are enforced by the branch protection described in [ci-cd.md](ci-cd.md#main-protection).
+These rules are enforced by the rulesets described in [ci-cd.md](ci-cd.md#main-and-tag-protection).
 
 ## Work branches
 
@@ -57,8 +60,10 @@ Rules:
 ## Tags and versions
 
 - `vX.Y.Z`, identical to `version` in `Cargo.toml`, only on `main`.
-- Set **only by the maintainer**, or by an agent they drive live and explicitly ask to (never in a PR nor by an
-  autonomous agent): they trigger the Release.
+- Set **only by the maintainer or a collaborator in charge of releases** (Paul), or by an agent one of them drives
+  live and explicitly asks to (never in a PR nor by an autonomous agent): they trigger the Release.
+- Protected by a ruleset: only the maintainer (admin) and the Release workflow can create a `v*` tag, so a
+  collaborator goes through **Actions > Release > Run workflow**. Nobody moves or deletes a published tag.
 - Urgent fix: `fix/…` branch → PR to `main` → version `X.Y.Z+1`. No maintenance branch for old versions.
 
 See [releasing.md](releasing.md).

@@ -29,8 +29,9 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
 
 ## Review and merge
 
-- No required approval: ask for a review (from the maintainer, Npui, or an agent) when the PR deserves it; a small
-  fix can be merged as soon as CI is green.
+- **1 required approval** from someone with write access who isn't the PR's author (Npui or Paul); a new commit
+  dismisses it. Review is requested automatically (`.github/CODEOWNERS`).
+- The branch must be up to date with `main` before merging ("Update branch" button).
 - CI must be green: format, Linux and Windows clippy, tests, in about a minute (see
   [docs/ci-cd.md](docs/ci-cd.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
 - **Squash** merge: the PR title becomes the commit message, so make it a good one.
@@ -39,7 +40,7 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
 
 ## Not in a PR
 
-- Changing `version` in `Cargo.toml`, tagging, publishing a Release: the maintainer publishes, themselves or
+- Changing `version` in `Cargo.toml`, tagging, publishing a Release: the maintainer (or Paul) publishes, themselves or
   through an agent under their direct control (see [docs/releasing.md](docs/releasing.md)).
 - Mixing several topics, or changing the formatting rules (`rustfmt.toml`) in a feature PR.
 - Committing binaries (`*.exe`, `*.dll`, `*.zip`, `ffmpeg/` folder) or project media.
