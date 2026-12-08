@@ -1,8 +1,8 @@
-//! Cache mémoire des frames décodées (demi-flottants pour les EXR, 8 bits pour JPG / vidéo).
-//! La conversion couleur se fait sur la carte graphique : changer d'entrée, de view ou d'écran ne recharge rien.
+//! In-memory cache of decoded frames (half floats for EXR, 8-bit for JPG / video).
+//! Color conversion happens on the GPU: changing input, view or display reloads nothing.
 //!
-//! - N fils de décodage en priorité basse (l'interface passe avant), file priorisée : frame courante puis suivantes.
-//! - Budget mémoire, éviction des clips inactifs puis LRU.
+//! - N low-priority decoding threads (the interface comes first), prioritized queue: current frame then next.
+//! - Memory budget, eviction of inactive clips then LRU.
 
 use crate::color::Baker;
 use crate::movie::{self, MovieInfo};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
 
-/// Partie d'un clip utile aux fils de chargement.
+/// Part of a clip useful to the loading threads.
 pub struct ClipShared {
     pub uid: u64,
     pub seq: Arc<Sequence>,
@@ -56,11 +56,11 @@ impl ClipShared {
             self.seq.last()
         }
     }
-    /// image fixe : une seule image (pas un film)
+    /// still image: a single image (not a movie)
     pub fn is_still(&self) -> bool {
         !self.is_movie() && self.seq.frames.len() == 1
     }
-    /// frame réellement lue : une image fixe sert pour toutes les frames
+    /// frame actually read: a still image serves for every frame
     pub fn map(&self, f: i64) -> i64 {
         if self.is_still() {
             self.first()
@@ -68,7 +68,7 @@ impl ClipShared {
             f
         }
     }
-    /// frame lisible (présente et non vide)
+    /// readable frame (present and not empty)
     pub fn has(&self, f: i64) -> bool {
         if self.is_movie() {
             return f >= self.first() && f <= self.last();
@@ -103,7 +103,7 @@ pub fn layer_key(layer: Option<&str>) -> LayerKey {
 
 type Key = (u64, LayerKey, i64);
 
-/// Variante d'un clip en cache : AOV, et en mode 8 bits la conversion couleur appliquée au chargement.
+/// Cached variant of a clip: AOV, and in 8-bit mode the color conversion applied on load.
 #[derive(Clone, Default)]
 pub struct Variant {
     pub layer: Option<String>,
@@ -130,7 +130,7 @@ struct Job {
 }
 
 pub enum CacheEvent {
-    #[allow(dead_code)] // (clip, image) : pas encore lus par l'interface
+    #[allow(dead_code)] // (clip, image): not yet read by the interface
     Ready(u64, i64),
     Failed(u64, i64),
 }
@@ -144,9 +144,9 @@ struct Store {
     inflight: HashSet<Key>,
     protect: HashSet<u64>,
     frame_bytes: HashMap<u64, usize>,
-    /// films : plage d'images voulue autour de la tête de lecture (évincée en dernier)
+    /// movies: wanted image range around the playhead (evicted last)
     want: HashMap<u64, (i64, i64)>,
-    /// mémoire de travail des décodages en cours (fichier lu + plans + image), estimée
+    /// working memory of decodes in progress (file read + planes + image), estimated
     reserved: usize,
     stats: VecDeque<(Instant, u64, f64)>,
     stop: bool,
@@ -156,12 +156,13 @@ struct Inner {
     store: Mutex<Store>,
     cv: Condvar,
     events: crossbeam_channel::Sender<CacheEvent>,
-    repaint: Mutex<Option<egui::Context>>,
+    /// called when a frame is ready (the interface redraws)
+    wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     ui_active_until: Mutex<Instant>,
     movies: Mutex<HashMap<(u64, LayerKey), MovieJob>>,
 }
 
-/// Décodage d'un film en cours : images [start, end] (index 1), position atteinte.
+/// Movie decode in progress: images [start, end] (1-based), position reached.
 struct MovieJob {
     stop: Arc<AtomicBool>,
     start: i64,
@@ -230,7 +231,7 @@ impl FrameCache {
             }),
             cv: Condvar::new(),
             events: tx,
-            repaint: Mutex::new(None),
+            wake: Mutex::new(None),
             ui_active_until: Mutex::new(Instant::now()),
             movies: Mutex::new(HashMap::new()),
         });
@@ -241,8 +242,9 @@ impl FrameCache {
         FrameCache { inner, n_workers: n, events: rx }
     }
 
-    pub fn set_context(&self, ctx: egui::Context) {
-        *self.inner.repaint.lock() = Some(ctx);
+    /// Function called on every frame ready or failed (to redraw the interface).
+    pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *self.inner.wake.lock() = Some(Box::new(wake));
     }
 
     pub fn budget_mb(&self) -> u64 {
@@ -280,7 +282,7 @@ impl FrameCache {
         }
     }
 
-    /// Remplace la file : start..hi puis lo..start (boucle), clips entrelacés (B décalée de `offset`).
+    /// Replaces the queue: start..hi then lo..start (loop), clips interleaved (B offset by `offset`).
     pub fn request(&self, reqs: &[Request], start: i64, lo: i64, hi: i64) {
         {
             let mut s = self.inner.store.lock();
@@ -360,12 +362,12 @@ impl FrameCache {
         }
     }
 
-    /// Appelé à chaque action de l'utilisateur : la moitié des lecteurs cède la place à l'interface.
+    /// Called on every user action: half the readers yield to the interface.
     pub fn ui_activity(&self) {
         *self.inner.ui_active_until.lock() = Instant::now() + Duration::from_millis(350);
     }
 
-    /// Débit récent : (images/s, Mo/s, ms par image).
+    /// Recent throughput: (images/s, MB/s, ms per image).
     pub fn throughput(&self) -> Option<(f64, f64, f64)> {
         let now = Instant::now();
         let mut s = self.inner.store.lock();
@@ -382,7 +384,7 @@ impl FrameCache {
         Some((n / span, bytes as f64 / span / (1 << 20) as f64, ms))
     }
 
-    /// Charge tout de suite la frame affichée sur un fil dédié (décodage multi-fils).
+    /// Loads the displayed frame right away on a dedicated thread (multi-threaded decoding).
     pub fn load_priority(&self, clip: &Arc<ClipShared>, var: &Variant, f: i64) {
         if clip.is_movie() || !clip.has(f) {
             return;
@@ -400,16 +402,16 @@ impl FrameCache {
         std::thread::Builder::new().name("cm-prio".into()).spawn(move || load_one(&inner, &job, k, true)).ok();
     }
 
-    /// Films : un seul ffmpeg par clip. Si le film tient dans le budget, il est décodé une fois en entier.
-    /// Sinon, seule une fenêtre d'images à partir de la tête de lecture est décodée (ffmpeg se place
-    /// directement au bon endroit) : avant, le film était redécodé depuis le début à chaque demande.
+    /// Movies: a single ffmpeg per clip. If the movie fits in the budget, it's decoded once entirely.
+    /// Otherwise, only a window of images from the playhead is decoded (ffmpeg seeks
+    /// directly to the right place): before, the movie was re-decoded from the start on every request.
     fn ensure_movie(&self, r: &Request, from: i64, nclips: usize) {
         let clip = r.clip.clone();
         let Some(info) = clip.movie.clone() else { return };
         let mkey = (clip.uid, 0);
         let (first, last) = (clip.first(), clip.last());
         let from = from.clamp(first, last);
-        // nombre d'images que le budget permet de garder pour ce clip
+        // number of images the budget allows to keep for this clip
         let fb = {
             let s = self.inner.store.lock();
             s.frame_bytes.get(&clip.uid).copied()
@@ -419,13 +421,13 @@ impl FrameCache {
         let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
         let fits = cap > last - first;
         let cached = self.cached_frames(&clip, &Variant::default());
-        // première image manquante dans la fenêtre voulue
+        // first missing image in the wanted window
         let (wlo, whi) = if fits { (first, last) } else { (from, (from + cap - 1).min(last)) };
         self.inner.store.lock().want.insert(clip.uid, (wlo, whi));
         let mut scan_from = if fits { first } else { from };
-        // film entier qui tient : on ne redécode que s'il manque des images (mais le compte peut encore grandir)
+        // whole movie that fits: only re-decode if images are missing (but the count can still grow)
         let Some(gap) = (scan_from..=whi).find(|f| !cached.contains(f)) else { return };
-        // assez d'avance en mémoire (3/4 de la fenêtre) : on ne relance pas ffmpeg pour quelques images
+        // enough lead in memory (3/4 of the window): don't restart ffmpeg for a few images
         if !fits && gap - from > cap * 3 / 4 {
             return;
         }
@@ -434,7 +436,7 @@ impl FrameCache {
             let mut m = self.inner.movies.lock();
             if let Some(job) = m.get(&mkey) {
                 let pos = job.pos.load(Ordering::Relaxed) as i64;
-                // le décodage en cours couvre déjà le trou et n'est pas passé devant
+                // the running decode already covers the gap and hasn't passed it
                 if !job.stop.load(Ordering::Relaxed)
                     && job.start <= scan_from
                     && scan_from <= job.end
@@ -442,7 +444,7 @@ impl FrameCache {
                 {
                     return;
                 }
-                // sinon (autre endroit, ou image évincée derrière lui) : on l'arrête et on relance depuis le trou
+                // otherwise (another place, or an image evicted behind it): stop it and restart from the gap
                 job.stop.store(true, Ordering::Relaxed);
             }
             m.remove(&mkey);
@@ -477,8 +479,8 @@ impl FrameCache {
                         clip.movie_count.store(f as usize, Ordering::Relaxed);
                     }
                     let _ = inner.events.send(CacheEvent::Ready(clip.uid, f));
-                    if let Some(c) = inner.repaint.lock().as_ref() {
-                        c.request_repaint();
+                    if let Some(wake) = inner.wake.lock().as_ref() {
+                        wake();
                     }
                     if f >= end {
                         reached_end = true;
@@ -487,7 +489,7 @@ impl FrameCache {
                     true
                 });
                 match res {
-                    // fin naturelle du fichier : nombre exact d'images
+                    // natural end of file: exact image count
                     Ok(n) if n > 0 && !reached_end && !stop.load(Ordering::Relaxed) => {
                         clip.movie_count.store(n, Ordering::Relaxed);
                     }
@@ -499,7 +501,7 @@ impl FrameCache {
                         let _ = inner.events.send(CacheEvent::Failed(clip.uid, start.max(1)));
                     }
                 }
-                // ce fil a fini : on libère sa place (sauf si un autre l'a déjà remplacé)
+                // this thread is done: free its slot (unless another one already replaced it)
                 let mut m = inner.movies.lock();
                 if m.get(&mkey).map(|j| Arc::ptr_eq(&j.stop, &stop)).unwrap_or(false) {
                     m.remove(&mkey);
@@ -509,7 +511,7 @@ impl FrameCache {
     }
 }
 
-/// Taille en mémoire d'une image de film (YUV gardé tel quel quand c'est possible).
+/// In-memory size of a movie image (YUV kept as is when possible).
 fn movie_frame_bytes(info: &MovieInfo) -> usize {
     let (w, h) = (info.width.max(1) as usize, info.height.max(1) as usize);
     let p = info.pix_fmt.as_str();
@@ -525,8 +527,8 @@ fn evict(s: &mut Store) {
     if s.used <= s.budget {
         return;
     }
-    // d'abord les clips inactifs, puis les moins récemment vus
-    // d'abord les clips inactifs, puis les images de film hors de la fenêtre voulue, puis les moins récemment vues
+    // inactive clips first, then the least recently seen
+    // inactive clips first, then movie images outside the wanted window, then the least recently seen
     let inside = |k: &Key| s.want.get(&k.0).map(|&(a, b)| k.2 >= a && k.2 <= b).unwrap_or(true);
     let mut keys: Vec<(bool, bool, u64, Key)> =
         s.map.iter().map(|(k, v)| (s.protect.contains(&k.0), inside(k), v.1, *k)).collect();
@@ -578,8 +580,8 @@ fn worker(inner: Arc<Inner>, index: usize, n: usize) {
                     if s.map.contains_key(&k) || s.inflight.contains(&k) {
                         continue;
                     }
-                    // mémoire de travail bornée à 1/4 du budget : au-delà, on attend qu'un décodage finisse
-                    // (toujours au moins un décodage, même pour une image énorme)
+                    // working memory capped at 1/4 of the budget: beyond that, wait for a decode to finish
+                    // (always at least one decode, even for a huge image)
                     let est = work_bytes(&s, &j);
                     if s.reserved > 0 && s.reserved + est > s.budget / 4 {
                         s.queue.push_front(j);
@@ -596,7 +598,7 @@ fn worker(inner: Arc<Inner>, index: usize, n: usize) {
     }
 }
 
-/// Mémoire de travail estimée d'un décodage : fichier lu en entier + plans décodés + image finale.
+/// Estimated working memory of a decode: whole file read + decoded planes + final image.
 fn work_bytes(s: &Store, j: &Job) -> usize {
     let file = j.clip.seq.sizes.get(&j.frame).copied().unwrap_or(0) as usize;
     let fb = s.frame_bytes.get(&j.clip.uid).copied().unwrap_or(file);
@@ -621,12 +623,12 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
     let size = job.clip.seq.sizes.get(&job.frame).copied().unwrap_or(0);
     let res = match path {
         Some(p) => {
-            // un fichier corrompu ne doit pas arrêter le lecteur : on rattrape une éventuelle panique du décodeur
+            // a corrupted file must not stop the reader: catch a possible decoder panic
             let layer = job.var.layer.clone();
             let bake = job.var.bake.clone();
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 readers::read_image(&p, layer.as_deref(), threads).map(|f| match (&bake, &f.pixels) {
-                    // cache 8 bits : conversion couleur faite ici, une fois pour toutes
+                    // 8-bit cache: color conversion done here, once and for all
                     (Some(b), Pixels::F16(v)) => Frame {
                         w: f.w,
                         h: f.h,
@@ -675,7 +677,7 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
         }
     }
     inner.store.lock().inflight.remove(&k);
-    if let Some(c) = inner.repaint.lock().as_ref() {
-        c.request_repaint();
+    if let Some(wake) = inner.wake.lock().as_ref() {
+        wake();
     }
 }

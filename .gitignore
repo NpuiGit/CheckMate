@@ -1,14 +1,14 @@
-# compilation
+# build
 /target/
-# livrables et binaires lourds (ffmpeg est fourni à côté de l'exe, voir packaging/README.md)
+# deliverables and heavy binaries (ffmpeg ships next to the exe, see packaging/README.md)
 *.zip
 *.exe
 *.dll
 /packaging/ffmpeg/
-# dossier préparé par packaging/assembler.sh
+# folder prepared by packaging/assemble.sh
 /dist/
-/ffmpeg_factice/
-# divers
+/ffmpeg_dummy/
+# misc
 *.log
 .DS_Store
 Thumbs.db

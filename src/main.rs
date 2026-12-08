@@ -1,5 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! CheckMate : revue des sorties par département (lecture rapide, comparaison, couleur ACES, annotations).
+//! CheckMate: review of each department's output (fast playback, comparison, ACES color, annotations).
 
 mod annotations;
 mod app;
@@ -9,17 +9,17 @@ mod color;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
-mod export;
 mod export_ui;
 mod gpu;
 mod i18n;
-mod i18n_en;
 mod icons;
 mod movie;
 mod ocio;
 mod pipeline;
 mod readers;
+mod render;
 mod scanner;
+mod scopes;
 mod settings;
 mod settings_ui;
 mod timeline;
@@ -40,8 +40,8 @@ impl eframe::App for CheckMate {
         ui::draw(&mut self.app, ui);
     }
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        // après un glisser-déposer système, le relâchement du bouton n'arrive pas à egui
-        if std::mem::take(&mut self.app.fake_release) {
+        // after a system drag and drop, the button release doesn't reach egui
+        if std::mem::take(&mut self.app.dragout.fake_release) {
             raw.events.push(egui::Event::PointerButton {
                 pos: egui::Pos2::ZERO,
                 button: egui::PointerButton::Primary,
@@ -141,7 +141,7 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([900.0, 560.0])
         .with_drag_and_drop(true)
         .with_title(format!("{} {}", app::APP_NAME, app::VERSION));
-    // disposition mémorisée : taille, position, plein écran
+    // remembered layout: size, position, full screen
     {
         let st = settings::Settings::load();
         // config couleur choisie dans les réglages, chargée avant le premier affichage
@@ -182,7 +182,7 @@ fn main() -> eframe::Result<()> {
     )
 }
 
-/// Mesure de vitesse hors interface : `checkmate --bench <dossier d'images>`.
+/// Headless speed benchmark: `checkmate --bench <image folder>`.
 fn bench(dir: String) {
     use rayon::prelude::*;
     let mut files: Vec<std::path::PathBuf> =
@@ -211,13 +211,13 @@ fn bench(dir: String) {
     );
 }
 
-/// Journal : %APPDATA%\\CheckMate\\checkmate.log (avertissements et erreurs, wgpu compris)
-/// et crash.log + message à l'écran si l'application plante.
+/// Log: %APPDATA%\\CheckMate\\checkmate.log (warnings and errors, wgpu included)
+/// and crash.log + on-screen message if the application crashes.
 fn setup_logging() {
     let dir = annotations::data_dir();
     let _ = std::fs::create_dir_all(&dir);
     let log_path = dir.join("checkmate.log");
-    // on garde le journal court : remis à zéro au-delà de 2 Mo
+    // keep the log short: reset beyond 2 MB
     if std::fs::metadata(&log_path).map(|m| m.len() > 2 << 20).unwrap_or(false) {
         let _ = std::fs::remove_file(&log_path);
     }

@@ -1,5 +1,5 @@
-# Mises à jour automatiques : actions GitHub chaque mois, dépendances Rust (correctifs) regroupées chaque mois.
-# Les montées de version d'egui / eframe / wgpu se font à la main (branche chore/…), elles demandent des retouches.
+# Automatic updates: GitHub Actions monthly, Rust dependencies (minor / patch) grouped monthly.
+# egui / eframe / wgpu upgrades are done by hand (chore/… branch): they need code changes.
 version: 2
 updates:
   - package-ecosystem: github-actions

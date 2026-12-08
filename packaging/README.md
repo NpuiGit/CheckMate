@@ -1,9 +1,8 @@
 # Packaging
 
-- `installateur/checkmate.nsi` : installateur Windows (NSIS), pour l'utilisateur seul, raccourcis menu Démarrer /
-  Bureau au choix.
-- `assembler.sh` : prépare `dist/CheckMate/` et construit `CheckMate_vX.Y.Z_Setup.exe` (utilisé par la
-  Release, lançable en local).
-- `exemples/` : profils pipeline d'exemple (installés dans `exemples\`).
+- `installer/checkmate.nsi`: Windows installer (NSIS), per user, optional Start menu / Desktop shortcuts.
+- `assemble.sh`: prepares `dist/CheckMate/` and builds `CheckMate_vX.Y.Z_Setup.exe` (used by the Release, can run
+  locally).
+- `examples/`: example pipeline profile `example_other_studio.json` (installed in `examples\`).
 
-Détails de l'installateur et procédure de publication : [docs/publication.md](../docs/publication.md).
+Installer details and release procedure: [docs/releasing.md](../docs/releasing.md).

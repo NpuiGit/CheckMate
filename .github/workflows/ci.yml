@@ -1,13 +1,13 @@
-# Intégration continue, en une seule tâche rapide (environ 1 min avec le cache) :
-# rustfmt, clippy Linux, clippy Windows (sans MinGW), tests.
-# Rien n'est compilé pour une PR de doc seule ou de changement de version seul.
-# L'exe Windows n'est compilé qu'à la demande (Run workflow) : voir docs/ci-cd.md.
+# Continuous integration, in a single fast job (about 1 min with the cache):
+# rustfmt, Linux clippy, Windows clippy (without MinGW), tests.
+# Nothing is built for a docs-only or version-only PR.
+# The Windows exe is only built on demand (Run workflow): see docs/ci-cd.md.
 name: CI
 
 on:
   pull_request:
-  # main : seulement pour réécrire le cache lu par les PR, quand les dépendances ou la CI changent
-  # (un changement de version de CheckMate ne change pas la clé du cache)
+  # main: only to rewrite the cache read by PRs, when dependencies or CI change
+  # (a CheckMate version bump doesn't change the cache key)
   push:
     branches: [main]
     paths: [Cargo.lock, .github/workflows/ci.yml]
@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# un nouveau push sur une PR annule la CI en cours ; sur main, chaque push va au bout
+# a new push on a PR cancels the running CI; on main, every push runs to the end
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -24,11 +24,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: 0
-  # version fixe : une sortie de Rust (nouveaux lints) ne doit pas casser main. À monter à la main.
+  # pinned version: a Rust release (new lints) must not break main. Bump by hand.
   RUST_VERSION: "1.100.1"
 
 jobs:
   ci:
+    # required check name: don't rename
     name: CI
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -36,22 +37,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # PR : rien à compiler si elle ne touche que la doc, ou seulement des lignes « version = » de
-      # Cargo.toml / Cargo.lock (PR chore/version-X.Y.Z) ; les étapes sautées comptent comme réussies
+      # PR: nothing to build if it only touches docs, or only "version =" lines of
+      # Cargo.toml / Cargo.lock (chore/version-X.Y.Z PR); skipped steps count as passed
       - id: diff
-        name: Code à vérifier ?
+        name: Code to check?
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          FICHIERS=$(git diff --name-only "$BASE"...HEAD)
-          echo "$FICHIERS"
-          AUTRES=$(echo "$FICHIERS" | grep -vE '\.md$|^docs/|^LICENSE|^Cargo\.(toml|lock)$' || true)
-          LIGNES=$(git diff -U0 "$BASE"...HEAD -- Cargo.toml Cargo.lock | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
-          if [ -z "$AUTRES" ] && ! echo "$LIGNES" | grep -qvE '^([+-]version = "[^"]*")?$' \
-             && [ "$(echo "$LIGNES" | grep -c .)" -le 4 ]; then
+          FILES=$(git diff --name-only "$BASE"...HEAD)
+          echo "$FILES"
+          OTHERS=$(echo "$FILES" | grep -vE '\.md$|^docs/|^LICENSE|^Cargo\.(toml|lock)$' || true)
+          LINES=$(git diff -U0 "$BASE"...HEAD -- Cargo.toml Cargo.lock | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+          if [ -z "$OTHERS" ] && ! echo "$LINES" | grep -qvE '^([+-]version = "[^"]*")?$' \
+             && [ "$(echo "$LINES" | grep -c .)" -le 4 ]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Doc ou version seule : compilation et tests sautés."
+            echo "::notice::Docs or version only: build and tests skipped."
           else
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
@@ -60,15 +61,15 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy \
             --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-          # opt-level 0 partout (le projet met les dépendances à 3 pour le confort en local) : les tests durent
-          # 1 s, la compilation à froid est 3 fois plus courte, et clippy et les tests partagent les build
-          # scripts et proc-macros. Les profils de .cargo/config.toml l'emportent sur ceux de Cargo.toml.
+          # opt-level 0 everywhere (the project sets dependencies to 3 for local comfort): tests take
+          # 1 s, a cold build is 3x shorter, and clippy and the tests share build scripts and
+          # proc-macros. Profiles in .cargo/config.toml override those in Cargo.toml.
           printf '\n[profile.dev]\nopt-level = 0\n[profile.dev.package."*"]\nopt-level = 0\n' >> .cargo/config.toml
       - if: steps.diff.outputs.code != 'false'
-        # main écrit le cache lu par toutes les PR ; une PR qui change les dépendances écrit le sien (lu par ses
-        # pushs suivants). Rien n'est écrit si le cache restauré correspondait déjà.
+        # main writes the cache read by every PR; a PR that changes dependencies writes its own (read by its
+        # later pushes). Nothing is written if the restored cache already matched.
         uses: Swatinem/rust-cache@v2
-      # OpenColorIO compilé par build.rs (environ 2 min) : gardé hors de target, dans son propre cache
+      # OpenColorIO built by build.rs (about 2 min): kept outside target, in its own cache
       - if: steps.diff.outputs.code != 'false'
         run: echo "CHECKMATE_OCIO_CACHE=$HOME/.cache/checkmate-ocio" >> "$GITHUB_ENV"
       - if: steps.diff.outputs.code != 'false'
@@ -80,16 +81,16 @@ jobs:
         run: cargo fmt --check
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # vérifie le code #[cfg(windows)] sans installer MinGW (pas d'édition de liens ; sous clippy, build.rs ne
-      # compile pas OpenColorIO)
+      # checks the #[cfg(windows)] code without installing MinGW (no linking; under clippy, build.rs
+      # does not build OpenColorIO)
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
       - if: steps.diff.outputs.code != 'false'
         run: cargo test --locked
 
-  # exe Windows à tester, seulement sur demande (Actions > CI > Run workflow)
+  # Windows exe for testing, on demand only (Actions > CI > Run workflow)
   exe:
-    name: Exe Windows
+    name: Windows exe
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -105,11 +106,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-gnu
+      # OpenColorIO built by build.rs (about 2 min): kept outside target, in its own cache
       - uses: actions/cache@v6
         with:
           path: ~/.cache/checkmate-ocio
           key: ocio-windows-gnu-${{ hashFiles('build.rs') }}
-      - name: Compiler CheckMate.exe
+      - name: Build CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
@@ -118,8 +120,8 @@ jobs:
           name: CheckMate-exe-${{ github.sha }}
           path: target/x86_64-pc-windows-gnu/ci/checkmate.exe
           retention-days: 7
-      # vérifie que le script NSIS compile (ffmpeg factice)
-      - name: Installateur (compilation du script)
+      # checks that the NSIS script compiles (dummy ffmpeg)
+      - name: Installer (script compilation)
         run: |
-          mkdir -p ffmpeg_factice && touch ffmpeg_factice/ffmpeg.exe ffmpeg_factice/ffprobe.exe ffmpeg_factice/LICENSE.txt
-          packaging/assembler.sh 0.0.0 target/x86_64-pc-windows-gnu/ci/checkmate.exe ffmpeg_factice
+          mkdir -p ffmpeg_dummy && touch ffmpeg_dummy/ffmpeg.exe ffmpeg_dummy/ffprobe.exe ffmpeg_dummy/LICENSE.txt
+          packaging/assemble.sh 0.0.0 target/x86_64-pc-windows-gnu/ci/checkmate.exe ffmpeg_dummy

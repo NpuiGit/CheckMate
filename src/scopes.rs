@@ -1,0 +1,545 @@
+//! Scopes (DaVinci Resolve-style): RGB parade, waveform, vectorscope, histogram.
+//! Computed on the CPU from the displayed image (display values 0..1, after color conversion and
+//! correction), sampled (512 columns × 720 rows at most). Recomputed only when the image or the color changes.
+
+use crate::app::{App, Mode};
+use crate::color::config;
+use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
+use rayon::prelude::*;
+
+/// Maximum sampling width (waveform columns); height: 720 rows at most.
+const SAMPLE_W: u32 = 512;
+/// Waveform height and vectorscope size (levels).
+const LEVELS: usize = 256;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Parade,
+    Waveform,
+    Vector,
+    Histogram,
+}
+
+impl Kind {
+    const ALL: [Kind; 4] = [Kind::Parade, Kind::Waveform, Kind::Vector, Kind::Histogram];
+    fn label(self) -> &'static str {
+        match self {
+            Kind::Parade => crate::i18n::tr("Parade"),
+            Kind::Waveform => crate::i18n::tr("Waveform"),
+            Kind::Vector => crate::i18n::tr("Vecteurscope"),
+            Kind::Histogram => crate::i18n::tr("Histogramme"),
+        }
+    }
+    fn code(self) -> i64 {
+        Kind::ALL.iter().position(|k| *k == self).unwrap_or(0) as i64
+    }
+    fn from_code(c: i64) -> Kind {
+        Kind::ALL[(c.clamp(0, 3)) as usize]
+    }
+}
+
+/// Sampled display values of the displayed image.
+struct Samples {
+    w: usize,
+    h: usize,
+    px: Vec<[f32; 3]>,
+}
+
+pub struct ScopesWin {
+    /// number of panels: 1, 2 or 4
+    layout: usize,
+    kinds: [Kind; 4],
+    key: String,
+    samples: Option<Samples>,
+    /// textures per type (recreated when the samples change)
+    tex: [Option<egui::TextureHandle>; 4],
+    tex_key: [String; 4],
+    hist: Option<[Vec<f32>; 3]>,
+}
+
+impl ScopesWin {
+    pub fn open(app: &App) -> ScopesWin {
+        let s = &app.settings;
+        ScopesWin {
+            layout: match s.get_i64("scopes/layout", 4) {
+                1 => 1,
+                2 => 2,
+                _ => 4,
+            },
+            kinds: [0, 1, 2, 3].map(|i| Kind::from_code(s.get_i64(&format!("scopes/p{i}"), i as i64))),
+            key: String::new(),
+            samples: None,
+            tex: [None, None, None, None],
+            tex_key: Default::default(),
+            hist: None,
+        }
+    }
+}
+
+/// Analyzed slot: the one seen (B in B mode, otherwise A).
+fn source_slot(app: &App) -> usize {
+    if app.cmp.mode == Mode::B && app.b.is_some() {
+        1
+    } else {
+        0
+    }
+}
+
+fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
+    let fr = app.view.shown[which].clone()?;
+    let clip = if which == 0 { app.a.as_ref()? } else { app.b.as_ref()? };
+    let t = clip.transform.clone();
+    let grade = app.grade_for(which);
+    let key = format!("{:p}|{:p}|{:?}|{which}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
+    let w = fr.w.clamp(1, SAMPLE_W);
+    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
+    let h = fr.h.clamp(1, 720);
+    let cfg = config();
+    let px: Vec<[f32; 3]> = (0..h)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            let sy = ((y as f32 + 0.5) * fr.h as f32 / h as f32) as u32;
+            let (fr, t, cfg) = (&fr, &t, &cfg);
+            (0..w).map(move |x| {
+                let sx = ((x as f32 + 0.5) * fr.w as f32 / w as f32) as u32;
+                let p = fr.pixel(sx, sy);
+                let d =
+                    if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply_graded(t, [p[0], p[1], p[2]], grade.as_ref()) };
+                d.map(|v| v.clamp(0.0, 1.0))
+            })
+        })
+        .collect();
+    Some((key, Samples { w: w as usize, h: h as usize, px }))
+}
+
+fn level(v: f32) -> usize {
+    ((v * (LEVELS - 1) as f32).round() as usize).min(LEVELS - 1)
+}
+
+/// Intensity of a bin according to its point count (log scale).
+fn density(count: u32, norm: f32) -> f32 {
+    ((1.0 + count as f32).ln() / norm).min(1.0)
+}
+
+/// Vertical waveform levels (trace fineness).
+const WF_LEVELS: usize = 512;
+
+/// Resolve-style waveform: each image pixel is plotted in its column, at the height of its value
+/// (0-1023). In overlaid RGB, each component plots in its color and the traces add up: where
+/// R, G and B overlap, the trace is white. In parade, R, G and B are side by side, each on a third
+/// of the width. A bin's brightness grows with the number of pixels landing in it, then saturates, so that
+/// sparse areas stay readable (like the brightness setting of Resolve's scopes).
+fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
+    let w = s.w;
+    let lv = WF_LEVELS;
+    let lvl = |v: f32| ((v * (lv - 1) as f32).round() as usize).min(lv - 1);
+    let mut raw = vec![[0f32; 3]; w * lv];
+    for y in 0..s.h {
+        for x in 0..w {
+            let p = s.px[y * w + x];
+            for (k, v) in p.iter().enumerate() {
+                let col = if parade { (k * w + x) / 3 } else { x };
+                raw[(lv - 1 - lvl(*v)) * w + col][k] += 1.0;
+            }
+        }
+    }
+    // slight vertical blur [1 2 1] / 4 (two passes): an 8-bit image only has 256 values, without blur the
+    // traces would be striped with an empty row every other row
+    for _ in 0..2 {
+        let src = raw.clone();
+        for row in 0..lv {
+            let (up, dn) = (row.saturating_sub(1), (row + 1).min(lv - 1));
+            for x in 0..w {
+                for k in 0..3 {
+                    raw[row * w + x][k] = (src[up * w + x][k] + 2.0 * src[row * w + x][k] + src[dn * w + x][k]) / 4.0;
+                }
+            }
+        }
+    }
+    let counts = raw;
+    // saturation when ~1.5 % of a column's pixels land in the same bin (×3 in parade: columns
+    // grouped by three)
+    let per_col = s.h as f32 * if parade { 3.0 } else { 1.0 };
+    let k = 1.0 / (0.04 * per_col).max(1.0);
+    let glow = |c: f32| (1.0 - (-c * k * 1.6).exp()).powf(0.8);
+    // color of each component (additive)
+    const TINT: [[f32; 3]; 3] = [[1.0, 0.18, 0.15], [0.15, 1.0, 0.2], [0.2, 0.35, 1.0]];
+    let mut img = egui::ColorImage::filled([w, lv], Color32::TRANSPARENT);
+    let px = img.pixels_mut();
+    for (i, c) in counts.iter().enumerate() {
+        if c[0] + c[1] + c[2] < 1e-3 {
+            continue;
+        }
+        let mut rgb = [0f32; 3];
+        if parade {
+            let ch = (i % w) * 3 / w;
+            let v = glow(c[ch]);
+            // whitened core when the trace is dense, like in Resolve
+            for j in 0..3 {
+                rgb[j] = v * (TINT[ch][j] + (1.0 - TINT[ch][j]) * v * v * 0.6);
+            }
+        } else {
+            for ch in 0..3 {
+                let v = glow(c[ch]);
+                for j in 0..3 {
+                    rgb[j] += v * TINT[ch][j];
+                }
+            }
+        }
+        let rgb = rgb.map(|v| v.min(1.0));
+        let a = rgb[0].max(rgb[1]).max(rgb[2]);
+        px[i] = Color32::from_rgba_unmultiplied(
+            (rgb[0] / a.max(1e-6) * 255.0) as u8,
+            (rgb[1] / a.max(1e-6) * 255.0) as u8,
+            (rgb[2] / a.max(1e-6) * 255.0) as u8,
+            (a * 255.0) as u8,
+        );
+    }
+    img
+}
+
+/// Cb, Cr (Rec.709) of a display value, in -0.5..0.5.
+fn cbcr(p: [f32; 3]) -> (f32, f32) {
+    let y = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    ((p[2] - y) / 1.8556, (p[0] - y) / 1.5748)
+}
+
+fn vector_image(s: &Samples) -> egui::ColorImage {
+    let n = LEVELS;
+    let mut counts = vec![0u32; n * n];
+    let mut col = vec![[0f32; 3]; n * n];
+    for p in &s.px {
+        let (cb, cr) = cbcr(*p);
+        let x = (((cb + 0.5) * (n - 1) as f32).round() as usize).min(n - 1);
+        let y = (((0.5 - cr) * (n - 1) as f32).round() as usize).min(n - 1);
+        counts[y * n + x] += 1;
+        for k in 0..3 {
+            col[y * n + x][k] += p[k];
+        }
+    }
+    // each point spreads over 5×5 bins: visible even when the vectorscope is shown small
+    let mut spread = vec![0u32; n * n];
+    let mut scol = vec![[0f32; 3]; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let c = counts[y * n + x];
+            if c == 0 {
+                continue;
+            }
+            for dy in -2i32..=2 {
+                for dx in -2i32..=2 {
+                    let (xx, yy) = (x as i32 + dx, y as i32 + dy);
+                    if xx < 0 || yy < 0 || xx >= n as i32 || yy >= n as i32 {
+                        continue;
+                    }
+                    let j = yy as usize * n + xx as usize;
+                    spread[j] += c;
+                    for k in 0..3 {
+                        scol[j][k] += col[y * n + x][k];
+                    }
+                }
+            }
+        }
+    }
+    let (counts, col) = (spread, scol);
+    let norm = (1.0 + s.px.len() as f32 / 400.0).ln().max(1.0);
+    let mut img = egui::ColorImage::filled([n, n], Color32::TRANSPARENT);
+    for i in 0..n * n {
+        let c = counts[i];
+        if c == 0 {
+            continue;
+        }
+        let d = density(c, norm);
+        // white tinted by the points' average color
+        let m = col[i].map(|v| v / c as f32);
+        let rgb = m.map(|v| (0.55 + 0.45 * v) * d);
+        img.pixels_mut()[i] = Color32::from_rgba_unmultiplied(
+            (rgb[0] * 255.0) as u8,
+            (rgb[1] * 255.0) as u8,
+            (rgb[2] * 255.0) as u8,
+            (d.sqrt() * 255.0) as u8,
+        );
+    }
+    img
+}
+
+fn histogram(s: &Samples) -> [Vec<f32>; 3] {
+    let mut h = [vec![0f32; LEVELS], vec![0f32; LEVELS], vec![0f32; LEVELS]];
+    for p in &s.px {
+        for k in 0..3 {
+            h[k][level(p[k])] += 1.0;
+        }
+    }
+    for c in h.iter_mut() {
+        // slight [1 2 1] smoothing: avoids the comb of resampled 8-bit images
+        let src = c.clone();
+        for i in 0..LEVELS {
+            let a = src[i.saturating_sub(1)];
+            let b = src[(i + 1).min(LEVELS - 1)];
+            c[i] = (a + 2.0 * src[i] + b) / 4.0;
+        }
+        // normalized on the 99th percentile of bins (an isolated peak doesn't crush the rest)
+        let mut v: Vec<f32> = c.clone();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let top = v[(LEVELS * 99) / 100].max(1.0);
+        for x in c.iter_mut() {
+            *x = (*x / top).min(1.0);
+        }
+    }
+    h
+}
+
+const GRID: Color32 = Color32::from_rgb(120, 95, 45);
+const LABEL: Color32 = Color32::from_rgb(220, 170, 80);
+
+/// 0..1023 graduations (vertical axis) left of the plot.
+fn draw_levels_axis(p: &egui::Painter, r: Rect) {
+    for i in 0..=8 {
+        let v = i as f32 / 8.0;
+        let y = r.bottom() - v * r.height();
+        p.hline(r.x_range(), y, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
+        let t = if i == 8 { 1023 } else { i * 128 };
+        p.text(pos2(r.left() - 4.0, y), Align2::RIGHT_CENTER, t.to_string(), FontId::proportional(11.0), LABEL);
+    }
+}
+
+fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32) {
+    p.circle_stroke(c, rad, Stroke::new(1.0, GRID));
+    p.hline(c.x - rad..=c.x + rad, c.y, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
+    p.vline(c.x, c.y - rad..=c.y + rad, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
+    for i in 0..72 {
+        let a = (i as f32 * 5.0).to_radians();
+        let l = if i % 2 == 0 { 7.0 } else { 4.0 };
+        let (s, co) = a.sin_cos();
+        p.line_segment(
+            [pos2(c.x + co * rad, c.y + s * rad), pos2(c.x + co * (rad - l), c.y + s * (rad - l))],
+            Stroke::new(1.0, GRID),
+        );
+    }
+    // 75 % targets: R, Mg, B, Cy, G, Yl
+    for (name, rgb) in [
+        ("R", [0.75, 0.0, 0.0]),
+        ("Mg", [0.75, 0.0, 0.75]),
+        ("B", [0.0, 0.0, 0.75]),
+        ("Cy", [0.0, 0.75, 0.75]),
+        ("G", [0.0, 0.75, 0.0]),
+        ("Yl", [0.75, 0.75, 0.0]),
+    ] {
+        let (cb, cr) = cbcr(rgb);
+        let q = pos2(c.x + cb * 2.0 * rad, c.y - cr * 2.0 * rad);
+        let b = 7.0;
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let o = pos2(q.x + sx * b, q.y + sy * b);
+            p.line_segment([o, pos2(o.x - sx * 4.0, o.y)], Stroke::new(1.0, LABEL));
+            p.line_segment([o, pos2(o.x, o.y - sy * 4.0)], Stroke::new(1.0, LABEL));
+        }
+        p.text(pos2(q.x + b + 2.0, q.y + b), Align2::LEFT_TOP, name, FontId::proportional(10.0), LABEL);
+    }
+    // skin tone line (≈ 123°)
+    let a = 123f32.to_radians();
+    p.line_segment([c, pos2(c.x + a.cos() * rad, c.y - a.sin() * rad)], Stroke::new(1.0, GRID.gamma_multiply(0.7)));
+}
+
+impl ScopesWin {
+    fn texture(&mut self, ctx: &egui::Context, k: Kind) -> Option<egui::TextureHandle> {
+        let i = k.code() as usize;
+        let s = self.samples.as_ref()?;
+        if self.tex_key[i] != self.key || self.tex[i].is_none() {
+            let img = match k {
+                Kind::Parade => waveform_image(s, true),
+                Kind::Waveform => waveform_image(s, false),
+                Kind::Vector => vector_image(s),
+                Kind::Histogram => return None,
+            };
+            let opt = egui::TextureOptions::LINEAR;
+            match &mut self.tex[i] {
+                Some(t) => t.set(img, opt),
+                None => self.tex[i] = Some(ctx.load_texture(format!("scope_{i}"), img, opt)),
+            }
+            self.tex_key[i] = self.key.clone();
+        }
+        self.tex[i].clone()
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui, idx: usize, size: egui::Vec2, settings: &mut crate::settings::Settings) {
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 3.0, Color32::from_rgb(14, 14, 16));
+        // title: scope type menu
+        let title = Rect::from_min_size(rect.min, vec2(rect.width(), 24.0));
+        p.rect_filled(title, 3.0, Color32::from_rgb(30, 31, 36));
+        let mut k = self.kinds[idx];
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(title.shrink2(vec2(6.0, 1.0)))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        egui::ComboBox::from_id_salt(("scope_kind", idx)).selected_text(k.label()).width(130.0).show_ui(
+            &mut child,
+            |ui| {
+                for kk in Kind::ALL {
+                    ui.selectable_value(&mut k, kk, kk.label());
+                }
+            },
+        );
+        if k != self.kinds[idx] {
+            self.kinds[idx] = k;
+            settings.set(&format!("scopes/p{idx}"), k.code());
+        }
+        let area = Rect::from_min_max(
+            pos2(rect.left() + 38.0, title.bottom() + 10.0),
+            pos2(rect.right() - 10.0, rect.bottom() - 10.0),
+        );
+        if area.width() < 20.0 || area.height() < 20.0 {
+            return;
+        }
+        if self.samples.is_none() {
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Aucune image"),
+                FontId::proportional(13.0),
+                Color32::GRAY,
+            );
+            return;
+        }
+        match k {
+            Kind::Parade | Kind::Waveform => {
+                draw_levels_axis(&p, area);
+                if let Some(t) = self.texture(ui.ctx(), k) {
+                    p.image(t.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                if k == Kind::Parade {
+                    for i in 1..3 {
+                        let x = area.left() + area.width() * i as f32 / 3.0;
+                        p.vline(x, area.y_range(), Stroke::new(1.0, Color32::from_gray(60)));
+                    }
+                }
+            }
+            Kind::Vector => {
+                let rad = area.width().min(area.height()) / 2.0 - 4.0;
+                let c = area.center();
+                if let Some(t) = self.texture(ui.ctx(), k) {
+                    let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
+                    p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                draw_vector_graticule(&p, c, rad);
+            }
+            Kind::Histogram => {
+                let Some(h) = self.hist.as_ref() else { return };
+                for i in 0..=8 {
+                    let x = area.left() + area.width() * i as f32 / 8.0;
+                    p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(0.6)));
+                    let t = if i == 8 { 1023 } else { i * 128 };
+                    p.text(
+                        pos2(x, area.top() - 2.0),
+                        Align2::CENTER_BOTTOM,
+                        t.to_string(),
+                        FontId::proportional(10.0),
+                        LABEL,
+                    );
+                }
+                let band = area.height() / 3.0;
+                for (k, col) in
+                    [Color32::from_rgb(200, 70, 70), Color32::from_rgb(70, 190, 70), Color32::from_rgb(70, 110, 220)]
+                        .iter()
+                        .enumerate()
+                {
+                    let base = area.top() + band * (k + 1) as f32 - 2.0;
+                    let hh = band - 6.0;
+                    let n = h[k].len();
+                    let mut pts = vec![pos2(area.left(), base)];
+                    for (i, v) in h[k].iter().enumerate() {
+                        pts.push(pos2(area.left() + area.width() * i as f32 / (n - 1) as f32, base - v * hh));
+                    }
+                    pts.push(pos2(area.right(), base));
+                    // filled column by column (non-convex shape)
+                    let dx = area.width() / (n - 1) as f32;
+                    for (i, v) in h[k].iter().enumerate() {
+                        let x = area.left() + dx * i as f32;
+                        p.rect_filled(
+                            Rect::from_min_max(pos2(x - dx / 2.0, base - v * hh), pos2(x + dx / 2.0, base)),
+                            0.0,
+                            col.gamma_multiply(0.45),
+                        );
+                    }
+                    p.line(pts, Stroke::new(1.2, *col));
+                }
+            }
+        }
+    }
+}
+
+/// Scopes window (toolbar button).
+pub fn window(app: &mut App, ctx: &egui::Context) {
+    let Some(mut w) = app.scopes_win.take() else { return };
+    // samples of the displayed image, recomputed if it changed
+    let which = source_slot(app);
+    match sample(app, which) {
+        Some((key, s)) if key != w.key => {
+            w.hist = Some(histogram(&s));
+            w.samples = Some(s);
+            w.key = key;
+        }
+        Some(_) => {}
+        None => {
+            w.samples = None;
+            w.hist = None;
+            w.key.clear();
+        }
+    }
+    let mut open = true;
+    let title = crate::ui::win_title(crate::i18n::tr("Scopes"));
+    let resp = egui::Window::new(title)
+        .id(egui::Id::unique("scopes_win"))
+        .open(&mut open)
+        .default_size(vec2(780.0, 540.0))
+        .min_size(vec2(280.0, 200.0))
+        .resizable(true)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let src = if which == 1 { "B" } else { "A" };
+                ui.label(
+                    egui::RichText::new(crate::tf!(
+                        "Image analysée : {src} (valeurs affichées, 0-1023)",
+                        "Analysed image: {src} (displayed values, 0-1023)"
+                    ))
+                    .color(Color32::from_gray(160)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    for n in [4usize, 2, 1] {
+                        let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
+                        if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
+                            w.layout = n;
+                            app.settings.set("scopes/layout", n as i64);
+                        }
+                    }
+                });
+            });
+            let avail = ui.available_size();
+            let gap = 6.0;
+            let (cols, rows) = match w.layout {
+                1 => (1, 1),
+                2 => (2, 1),
+                _ => (2, 2),
+            };
+            let cell = vec2(
+                (avail.x - gap * (cols - 1) as f32) / cols as f32,
+                (avail.y - gap * (rows - 1) as f32) / rows as f32,
+            );
+            let mut idx = 0;
+            ui.spacing_mut().item_spacing = vec2(gap, gap);
+            for _ in 0..rows {
+                ui.horizontal(|ui| {
+                    for _ in 0..cols {
+                        w.panel(ui, idx, cell, &mut app.settings);
+                        idx += 1;
+                    }
+                });
+            }
+        });
+    let _ = resp;
+    if open {
+        app.scopes_win = Some(w);
+    }
+}

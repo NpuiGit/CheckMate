@@ -1,0 +1,73 @@
+//! Sound: track decoding and synced playback.
+
+use super::*;
+
+/// Sound: output, decoded tracks, source, volume.
+pub struct AudioState {
+    /// sound output and decoded tracks per clip (uid; None = in progress / no sound)
+    pub out: crate::audio::Audio,
+    pub tracks: HashMap<u64, Option<Arc<crate::audio::Track>>>,
+    /// sound played: 1 = A, 2 = B
+    pub src: u8,
+    pub on: bool,
+    pub volume: f32,
+}
+
+impl App {
+    // ============================================================ sound
+    /// Starts decoding a QuickTime clip's sound (once per clip).
+    pub(super) fn ensure_audio(&mut self, which: usize) {
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let Some(c) = c else { return };
+        let Some(m) = &c.shared.movie else { return };
+        if m.audio.is_none() || self.audio.tracks.contains_key(&c.shared.uid) {
+            return;
+        }
+        let uid = c.shared.uid;
+        self.audio.tracks.insert(uid, None);
+        // keep only the tracks of clips still loaded
+        let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()].into_iter().flatten().map(|c| c.shared.uid).collect();
+        self.audio.tracks.retain(|k, _| keep.contains(k));
+        let path = c.seq.movie_path.clone();
+        let rate = self.audio.out.rate;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let t = crate::audio::decode(&path, rate).ok().map(Arc::new);
+            let _ = tx.send(BgMsg::Audio(uid, t));
+        });
+    }
+
+    /// Clip whose sound is played (A, or B if chosen and loaded).
+    pub fn audio_clip(&self) -> Option<usize> {
+        if self.audio.src == 2 && self.b.is_some() && self.b_active() {
+            Some(1)
+        } else if self.a.is_some() {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// Syncs sound to the image: plays during forward playback at normal speed, otherwise silence.
+    pub fn update_audio(&mut self) {
+        let which = self.audio_clip();
+        if let Some(w) = which {
+            self.ensure_audio(w);
+        }
+        let c = which.and_then(|w| if w == 0 { self.a.as_ref() } else { self.b.as_ref() });
+        let track = c.and_then(|c| self.audio.tracks.get(&c.shared.uid).cloned().flatten());
+        self.audio.out.set_track(track.clone());
+        self.audio.out.set_volume(self.audio.volume);
+        let (Some(c), Some(_)) = (c, track) else { return };
+        let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
+        // sound is only played at the movie's frame rate (otherwise it would drift constantly)
+        let same_speed = movie_fps > 0.0 && (self.fps() - movie_fps).abs() < 0.01;
+        if !self.audio.on || !self.play.playing || self.play.waiting || self.play.dir < 0 || !same_speed {
+            self.audio.out.pause();
+            return;
+        }
+        let f = self.play.frame + if which == Some(1) { self.b_offset() } else { 0 };
+        let secs = (f - 1) as f64 / movie_fps;
+        self.audio.out.play_at(secs, 0.12);
+    }
+}

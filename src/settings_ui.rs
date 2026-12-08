@@ -1,4 +1,4 @@
-//! Fenêtre Réglages : Cache (taille, 8 bits) et Pipeline (profils d'arborescence / nomenclature).
+//! Settings window: Cache (size, 8-bit) and Pipeline (folder tree / naming profiles).
 
 use crate::app::App;
 use crate::color::config;
@@ -21,11 +21,9 @@ pub struct SettingsWin {
     test_shot: String,
     test_name: String,
     msg: String,
-    /// saisie d'un chemin (hors Windows) : 0 importer, 1 exporter
+    /// path input (outside Windows): 0 import, 1 export
     path_prompt: Option<(u8, String)>,
     cache_mb: u64,
-    /// saisie du jeton GitHub (jamais pré-remplie avec le jeton enregistré)
-    token_input: String,
 }
 
 fn join(v: &[String]) -> String {
@@ -60,9 +58,8 @@ impl SettingsWin {
             msg: String::new(),
             path_prompt: None,
             cache_mb: app.cache.budget_mb(),
-            token_input: String::new(),
         };
-        // le profil du projet (fichier à la racine) n'est pas dans la liste : on l'y ajoute pour l'afficher
+        // the project profile (file at the root) isn't in the list: add it so it shows
         if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
             w.profiles.push((*cur).clone());
             w.sel = w.profiles.len() - 1;
@@ -99,11 +96,11 @@ impl SettingsWin {
     }
 }
 
-/// Dessine la fenêtre ; rend false quand elle est fermée.
+/// Draws the window; returns false when it's closed.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.settings_win.take() else { return };
     let mut open = true;
-    // fenêtre flottante : déplaçable, taille fixe à l'ouverture, redimensionnable par l'utilisateur
+    // floating window: movable, fixed size when opened, resizable by the user
     let screen = ctx.content_rect();
     let size = egui::vec2(1060.0f32.min(screen.width() - 40.0), 700.0f32.min(screen.height() - 40.0));
     let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Réglages")))
@@ -121,7 +118,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
         });
         ui.separator();
-        // le contenu remplit toujours la fenêtre : changer d'onglet ne la redimensionne pas
+        // the content always fills the window: switching tabs doesn't resize it
         let avail = ui.available_size();
         ui.allocate_ui(avail, |ui| {
             ui.set_min_size(avail);
@@ -137,7 +134,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     egui::ScrollArea::vertical()
                         .id_salt("gen_scroll")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| general_tab(app, &mut w, ui));
+                        .show(ui, |ui| general_tab(app, ui));
                 }
             }
         });
@@ -148,7 +145,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// Libellé de réglage dans une grille : calé en haut du bloc, sur la première ligne du réglage.
+/// Setting label in a grid: aligned with the top of the block, on the setting's first line.
 pub fn grid_label(ui: &mut egui::Ui, t: &str) {
     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.add_space(3.0);
@@ -156,7 +153,7 @@ pub fn grid_label(ui: &mut egui::Ui, t: &str) {
     });
 }
 
-fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
+fn general_tab(app: &mut App, ui: &mut egui::Ui) {
     egui::Grid::new("general_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Langue"));
         let cur = crate::i18n::lang();
@@ -199,8 +196,8 @@ fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Lecture"));
         ui.vertical(|ui| {
-            if ui.checkbox(&mut app.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.wait_cache);
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
                 app.settings.save();
             }
             let txt = if crate::i18n::en() {
@@ -217,7 +214,7 @@ fn general_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
-        crate::updater_ui::settings_section(app, ui, &mut w.token_input);
+        crate::updater_ui::settings_section(app, ui);
     });
 }
 
@@ -349,7 +346,7 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
 }
 
 fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
-    // ------------------------------------------------ profil
+    // ------------------------------------------------ profile
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Profil :"));
         let mut pick = None;
@@ -418,7 +415,7 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 .color(egui::Color32::from_gray(185)),
         );
     });
-    let root = PathBuf::from(app.root_text.trim().trim_matches('"'));
+    let root = PathBuf::from(app.browser.root_text.trim().trim_matches('"'));
     ui.horizontal_wrapped(|ui| {
         let has_root = !root.as_os_str().is_empty() && root.is_dir();
         if ui
@@ -452,7 +449,7 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             let is_default = w.edit == pipeline::Pipeline::default();
             if ui
                 .add_enabled(!is_default, egui::Button::new(crate::i18n::tr("Restaurer la configuration par défaut")))
-                .on_hover_text(crate::i18n::tr("Remet le profil MTC tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)"))
+                .on_hover_text(crate::i18n::tr("Remet le profil par défaut tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)"))
                 .clicked()
             {
                 w.edit = pipeline::Pipeline::default();
@@ -488,14 +485,14 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 w.msg = e;
             } else {
                 if w.builtin() && w.edit == pipeline::Pipeline::default() {
-                    // profil par défaut d'origine : pas de fichier (les évolutions de CheckMate s'appliquent)
+                    // original default profile: no file (CheckMate's updates apply)
                     pipeline::delete_profile(BUILTIN_NAME);
                 } else {
                     if let Err(e) = pipeline::save_profile(&w.edit) {
                         w.msg = crate::tf!("Enregistrement impossible : {e}", "Cannot save: {e}");
                         return;
                     }
-                    // renommage : l'ancien fichier disparaît
+                    // rename: the old file goes away
                     let old = w.profiles[w.sel].name.clone();
                     if old != w.edit.name && old != BUILTIN_NAME {
                         pipeline::delete_profile(&old);
@@ -554,7 +551,7 @@ fn general_section(w: &mut SettingsWin, ui: &mut egui::Ui) -> bool {
     ui.label(RichText::new(crate::i18n::tr("Arborescence et nomenclature")).strong());
     egui::Grid::new("pipe_general").num_columns(2).spacing([16.0, 16.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Nom du profil"));
-        // le profil par défaut garde son nom (sinon il ne serait plus reconnu)
+        // the default profile keeps its name (otherwise it would no longer be recognized)
         let lock = w.profiles[w.sel].name == BUILTIN_NAME;
         c |= ui.add_enabled(!lock, egui::TextEdit::singleline(&mut w.edit.name).desired_width(260.0)).changed();
         ui.end_row();
@@ -800,7 +797,7 @@ fn test_section(w: &mut SettingsWin, ui: &mut egui::Ui) {
 fn add_imported(w: &mut SettingsWin, path: &std::path::Path) {
     match pipeline::read_file(path) {
         Ok(mut p) => {
-            if p.name == BUILTIN_NAME {
+            if pipeline::current_profile_name(&p.name) == BUILTIN_NAME {
                 p.name = crate::i18n::tr("Profil importé").into();
             }
             match pipeline::save_profile(&p) {

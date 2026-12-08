@@ -1,10 +1,10 @@
-//! Profil de pipeline : tout ce qui décrit l'arborescence d'un projet et la façon de lire les versions.
+//! Pipeline profile: everything that describes a project's folder tree and how to read versions.
 //!
-//! Le profil par défaut (« MTC ») reproduit l'organisation actuelle :
-//!   <racine>/WORK/shots/<shot>/images/<département>/<shot>-<département>-<branche>_v###
+//! The default profile ("CheckMate") follows this layout:
+//!   <root>/WORK/shots/<shot>/images/<department>/<shot>-<department>-<branch>_v###
 //!
-//! Les profils sont des fichiers JSON (%APPDATA%\CheckMate\pipelines\*.json), qu'on peut exporter / importer.
-//! Un fichier `checkmate_pipeline.json` posé à la racine d'un projet s'applique à ce projet en priorité.
+//! Profiles are JSON files (%APPDATA%\CheckMate\pipelines\*.json) that can be exported / imported.
+//! A `checkmate_pipeline.json` file at a project root applies to that project first.
 
 use parking_lot::RwLock;
 use regex::Regex;
@@ -12,55 +12,66 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-pub const BUILTIN_NAME: &str = "MTC";
+pub const BUILTIN_NAME: &str = "CheckMate";
+/// Former names of the default profile: a profile saved under one of them is picked up as `BUILTIN_NAME`.
+const LEGACY_BUILTIN_NAMES: [&str; 1] = ["MTC"];
+
+/// Up-to-date profile name: a former name of the default profile (e.g. in settings) becomes `BUILTIN_NAME`.
+pub fn current_profile_name(name: &str) -> &str {
+    if LEGACY_BUILTIN_NAMES.contains(&name) {
+        BUILTIN_NAME
+    } else {
+        name
+    }
+}
 pub const PROJECT_FILE: &str = "checkmate_pipeline.json";
 
-/// Organisation des versions dans le dossier d'un département.
+/// Layout of the versions in a department folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layout {
-    /// un dossier par version, nommé selon la nomenclature
+    /// one folder per version, named by the naming convention
     Standard,
-    /// comme Standard, plus des sous-dossiers de rangement (flat/, graded/…) et des noms libres
+    /// like Standard, plus storage sub-folders (flat/, graded/…) and free names
     Grouped,
-    /// arborescence libre : dossiers et fichiers versionnés (…_v003), séquences, vidéos
+    /// free tree: versioned folders and files (…_v003), sequences, videos
     Free,
 }
 
-/// Rôle d'un département dans les comparaisons automatiques.
+/// Role of a department in automatic comparisons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     #[default]
     None,
-    /// plates (source de la plate par défaut en B)
+    /// plates (source of the default plate in B)
     Plate,
-    /// mattes : plate en B en superposition, entrée Raw
+    /// mattes: plate in B as overlay, Raw input
     Roto,
-    /// retouche : plate en B en split
+    /// paint: plate in B as split
     Paint,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DeptDef {
-    /// nom affiché (et identifiant dans les notes / sessions)
+    /// display name (and identifier in notes / sessions)
     pub name: String,
-    /// nom du dossier sur le disque (majuscules / minuscules indifférentes)
+    /// folder name on disk (case-insensitive)
     #[serde(default)]
     pub folder: String,
-    /// nom du département dans les noms de version ({dept}) ; vide = nom du dossier
+    /// department name in version names ({dept}); empty = folder name
     #[serde(default)]
     pub code: String,
     pub layout: Layout,
-    /// QuickTime posés en vrac dans le dossier (nommage libre) acceptés comme versions
+    /// QuickTimes placed loose in the folder (free naming) accepted as versions
     #[serde(default)]
     pub loose_movies: bool,
     #[serde(default)]
     pub role: Role,
-    /// Entrée couleur par défaut quand les métadonnées ne disent rien (vide = automatique)
+    /// Default color Input when the metadata says nothing (empty = automatic)
     #[serde(default)]
     pub input: String,
-    /// nomenclature propre à ce département (vide = nomenclature générale)
+    /// department-specific naming (empty = general naming)
     #[serde(default)]
     pub pattern: String,
 }
@@ -97,18 +108,18 @@ impl DeptDef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pipeline {
     pub name: String,
-    /// chemin d'un département depuis la racine du projet, avec {shot} et {dept}
+    /// path of a department from the project root, with {shot} and {dept}
     pub tree: String,
-    /// nomenclature des dossiers de version : {shot} {dept} {branch} {ver}
+    /// naming of version folders: {shot} {dept} {branch} {ver}
     pub version_name: String,
-    /// profondeur de sous-dossiers lue dans une version (ex. v003/jpg/ = 1)
+    /// sub-folder depth read in a version (e.g. v003/jpg/ = 1)
     pub version_depth: usize,
     pub departments: Vec<DeptDef>,
-    /// ordre de préférence des sous-dossiers de plate ("" = images posées à la racine du département)
+    /// preference order of plate sub-folders ("" = images placed at the department root)
     pub plate_groups: Vec<String>,
     pub image_ext: Vec<String>,
     pub movie_ext: Vec<String>,
-    /// format préféré quand une version contient plusieurs séquences
+    /// preferred format when a version contains several sequences
     pub format_order: Vec<String>,
 }
 
@@ -131,7 +142,7 @@ impl Default for Pipeline {
             departments: vec![
                 DeptDef::new("animation", Layout::Standard),
                 DeptDef::new("compositing", Layout::Standard),
-                // montage : arborescence libre, tous les sous-dossiers sont lus
+                // edit: free tree, every sub-folder is read
                 DeptDef::new("edit_cut", Layout::Free),
                 DeptDef::new("flame", Layout::Standard),
                 DeptDef::new("fx", Layout::Standard),
@@ -150,10 +161,10 @@ impl Default for Pipeline {
     }
 }
 
-/// Nomenclature compilée pour un shot et un département.
+/// Naming compiled for a shot and a department.
 pub struct VersionRx {
     rx: Regex,
-    /// séparateur attendu avant « v » (un autre séparateur est accepté mais signalé)
+    /// separator expected before "v" (another separator is accepted but flagged)
     sep: Option<char>,
 }
 
@@ -183,7 +194,7 @@ impl Pipeline {
     pub fn dept_names(&self) -> Vec<String> {
         self.departments.iter().map(|d| d.name.clone()).collect()
     }
-    /// département des plates (premier département de rôle « plate »)
+    /// plates department (first department with the "plate" role)
     pub fn plate_dept(&self) -> String {
         self.departments.iter().find(|d| d.role == Role::Plate).map(|d| d.name.clone()).unwrap_or_default()
     }
@@ -224,7 +235,7 @@ impl Pipeline {
         }
     }
 
-    /// Dossier des shots. La racine peut être le projet, un dossier intermédiaire (WORK) ou le dossier des shots lui-même.
+    /// Shots folder. The root can be the project, an intermediate folder (WORK) or the shots folder itself.
     pub fn shots_dir(&self, root: &Path) -> PathBuf {
         let (pre, _) = self.tree_parts();
         for i in 0..=pre.len() {
@@ -251,7 +262,7 @@ impl Pipeline {
         c
     }
 
-    /// Dossier qui contient les départements d'un shot.
+    /// Folder containing a shot's departments.
     pub fn depts_dir(&self, shot_path: &Path) -> PathBuf {
         let (_, mid) = self.tree_parts();
         let mut c = shot_path.to_path_buf();
@@ -261,14 +272,14 @@ impl Pipeline {
         c
     }
 
-    /// Nomenclature des versions d'un département pour un shot.
+    /// Naming of a department's versions for a shot.
     pub fn version_rx(&self, shot: &str, dept: &DeptDef) -> VersionRx {
         let pat = if dept.pattern.trim().is_empty() { self.version_name.as_str() } else { dept.pattern.as_str() };
         compile_pattern(pat, shot, dept.code())
     }
 }
 
-/// {shot} {dept} {branch} {ver} -> expression régulière. Le séparateur juste avant « v{ver} » accepte _ ou - (signalé s'il diffère).
+/// {shot} {dept} {branch} {ver} -> regular expression. The separator right before "v{ver}" accepts _ or - (flagged if different).
 pub fn compile_pattern(pat: &str, shot: &str, dept: &str) -> VersionRx {
     let mut rx = String::from("(?i)^");
     let mut sep = None;
@@ -289,7 +300,7 @@ pub fn compile_pattern(pat: &str, shot: &str, dept: &str) -> VersionRx {
         } else {
             let c = rest.chars().next().unwrap();
             let r = &rest[c.len_utf8()..];
-            // « _v{ver} » ou « -v{ver} » : séparateur souple
+            // "_v{ver}" or "-v{ver}": flexible separator
             if (c == '_' || c == '-') && (r.starts_with("v{ver}") || r.starts_with("V{ver}")) && sep.is_none() {
                 rx += "(?P<sep>[_-])";
                 sep = Some(c);
@@ -304,14 +315,14 @@ pub fn compile_pattern(pat: &str, shot: &str, dept: &str) -> VersionRx {
     VersionRx { rx, sep }
 }
 
-// ------------------------------------------------------------------ profil actif
+// ------------------------------------------------------------------ active profile
 
 fn slot() -> &'static RwLock<Arc<Pipeline>> {
     static P: OnceLock<RwLock<Arc<Pipeline>>> = OnceLock::new();
     P.get_or_init(|| RwLock::new(Arc::new(Pipeline::default())))
 }
 
-/// Profil en cours d'utilisation (lu par le scan, y compris dans les fils de fond).
+/// Profile in use (read by the scan, including in background threads).
 pub fn current() -> Arc<Pipeline> {
     slot().read().clone()
 }
@@ -352,10 +363,11 @@ pub fn write_file(p: &Pipeline, path: &Path) -> Result<(), String> {
     std::fs::write(path, t).map_err(|e| e.to_string())
 }
 
-/// Profil par défaut (MTC), avec les modifications de l'utilisateur s'il en a enregistré.
-/// Un département ajouté au profil par défaut après coup (ex. « edit_cut ») est ajouté une seule fois au profil
-/// MTC déjà enregistré ; un fichier témoin évite de le remettre si l'utilisateur l'a supprimé ensuite.
+/// Default profile, with the user's changes if they saved any.
+/// A department added to the default profile later (e.g. "edit_cut") is added only once to the already
+/// saved default profile; a marker file avoids adding it back if the user deleted it afterwards.
 pub fn builtin_profile() -> Pipeline {
+    migrate_legacy_builtin(&profiles_dir());
     let path = profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
     match read_file(&path) {
         Ok(mut p) if p.name == BUILTIN_NAME => {
@@ -368,9 +380,33 @@ pub fn builtin_profile() -> Pipeline {
     }
 }
 
-/// Départements apparus dans le profil par défaut après sa première version.
+/// Migrating a default profile saved under a former name (e.g. `MTC.json`): it is rewritten as
+/// `BUILTIN_NAME`, with the user's changes, and the old file is deleted.
+/// Nothing changes if a profile already exists under the new name.
+fn migrate_legacy_builtin(dir: &Path) {
+    let new_path = dir.join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
+    if new_path.exists() {
+        return;
+    }
+    for old in LEGACY_BUILTIN_NAMES {
+        let old_path = dir.join(format!("{}.json", safe_file_name(old)));
+        match read_file(&old_path) {
+            Ok(mut p) if p.name == old => {
+                p.name = BUILTIN_NAME.into();
+                if write_file(&p, &new_path).is_ok() {
+                    let _ = std::fs::remove_file(&old_path);
+                    log::info!("profil « {old} » repris sous le nom « {BUILTIN_NAME} »");
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Departments that appeared in the default profile after its first version.
 pub const ADDED_DEPTS: [&str; 1] = ["edit_cut"];
-/// Extensions d'image apparues dans le profil par défaut après sa première version.
+/// Image extensions that appeared in the default profile after its first version.
 const ADDED_EXT: [&str; 1] = ["hdr"];
 
 fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
@@ -405,7 +441,7 @@ fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
     changed
 }
 
-/// Profils enregistrés (le profil par défaut d'abord).
+/// Saved profiles (the default profile first).
 pub fn list_profiles() -> Vec<Pipeline> {
     let mut out = vec![builtin_profile()];
     let mut files: Vec<PathBuf> = std::fs::read_dir(profiles_dir())
@@ -416,7 +452,7 @@ pub fn list_profiles() -> Vec<Pipeline> {
     files.sort();
     for f in files {
         match read_file(&f) {
-            Ok(p) if p.name != BUILTIN_NAME => out.push(p),
+            Ok(p) if current_profile_name(&p.name) != BUILTIN_NAME => out.push(p),
             Ok(_) => {}
             Err(e) => log::warn!("profil {} ignoré : {e}", f.display()),
         }
@@ -434,13 +470,13 @@ pub fn delete_profile(name: &str) {
     let _ = std::fs::remove_file(profiles_dir().join(format!("{}.json", safe_file_name(name))));
 }
 
-/// Profil posé à la racine du projet (prioritaire), s'il existe.
+/// Profile placed at the project root (takes priority), if any.
 pub fn project_profile(root: &Path) -> Option<(PathBuf, Result<Pipeline, String>)> {
     if root.as_os_str().is_empty() {
         return None;
     }
     let mut dir = Some(root);
-    // la racine choisie peut être WORK ou WORK/shots : on remonte de deux niveaux au plus
+    // the chosen root can be WORK or WORK/shots: go up two levels at most
     for _ in 0..3 {
         let d = dir?;
         let f = d.join(PROJECT_FILE);
@@ -455,16 +491,40 @@ pub fn project_profile(root: &Path) -> Option<(PathBuf, Result<Pipeline, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_builtin_name() {
+        assert_eq!(current_profile_name("MTC"), BUILTIN_NAME);
+        assert_eq!(current_profile_name("Studio B"), "Studio B");
+    }
+
+    #[test]
+    fn migrate_legacy_builtin_profile() {
+        let dir = std::env::temp_dir().join(format!("checkmate_migrate_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut old = Pipeline { name: "MTC".into(), ..Pipeline::default() };
+        old.version_depth = 3;
+        write_file(&old, &dir.join("MTC.json")).unwrap();
+        migrate_legacy_builtin(&dir);
+        assert!(!dir.join("MTC.json").exists());
+        let p = read_file(&dir.join(format!("{BUILTIN_NAME}.json"))).unwrap();
+        assert_eq!((p.name.as_str(), p.version_depth), (BUILTIN_NAME, 3));
+        // already migrated: a new MTC.json (e.g. import) doesn't replace the profile in place
+        write_file(&old, &dir.join("MTC.json")).unwrap();
+        migrate_legacy_builtin(&dir);
+        assert!(dir.join("MTC.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn pattern() {
         let p = Pipeline::default();
         let d = p.dept("compositing").unwrap();
-        let rx = p.version_rx("lexus_intro_0020", d);
-        let m = rx.captures("lexus_intro_0020-compositing-work_v004").unwrap();
+        let rx = p.version_rx("demo_intro_0020", d);
+        let m = rx.captures("demo_intro_0020-compositing-work_v004").unwrap();
         assert_eq!((m.branch.as_str(), m.number, m.nonstandard), ("work", 4, false));
-        let m = rx.captures("lexus_intro_0020-compositing-work-v003").unwrap();
+        let m = rx.captures("demo_intro_0020-compositing-work-v003").unwrap();
         assert!(m.nonstandard);
-        assert!(rx.captures("lexus_intro_0020_compositing_v002_test").is_none());
+        assert!(rx.captures("demo_intro_0020_compositing_v002_test").is_none());
         let rx = compile_pattern("{shot}_{dept}_v{ver}", "sh010", "comp");
         let m = rx.captures("SH010_comp_v012").unwrap();
         assert_eq!(m.number, 12);

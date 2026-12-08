@@ -1,48 +1,48 @@
-// CheckMate : affichage des images A / B avec conversion couleur OCIO échantillonnée et modes de comparaison.
+// CheckMate: displays A / B images with sampled OCIO color conversion and comparison modes.
 
 struct Slot {
-    // mode couleur : 0 direct, 1 matrice + courbes, 3 LUT 3D (voir color.rs)
+    // color mode: 0 direct, 1 matrix + curves, 3 3D LUT (see color.rs)
     mode: u32,
     in_curve: i32,
     disp_curve: i32,
-    present: u32,      // 0 = pas d'image, 1 = image, 2 = frame manquante
+    present: u32,      // 0 = no image, 1 = image, 2 = missing frame
     in_lo: f32,
     in_hi: f32,
     disp_xmax: f32,
     alpha_varies: u32,
     m1: mat3x3<f32>,
-    m_ref: mat3x3<f32>, // linéaire d'entrée -> référence scene_linear de la config (zébras)
-    size: vec2<f32>,   // taille de la texture (pixels)
+    m_ref: mat3x3<f32>, // linear input -> config's scene_linear reference (zebras)
+    size: vec2<f32>,   // texture size (pixels)
     lut_n: f32,
     _pad: f32,
-    rect: vec4<f32>,   // place de l'image dans l'espace d'affichage : origine (xy), taille (zw)
-    cc0: vec4<f32>,    // correction couleur : gain, offset, gamma, saturation
-    cc1: vec4<f32>,    // contraste, teinte, active (1) ou non (0), -
+    rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
+    cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
+    cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), -
 };
 
 struct Params {
     slot_a: Slot,
     slot_b: Slot,
-    // viewport (pixels physiques de la fenêtre) et transformation écran -> image (pixels de A)
+    // viewport (physical window pixels) and screen -> image transform (A's pixels)
     vp_origin: vec2<f32>,
-    img_origin: vec2<f32>,  // position de l'image dans le viewport (pixels physiques)
-    scale: f32,             // pixels écran par pixel image
-    mode: u32,              // 0 A, 1 B, 2 split, 3 différence, 4 superposition
-    ov_style: u32,          // 0 matte coloré, 1 matte + contour, 2 contour, 3 découpe, 4 alpha seul, 5 fondu
-    matte_mask: u32,        // bits R V B A (0 = auto)
+    img_origin: vec2<f32>,  // image position in the viewport (physical pixels)
+    scale: f32,             // screen pixels per image pixel
+    mode: u32,              // 0 A, 1 B, 2 split, 3 difference, 4 overlay
+    ov_style: u32,          // 0 colored matte, 1 matte + outline, 2 outline, 3 cutout, 4 alpha only, 5 blend
+    matte_mask: u32,        // R G B A bits (0 = auto)
     matte_from_b: u32,
     nearest: u32,
     taps: u32,
-    view_chan: u32,         // canaux affichés : bits R V B A (0 = tous)
-    base_size: vec2<f32>,   // taille de A (référence des coordonnées)
+    view_chan: u32,         // channels shown: R G B A bits (0 = all)
+    base_size: vec2<f32>,   // size of A (coordinate reference)
     wipe_c: vec2<f32>,
     wipe_n: vec2<f32>,
     diff_gain: f32,
     opacity: f32,
     tint: vec4<f32>,
     bg: vec4<f32>,
-    zebra: u32,             // 0 sans, 1 zébras animés, 2 aplat fuchsia : valeurs au-dessus de 1
-    time: f32,              // secondes (animation des zébras)
+    zebra: u32,             // 0 none, 1 animated zebras, 2 solid fuchsia: values above 1
+    time: f32,              // seconds (zebra animation)
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -59,7 +59,7 @@ struct VsOut {
 
 @vertex
 fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
-    // triangle couvrant tout le viewport
+    // triangle covering the whole viewport
     var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -3.0), vec2<f32>(-1.0, 1.0), vec2<f32>(3.0, 1.0));
     var o: VsOut;
     o.pos = vec4<f32>(p[i], 0.0, 1.0);
@@ -90,7 +90,7 @@ fn lut_fetch(which: u32, p: vec3<i32>) -> vec3<f32> {
     return textureLoad(lut_b, p, 0).rgb;
 }
 
-// interpolation tétraédrique (comme OCIO)
+// tetrahedral interpolation (like OCIO)
 fn lut_eval(which: u32, n: f32, x: vec3<f32>) -> vec3<f32> {
     let p = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0)) * (n - 1.0);
     let i = min(floor(p), vec3<f32>(n - 2.0));
@@ -134,7 +134,7 @@ fn disp_curve(s: Slot, v: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
-// correction couleur (même calcul que Grade::apply dans color.rs) sur les valeurs linéaires d'entrée
+// color correction (same math as Grade::apply in color.rs) on the linear input values
 fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     if (s.cc1.z < 0.5) {
         return rgb;
@@ -153,7 +153,7 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }
 
-// valeur linéaire dans l'espace de référence de la config (après correction) : mesure des zébras
+// linear value in the config's reference space (after correction): measured by the zebras
 var<private> g_lin: vec3<f32>;
 
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
@@ -184,7 +184,7 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     return lut_eval(which, s.lut_n, vec3<f32>(acescct(r.r), acescct(r.g), acescct(r.b)));
 }
 
-// pixel affiché (0..1) d'un slot en coordonnées de A
+// displayed pixel (0..1) of a slot in A's coordinates
 fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     var s: Slot;
     if (which == 0u) { s = P.slot_a; } else { s = P.slot_b; }
@@ -209,9 +209,9 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     return zebra(view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
 }
 
-// zébras : zones dont une composante dépasse 1, en valeur linéaire de scène dans l'espace de référence de la
-// config (après correction couleur) : même seuil pour A et B quels que soient leurs primaires ; un fichier HDR
-// (PQ, HLG) y est ramené par la config, 1 = blanc SDR (100 nits)
+// zebras: areas where a component exceeds 1, as a scene-linear value in the config's reference space (after
+// color correction): same threshold for A and B whatever their primaries; an HDR file (PQ, HLG) is brought
+// there by the config, 1 = SDR white (100 nits)
 fn zebra(c: vec4<f32>) -> vec4<f32> {
     if (P.zebra == 0u || P.mode == 3u || max(max(g_lin.r, g_lin.g), g_lin.b) <= 1.0) {
         return c;
@@ -219,26 +219,26 @@ fn zebra(c: vec4<f32>) -> vec4<f32> {
     if (P.zebra == 2u) {
         return vec4<f32>(1.0, 0.0, 1.0, c.a);
     }
-    // bandes diagonales de 6 px écran (3 noires, 3 blanches) qui défilent
+    // scrolling 6-screen-px diagonal stripes (3 black, 3 white)
     let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
     let v = select(0.0, 1.0, k < 0.5);
     return vec4<f32>(vec3<f32>(v), c.a);
 }
 
-// boutons R V B A : un seul canal coché = ce canal en niveaux de gris ; plusieurs = les autres à zéro
+// R G B A buttons: a single channel ticked = that channel in greyscale; several = the others at zero
 var<private> g_screen: vec2<f32>;
 
 fn view_channels(c: vec4<f32>) -> vec4<f32> {
     let m = P.view_chan;
     if (m == 16u) {
-        // damier façon Photoshop (cases de 8 px écran) sous l'image (couleurs prémultipliées)
+        // Photoshop-style checkerboard (8-screen-px squares) under the image (premultiplied colors)
         let q = vec2<i32>(floor(g_screen / 8.0));
         let k = select(1.0, 0.8, ((q.x + q.y) & 1) == 1);
         return vec4<f32>(c.rgb + (1.0 - c.a) * vec3<f32>(k), 1.0);
     }
     if (m == 0u || m == 7u || m == 15u) { return c; }
     let rgb = m & 7u;
-    if (rgb == 0u) { return vec4<f32>(vec3<f32>(c.a), c.a); }        // A seul
+    if (rgb == 0u) { return vec4<f32>(vec3<f32>(c.a), c.a); }        // A alone
     if (rgb == 1u) { return vec4<f32>(vec3<f32>(c.r), c.a); }
     if (rgb == 2u) { return vec4<f32>(vec3<f32>(c.g), c.a); }
     if (rgb == 4u) { return vec4<f32>(vec3<f32>(c.b), c.a); }
@@ -260,7 +260,7 @@ fn matte_value(c: vec4<f32>, varies: u32) -> f32 {
     return v;
 }
 
-// valeur brute (sans conversion couleur) du slot qui porte le matte : la roto est une donnée
+// raw value (no color conversion) of the slot carrying the matte: the roto is data
 fn matte_at(p: vec2<f32>) -> f32 {
     var s: Slot;
     if (P.matte_from_b == 1u) { s = P.slot_b; } else { s = P.slot_a; }
@@ -277,7 +277,7 @@ fn hard(p: vec2<f32>) -> bool {
     return matte_at(p) > 0.5;
 }
 
-// contour 2 px : bord intérieur du matte, épaissi d'un pixel vers la droite et le bas
+// 2 px outline: inner edge of the matte, thickened by one pixel to the right and down
 fn is_edge(p: vec2<f32>) -> bool {
     let q = floor(p) + vec2<f32>(0.5);
     for (var dy = 0; dy < 2; dy = dy + 1) {
@@ -311,7 +311,7 @@ fn shade(p: vec2<f32>) -> vec3<f32> {
         let b = slot_color(1u, p).rgb;
         return clamp(abs(a - b) * P.diff_gain, vec3<f32>(0.0), vec3<f32>(1.0));
     }
-    // superposition
+    // overlay
     let st = P.ov_style;
     if (st == 5u) {
         let a = slot_color(0u, p).rgb;
@@ -348,9 +348,9 @@ fn shade(p: vec2<f32>) -> vec3<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let local = in.pos.xy - P.vp_origin;
     g_screen = local;
-    let p0 = (local - P.img_origin) / P.scale;      // coordonnées image (pixels de A) du coin du pixel écran
-    let foot = 1.0 / P.scale;                         // taille d'un pixel écran en pixels image
-    // hors de l'image : fond
+    let p0 = (local - P.img_origin) / P.scale;      // image coordinates (A's pixels) of the screen pixel's corner
+    let foot = 1.0 / P.scale;                         // size of a screen pixel in image pixels
+    // outside the image: background
     let pc = (local + vec2<f32>(0.5) - P.img_origin) / P.scale;
     if (pc.x < 0.0 || pc.y < 0.0 || pc.x >= P.base_size.x || pc.y >= P.base_size.y) {
         return P.bg;
@@ -359,7 +359,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (n <= 1u) {
         return vec4<f32>(shade(pc), 1.0);
     }
-    // réduction : moyenne de n×n échantillons dans l'empreinte du pixel écran
+    // minification: average of n×n samples in the screen pixel's footprint
     var acc = vec3<f32>(0.0);
     for (var j = 0u; j < n; j = j + 1u) {
         for (var i = 0u; i < n; i = i + 1u) {

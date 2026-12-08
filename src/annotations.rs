@@ -1,6 +1,6 @@
-//! Annotations par frame (cercles, rectangles, flèches, traits libres, textes) + note par version.
-//! Stockées en JSON dans le dossier utilisateur (jamais sur le serveur) : %APPDATA%/CheckMate/annotations/
-//! Même format que CheckMate 0.1 : les annotations existantes sont reprises.
+//! Per-frame annotations (circles, rectangles, arrows, freehand strokes, texts) + note per version.
+//! Stored as JSON in the user folder (never on the server): %APPDATA%/CheckMate/annotations/
+//! Same format as CheckMate 0.1: existing annotations are picked up.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -28,19 +28,20 @@ fn default_width() -> f32 {
     3.0
 }
 
-pub fn parse_color(s: &str) -> egui::Color32 {
+/// "#rrggbb" color as [r, g, b] (red by default if unreadable).
+pub fn parse_color(s: &str) -> [u8; 3] {
     let h = s.trim_start_matches('#');
     if h.len() >= 6 {
         if let (Ok(r), Ok(g), Ok(b)) =
             (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16))
         {
-            return egui::Color32::from_rgb(r, g, b);
+            return [r, g, b];
         }
     }
-    egui::Color32::from_rgb(255, 59, 48)
+    [255, 59, 48]
 }
-pub fn color_hex(c: egui::Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+pub fn color_hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -129,7 +130,7 @@ impl VersionNotes {
     }
 }
 
-/// Dossier des données de l'utilisateur : %APPDATA%/CheckMate (Windows), ~/.local/share/CheckMate sinon.
+/// User data folder: %APPDATA%/CheckMate (Windows), ~/.local/share/CheckMate otherwise.
 pub fn data_dir() -> PathBuf {
     if let Ok(a) = std::env::var("APPDATA") {
         return PathBuf::from(a).join("CheckMate");
@@ -140,7 +141,7 @@ pub fn data_dir() -> PathBuf {
     PathBuf::from(".checkmate")
 }
 
-/// Clé identique à CheckMate 0.1 (os.path.normcase(os.path.abspath(path))).
+/// Same key as CheckMate 0.1 (os.path.normcase(os.path.abspath(path))).
 fn norm_case(path: &str) -> String {
     if cfg!(windows) {
         let mut s = path.replace('/', "\\");

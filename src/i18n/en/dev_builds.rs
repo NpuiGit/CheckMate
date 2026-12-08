@@ -1,0 +1,25 @@
+//! English translations — PR dev builds.
+
+pub const PAIRS: &[(&str, &str)] = &[
+    ("(en cours)", "(running)"),
+    ("Actualiser", "Refresh"),
+    ("Builds de dev", "Dev builds"),
+    ("Effacer la copie sur ce poste", "Delete the copy on this computer"),
+    ("Effacer", "Delete"),
+    ("Lancer l'ancien", "Launch the old one"),
+    ("Lancer", "Launch"),
+    ("Lecture de la liste sur GitHub…", "Reading the list from GitHub…"),
+    ("Mettre à jour et lancer", "Update and launch"),
+    ("Pas d'exe dans l'archive du build de dev.", "No exe in the dev build archive."),
+    ("Sur ce poste seulement (PR fermée ou build expiré)", "On this computer only (PR closed or build expired)"),
+    ("Télécharger et lancer", "Download and launch"),
+    ("Un build plus récent existe pour cette PR", "A newer build exists for this PR"),
+    (
+        "Aucun build de dev pour le moment (étiquette « dev-build » sur une PR pour en créer un).",
+        "No dev build yet (add the “dev-build” label to a PR to create one).",
+    ),
+    ("Branche", "Branch"),
+    ("PR", "PR"),
+    ("Commit", "Commit"),
+    ("Compilé le", "Built on"),
+];
