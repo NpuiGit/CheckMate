@@ -199,6 +199,8 @@ pub struct Meta {
 pub enum FileKind {
     Exr,
     Ldr,
+    /// Radiance .hdr : flottant linéaire, primaires Rec.709
+    Hdr,
     Movie,
 }
 
@@ -377,6 +379,7 @@ impl ColorConfig {
         let (def, tag) = match kind {
             FileKind::Exr => ("ACEScg", "EXR"),
             FileKind::Ldr => ("sRGB Encoded Rec.709 (sRGB)", "LDR"),
+            FileKind::Hdr => ("Linear Rec.709 (sRGB)", "HDR"),
             FileKind::Movie => ("sRGB Encoded Rec.709 (sRGB)", "MOVIE"),
         };
         (
@@ -483,8 +486,13 @@ impl ColorConfig {
 
     /// Conversion CPU d'une valeur source -> valeur écran (0..1), identique au shader.
     pub fn apply(&self, t: &ColorTransform, rgb: [f32; 3]) -> [f32; 3] {
+        self.apply_graded(t, rgb, None)
+    }
+
+    /// Comme `apply`, avec une correction colorimétrique appliquée aux valeurs linéaires d'entrée (comme le shader).
+    pub fn apply_graded(&self, t: &ColorTransform, rgb: [f32; 3], grade: Option<&Grade>) -> [f32; 3] {
         if t.mode == 0 {
-            return rgb;
+            return grade.map(|g| g.apply(rgb)).unwrap_or(rgb);
         }
         let lin = if t.in_curve >= 0 {
             [
@@ -495,6 +503,7 @@ impl ColorConfig {
         } else {
             rgb
         };
+        let lin = grade.map(|g| g.apply(lin)).unwrap_or(lin);
         let disp = |v: [f32; 3]| -> [f32; 3] {
             if t.disp_curve < 0 {
                 return v;
@@ -871,5 +880,77 @@ mod bake_tests {
                 sum as f64 / (n / 97 * 3) as f64
             );
         }
+    }
+}
+
+/// Correction colorimétrique d'un slot (fenêtre « Correction couleur ») : appliquée aux valeurs linéaires
+/// d'entrée, avant la conversion vers l'écran. Même calcul que `grade()` dans viewer.wgsl.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grade {
+    pub saturation: f32,
+    pub contrast: f32,
+    pub gamma: f32,
+    pub gain: f32,
+    pub offset: f32,
+    /// vert (négatif) ↔ magenta (positif)
+    pub tint: f32,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Grade { saturation: 1.0, contrast: 1.0, gamma: 1.0, gain: 1.0, offset: 0.0, tint: 0.0 }
+    }
+}
+
+/// Pivot du contraste : gris moyen en linéaire.
+pub const GRADE_PIVOT: f32 = 0.18;
+
+impl Grade {
+    pub fn is_identity(&self) -> bool {
+        *self == Grade::default()
+    }
+
+    /// Valeurs passées au shader : [gain, offset, gamma, saturation], [contraste, teinte, 0, 0].
+    pub fn gpu(&self) -> [f32; 8] {
+        [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint, 0.0, 0.0]
+    }
+
+    pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let tint = [(self.tint * 0.25).exp2(), (-self.tint * 0.5).exp2(), (self.tint * 0.25).exp2()];
+        let inv_g = 1.0 / self.gamma.max(0.01);
+        let mut v = [0f32; 3];
+        for k in 0..3 {
+            let mut x = rgb[k] * self.gain + self.offset;
+            if x > 0.0 {
+                x = GRADE_PIVOT * (x / GRADE_PIVOT).powf(self.contrast);
+                x = x.powf(inv_g);
+            }
+            v[k] = x * tint[k];
+        }
+        let l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        v.map(|x| l + (x - l) * self.saturation)
+    }
+}
+
+#[cfg(test)]
+mod grade_tests {
+    use super::Grade;
+    #[test]
+    fn identite_et_gain() {
+        let g = Grade::default();
+        let p = [0.3, 0.18, 1.7];
+        let o = g.apply(p);
+        for k in 0..3 {
+            assert!((o[k] - p[k]).abs() < 1e-5);
+        }
+        let g = Grade { gain: 2.0, ..Grade::default() };
+        assert!((g.apply([0.25, 0.25, 0.25])[1] - 0.5).abs() < 1e-5);
+        // le pivot du contraste ne bouge pas
+        let g = Grade { contrast: 1.6, ..Grade::default() };
+        assert!((g.apply([0.18, 0.18, 0.18])[0] - 0.18).abs() < 1e-5);
+        // saturation 0 : gris
+        let g = Grade { saturation: 0.0, ..Grade::default() };
+        let o = g.apply([1.0, 0.0, 0.0]);
+        assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
     }
 }

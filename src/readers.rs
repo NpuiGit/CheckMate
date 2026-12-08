@@ -1104,3 +1104,20 @@ mod alpha_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hdr_tests {
+    use super::*;
+    #[test]
+    fn hdr_flottant() {
+        // image Radiance 2×1 : une valeur au-dessus de 1 doit rester au-dessus de 1 (demi-flottants)
+        let px = [image::Rgb([2.5f32, 0.5, 0.25]), image::Rgb([0.1, 0.2, 0.3])];
+        let mut bytes = vec![];
+        image::codecs::hdr::HdrEncoder::new(&mut bytes).encode(&px, 2, 1).unwrap();
+        let f = decode_image(&bytes, Path::new("x.hdr"), None, false).unwrap();
+        assert_eq!((f.w, f.h), (2, 1));
+        let Pixels::F16(v) = &f.pixels else { panic!("HDR attendu en demi-flottants") };
+        let r = f16::from_bits(v[0]).to_f32();
+        assert!((r - 2.5).abs() < 0.05, "{r}");
+    }
+}
