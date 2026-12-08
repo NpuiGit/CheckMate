@@ -30,8 +30,9 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 
 ## Relecture et fusion
 
-- Pas d'approbation obligatoire : demandez une relecture (au mainteneur, Npui, ou à un agent) quand la PR le
-  mérite ; un petit correctif peut être fusionné dès que la CI est verte.
+- **1 approbation obligatoire** par une personne qui a les droits d'écriture et n'est pas l'auteur de la PR
+  (Npui ou Paul) ; un nouveau commit l'annule. La relecture est demandée automatiquement (`.github/CODEOWNERS`).
+- La branche doit être à jour avec `main` avant la fusion (bouton « Update branch »).
 - La CI doit être verte : format, clippy Linux et Windows, tests, en une minute environ (voir
   [docs/ci-cd.md](docs/ci-cd.md)). Pour tester l'exe Windows d'une branche : **Actions > CI > Run workflow**.
 - Fusion en **squash** : le titre de la PR devient le message du commit, soignez-le.
@@ -40,8 +41,8 @@ Vous êtes un agent IA ? Lisez aussi [AGENTS.md](AGENTS.md).
 
 ## Ce qu'on ne fait pas dans une PR
 
-- Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur qui publie, lui-même
-  ou par un agent sous son contrôle direct (voir [docs/publication.md](docs/publication.md)).
+- Changer `version` dans `Cargo.toml`, poser un tag, publier une Release : c'est le mainteneur (ou Paul) qui
+  publie, lui-même ou par un agent sous son contrôle direct (voir [docs/publication.md](docs/publication.md)).
 - Mélanger plusieurs sujets, ou changer les règles de formatage (`rustfmt.toml`) dans une PR fonctionnelle.
 - Committer des binaires (`*.exe`, `*.dll`, `*.zip`, dossier `ffmpeg/`) ou des médias de projet.
 

@@ -1,6 +1,6 @@
 # Publier une version
 
-Réservé au mainteneur. Un agent IA peut dérouler ces étapes **seulement sous son contrôle direct** : le mainteneur
+Réservé au mainteneur et à Paul (collaborateur chargé des versions). Un agent IA peut dérouler ces étapes **seulement sous son contrôle direct** : le mainteneur
 suit la session et demande explicitement la publication, avec le numéro de version. Un agent autonome (tâche
 planifiée, déclenchée par un commentaire ou un autre agent) ne change pas la version, ne pose pas de tag et ne
 lance pas la Release. Conditions complètes : [AGENTS.md](../AGENTS.md#fusion-et-publication--seulement-sous-contrôle-direct).
@@ -36,6 +36,8 @@ préversion (sans elle, les notes disent seulement « Version X.Y.Z-beta.N »).
    ```
 
    ou : onglet **Actions > Release > Run workflow**, branche `main`, tag `vX.Y.Z` (le tag est créé à la publication).
+   Les tags `v*` sont protégés : seul le mainteneur peut pousser un tag ; Paul et les autres collaborateurs
+   passent par **Run workflow** (voir [ci-cd.md](ci-cd.md#protection-de-main-et-des-tags)).
 
 Le workflow `.github/workflows/release.yml` :
 

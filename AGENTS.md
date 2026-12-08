@@ -54,7 +54,8 @@ personne qui a les droits d'écriture sur le dépôt (le mainteneur) :
 
 Ce qui est alors permis, et comment :
 
-- **Fusionner une PR** : CI verte, fusion en **squash** avec le titre de la PR comme
+- **Fusionner une PR** : CI verte, **approbation** d'une autre personne que l'auteur (pas de contournement de la
+  règle, même par le compte admin du mainteneur), fusion en **squash** avec le titre de la PR comme
   message (`gh api -X PUT repos/NpuiGit/CheckMate/pulls/<n>/merge -f merge_method=squash`). Si la CI est rouge,
   ou s'il reste des commentaires de relecture sans réponse, le dire et attendre la confirmation.
 - **Publier une version** : suivre [docs/publication.md](docs/publication.md) pas à pas (branche

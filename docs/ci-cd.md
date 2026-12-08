@@ -90,42 +90,49 @@ compilation) et les affiche dans son titre. Le téléchargement passe, comme cel
 Pour une version : la PR de fonctionnalité (1 CI), la PR de version (rien), les fusions sur `main` (rien, sauf
 nouvelle dépendance), le tag (la Release).
 
-## Protection de `main`
+## Protection de `main` et des tags
 
-Réglée pour une petite équipe (2 ou 3 personnes) qui veut itérer vite. À régler une fois par le mainteneur
-(**Settings > Branches**) :
+Le dépôt est public : les règles passent par deux **rulesets** GitHub, décrits dans
+[`.github/rulesets/`](../.github/rulesets/). Les modifier là d'abord (par une PR), puis les réimporter.
 
-- Pull request obligatoire avant fusion, **sans approbation obligatoire** : une relecture se demande quand elle
-  est utile, elle ne bloque pas chaque correctif.
-- Une seule vérification obligatoire : **`CI`**. Branche **pas** obligatoirement à jour avant fusion (pas de
-  cascade de « Update branch » + nouvelle CI quand plusieurs PR fusionnent le même jour) : la CI de `main`
-  attrape le cas rare où deux PR compatibles séparément ne le sont pas ensemble.
-- Historique linéaire ; force-push et suppression interdits.
+**`main`** ([main.json](../.github/rulesets/main.json)) :
 
-Réglages du dépôt (**Settings > General > Pull Requests**) :
+- pull request obligatoire, aucun push direct ;
+- **1 approbation** obligatoire ; un nouveau commit annule l'approbation. GitHub ne laisse jamais l'auteur
+  approuver sa propre PR : les PR de Npui (et celles qu'un agent ouvre avec son compte) sont approuvées par
+  Paul (`paul-charp`), celles de Paul par Npui ;
+- vérification obligatoire : **`CI`** (format, clippy Linux et Windows, tests), et branche **à jour avec
+  `main`** avant la fusion (bouton « Update branch ») ;
+- fusion en **squash** uniquement, historique linéaire ; force-push et suppression interdits ;
+- contournement : le rôle **admin** du dépôt (Npui, propriétaire), en mode « pull request seulement » : il peut
+  fusionner une PR sans approbation en cochant « Merge without waiting for requirements to be met », mais ne
+  peut pas pousser directement sur `main`. Un agent n'utilise jamais ce contournement (voir AGENTS.md).
 
-- autoriser uniquement **Squash merging** (titre et description de la PR comme message) ;
-- **Automatically delete head branches**.
+**Tags `v*`** ([tags.json](../.github/rulesets/tags.json)) : création, déplacement et suppression interdits,
+sauf au rôle admin (Npui) et à **GitHub Actions**. Un collaborateur en écriture (Paul) publie donc une version
+par **Actions > Release > Run workflow** : c'est le workflow qui crée le tag (voir
+[publication.md](publication.md)). Un dépôt personnel n'accepte pas un compte nommé dans la liste de
+contournement : pour que Paul puisse aussi pousser un tag à la main, il faudrait transférer le dépôt dans une
+organisation GitHub (gratuite) et l'y nommer admin ou membre d'une équipe autorisée.
 
-Même chose en ligne de commande (à lancer par le mainteneur, avec `gh` connecté) :
+### Mise en place (une fois, par le mainteneur)
+
+1. **Settings > General > Pull Requests** : décocher *Allow merge commits* et *Allow rebase merging*, garder
+   *Allow squash merging* avec *Default to pull request title and description* ; cocher *Always suggest
+   updating pull request branches* et *Automatically delete head branches*.
+2. **Settings > Rules > Rulesets > New ruleset > Import a ruleset** : importer `.github/rulesets/main.json`,
+   vérifier, **Create**. Recommencer avec `.github/rulesets/tags.json`.
+
+Même chose en ligne de commande (avec `gh` connecté au compte du mainteneur) :
 
 ```bash
-gh api -X PATCH repos/NpuiGit/CheckMate -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
+gh api -X PATCH repos/NpuiGit/CheckMate -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -F allow_update_branch=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
 ```
 
 ```bash
-gh api -X PUT repos/NpuiGit/CheckMate/branches/main/protection --input - <<'EOF'
-{
-  "required_status_checks": { "strict": false, "contexts": ["CI"] },
-  "enforce_admins": false,
-  "required_pull_request_reviews": { "required_approving_review_count": 0 },
-  "restrictions": null,
-  "required_linear_history": true,
-  "allow_force_pushes": false,
-  "allow_deletions": false
-}
-EOF
+gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/main.json
+gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/tags.json
 ```
 
-Un agent piloté en direct par le mainteneur peut fusionner à sa demande ; la protection s'applique à lui comme à
-un humain.
+Un agent piloté en direct par le mainteneur peut fusionner à sa demande ; les règles s'appliquent à lui comme à
+un humain, contournement exclu.

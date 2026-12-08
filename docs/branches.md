@@ -16,10 +16,13 @@ branche de release : une version est un **tag** `vX.Y.Z` posé sur un commit de 
 
 - Toujours compilable et livrable : la CI doit y être verte.
 - **Aucun push direct**, même pour le mainteneur : tout passe par une PR.
+- **1 approbation** obligatoire, par quelqu'un d'autre que l'auteur : Paul approuve les PR de Npui (et celles
+  des agents, ouvertes avec le compte de Npui), Npui celles de Paul.
+- CI verte et branche à jour avec `main` avant la fusion.
 - Pas de force-push, pas de suppression.
 - Historique linéaire : les PR sont fusionnées en **squash** (un commit par PR, titre de la PR comme message).
 
-Ces règles sont imposées par la protection de branche décrite dans [ci-cd.md](ci-cd.md#protection-de-main).
+Ces règles sont imposées par les rulesets décrits dans [ci-cd.md](ci-cd.md#protection-de-main-et-des-tags).
 
 ## Branches de travail
 
@@ -57,8 +60,12 @@ Règles :
 ## Tags et versions
 
 - `vX.Y.Z`, identique à `version` dans `Cargo.toml`, posé uniquement sur `main`.
-- Posés **uniquement par le mainteneur**, ou par un agent qu'il pilote en direct et à qui il le demande
-  explicitement (jamais dans une PR ni par un agent autonome) : ils déclenchent la Release.
+- Posés **uniquement par le mainteneur ou un collaborateur chargé des versions** (Paul), ou par un agent piloté
+  en direct par l'un d'eux qui le demande explicitement (jamais dans une PR ni par un agent autonome) : ils
+  déclenchent la Release.
+- Protégés par un ruleset : seuls le mainteneur (admin) et le workflow Release peuvent créer un tag `v*` ; un
+  collaborateur passe donc par **Actions > Release > Run workflow**. Personne ne déplace ni ne supprime un tag
+  publié.
 - Correctif urgent : branche `fix/…` → PR vers `main` → version `X.Y.Z+1`. Pas de branche de maintenance pour
   les anciennes versions.
 
