@@ -11,6 +11,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Copy**: Ctrl+C now copies the viewport as it is on screen, zoom and pan included. Ctrl+Shift+C copies the
+  displayed image at 100 %, whole, whatever the zoom (what Ctrl+C did before). The Copy button does either one:
+  hold it (or right-click) to choose; the "1:1" icon is the image at 100 %.
 - **Zebras** follow the input color space instead of linear 1.0: they mark the components clipped at its bounds
   (0 and 1 for sRGB / Rec.709 and 8-bit or video files, black to 1 for camera logs, up to 1.468 for ACEScct,
   0 to 65504 for linear EXRs), i.e. where information is lost. Clipped blacks now get their own cyan zebras,

@@ -75,7 +75,48 @@ impl App {
         snap.render(fa.as_deref(), fb.as_deref(), w, h)
     }
 
-    /// Copies the displayed view (comparison mode, annotations, frame number) to the clipboard.
+    /// Copies the viewer as it is on screen (zoom, pan, overlays): asks egui for a screenshot of the window,
+    /// cropped to the viewer when it arrives (`take_viewport_shot`).
+    pub fn copy_viewport(&mut self, ctx: &egui::Context) {
+        if self.a.is_none() || self.view.rect.is_negative() {
+            return;
+        }
+        let cell = Arc::new(std::sync::Mutex::new(None));
+        self.view.shot = Some((self.view.rect, cell.clone()));
+        let repaint = ctx.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+            if let Ok(mut c) = cell.lock() {
+                *c = Some(img);
+            }
+            repaint.request_repaint();
+        })));
+    }
+
+    /// Receives the window screenshot asked by `copy_viewport` and puts the viewer area in the clipboard.
+    pub fn take_viewport_shot(&mut self, ctx: &egui::Context) {
+        let Some((r, cell)) = &self.view.shot else { return };
+        let r = *r;
+        let Some(img) = cell.lock().ok().and_then(|mut c| c.take()) else { return };
+        self.view.shot = None;
+        let ppp = ctx.pixels_per_point();
+        let [iw, ih] = img.resolution();
+        let full = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(iw as f32, ih as f32) / ppp);
+        let r = r.intersect(full);
+        if r.is_negative() {
+            return;
+        }
+        let img = img.region(&r, Some(ppp));
+        let [w, h] = img.resolution();
+        if w == 0 || h == 0 {
+            return;
+        }
+        ctx.copy_image(img);
+        self.toast =
+            Some((crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"), std::time::Instant::now()));
+    }
+
+    /// Copies the displayed image at 100 % (whole image whatever the zoom; comparison mode, annotations,
+    /// frame number) to the clipboard.
     pub fn copy_view(&mut self, ctx: &egui::Context) {
         let Some(_) = &self.a else { return };
         let f = self.play.frame;

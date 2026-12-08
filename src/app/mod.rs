@@ -240,6 +240,7 @@ impl App {
         let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
+        let l_copy_full = settings.get_bool("view/copy_full", false);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
         let l_zebra_high = settings.get_bool("view/zebra_high", true);
         let l_zebra_low = settings.get_bool("view/zebra_low", true);
@@ -393,6 +394,9 @@ impl App {
                 zebra_low: l_zebra_low,
                 drag: None,
                 shown: [None, None],
+                rect: egui::Rect::NOTHING,
+                shot: None,
+                copy_full: l_copy_full,
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
             probe: Probe {

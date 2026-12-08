@@ -56,6 +56,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     app.view.size = rect.size();
+    app.view.rect = rect;
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
         painter.text(
