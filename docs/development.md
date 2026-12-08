@@ -69,7 +69,7 @@ build.rs          Windows resources (icon, stack)
 | `dragout.rs` | dragging a media file to Windows Explorer |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
-| `icons.rs` | vector icons; supplied icons (`assets/ic_*.svg`) are embedded as white 96×96 PNGs rendered from the SVG (e.g. `cairosvg`) and tinted at draw time |
+| `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
 Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on

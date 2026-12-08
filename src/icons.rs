@@ -44,14 +44,110 @@ fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
     png_tex(ctx, &TEX, "ic_export", include_bytes!("../assets/ic_export.png"))
 }
 
-fn grade_tex(ctx: &egui::Context) -> egui::TextureHandle {
-    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
-    png_tex(ctx, &TEX, "ic_colorcorrection", include_bytes!("../assets/ic_colorcorrection.png"))
+/// Path data (`d` attributes) of a supplied SVG icon on a 100 × 100 view box: absolute M / L / H / V / C / Z only,
+/// which is what the icons drawn by the maintainer use.
+fn svg_path(svg: &str) -> Option<tiny_skia::Path> {
+    let mut pb = tiny_skia::PathBuilder::new();
+    for d in svg.split(" d=\"").skip(1).filter_map(|t| t.split('"').next()) {
+        let mut toks = vec![];
+        let mut num = String::new();
+        for ch in d.chars() {
+            if ch.is_ascii_digit() || ch == '.' || (ch == '-' && num.is_empty()) || ch == 'e' {
+                num.push(ch);
+                continue;
+            }
+            if !num.is_empty() {
+                toks.push(std::mem::take(&mut num));
+            }
+            if ch == '-' {
+                num.push(ch);
+            } else if ch.is_ascii_alphabetic() {
+                toks.push(ch.to_string());
+            }
+        }
+        if !num.is_empty() {
+            toks.push(num);
+        }
+        let mut it = toks.iter().peekable();
+        let (mut cmd, mut cur) = ('M', (0.0f32, 0.0f32));
+        let nums = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, n: usize| -> Option<Vec<f32>> {
+            (0..n).map(|_| it.next().and_then(|t| t.parse::<f32>().ok())).collect()
+        };
+        while let Some(t) = it.peek() {
+            if let Some(c) = t.chars().next().filter(|c| c.is_ascii_alphabetic()) {
+                cmd = c;
+                it.next();
+                if c == 'Z' || c == 'z' {
+                    pb.close();
+                    continue;
+                }
+            }
+            match cmd {
+                'M' => {
+                    let v = nums(&mut it, 2)?;
+                    pb.move_to(v[0], v[1]);
+                    cur = (v[0], v[1]);
+                    cmd = 'L';
+                }
+                'L' => {
+                    let v = nums(&mut it, 2)?;
+                    pb.line_to(v[0], v[1]);
+                    cur = (v[0], v[1]);
+                }
+                'H' => {
+                    let v = nums(&mut it, 1)?;
+                    pb.line_to(v[0], cur.1);
+                    cur.0 = v[0];
+                }
+                'V' => {
+                    let v = nums(&mut it, 1)?;
+                    pb.line_to(cur.0, v[0]);
+                    cur.1 = v[0];
+                }
+                'C' => {
+                    let v = nums(&mut it, 6)?;
+                    pb.cubic_to(v[0], v[1], v[2], v[3], v[4], v[5]);
+                    cur = (v[4], v[5]);
+                }
+                _ => return None,
+            }
+        }
+    }
+    pb.finish()
 }
 
-fn pipette_tex(ctx: &egui::Context) -> egui::TextureHandle {
-    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
-    png_tex(ctx, &TEX, "ic_pipette", include_bytes!("../assets/ic_pipette.png"))
+/// A supplied SVG icon rasterized at the exact on-screen size (`px` physical pixels square), white, cached.
+fn svg_tex(ctx: &egui::Context, name: &'static str, svg: &str, px: u32) -> Option<egui::TextureHandle> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<HashMap<(&'static str, u32), Option<egui::TextureHandle>>>> = Mutex::new(None);
+    let mut c = CACHE.lock().ok()?;
+    let map = c.get_or_insert_with(HashMap::new);
+    map.entry((name, px))
+        .or_insert_with(|| {
+            let path = svg_path(svg)?;
+            let mut pm = tiny_skia::Pixmap::new(px, px)?;
+            let mut paint = tiny_skia::Paint::default();
+            paint.set_color(tiny_skia::Color::WHITE);
+            paint.anti_alias = true;
+            let k = px as f32 / 100.0;
+            pm.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::from_scale(k, k), None);
+            let ci = egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data());
+            Some(ctx.load_texture(format!("{name}_{px}"), ci, egui::TextureOptions::NEAREST))
+        })
+        .clone()
+}
+
+/// Draws a supplied SVG icon in the centered square of `r`, pixel-aligned and rendered at that exact size,
+/// tinted with `fg`.
+fn draw_svg(p: &Painter, r: Rect, name: &'static str, svg: &str, fg: Color32) {
+    let ppp = p.ctx().pixels_per_point();
+    let px = (r.width().min(r.height()) * ppp).round().max(1.0);
+    let min = ((r.center().to_vec2() * ppp - vec2(px, px) / 2.0).round() / ppp).to_pos2();
+    let sq = Rect::from_min_size(min, vec2(px, px) / ppp);
+    if let Some(tex) = svg_tex(p.ctx(), name, svg, px as u32) {
+        p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
+    }
 }
 
 /// Draws a supplied icon texture in the centered square of `r`, tinted with `fg`.
@@ -191,8 +287,8 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
         }
         "probe" => {
-            // supplied icon (assets/ic_pipette.svg, rendered as white PNG) tinted like the others
-            draw_tex(p, r, &pipette_tex(p.ctx()), fg);
+            // supplied icon, vector, rendered at the on-screen size
+            draw_svg(p, r, "ic_pipette", include_str!("../assets/ic_pipette.svg"), fg);
         }
         "scope" => {
             // waveform screen: frame and trace
@@ -223,8 +319,8 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             }
         }
         "grade" => {
-            // supplied icon (assets/ic_colorcorrection.svg, rendered as white PNG) tinted like the others
-            draw_tex(p, r, &grade_tex(p.ctx()), fg);
+            // supplied icon, vector, rendered at the on-screen size
+            draw_svg(p, r, "ic_colorcorrection", include_str!("../assets/ic_colorcorrection.svg"), fg);
         }
         "info" => {
             p.circle_stroke(map(r, 32.0, 32.0), 24.0 * s, Stroke::new(4.0 * s, fg));
@@ -361,4 +457,18 @@ pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, t
         draw(ui.painter(), rect.shrink(pad), kind, if ui.is_enabled() { FG } else { Color32::from_gray(110) });
     }
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_icons_parse() {
+        for svg in [include_str!("../assets/ic_pipette.svg"), include_str!("../assets/ic_colorcorrection.svg")] {
+            let p = svg_path(svg).expect("path");
+            let b = p.bounds();
+            assert!(b.left() > 0.0 && b.right() < 100.0 && b.top() > 0.0 && b.bottom() < 100.0, "{b:?}");
+        }
+    }
 }
