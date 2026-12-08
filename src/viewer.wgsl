@@ -153,13 +153,9 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }
 
-// linear input value (after correction): also used for zebras
-var<private> g_lin: vec3<f32>;
-
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
-        g_lin = grade(s, rgb);
-        return g_lin;
+        return grade(s, rgb);
     }
     var lin = rgb;
     if (s.in_curve >= 0) {
@@ -168,7 +164,6 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
                         curve_eval(s.in_curve, s.in_lo, s.in_hi, rgb.b));
     }
     lin = grade(s, lin);
-    g_lin = lin;
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
@@ -202,22 +197,34 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     } else {
         if (which == 0u) { raw = textureSampleLevel(tex_a, samp, uv, 0.0); } else { raw = textureSampleLevel(tex_b, samp, uv, 0.0); }
     }
-    let c = clamp(convert(s, which, raw.rgb), vec3<f32>(0.0), vec3<f32>(1.0));
-    return zebra(view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
+    let d = convert(s, which, raw.rgb);
+    let c = clamp(d, vec3<f32>(0.0), vec3<f32>(1.0));
+    return zebra(d, view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
 }
 
-// zebras: areas where a component exceeds 1 (linear input value, after color correction)
-fn zebra(c: vec4<f32>) -> vec4<f32> {
-    if (P.zebra == 0u || P.mode == 3u || max(max(g_lin.r, g_lin.g), g_lin.b) <= 1.0) {
+// Zebras on the values the display clips, i.e. after the input colour space, the correction and the view:
+// highlights where a component reaches the display maximum (1), shadows where every component is at the
+// display black (0 or below). The thresholds sit half a 10-bit code inside the range.
+fn zebra(d: vec3<f32>, c: vec4<f32>) -> vec4<f32> {
+    if (P.zebra == 0u || P.mode == 3u) {
+        return c;
+    }
+    let high = max(max(d.r, d.g), d.b) >= 1.0 - 0.5 / 1023.0;
+    let low = max(max(d.r, d.g), d.b) <= 0.5 / 1023.0;
+    if (!high && !low) {
         return c;
     }
     if (P.zebra == 2u) {
-        return vec4<f32>(1.0, 0.0, 1.0, c.a);
+        // solid: fuchsia highlights, cyan shadows
+        return select(vec4<f32>(0.0, 0.85, 1.0, c.a), vec4<f32>(1.0, 0.0, 1.0, c.a), high);
     }
-    // scrolling 6-screen-px diagonal stripes (3 black, 3 white)
-    let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
-    let v = select(0.0, 1.0, k < 0.5);
-    return vec4<f32>(vec3<f32>(v), c.a);
+    // scrolling 6-screen-px diagonal stripes: black / white on highlights, black / cyan the other way on shadows
+    if (high) {
+        let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
+        return vec4<f32>(vec3<f32>(select(0.0, 1.0, k < 0.5)), c.a);
+    }
+    let k = fract((g_screen.x - g_screen.y + P.time * 24.0) / 12.0);
+    return vec4<f32>(select(vec3<f32>(0.0), vec3<f32>(0.0, 0.85, 1.0), k < 0.5), c.a);
 }
 
 // R G B A buttons: a single channel ticked = that channel in greyscale; several = the others at zero

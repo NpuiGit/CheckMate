@@ -11,6 +11,10 @@ Entries up to 0.5.4 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Zebras** follow the display instead of linear 1.0: highlights are marked where the view clips them (an ACES
+  EXR can go well above 1 before clipping), and clipped blacks now get their own cyan zebras, shown together with
+  the highlight ones. Solid mode: fuchsia highlights, cyan blacks.
+- Toolbar: the previous / next annotated frame half-buttons are centered like the other buttons.
 - New colour-picker icon in the right toolbar (drawn by the maintainer).
 - File > Open: the file dialog now lists Radiance `.hdr` images (they could already be opened from the browser
   and by drag and drop).
