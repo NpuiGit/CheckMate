@@ -53,7 +53,7 @@ impl SettingsWin {
                 .as_ref()
                 .map(|a| a.version.shot.clone())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "lexus_intro_0020".into()),
+                .unwrap_or_else(|| "shot_0120".into()),
             test_name: String::new(),
             msg: String::new(),
             path_prompt: None,

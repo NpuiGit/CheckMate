@@ -3,7 +3,7 @@
 
 use crate::annotations::{parse_color, Shape};
 use crate::app::{App, ClipState, Mode, APP_NAME};
-use crate::color::{config, ColorTransform};
+use crate::color::{config, ColorTransform, Grade};
 use crate::readers::{self, Frame};
 use crate::scanner::{self, SeqKind};
 use rayon::prelude::*;
@@ -38,7 +38,14 @@ fn load_frame(app: &App, c: &ClipState, f: i64) -> Option<Arc<Frame>> {
 
 /// Image convertie pour l'écran : RGBA flottant 0..1 (alpha source conservé), redimensionnée à w×h,
 /// placée dans `rect` [x, y, largeur, hauteur] (noir autour).
-fn display_rgba(t: &Arc<ColorTransform>, fr: &Frame, w: u32, h: u32, rect: [f32; 4]) -> Vec<[f32; 4]> {
+fn display_rgba(
+    t: &Arc<ColorTransform>,
+    grade: Option<&Grade>,
+    fr: &Frame,
+    w: u32,
+    h: u32,
+    rect: [f32; 4],
+) -> Vec<[f32; 4]> {
     let cfg = config();
     let mut out = vec![[0f32, 0.0, 0.0, 1.0]; (w * h) as usize];
     out.par_chunks_mut(w as usize).enumerate().for_each(|(y, row)| {
@@ -54,7 +61,7 @@ fn display_rgba(t: &Arc<ColorTransform>, fr: &Frame, w: u32, h: u32, rect: [f32;
             }
             let sx = ((u * fr.w as f32) as u32).min(fr.w - 1);
             let p = fr.pixel(sx, sy);
-            let d = if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply(t, [p[0], p[1], p[2]]) };
+            let d = if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply_graded(t, [p[0], p[1], p[2]], grade) };
             *o = [d[0].clamp(0.0, 1.0), d[1].clamp(0.0, 1.0), d[2].clamp(0.0, 1.0), p[3].clamp(0.0, 1.0)];
         }
     });
@@ -73,6 +80,8 @@ fn matte(p: &[f32; 4], mask: u32, varies: bool) -> f32 {
 pub struct Snap {
     /// conversion couleur de A et de B (None = slot absent)
     pub tr: [Option<Arc<ColorTransform>>; 2],
+    /// correction couleur de A et de B (None = aucune)
+    pub grade: [Option<Grade>; 2],
     pub mode: Mode,
     /// taille d'affichage de référence (A désanamorphosée) et place de B dedans
     pub base: (f32, f32),
@@ -97,6 +106,7 @@ impl Snap {
                 app.a.as_ref().filter(|_| use_a).map(|c| c.transform.clone()),
                 app.b.as_ref().filter(|_| use_b).map(|c| c.transform.clone()),
             ],
+            grade: [app.grade_for(0), app.grade_for(1)],
             mode,
             base: app.base_size(),
             slot_b: app.slot_rect(1),
@@ -160,8 +170,8 @@ impl Snap {
             |r: [f32; 4]| [r[0] * w as f32 / bw, r[1] * h as f32 / bh, r[2] * w as f32 / bw, r[3] * h as f32 / bh];
         let full = [0.0, 0.0, w as f32, h as f32];
         let rb = if self.mode == Mode::B || fa.is_none() { full } else { scale_rect(self.slot_b) };
-        let pa = fa.map(|fr| display_rgba(self.tr[0].as_ref().unwrap(), fr, w, h, full));
-        let pb = fb.map(|fr| display_rgba(self.tr[1].as_ref().unwrap(), fr, w, h, rb));
+        let pa = fa.map(|fr| display_rgba(self.tr[0].as_ref().unwrap(), self.grade[0].as_ref(), fr, w, h, full));
+        let pb = fb.map(|fr| display_rgba(self.tr[1].as_ref().unwrap(), self.grade[1].as_ref(), fr, w, h, rb));
         let black = [0f32, 0.0, 0.0, 1.0];
         let get = |v: &Option<Vec<[f32; 4]>>, i: usize| v.as_ref().map(|x| x[i]).unwrap_or(black);
         let mask = self.mask;
