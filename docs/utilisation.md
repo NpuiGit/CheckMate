@@ -79,10 +79,10 @@ Un profil décrit comment lire un projet :
 - **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}` (défaut), `shots/{shot}/{dept}`…
 - **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange).
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
-- Profil intégré MTC : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil MTC déjà enregistré ; supprimé ensuite, il ne revient pas.
+- Profil intégré « CheckMate » : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil par défaut déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
-![Réglages > Pipeline : profil MTC, arborescence, nomenclature et départements](images/profil-pipeline.png)
+![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/profil-pipeline.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.

@@ -20,7 +20,7 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
         let r = ui.add(
             egui::TextEdit::singleline(&mut app.browser.root_text)
                 .desired_width(w)
-                .hint_text(r"\\stock-05.mtc.wtf\cg-pub\lexus_sketch"),
+                .hint_text(r"\\serveur\projets\mon_projet"),
         );
         if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             app.scan_root();

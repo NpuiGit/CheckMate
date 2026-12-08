@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Projet de démonstration pour les captures d'écran de la documentation.
 
-Crée, selon le profil pipeline intégré MTC, un petit projet aux images de synthèse (PNG 1280 × 720,
+Crée, selon le profil pipeline intégré (« CheckMate »), un petit projet aux images de synthèse (PNG 1280 × 720,
 frames 1001-1024) :
 
     <racine>/WORK/shots/<shot>/images/<département>/<shot>-<département>-<branche>_v###/
