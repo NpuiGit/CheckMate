@@ -19,9 +19,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   as a slider moves. Offset still lifts a black background, as in Nuke.
 - **Copy** (Ctrl+C, Ctrl+Shift+C): the clipboard image is an opaque 8-bit PNG of at most 5 MB, so it can be
   pasted into Discord. A larger one (noisy 4K EXR...) is shrunk until it fits; the message gives the size.
-- **Annotations side by side**: shapes drawn on the B half land where they are drawn. Annotations are now shown
-  on both halves (same place on A and B), in the viewer, the copy and the exports; a stroke stays in the half
-  where it started.
+- **Annotations side by side**: shapes drawn on the B half land where they are drawn, and each half keeps its
+  own annotations (no mirroring), in the viewer, the copy and the exports. A stroke stays in the half where it
+  started. The B-half annotations are shown only in side by side; the other modes show the A ones.
 
 ## [0.5.6]
 

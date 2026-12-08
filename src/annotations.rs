@@ -20,6 +20,13 @@ pub struct Shape {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
+    /// side by side: half the shape was drawn on (0 A, 1 B). Shapes of the B half are shown only there,
+    /// in side by side; the other modes show the A ones (0, the default, also for older files).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub side: u8,
+}
+fn is_zero(v: &u8) -> bool {
+    *v == 0
 }
 fn default_color() -> String {
     "#ff3b30".into()
@@ -178,5 +185,22 @@ impl AnnotationStore {
     pub fn peek(&mut self, path: &Path) -> (String, usize, bool) {
         let n = self.notes(path);
         (n.status.clone(), n.frames.len(), !n.note.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod side_tests {
+    use super::Shape;
+
+    /// `side` is optional: older files load on the A half, and A shapes are saved as before.
+    #[test]
+    fn side_is_optional() {
+        let s: Shape =
+            serde_json::from_str(r##"{"type":"free","pts":[[1,2],[3,4]],"color":"#ff0000","width":3}"##).unwrap();
+        assert_eq!(s.side, 0);
+        assert!(!serde_json::to_string(&s).unwrap().contains("side"));
+        let b = Shape { side: 1, ..s };
+        let back: Shape = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.side, 1);
     }
 }

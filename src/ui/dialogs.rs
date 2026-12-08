@@ -91,6 +91,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     width: app.annot.pen_width,
                     text: Some(text.clone()),
                     size: Some(22.0),
+                    side: app.annot.draft_vp.min(1) as u8,
                 });
             }
         } else if keep {

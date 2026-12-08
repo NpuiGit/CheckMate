@@ -139,6 +139,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     width: app.annot.pen_width,
                     text: None,
                     size: None,
+                    side: if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 },
                 });
                 app.annot.draft_vp = vi;
                 app.view.drag = Some("draw");
@@ -213,7 +214,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     if resp.clicked() && app.annot.tool == Some("text") {
         if let Some(pos) = pointer {
-            let (_, vp) = vp_at(pos);
+            let (vi, vp) = vp_at(pos);
+            app.annot.draft_vp = if app.cmp.mode == Mode::Side { vi.min(1) } else { 0 };
             app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
         }
     }
@@ -415,8 +417,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
         }
-        // side by side: the annotations are drawn on both halves, at the same place of each image
-        draw_shapes(&p, &shapes, |q| to_screen(app, *vp, c, q), 1.0);
+        // side by side: each half shows the shapes drawn on it; the other modes show the A ones
+        let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
+        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
         if app.cmp.mode == Mode::Side {
             let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
             p.rect_filled(r, 0.0, Color32::from_black_alpha(160));
