@@ -1,4 +1,4 @@
-//! Réglages mémorisés entre deux lancements : %APPDATA%/CheckMate/settings.json
+//! Settings remembered between launches: %APPDATA%/CheckMate/settings.json
 
 use serde_json::{Map, Value};
 use std::path::PathBuf;

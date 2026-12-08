@@ -1,12 +1,12 @@
-//! En-tête A / B : blocs des slots (média, entrée, view, écran).
+//! A / B header: slot blocks (media, input, view, display).
 
 use super::*;
 
-// ====================================================================== en-tête A / B
+// ====================================================================== A / B header
 pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
-        // bouton A : afficher A seule
+        // A button: show A alone
         let a_on = app.cmp.mode == Mode::A || app.b.is_none() || app.cmp.mode != Mode::B;
         let ra = ab_button(
             ui,
@@ -33,7 +33,7 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
                 app.b_toggled(on);
             }
         }
-        // glisser A sur B : copie du slot A dans B
+        // drag A onto B: copies slot A into B
         if ra.dragged() && app.a.is_some() {
             if let Some(pos) = ui.ctx().pointer_interact_pos() {
                 let over = rb.rect.contains(pos);
@@ -87,8 +87,8 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(3.0);
 }
 
-/// Largeur des menus Entrée / View de A et B : pleine largeur (texte entier) tant que les deux blocs
-/// tiennent sur une ligne ; sinon on les raccourcit juste ce qu'il faut (jusqu'à un minimum).
+/// Width of A and B's Input / View menus: full width (whole text) as long as both blocks
+/// fit on one line; otherwise they're shortened just as needed (down to a minimum).
 pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
     const MIN: [f32; 2] = [90.0, 90.0];
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -101,7 +101,7 @@ pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
             nat[w] = [natural(&c.colorspace).max(MIN[0]), natural(&c.view).max(MIN[1])];
         }
     }
-    // largeurs actuelles des menus et des blocs (image précédente)
+    // current widths of the menus and blocks (previous frame)
     let get = |k: &str| -> f32 { ui.data(|d| d.get_temp(egui::Id::unique(k))).unwrap_or(0.0) };
     let cur: [[f32; 2]; 2] =
         [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", w)))).unwrap_or([100.0, 110.0]));
@@ -132,23 +132,23 @@ pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
     }
 }
 
-/// Passe à la ligne si le bloc ne tient plus (largeur naturelle mémorisée, sinon estimation).
-/// Rend la largeur disponible, pour `remember_width`.
+/// Wraps if the block no longer fits (remembered natural width, otherwise an estimate).
+/// Returns the available width, for `remember_width`.
 pub(super) fn wrap_before(ui: &mut egui::Ui, key: &str, guess: f32) -> f32 {
     wrap_before_at(ui, key, guess, None)
 }
 
-/// Comme `wrap_before`, mais en passant à la ligne le bloc s'aligne sur l'abscisse `indent`
-/// (ex. le bloc B reste sous le bloc A, à droite des boutons A / B).
+/// Like `wrap_before`, but when wrapping the block aligns with the `indent` x position
+/// (e.g. the B block stays under the A block, right of the A / B buttons).
 pub(super) fn wrap_before_at(ui: &mut egui::Ui, key: &str, guess: f32, indent: Option<f32>) -> f32 {
     let w: f32 = ui.data(|d| d.get_temp(egui::Id::unique(key))).unwrap_or(guess);
-    // dans un horizontal_wrapped, available_width() donne la ligne entière : on calcule le reste
+    // in a horizontal_wrapped, available_width() gives the whole line: compute the remainder
     let rest = |ui: &egui::Ui| ui.max_rect().max.x - ui.cursor().min.x;
     if rest(ui) < w + 4.0 && ui.cursor().min.x > ui.max_rect().min.x + 1.0 {
         ui.end_row();
         if let Some(x) = indent {
             let dx = x - ui.cursor().min.x;
-            // seulement si le bloc tient encore à cet endroit
+            // only if the block still fits at this place
             if dx > 0.0 && ui.max_rect().max.x - x >= w.min(ui.max_rect().width() * 0.5) {
                 ui.add_space(dx);
             }
@@ -156,8 +156,8 @@ pub(super) fn wrap_before_at(ui: &mut egui::Ui, key: &str, guess: f32, indent: O
     }
     rest(ui)
 }
-/// Mémorise la largeur naturelle du bloc : si le bloc a été comprimé (il remplit toute la place),
-/// on ne garde pas cette largeur réduite.
+/// Remembers the block's natural width: if the block was squeezed (it fills all the room),
+/// that reduced width isn't kept.
 pub(super) fn remember_width(ui: &mut egui::Ui, key: &str, w: f32, avail: f32) {
     let id = egui::Id::unique(key);
     let old: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
@@ -165,7 +165,7 @@ pub(super) fn remember_width(ui: &mut egui::Ui, key: &str, w: f32, avail: f32) {
     ui.data_mut(|d| d.insert_temp(id, v));
 }
 
-/// Hauteur fixe du contenu des blocs de l'en-tête : les cadres A, B et Écran ont tous la même hauteur.
+/// Fixed content height of the header blocks: the A, B and Display frames all have the same height.
 pub(super) const SLOT_H: f32 = 24.0;
 pub(super) fn slot_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.allocate_ui_with_layout(
@@ -180,13 +180,13 @@ pub(super) fn slot_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> 
     .inner
 }
 
-/// Cadre coloré d'un bloc de l'en-tête (A vert, B bleu, écran gris), comme les boutons A / B.
+/// Colored frame of a header block (A green, B blue, display grey), like the A / B buttons.
 pub(super) fn slot_frame(col: Color32) -> egui::Frame {
     egui::Frame::NONE.stroke(Stroke::new(1.5, col)).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 2))
 }
 
 pub(crate) fn ab_button(ui: &mut egui::Ui, t: &str, on: bool, col: Color32, tip: &str) -> egui::Response {
-    // même hauteur que les cadres A / B
+    // same height as the A / B frames
     let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
     let (rect, resp) =
         ui.allocate_exact_size(vec2(h, h), if t == "A" { Sense::click_and_drag() } else { Sense::click() });
@@ -265,7 +265,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if !has {
         return;
     }
-    // séquence (EXR / JPG…)
+    // sequence (EXR / JPG…)
     let (seqs, cur_seq) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         (c.version.sequences.clone(), c.seq.clone())
@@ -340,9 +340,9 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
             app.change_aov(which, l);
         }
     }
-    // pixel aspect ratio (anamorphique)
+    // pixel aspect ratio (anamorphic)
     par_menu(app, ui, which);
-    // Entrée / View
+    // Input / View
     let (cs, auto, why, view) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         (c.colorspace.clone(), c.colorspace_auto.clone(), c.reason.clone(), c.view.clone())
@@ -398,7 +398,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     }
 }
 
-/// Menu de largeur fixe : le texte trop long est tronqué au lieu d'élargir la barre.
+/// Fixed-width menu: overly long text is truncated instead of widening the bar.
 pub(super) fn narrow<R>(ui: &mut egui::Ui, w: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.allocate_ui_with_layout(vec2(w, SLOT_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_max_width(w);

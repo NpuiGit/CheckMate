@@ -1,8 +1,8 @@
-//! Lecture de l'arborescence projet : <root>/WORK/shots/<shot>/images/<dept>/<shot>-<dept>-<branche>_v###.
+//! Reading the project tree: <root>/WORK/shots/<shot>/images/<dept>/<shot>-<dept>-<branch>_v###.
 //!
-//! Le scan se fait en deux temps (le serveur est en réseau) :
-//!   * `scan_shot_list` / `scan_shot` : noms des shots, départements et dossiers de version ;
-//!   * `scan_version` : fichiers d'une version et détection des séquences (en tâche de fond).
+//! The scan happens in two steps (the server is on the network):
+//!   * `scan_shot_list` / `scan_shot`: shot names, departments and version folders;
+//!   * `scan_version`: files of a version and sequence detection (in the background).
 
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap};
@@ -82,7 +82,7 @@ impl Sequence {
         s.movie_path = path;
         s
     }
-    /// Calcule les frames manquantes et les fichiers vides / tronqués.
+    /// Computes missing frames and empty / truncated files.
     pub fn finalize(&mut self) {
         self.missing.clear();
         self.empty_files.clear();
@@ -171,7 +171,7 @@ pub struct Version {
     pub group: String,
     pub loose: bool,
     pub range_warning: String,
-    /// validée à la main : l'avertissement (orange) est ignoré, la version passe en vert
+    /// validated by hand: the (orange) warning is ignored, the version turns green
     pub validated: bool,
     pub mtime: f64,
     pub sequences: Vec<Arc<Sequence>>,
@@ -204,7 +204,7 @@ impl Version {
     pub fn key(&self) -> String {
         norm_key(&self.path)
     }
-    /// Nom court pour l'interface : work_v003, graded/A_V2…
+    /// Short name for the interface: work_v003, graded/A_V2…
     pub fn short(&self) -> String {
         let mut n = self.name.clone();
         let lower = n.to_lowercase();
@@ -289,8 +289,8 @@ impl Shot {
     pub fn find_version_mut(&mut self, key: &str) -> Option<&mut Version> {
         self.departments.iter_mut().flat_map(|d| d.versions.iter_mut()).find(|v| v.key() == key)
     }
-    /// Plate par défaut : labo/graded d'abord (puis standard, flat, proxies), la plus récente.
-    /// Si une roto/paint porte le nom d'une plate (…_A_V2_roto_output_v001 -> …_A_V2), on prend celle-là.
+    /// Default plate: labo/graded first (then standard, flat, proxies), the most recent.
+    /// If a roto/paint carries a plate's name (…_A_V2_roto_output_v001 -> …_A_V2), that one is taken.
     pub fn plate(&self, for_version: Option<&Version>) -> Option<&Version> {
         let d = self.dept(&pipeline::current().plate_dept())?;
         if d.versions.is_empty() {
@@ -313,7 +313,7 @@ impl Shot {
     }
 }
 
-/// Accepte la racine projet, un dossier intermédiaire (WORK) ou directement le dossier des shots.
+/// Accepts the project root, an intermediate folder (WORK) or the shots folder directly.
 pub fn shots_dir(root: &Path) -> PathBuf {
     pipeline::current().shots_dir(root)
 }
@@ -412,7 +412,7 @@ pub fn scan_shot(shot: &mut Shot) {
                     d.versions.push(v);
                     continue;
                 }
-                // sous-dossier de rangement (flat, graded…) : on y cherche les versions
+                // storage sub-folder (flat, graded…): look for versions in it
                 let (mut found, mut has_images) = (0, false);
                 for se in list_dir(&en.path).unwrap_or_default() {
                     if se.is_dir {
@@ -441,7 +441,7 @@ pub fn scan_shot(shot: &mut Shot) {
                     }
                 }
                 if found == 0 && has_images {
-                    // images posées directement dans flat/ : le dossier lui-même est la version
+                    // images placed directly in flat/: the folder itself is the version
                     let mut v = Version::new(&shot.name, dept, &en.name, en.path.clone());
                     v.branch = en.name.clone();
                     v.number = 1;
@@ -452,7 +452,7 @@ pub fn scan_shot(shot: &mut Shot) {
                     d.ignored.push(en.name.clone());
                 }
             } else if def.loose_movies && is_movie_ext(&ext_of(&en.name)) {
-                // ex. motion : QuickTime souvent posés en vrac, nommage libre
+                // e.g. motion: QuickTimes often placed loose, free naming
                 let mut v = Version::new(&shot.name, dept, &en.name, en.path.clone());
                 v.is_loose_movie = true;
                 let mut s = Sequence::movie(e.path.clone(), en.path.clone());
@@ -475,7 +475,7 @@ pub fn scan_shot(shot: &mut Shot) {
     shot.scanned = true;
 }
 
-/// (sujet, n° de version) d'un nom libre : demo_intro_0010_arbre1_morph_v003 -> ("arbre1_morph", 3).
+/// (subject, version number) of a free name: demo_intro_0010_arbre1_morph_v003 -> ("arbre1_morph", 3).
 fn loose_parts(shot: &str, stem: &str) -> (String, i64) {
     let (base, ver) = match ver_tail().captures(stem) {
         Some(m) => (stem[..m.get(0).unwrap().start()].to_string(), m[1].parse().unwrap_or(1)),
@@ -490,7 +490,7 @@ fn loose_parts(shot: &str, stem: &str) -> (String, i64) {
     (if b.is_empty() { stem.to_string() } else { b }, ver)
 }
 
-/// Département en arborescence libre (ex. ia : sous-dossiers images/ et videos/, bg/, topaz_upscale/…).
+/// Free-tree department (e.g. ia: images/ and videos/ sub-folders, bg/, topaz_upscale/…).
 fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
     let mut d = Department { name: dept.into(), path: path.to_path_buf(), ..Default::default() };
     fn walk(shot: &str, d: &mut Department, folder: &Path, group: &str, depth: usize) {
@@ -525,7 +525,7 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
                 }
             }
         }
-        // images numérotées (sketch.0001.png…) = une séquence ; le reste = un fichier par version
+        // numbered images (sketch.0001.png…) = one sequence; the rest = one file per version
         let mut seqs: BTreeMap<(String, String), Vec<(i64, Entry)>> = BTreeMap::new();
         let mut singles = vec![];
         for en in files {
@@ -607,13 +607,13 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
     d
 }
 
-/// Résultat du scan d'une version (fait en tâche de fond).
+/// Result of a version scan (done in the background).
 pub struct VersionScan {
     pub sequences: Vec<Arc<Sequence>>,
     pub error: String,
 }
 
-/// Liste les fichiers d'une version (jusqu'à `max_depth` sous-niveaux, ex. …/v003/jpg/) et regroupe en séquences.
+/// Lists a version's files (down to `max_depth` sub-levels, e.g. …/v003/jpg/) and groups them into sequences.
 pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
     let mut groups: BTreeMap<(PathBuf, String, String, usize), Sequence> = BTreeMap::new();
     let mut movies = vec![];
@@ -698,8 +698,8 @@ pub fn ranges(frames: &[i64]) -> String {
     out.join(", ")
 }
 
-/// Filtre des shots. Un nombre (« 20 ») vise le numéro du shot : 0020, 0120… (fin du numéro, zéros ignorés),
-/// pas 0200. Un texte cherche dans le nom. Plusieurs termes séparés par espace/virgule = OU.
+/// Shot filter. A number ("20") targets the shot number: 0020, 0120… (end of the number, zeros ignored),
+/// not 0200. Text searches the name. Several terms separated by space/comma = OR.
 pub fn shot_matches(name: &str, text: &str) -> bool {
     static NUM: OnceLock<Regex> = OnceLock::new();
     let num_re = NUM.get_or_init(|| Regex::new(r"(\d+)\D*$").unwrap());

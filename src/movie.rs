@@ -1,5 +1,5 @@
-//! QuickTime / MP4 : ffprobe (infos) et ffmpeg (décodage en RGBA 8 bits envoyé par un tube).
-//! ffmpeg.exe et ffprobe.exe sont livrés dans le dossier `ffmpeg` à côté de CheckMate.exe.
+//! QuickTime / MP4: ffprobe (info) and ffmpeg (decoding to 8-bit RGBA sent through a pipe).
+//! ffmpeg.exe and ffprobe.exe ship in the `ffmpeg` folder next to CheckMate.exe.
 
 use crate::color::Meta;
 use crate::readers::{Pixels, Yuv};
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-/// Dossier de ffmpeg imposé (build de dev lancé depuis CheckMate : il n'a pas de ffmpeg à côté de son exe).
+/// Forced ffmpeg folder (dev build launched from CheckMate: it has no ffmpeg next to its exe).
 pub const FFMPEG_DIR_VAR: &str = "CHECKMATE_FFMPEG_DIR";
 
 pub fn tool_path(name: &str) -> PathBuf {
@@ -31,7 +31,7 @@ pub fn tool_path(name: &str) -> PathBuf {
     PathBuf::from(exe)
 }
 
-/// L'outil est-il disponible (à côté de l'exe ou dans le PATH) ?
+/// Is the tool available (next to the exe or in the PATH)?
 pub fn tool(name: &str) -> Option<PathBuf> {
     let p = tool_path(name);
     let ok = command(name)
@@ -58,7 +58,7 @@ fn command(name: &str) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW : pas de console qui clignote
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no flashing console
     }
     c
 }
@@ -92,13 +92,13 @@ fn parse_rate(s: &str) -> f64 {
     }
 }
 
-/// "01:00:10:05" ou "01:00:10;05" (drop frame) -> [h, m, s, f]
+/// "01:00:10:05" or "01:00:10;05" (drop frame) -> [h, m, s, f]
 pub fn parse_tc(s: &str) -> Option<[u32; 4]> {
     let v: Vec<u32> = s.split([':', ';', '.']).filter_map(|x| x.trim().parse().ok()).collect();
     (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
 }
 
-/// Métadonnées complètes d'un film (ffprobe : conteneur, pistes et leurs tags), en texte.
+/// Full metadata of a movie (ffprobe: container, tracks and their tags), as text.
 pub fn metadata(path: &Path) -> Vec<(String, String)> {
     let Ok(out) = command("ffprobe")
         .args(["-v", "error", "-show_format", "-show_streams", "-of", "json"])
@@ -134,7 +134,7 @@ pub fn metadata(path: &Path) -> Vec<(String, String)> {
 
 pub fn probe(path: &Path) -> Result<MovieInfo, String> {
     let out = command("ffprobe")
-        // un seul appel pour l'image et le son (chaque lancement de ffprobe coûte un aller-retour réseau)
+        // a single call for image and sound (each ffprobe launch costs a network round trip)
         .args(["-v", "error", "-show_entries",
                "stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,nb_frames,duration,codec_name,color_trc,color_primaries,color_space,color_range,pix_fmt,profile,bit_rate,sample_rate,channels,channel_layout,sample_fmt:stream_tags=timecode:format=duration,bit_rate,size:format_tags=timecode",
                "-of", "json"])
@@ -191,7 +191,7 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
     info.file_size = v["format"]["size"].as_str().and_then(|b| b.parse().ok()).unwrap_or(0);
     info.audio = streams.iter().find(|s| s["codec_type"].as_str() == Some("audio")).and_then(crate::audio::from_stream);
     info.meta.color_trc = gs("color_trc");
-    // pixels non carrés (anamorphique) : sample_aspect_ratio "2:1"
+    // non-square pixels (anamorphic): sample_aspect_ratio "2:1"
     let sar = gs("sample_aspect_ratio");
     if let Some((a, b)) = sar.split_once(':') {
         if let (Ok(a), Ok(b)) = (a.trim().parse::<f32>(), b.trim().parse::<f32>()) {
@@ -212,8 +212,8 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
     Ok(info)
 }
 
-/// Format de stockage en mémoire : YUV 8 bits avec le sous-échantillonnage du fichier quand c'est
-/// possible (bien plus compact), sinon RGBA (vidéos avec alpha, RGB…).
+/// In-memory storage format: 8-bit YUV with the file's subsampling when
+/// possible (much more compact), otherwise RGBA (videos with alpha, RGB…).
 fn yuv_target(pix_fmt: &str) -> Option<&'static str> {
     let p = pix_fmt;
     if p.starts_with("yuva") || p.is_empty() {
@@ -234,13 +234,13 @@ fn yuv_target(pix_fmt: &str) -> Option<&'static str> {
     })
 }
 
-/// Décode tout le film, appelle `on_frame(index, pixels)` ; s'arrête si `on_frame` renvoie false.
+/// Decodes the whole movie, calls `on_frame(index, pixels)`; stops if `on_frame` returns false.
 pub fn decode(path: &Path, info: &MovieInfo, on_frame: impl FnMut(usize, Pixels) -> bool) -> Result<usize, String> {
     decode_from(path, info, 0, on_frame)
 }
 
-/// Comme `decode`, en commençant à l'image `start` (index 0) : ffmpeg se place juste avant
-/// (recherche précise) ; `on_frame` reçoit les index absolus. Renvoie l'index qui suit la dernière image lue.
+/// Like `decode`, starting at image `start` (0-based): ffmpeg seeks just before
+/// (accurate seek); `on_frame` gets absolute indices. Returns the index after the last image read.
 pub fn decode_from(
     path: &Path,
     info: &MovieInfo,
@@ -251,9 +251,9 @@ pub fn decode_from(
     if w == 0 || h == 0 {
         return Err(crate::i18n::tr("taille vidéo inconnue").into());
     }
-    // fichier abîmé ou piégé : une taille aberrante ferait planter l'allocation
+    // damaged or malicious file: an absurd size would crash the allocation
     crate::readers::check_size(info.width as i64, info.height as i64)?;
-    // matrice YUV -> RGB : celle du fichier, sinon Rec.709 en HD (ffmpeg prend Rec.601 par défaut)
+    // YUV -> RGB matrix: the file's, otherwise Rec.709 for HD (ffmpeg uses Rec.601 by default)
     let (matrix, kr, kb) = match info.color_space.as_str() {
         "bt709" => ("bt709", 0.2126, 0.0722),
         "bt470bg" | "smpte170m" => ("bt601", 0.299, 0.114),
@@ -272,7 +272,7 @@ pub fn decode_from(
     let mut cmd = command("ffmpeg");
     cmd.args(["-v", "error", "-nostdin"]);
     if start > 0 {
-        // une demi-image avant l'image voulue : la première image sortie est bien `start`
+        // half an image before the wanted one: the first image output is indeed `start`
         let fps = if info.fps > 0.0 { info.fps } else { 25.0 };
         cmd.args(["-ss", &format!("{:.6}", (start as f64 - 0.5) / fps)]);
     }
@@ -340,7 +340,7 @@ pub fn decode_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Compare la conversion YUV maison à la conversion RGBA de ffmpeg (CM_TEST_MOV=fichier).
+    /// Compares the in-house YUV conversion with ffmpeg's RGBA conversion (CM_TEST_MOV=file).
     #[test]
     #[ignore]
     fn yuv_matches_ffmpeg() {

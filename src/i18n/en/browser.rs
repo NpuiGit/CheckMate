@@ -1,4 +1,4 @@
-//! Traductions anglaises — Navigateur : arbre des shots, versions, filtres, glisser vers l'Explorateur.
+//! English translations — Browser: shot tree, versions, filters, drag to Explorer.
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Annuler la validation (réafficher l'avertissement)", "Undo validation (show the warning again)"),

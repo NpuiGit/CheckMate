@@ -1,5 +1,5 @@
-//! Barre de temps : frames en cache (A vert, B bleu), manquantes (rouge / orange), annotées (points jaunes),
-//! points d'entrée / sortie, graduations.
+//! Timeline: cached frames (A green, B blue), missing (red / orange), annotated (yellow dots),
+//! in / out points, graduations.
 
 use egui::{pos2, vec2, Color32, FontId, Rect, Sense, Stroke};
 use std::collections::HashSet;
@@ -19,7 +19,7 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    /// Dessine la barre ; renvoie la frame cliquée / glissée.
+    /// Draws the bar; returns the clicked / dragged frame.
     pub fn ui(&self, ui: &mut egui::Ui) -> Option<i64> {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click_and_drag());
         let p = ui.painter_at(rect);
@@ -41,7 +41,7 @@ impl Timeline {
                 Color32::from_rgb(70, 70, 90),
             );
         }
-        // plages contiguës pour limiter le nombre de rectangles
+        // contiguous ranges to limit the number of rectangles
         let runs = |set: &HashSet<i64>| -> Vec<(i64, i64)> {
             let mut v: Vec<i64> = set.iter().copied().filter(|f| *f >= self.first && *f <= self.last).collect();
             v.sort_unstable();

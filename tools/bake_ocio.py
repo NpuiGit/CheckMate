@@ -1,17 +1,17 @@
-"""Précalcul de la gestion couleur de CheckMate (Rust) à partir de la studio-config ACES d'OpenColorIO.
+"""Pre-bakes CheckMate's (Rust) color management from OpenColorIO's ACES studio-config.
 
-Décomposition utilisée par le shader (exacte sauf les view transforms ACES 2.0, en LUT 3D) :
-  entrée   : lin = M_in · courbe_in(code)            (courbe 1D par color space, identique sur R V B)
-  view     : - matrice (Un-tone-mapped, Video) : xyz = M_vt · lin
-             - ACES 2.0 : xyz = LUT3D(ACEScct(AP0->AP1 · lin))   (sortie stockée en |v|^(1/2.4) signé)
-  écran    : code = courbe_disp(M_disp · xyz)        (courbe 1D, miroir pour les négatifs)
-  sinon    : LUT 3D complète ACEScct -> code écran (écrans non séparables : HLG)
-Views ajoutées à la config :
-  - « ACES 1.0 - SDR Video » prise dans la studio-config ACES 1.3 (même que Nuke), en LUT 3D, sur les écrans SDR ;
-  - « sRGB » (écran sRGB) : courbe sRGB appliquée directement aux valeurs linéaires d'entrée, sans changement de
-    primaires ni tone mapping (view « sRGB » de la config nuke-default) : vt_kind « direct ».
-Sortie : ocio_bake.bin (en-tête JSON + données binaires compressées zlib).
-Usage : python bake_ocio.py <sortie.bin>
+Decomposition used by the shader (exact except ACES 2.0 view transforms, as 3D LUT):
+  input    : lin = M_in · curve_in(code)             (1D curve per color space, same on R G B)
+  view     : - matrix (Un-tone-mapped, Video): xyz = M_vt · lin
+             - ACES 2.0: xyz = LUT3D(ACEScct(AP0->AP1 · lin))   (output stored as signed |v|^(1/2.4))
+  display  : code = curve_disp(M_disp · xyz)         (1D curve, mirrored for negatives)
+  otherwise: full 3D LUT ACEScct -> display code (non-separable displays: HLG)
+Views added to the config:
+  - "ACES 1.0 - SDR Video" taken from the ACES 1.3 studio-config (same as Nuke), as 3D LUT, on SDR displays;
+  - "sRGB" (sRGB display): sRGB curve applied directly to the linear input values, no primaries
+    change or tone mapping (the nuke-default config's "sRGB" view): vt_kind "direct".
+Output: ocio_bake.bin (JSON header + zlib-compressed binary data).
+Usage: python bake_ocio.py <output.bin>
 """
 import json
 import struct
@@ -22,7 +22,7 @@ import numpy as np
 import PyOpenColorIO as ocio
 
 cfg = ocio.Config.CreateFromFile("ocio://studio-config-latest")
-# config ACES 1.3 : view transforms ACES 1.0 (même référence ACES2065-1 et même espace écran XYZ D65)
+# ACES 1.3 config: ACES 1.0 view transforms (same ACES2065-1 reference and same XYZ D65 display space)
 cfg13 = ocio.Config.CreateFromFile("ocio://studio-config-v2.2.0_aces-v1.3_ocio-v2.4")
 ACES1_VIEWS = ["ACES 1.0 - SDR Video"]
 DIRECT_VIEW = ("sRGB", ["sRGB - Display"])
@@ -31,7 +31,7 @@ XYZ = "CIE XYZ-D65 - Display-referred"
 D65 = np.array([0.95047, 1.0, 1.08883], np.float64)
 CURVE_N = 4096
 LUT_N = 65
-SKIP_CS = {"ADX10", "ADX16"}          # densités film : non séparables, non proposés
+SKIP_CS = {"ADX10", "ADX16"}          # film densities: non-separable, not offered
 
 
 def apply(proc, arr):
@@ -61,7 +61,7 @@ def interp_curve(curve, lo, hi, x):
 
 
 def disp_curve_eval(curve, xmax, x):
-    """courbe écran : indexée par u = (|x|/xmax)^(1/4), miroir pour les négatifs."""
+    """display curve: indexed by u = (|x|/xmax)^(1/4), mirrored for negatives."""
     u = np.clip(np.abs(x) / xmax, 0, 1) ** 0.25
     return np.sign(x) * interp_curve(curve, 0.0, 1.0, u)
 
@@ -82,7 +82,7 @@ def tetra(lut, x):
         (fr > fg) & (fg > fb), (fr > fb) & (fb >= fg), (fb >= fr) & (fr > fg),
         (fg >= fr) & (fr > fb), (fg > fb) & (fb >= fr), (fb >= fg) & (fg >= fr),
     ]
-    # (ordre des axes, coins intermédiaires)
+    # (axis order, intermediate corners)
     tables = [
         ((fr, fg, fb), L(1, 0, 0), L(1, 1, 0)), ((fr, fb, fg), L(1, 0, 0), L(1, 0, 1)),
         ((fb, fr, fg), L(0, 0, 1), L(1, 0, 1)), ((fg, fr, fb), L(0, 1, 0), L(1, 1, 0)),
@@ -105,9 +105,9 @@ def dec24(v):
     return np.sign(v) * np.abs(v) ** 2.4
 
 
-# ------------------------------------------------------------------ entrées
+# ------------------------------------------------------------------ inputs
 colorspaces = []
-curves = []          # liste de (lo, hi, np.array CURVE_N)
+curves = []          # list of (lo, hi, np.array CURVE_N)
 rng = np.random.default_rng(0)
 for cs in cfg.getColorSpaces(ocio.SEARCH_REFERENCE_SPACE_SCENE, ocio.COLORSPACE_ACTIVE):
     name = cs.getName()
@@ -137,22 +137,22 @@ for cs in cfg.getColorSpaces(ocio.SEARCH_REFERENCE_SPACE_SCENE, ocio.COLORSPACE_
         entry["matrix"] = M.tolist()
         entry["fit_err"] = float(err)
         if err > 1e-3:
-            print("  !! décomposition imprécise :", name, err)
+            print("  !! inaccurate decomposition:", name, err)
     colorspaces.append(entry)
-print(len(colorspaces), "color spaces d'entrée")
+print(len(colorspaces), "input color spaces")
 
-# ---------------------------------------------------------------- écrans
+# ---------------------------------------------------------------- displays
 displays = []
 for d in cfg.getDisplays():
     proc = P(XYZ, d)
     t_hdr = apply(proc, (D65 * 1.0)[None])[0]
-    hdr = t_hdr[1] < 0.9          # 100 nits loin du blanc écran : HDR
+    hdr = t_hdr[1] < 0.9          # 100 nits far from display white: HDR
     xmax = 100.0 if hdr else 1.0
     u = np.linspace(0, 1, CURVE_N)
     xs = xmax * u ** 4
     g = apply(proc, xs[:, None] * D65[None])
     curve = g[:, 1]
-    # matrice : moindres carrés sur des couleurs peu saturées (sorties dans la partie non écrêtée)
+    # matrix: least squares on low-saturation colors (outputs in the unclipped range)
     inv = lambda y: np.interp(y, curve, xs)
     lvl = 0.5 * xmax if hdr else 0.4
     Xf = D65[None] * lvl * (1 + 0.25 * (rng.random((3000, 3)) - 0.5))
@@ -167,7 +167,7 @@ for d in cfg.getDisplays():
     if entry["separable"]:
         entry["curve"] = len(curves)
         curves.append((0.0, 1.0, curve))
-    print(f"écran {d}: hdr={hdr} séparable={entry['separable']} ({ok:.3f}/255)")
+    print(f"display {d}: hdr={hdr} separable={entry['separable']} ({ok:.3f}/255)")
     entry["views"] = []
     displays.append(entry)
 
@@ -175,7 +175,7 @@ for d in cfg.getDisplays():
 grid_axis = np.linspace(0, 1, LUT_N)
 r_, g_, b_ = np.meshgrid(grid_axis, grid_axis, grid_axis, indexing="ij")
 GRID = np.stack([r_, g_, b_], -1).reshape(-1, 3)
-luts = []            # tableaux (N,N,N,3) float16
+luts = []            # (N,N,N,3) float16 arrays
 view_transforms = {}
 for vt_name in cfg.getViewTransformNames():
     vt = cfg.getViewTransform(vt_name)
@@ -189,15 +189,15 @@ for vt_name in cfg.getViewTransformNames():
     err = np.abs(apply(proc, X) - X @ M.T).max()
     if err < 1e-5:
         view_transforms[vt_name] = {"kind": "matrix", "matrix": M.tolist(), "proc": proc}
-        print(f"view transform {vt_name}: matrice")
+        print(f"view transform {vt_name}: matrix")
     else:
-        # LUT : ACEScct -> XYZ (encodé |v|^(1/2.4))
+        # LUT: ACEScct -> XYZ (encoded |v|^(1/2.4))
         cct_to_ap0 = P("ACEScct", REF)
         lin = apply(cct_to_ap0, GRID)
         out = enc24(apply(proc, lin)).reshape(LUT_N, LUT_N, LUT_N, 3)
         view_transforms[vt_name] = {"kind": "lut", "lut": len(luts), "proc": proc}
         luts.append(out.astype(np.float16))
-        print(f"view transform {vt_name}: LUT 3D {LUT_N}³")
+        print(f"view transform {vt_name}: 3D LUT {LUT_N}³")
 
 for vt_name in ACES1_VIEWS:
     vt = cfg13.getViewTransform(vt_name)
@@ -208,9 +208,9 @@ for vt_name in ACES1_VIEWS:
     out = enc24(apply(proc, lin)).reshape(LUT_N, LUT_N, LUT_N, 3)
     view_transforms[vt_name] = {"kind": "lut", "lut": len(luts), "proc": proc, "aces1": True}
     luts.append(out.astype(np.float16))
-    print(f"view transform {vt_name} (ACES 1.3) : LUT 3D {LUT_N}³")
+    print(f"view transform {vt_name} (ACES 1.3): 3D LUT {LUT_N}³")
 
-# ------------------------------------------------------- vues par écran
+# ------------------------------------------------------- views per display
 full_luts = {}
 for d in displays:
     for v in cfg.getViews(d["name"]):
@@ -225,14 +225,14 @@ for d in displays:
         else:
             ventry["lut"] = info["lut"]
         if not d["separable"]:
-            # LUT 3D complète ACEScct -> code écran
+            # full 3D LUT ACEScct -> display code
             proc = cfg.getProcessor(ocio.DisplayViewTransform(src="ACEScct", display=d["name"], view=v))
             out = apply(proc, GRID).reshape(LUT_N, LUT_N, LUT_N, 3)
             ventry["vt_kind"] = "full"
             ventry["lut"] = len(luts)
             luts.append(out.astype(np.float16))
         d["views"].append(ventry)
-    # ACES 1.0 : écrans SDR séparables, juste après la première view ACES 2.0
+    # ACES 1.0: separable SDR displays, right after the first ACES 2.0 view
     if d["separable"] and not d["hdr"]:
         pos = 1 if d["views"] and d["views"][0]["name"].startswith("ACES") else 0
         for vt_name in ACES1_VIEWS:
@@ -271,7 +271,7 @@ def srgb_oetf(x):
 
 def exact(cs, d, v, code):
     if v["name"] in ACES1_VIEWS:
-        # référence : config ACES 1.3 (comme Nuke), entrée convertie en ACES2065-1 par la config actuelle
+        # reference: ACES 1.3 config (like Nuke), input converted to ACES2065-1 by the current config
         ap0 = apply(P(cs["name"], REF), code)
         if d["name"] in cfg13.getDisplays():
             proc = cfg13.getProcessor(ocio.DisplayViewTransform(src=REF, display=d["name"], view=v["name"]))
@@ -281,7 +281,7 @@ def exact(cs, d, v, code):
     if v["vt_kind"] == "direct":
         lin = code if cs["curve"] < 0 else apply(P(cs["name"], cs["name"]), code)
         if cs["curve"] >= 0:
-            # linéaire d'entrée = valeurs ACES2065-1 ramenées par la matrice inverse de l'espace
+            # input linear = ACES2065-1 values brought back by the space's inverse matrix
             lin = apply(P(cs["name"], REF), code) @ np.linalg.inv(np.array(cs["matrix"])).T
         return srgb_oetf(lin)
     proc = cfg.getProcessor(ocio.DisplayViewTransform(src=cs["name"], display=d["name"], view=v["name"]))
@@ -310,7 +310,7 @@ for csn, tname in (("sRGB Encoded Rec.709 (sRGB)", "srgb8"), ("ACEScg", "hdr"), 
             report.append(line)
             print(line)
 
-# ---------------------------------------------- combinaisons identité (lecture directe)
+# ---------------------------------------------- identity combinations (direct read)
 identity = []
 g17 = np.linspace(0, 1, 17)
 r_, g_, b_ = np.meshgrid(g17, g17, g17, indexing="ij")
@@ -325,9 +325,9 @@ for cs in colorspaces:
             out = exact(cs, d, v, G17)
             if np.abs(out - G17).max() < 0.25 / 255:
                 identity.append([cs["name"], d["name"], v["name"]])
-print(len(identity), "combinaisons identité")
+print(len(identity), "identity combinations")
 
-# ----------------------------------------------------------------- écriture
+# ----------------------------------------------------------------- writing
 blob = bytearray()
 curve_meta = []
 for lo, hi, c in curves:
@@ -336,7 +336,7 @@ for lo, hi, c in curves:
 lut_meta = []
 for lut in luts:
     lut_meta.append({"n": LUT_N, "offset": len(blob)})
-    # ordre GPU : x = R le plus rapide -> on transpose (b, g, r)
+    # GPU order: x = R fastest -> transpose (b, g, r)
     blob += np.ascontiguousarray(lut.transpose(2, 1, 0, 3)).astype("<f2").tobytes()
 for d in displays:
     for v in d["views"]:
@@ -354,4 +354,4 @@ with open(sys.argv[1] if len(sys.argv) > 1 else "ocio_bake.bin", "wb") as f:
     f.write(struct.pack("<III", len(hj), len(blob), len(comp)))
     f.write(hj)
     f.write(comp)
-print("taille", len(hj) + len(comp), "octets (données brutes", len(blob), ")")
+print("size", len(hj) + len(comp), "bytes (raw data", len(blob), ")")

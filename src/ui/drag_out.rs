@@ -1,9 +1,9 @@
-//! Glisser d'une version vers l'extérieur (Explorateur).
+//! Dragging a version outside (Explorer).
 
 use super::*;
 
-// ====================================================================== glisser vers l'extérieur
-/// Libellé d'un média de version : « EXR 1001-1048 (48 images) », « QuickTime nom.mov »…
+// ====================================================================== drag outside
+/// Label of a version's media: "EXR 1001-1048 (48 images)", "QuickTime name.mov"…
 pub(super) fn media_label(s: &Sequence) -> String {
     if s.kind == SeqKind::Movie {
         return format!(
@@ -15,7 +15,7 @@ pub(super) fn media_label(s: &Sequence) -> String {
     crate::tf!("{} {}-{}  ({} images)", "{} {}-{}  ({} images)", s.ext_upper(), s.first(), s.last(), s.frames.len())
 }
 
-/// Ce qu'on donne à l'Explorateur pour un média : le fichier du film, ou un dossier au nom de la version avec la séquence.
+/// What Explorer gets for a media: the movie file, or a folder named after the version with the sequence.
 pub(super) fn drag_payload(v: &Version, s: &Sequence) -> crate::dragout::Payload {
     if s.kind == SeqKind::Movie {
         return crate::dragout::Payload::Files(vec![s.movie_path.clone()]);
@@ -37,8 +37,8 @@ pub(super) fn drag_payload(v: &Version, s: &Sequence) -> crate::dragout::Payload
     crate::dragout::Payload::Folder { folder, files }
 }
 
-/// Suivi du glisser d'une version : étiquette sous la souris, choix du média s'il y en a plusieurs,
-/// et passage au glisser-déposer du système quand la souris sort de la fenêtre.
+/// Tracks a version drag: label under the mouse, media choice if there are several,
+/// and handoff to the system drag and drop when the mouse leaves the window.
 pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
     let Some(d) = app.dragout.current.as_mut() else { return };
     let (down, pos, screen, gone) = ctx.input(|i| {
@@ -49,7 +49,7 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let Some(pos) = pos else { return };
-    // étiquette sous la souris
+    // label under the mouse
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_out_tag")));
     let txt = if d.items.len() > 1 {
         crate::tf!(
@@ -66,10 +66,10 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
     p.rect_filled(r, 4.0, Color32::from_black_alpha(200));
     p.galley(r.min + vec2(6.0, 3.0), g, Color32::WHITE);
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-    // sortie de la fenêtre : glisser-déposer du système (Explorateur)
+    // leaving the window: system drag and drop (Explorer)
     if gone || !screen.shrink(2.0).contains(pos) {
         let d = app.dragout.current.take().unwrap();
-        // plusieurs médias : le choix se fait après le lâcher (la souris est alors hors de CheckMate)
+        // several media: the choice happens after the drop (the mouse is then outside CheckMate)
         let multi = d.items.len() > 1;
         let payload = drag_payload(&d.version, &d.items[d.sel]);
         match crate::dragout::start(payload, multi) {
@@ -93,7 +93,7 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Choix du média après un glisser vers l'Explorateur (version à plusieurs médias), puis copie.
+/// Media choice after a drag to Explorer (multi-media version), then copy.
 pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
     let Some(c) = app.dragout.choice.take() else { return };
     let mut keep = true;

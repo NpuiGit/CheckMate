@@ -1,9 +1,9 @@
-//! Barre d'outils de droite (annotation, pipette, infos…) et ses menus.
+//! Right-hand toolbar (annotation, color picker, info…) and its menus.
 
 use super::*;
 
-// ====================================================================== barre d'annotation
-/// Petit triangle en haut à droite d'un bouton : un menu est disponible (appui long / clic droit).
+// ====================================================================== annotation bar
+/// Small triangle at a button's top right: a menu is available (long press / right-click).
 pub(super) fn menu_mark(ui: &egui::Ui, r: Rect) {
     let (x, y) = (r.right() - 3.0, r.top() + 3.0);
     ui.painter().add(egui::Shape::convex_polygon(
@@ -13,8 +13,8 @@ pub(super) fn menu_mark(ui: &egui::Ui, r: Rect) {
     ));
 }
 
-/// Appui long (0,4 s) ou clic droit sur un bouton : ouvre son menu.
-/// Renvoie (clic normal à traiter, menu ouvert).
+/// Long press (0.4 s) or right-click on a button: opens its menu.
+/// Returns (normal click to handle, menu open).
 pub(super) fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool, bool) {
     let (k_start, k_open, k_skip) =
         (egui::Id::unique((id, "start")), egui::Id::unique((id, "open")), egui::Id::unique((id, "skip")));
@@ -51,7 +51,7 @@ pub(super) fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool
     (clicked, open)
 }
 
-/// Menu à côté d'un bouton de la barre de droite (icône + libellé). Renvoie l'élément choisi.
+/// Menu next to a right-hand toolbar button (icon + label). Returns the chosen item.
 pub(super) fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &str)], cur: usize) -> Option<usize> {
     let k_open = egui::Id::unique((id, "open"));
     let mut pick = None;
@@ -108,7 +108,7 @@ pub(super) fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &st
     pick
 }
 
-/// Ligne de séparation entre deux groupes de la barre d'outils.
+/// Separator line between two toolbar groups.
 pub(super) fn bar_sep(ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let (r, _) = ui.allocate_exact_size(vec2(30.0, 2.0), Sense::hover());
@@ -125,7 +125,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         }
         for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("shape", "")] {
             if k == "shape" {
-                // carré / ellipse / flèche / texte dans un seul bouton : appui long (ou clic droit) pour choisir
+                // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
                 let sk = app.annot.shape_kind;
                 let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)")), ("text", crate::i18n::tr("Texte (T)"))];
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
@@ -182,12 +182,12 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             confirm_clear_all(app, ui.ctx(), r.rect);
         }
         ui.add_space(6.0);
-        // précédente / suivante sur une ligne : deux demi-boutons dans la largeur des autres
+        // previous / next on one row: two half-buttons within the others' width
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let half = vec2((s.x - 2.0) / 2.0, s.y);
             for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
-                // bouton sans icône, triangle dessiné à la taille des autres icônes (pas réduit à la demi-largeur)
+                // button without icon, triangle drawn at the other icons' size (not shrunk to half width)
                 let r = icons::button(ui, "", half, false, tip);
                 let c = r.rect.center();
                 let (w, h) = (-6.5 * d as f32, 9.5);

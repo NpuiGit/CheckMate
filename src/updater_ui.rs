@@ -1,4 +1,4 @@
-//! Mises à jour, côté interface : fenêtre « Mise à jour », bouton de la barre de menus, section des Réglages.
+//! Updates, interface side: "Update" window, menu bar button, Settings section.
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -11,15 +11,15 @@ pub fn include_prereleases(app: &App) -> bool {
     app.settings.get_bool("update/prereleases", false)
 }
 
-/// Recherche au lancement, si l'utilisateur l'a laissée active (par défaut).
+/// Check at launch, if the user left it on (default).
 pub fn check_at_startup(app: &App, ctx: &egui::Context) {
-    // un build de dev ne se remplace pas par une Release : rien à chercher au lancement
+    // a dev build isn't replaced by a Release: nothing to check at launch
     if app.settings.get_bool("update/auto", true) && crate::dev_builds::current().is_none() {
         app.updater.check(ctx, include_prereleases(app));
     }
 }
 
-/// Bouton discret à droite de la barre de menus quand une version plus récente existe.
+/// Discreet button on the right of the menu bar when a newer version exists.
 pub fn menu_bar_button(app: &mut App, ui: &mut egui::Ui) {
     let Some(v) = app.updater.offered() else { return };
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -35,7 +35,7 @@ pub fn menu_bar_button(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// Entrée du menu Aide.
+/// Help menu entry.
 pub fn check_from_menu(app: &mut App, ctx: &egui::Context) {
     app.updater.window_open = true;
     if !matches!(app.updater.state(), State::Available(_) | State::Downloading { .. } | State::Ready { .. }) {
@@ -48,7 +48,7 @@ fn format_size(o: u64) -> String {
     crate::tf!("{mb:.1} Mo", "{mb:.1} MB")
 }
 
-/// Fenêtre « Mise à jour ».
+/// "Update" window.
 pub fn window(app: &mut App, ctx: &egui::Context) {
     if !app.updater.window_open {
         return;
@@ -131,7 +131,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     });
     if let Some(path) = install_and_close {
         match updater::launch_installer(&path) {
-            // la fermeture normale enregistre la note, la session et les réglages (on_exit)
+            // normal close saves the note, the session and the settings (on_exit)
             Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Err(e) => app.warn(&e),
         }
@@ -162,7 +162,7 @@ fn release_notes(ui: &mut egui::Ui, r: &updater::Release) {
     });
 }
 
-/// Section « Mises à jour » de Réglages > Général (dans la grille à deux colonnes).
+/// "Updates" section of Settings > General (in the two-column grid).
 pub fn settings_section(app: &mut App, ui: &mut egui::Ui) {
     crate::settings_ui::grid_label(ui, tr("Mises à jour"));
     ui.vertical(|ui| {

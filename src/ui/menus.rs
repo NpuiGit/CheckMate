@@ -1,4 +1,4 @@
-//! Barre de menus et sélecteurs de fichiers / dossiers.
+//! Menu bar and file / folder pickers.
 
 use super::*;
 

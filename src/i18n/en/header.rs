@@ -1,4 +1,4 @@
-//! Traductions anglaises — En-tête A / B, comparaison et couleur (entrée, view, display, AOV).
+//! English translations — A / B header, comparison and color (input, view, display, AOV).
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Activer / désactiver l'image B de comparaison", "Enable / disable comparison image B"),

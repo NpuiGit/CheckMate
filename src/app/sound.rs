@@ -1,21 +1,21 @@
-//! Son : décodage des pistes et lecture synchronisée.
+//! Sound: track decoding and synced playback.
 
 use super::*;
 
-/// Son : sortie, pistes décodées, source, volume.
+/// Sound: output, decoded tracks, source, volume.
 pub struct AudioState {
-    /// sortie son et pistes décodées par clip (uid ; None = en cours / pas de son)
+    /// sound output and decoded tracks per clip (uid; None = in progress / no sound)
     pub out: crate::audio::Audio,
     pub tracks: HashMap<u64, Option<Arc<crate::audio::Track>>>,
-    /// son joué : 1 = A, 2 = B
+    /// sound played: 1 = A, 2 = B
     pub src: u8,
     pub on: bool,
     pub volume: f32,
 }
 
 impl App {
-    // ============================================================ son
-    /// Lance le décodage du son d'un clip QuickTime (une fois par clip).
+    // ============================================================ sound
+    /// Starts decoding a QuickTime clip's sound (once per clip).
     pub(super) fn ensure_audio(&mut self, which: usize) {
         let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
         let Some(c) = c else { return };
@@ -25,7 +25,7 @@ impl App {
         }
         let uid = c.shared.uid;
         self.audio.tracks.insert(uid, None);
-        // on ne garde que les pistes des clips encore chargés
+        // keep only the tracks of clips still loaded
         let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()].into_iter().flatten().map(|c| c.shared.uid).collect();
         self.audio.tracks.retain(|k, _| keep.contains(k));
         let path = c.seq.movie_path.clone();
@@ -37,7 +37,7 @@ impl App {
         });
     }
 
-    /// Clip dont on joue le son (A, ou B si choisi et chargé).
+    /// Clip whose sound is played (A, or B if chosen and loaded).
     pub fn audio_clip(&self) -> Option<usize> {
         if self.audio.src == 2 && self.b.is_some() && self.b_active() {
             Some(1)
@@ -48,7 +48,7 @@ impl App {
         }
     }
 
-    /// Cale le son sur l'image : joue pendant la lecture avant à vitesse normale, sinon silence.
+    /// Syncs sound to the image: plays during forward playback at normal speed, otherwise silence.
     pub fn update_audio(&mut self) {
         let which = self.audio_clip();
         if let Some(w) = which {
@@ -60,7 +60,7 @@ impl App {
         self.audio.out.set_volume(self.audio.volume);
         let (Some(c), Some(_)) = (c, track) else { return };
         let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
-        // le son n'est joué qu'à la cadence du film (sinon il serait décalé en permanence)
+        // sound is only played at the movie's frame rate (otherwise it would drift constantly)
         let same_speed = movie_fps > 0.0 && (self.fps() - movie_fps).abs() < 0.01;
         if !self.audio.on || !self.play.playing || self.play.waiting || self.play.dir < 0 || !same_speed {
             self.audio.out.pause();

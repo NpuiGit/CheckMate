@@ -1,13 +1,13 @@
-//! Barre de comparaison (modes A / B, wipe, superposition, différence).
+//! Comparison bar (A / B modes, wipe, overlay, difference).
 
 use super::*;
 
-// ====================================================================== comparaison
+// ====================================================================== comparison
 pub(super) fn compare_row(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         let has_b = app.b.is_some();
-        // canaux affichés (sur A et B) : menu RVB / R / V / B / A / damier (valeurs de P.view_chan)
+        // channels shown (on A and B): RGB / R / G / B / A / checkerboard menu (values of P.view_chan)
         let chans: [(u8, &str, &str); 6] = [
             (0, crate::i18n::tr("RVB"), crate::i18n::tr("RVB")),
             (1, "R", "R"),
@@ -66,7 +66,7 @@ pub(super) fn compare_row(app: &mut App, ui: &mut egui::Ui) {
                 app.cmp.ov_style = st;
                 if st != 5 {
                     ui.label(crate::i18n::tr("Matte :"));
-                    // slot qui porte le matte (auto : roto, ou AOV de masque d'un seul côté)
+                    // slot carrying the matte (auto: roto, or matte AOV on one side only)
                     let from_b = app.matte_from_b();
                     for (w, l, c) in [(1u8, "A", A_C), (2u8, "B", B_C)] {
                         let on = (w == 2) == from_b;
@@ -122,7 +122,7 @@ pub(super) fn compare_row(app: &mut App, ui: &mut egui::Ui) {
                 app.request();
             }
         }
-        // plein écran, calé à droite de la barre
+        // full screen, aligned right of the bar
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icons::button(ui, "full", vec2(32.0, 24.0), false, crate::i18n::tr("Viewer en plein écran (Ctrl+F)")).clicked() {
                 let ctx = ui.ctx().clone();

@@ -1,7 +1,7 @@
-//! Interface : menus, navigateur, en-tête A/B, barre de comparaison, viewer, barre de lecture, notes.
+//! Interface: menus, browser, A/B header, comparison bar, viewer, playback bar, notes.
 //!
-//! Ce fichier garde la mise en page générale (`draw`) et les constantes partagées ; chaque zone de
-//! l'interface est dans son sous-module.
+//! This file holds the overall layout (`draw`) and shared constants; each interface area
+//! is in its submodule.
 
 use crate::annotations::{color_hex, parse_color, Shape};
 use crate::app::{App, Mode, Selection, APP_NAME, MODES, OVERLAY_STYLES};
@@ -70,7 +70,7 @@ fn status_color(s: Status) -> Color32 {
     }
 }
 
-// ====================================================================== entrée
+// ====================================================================== input
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
     if app.restore_pending && !app.browser.shots.is_empty() {
@@ -95,14 +95,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     } else {
         app.last_title.clone()
     };
-    // n'envoyer le titre que s'il change : chaque commande de fenêtre force une nouvelle image
+    // only send the title if it changes: every window command forces a new frame
     let tid = egui::Id::unique("win_title");
     if ui.data(|d| d.get_temp::<String>(tid)).as_deref() != Some(title.as_str()) {
         ui.data_mut(|d| d.insert_temp(tid, title.clone()));
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
     dropped_files(app, ui);
-    // interface prioritaire : les lecteurs du cache ralentissent pendant les clics / touches / molette
+    // interface first: the cache readers slow down during clicks / keys / wheel
     let busy = ui.input(|i| {
         i.pointer.any_down()
             || !i.events.is_empty()
@@ -123,17 +123,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
         egui::Panel::top("header").show(ui, |ui| header(app, ui));
     } else {
-        // cadres A / B masqués : pas de zone de dépôt fantôme
+        // A / B frames hidden: no ghost drop zone
         app.layout.a_drop_rect = None;
         app.layout.b_drop_rect = None;
     }
-    // géométrie de la fenêtre, mémorisée à la fermeture (pas celle du plein écran)
+    // window geometry, remembered on close (not the full-screen one)
     let (outer, inner, maxi) =
         ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
     if let (Some(o), Some(r), false) = (outer, inner, full) {
         app.layout.win_geom = Some(([o.min.x, o.min.y], [r.width(), r.height()], maxi));
     }
-    // disposition enregistrée aussi en cours de route (toutes les 3 s si elle a changé), pas seulement à la fermeture
+    // layout also saved along the way (every 3 s if it changed), not only on close
     let lid = egui::Id::unique("layout_saved_at");
     let now = ui.input(|i| i.time);
     let last: f64 = ui.data(|d| d.get_temp(lid)).unwrap_or(0.0);
@@ -163,7 +163,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
-        // boutons de comparaison alignés sur le bord gauche du viewer
+        // comparison buttons aligned with the viewer's left edge
         if !full {
             egui::Panel::top("compare")
                 .frame(
@@ -196,8 +196,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-// ====================================================================== plein écran
-/// Entre dans le viewer plein écran (fenêtre en plein écran, panneaux et barres masqués) ou en sort.
+// ====================================================================== full screen
+/// Enters or exits the full-screen viewer (window full screen, panels and bars hidden).
 pub fn set_viewer_full(app: &mut App, ctx: &egui::Context, on: bool) {
     if app.layout.viewer_full == on {
         return;
@@ -206,7 +206,7 @@ pub fn set_viewer_full(app: &mut App, ctx: &egui::Context, on: bool) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
 }
 
-/// En plein écran : bouton de sortie en haut à droite, visible quand la souris approche du haut de l'écran.
+/// In full screen: exit button at the top right, visible when the mouse nears the top of the screen.
 fn full_exit_button(app: &mut App, ctx: &egui::Context) {
     let r = ctx.content_rect();
     let near = ctx.input(|i| i.pointer.latest_pos()).map(|p| p.y < r.top() + 60.0 && r.contains(p)).unwrap_or(false);

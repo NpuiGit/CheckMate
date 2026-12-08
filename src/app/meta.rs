@@ -1,8 +1,8 @@
-//! Infos et métadonnées des médias affichés.
+//! Info and metadata of the displayed media.
 
 use super::*;
 
-/// Métadonnées complètes d'un fichier, en texte (ffprobe, en-tête EXR, ou taille d'image).
+/// Full metadata of a file, as text (ffprobe, EXR header, or image size).
 pub fn read_metadata_list(p: &Path, movie: bool) -> Vec<(String, String)> {
     let e = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if movie {
@@ -21,21 +21,21 @@ pub fn read_metadata_list(p: &Path, movie: bool) -> Vec<(String, String)> {
     }
 }
 
-/// Fenêtres d'infos et de métadonnées.
+/// Info and metadata windows.
 pub struct MediaInfo {
-    /// fenêtre d'infos sur les médias ouverte
+    /// media info window open
     pub open: bool,
-    /// bouton i : 0 = infos générales, 1 = métadonnées
+    /// i button: 0 = general info, 1 = metadata
     pub kind: u8,
-    /// métadonnées déjà lues, par fichier
+    /// metadata already read, per file
     pub cache: HashMap<PathBuf, Arc<Vec<(String, String)>>>,
-    /// métadonnées en cours de lecture, et dernières affichées par slot (pendant la lecture d'une séquence)
+    /// metadata being read, and last shown per slot (while playing a sequence)
     pub inflight: Option<PathBuf>,
     pub last: [Option<(PathBuf, Arc<Vec<(String, String)>>)>; 2],
 }
 
 impl App {
-    /// Fichier affiché par un slot à la frame courante (film : le fichier du film).
+    /// File shown by a slot at the current frame (movie: the movie file).
     pub fn slot_file(&self, which: usize) -> Option<PathBuf> {
         let c = if which == 0 { self.a.as_ref()? } else { self.b.as_ref()? };
         if c.seq.kind == SeqKind::Movie {
@@ -46,9 +46,9 @@ impl App {
         c.seq.frames.get(&f).or_else(|| c.seq.frames.values().next()).cloned()
     }
 
-    /// Métadonnées complètes du fichier affiché par un slot (lues une fois par fichier).
-    /// Lue en tâche de fond (une lecture à la fois, aucune pendant la lecture) : en attendant,
-    /// on garde les dernières métadonnées affichées pour ce slot.
+    /// Full metadata of the file shown by a slot (read once per file).
+    /// Read in the background (one read at a time, none during playback): meanwhile,
+    /// the last metadata shown for this slot is kept.
     pub fn slot_metadata(&mut self, which: usize) -> Option<(PathBuf, Arc<Vec<(String, String)>>)> {
         let which = which.min(1);
         let p = self.slot_file(which)?;
