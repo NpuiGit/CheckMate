@@ -21,19 +21,39 @@ fn cubic(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), out: &m
     }
 }
 
-fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
-    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
-    TEX.get_or_init(|| {
-        let img = image::load_from_memory(include_bytes!("../assets/ic_export.png"))
-            .map(|i| i.to_rgba8())
-            .unwrap_or_default();
+/// Loads a supplied icon (white PNG rendered from its SVG in `assets/`) once, as a mipmapped texture.
+fn png_tex(
+    ctx: &egui::Context,
+    cell: &'static std::sync::OnceLock<egui::TextureHandle>,
+    name: &str,
+    bytes: &[u8],
+) -> egui::TextureHandle {
+    cell.get_or_init(|| {
+        let img = image::load_from_memory(bytes).map(|i| i.to_rgba8()).unwrap_or_default();
         let (w, h) = img.dimensions();
         let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw());
         let opt =
             egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-        ctx.load_texture("ic_export", ci, opt)
+        ctx.load_texture(name, ci, opt)
     })
     .clone()
+}
+
+fn export_tex(ctx: &egui::Context) -> egui::TextureHandle {
+    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
+    png_tex(ctx, &TEX, "ic_export", include_bytes!("../assets/ic_export.png"))
+}
+
+fn pipette_tex(ctx: &egui::Context) -> egui::TextureHandle {
+    static TEX: std::sync::OnceLock<egui::TextureHandle> = std::sync::OnceLock::new();
+    png_tex(ctx, &TEX, "ic_pipette", include_bytes!("../assets/ic_pipette.png"))
+}
+
+/// Draws a supplied icon texture in the centered square of `r`, tinted with `fg`.
+fn draw_tex(p: &Painter, r: Rect, tex: &egui::TextureHandle, fg: Color32) {
+    let side = r.width().min(r.height());
+    let sq = Rect::from_center_size(r.center(), vec2(side, side));
+    p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
 }
 
 pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
@@ -166,16 +186,8 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
         }
         "probe" => {
-            // tilted color picker
-            let a = std::f32::consts::FRAC_PI_4;
-            let rot =
-                |x: f32, y: f32| -> (f32, f32) { (32.0 + x * a.cos() - y * a.sin(), 32.0 + x * a.sin() + y * a.cos()) };
-            let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [rot(x0, y0), rot(x1, y0), rot(x1, y1), rot(x0, y1)];
-            poly(&quad(-6.0, -26.0, 6.0, -12.0));
-            poly(&quad(-9.0, -13.0, 9.0, -9.0));
-            let t = quad(-4.0, -9.0, 4.0, 13.0);
-            line(&[t[0], t[1], t[2], t[3], t[0]], 4.5);
-            line(&[rot(0.0, 13.0), rot(0.0, 24.0)], 4.5);
+            // supplied icon (assets/ic_pipette.svg, rendered as white PNG) tinted like the others
+            draw_tex(p, r, &pipette_tex(p.ctx()), fg);
         }
         "scope" => {
             // waveform screen: frame and trace
@@ -302,10 +314,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
         }
         "export" => {
             // supplied icon (assets/ic_exportFile.svg, rendered as white PNG) tinted like the others
-            let tex = export_tex(p.ctx());
-            let side = r.width().min(r.height());
-            let sq = Rect::from_center_size(r.center(), vec2(side, side));
-            p.image(tex.id(), sq, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
+            draw_tex(p, r, &export_tex(p.ctx()), fg);
         }
         "full" | "full_exit" => {
             // four corners: outward (enter full screen) or inward (exit it)

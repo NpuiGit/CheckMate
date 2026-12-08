@@ -11,6 +11,9 @@ Entries up to 0.5.4 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- New colour-picker icon in the right toolbar (drawn by the maintainer).
+- File > Open: the file dialog now lists Radiance `.hdr` images (they could already be opened from the browser
+  and by drag and drop).
 - Installer: the `examples\` folder now holds a single example pipeline profile (`example_other_studio.json`);
   `example_pipeline_profile.json`, an exact copy of it, is removed.
 
