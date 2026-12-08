@@ -23,7 +23,7 @@ Ces règles sont imposées par la protection de branche décrite dans [ci-cd.md]
 
 ## Branches de travail
 
-Créées depuis `main` à jour, nommées `<type>/<sujet-court>` en minuscules et tirets :
+Créées depuis `main` à jour, nommées `<type>/<sujet-court>` **en anglais**, en minuscules et tirets :
 
 | Préfixe | Usage | Exemple |
 |---|---|---|
@@ -31,7 +31,7 @@ Créées depuis `main` à jour, nommées `<type>/<sujet-court>` en minuscules et
 | `fix/` | correction de bug | `fix/crash-tiff-16bits` |
 | `perf/` | performance, mémoire | `perf/cache-exr-rgb` |
 | `refactor/` | restructuration sans changement visible | `refactor/split-ui-rs` |
-| `docs/` | documentation seule | `docs/guide-pipeline` |
+| `docs/` | documentation seule | `docs/pipeline-guide` |
 | `ci/` | workflows, packaging, Release | `ci/cache-windows` |
 | `chore/` | dépendances, formatage, ménage | `chore/fmt`, `chore/egui-0.39` |
 

@@ -9,6 +9,10 @@ le mainteneur renomme cette section en `## [X.Y.Z]` : c'est elle qui sert de not
 
 ## [Non publié]
 
+- **Mises à jour depuis l'application** : CheckMate cherche au lancement s'il existe une version plus récente sur GitHub ; si oui, un bouton « ⬆ CheckMate X.Y.Z disponible » apparaît à droite de la barre de menus. La fenêtre Mise à jour montre les notes de version, télécharge l'installateur (empreinte vérifiée) puis, sur « Installer et redémarrer », ferme CheckMate, installe et le relance. Aussi par **Aide > Rechercher une mise à jour…**.
+- Le dépôt étant privé, chacun saisit son **jeton GitHub** dans Réglages > Général > Mises à jour (jeton « fine-grained », lecture seule sur le dépôt) ; il est rangé dans le Gestionnaire d'identification de Windows. Dans la même section : recherche au lancement (activée par défaut) et **« Proposer aussi les préversions (bêta) »**.
+- Installateur : option `/RELAUNCH` (relance CheckMate après l'installation) ; en silencieux, il attend jusqu'à 30 s que CheckMate soit fermé.
+
 ## [0.5.1]
 
 - **Viewer en plein écran** : bouton à droite de la barre au-dessus du viewer, ou **Ctrl+F**. La fenêtre passe en plein écran et seule l'image reste affichée (menus, navigateur, notes, barres masqués) ; les raccourcis clavier restent actifs. Pour en sortir : Ctrl+F, Échap, ou le bouton qui apparaît quand la souris approche du haut de l'écran.

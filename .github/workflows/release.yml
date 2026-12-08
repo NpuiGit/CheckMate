@@ -2,6 +2,8 @@
 # Livrable unique : l'installateur CheckMate_vX.Y.Z_Setup.exe (NSIS, installation pour l'utilisateur,
 # raccourcis menu Démarrer / Bureau au choix), assemblé par packaging/assembler.sh.
 # Les notes de version sont la section « ## [X.Y.Z] » de CHANGELOG.md (voir docs/publication.md).
+# Un tag avec suffixe (vX.Y.Z-beta.N) publie une préversion : proposée seulement aux utilisateurs qui ont coché
+# « Proposer aussi les préversions » dans CheckMate, jamais marquée « Latest ».
 name: Release
 
 on:
@@ -108,5 +110,9 @@ jobs:
             gh release upload "$T" "CheckMate_v${V}_Setup.exe" --clobber
             gh release edit "$T" --notes-file notes.md
           else
-            gh release create "$T" "CheckMate_v${V}_Setup.exe" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md --latest
+            case "$V" in
+              *-*) KIND="--prerelease --latest=false" ;;
+              *)   KIND="--latest" ;;
+            esac
+            gh release create "$T" "CheckMate_v${V}_Setup.exe" --target "$(git rev-parse HEAD)" --title "CheckMate $V" --notes-file notes.md $KIND
           fi

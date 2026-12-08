@@ -5,7 +5,7 @@
 | Fichier | Déclencheur | Ce qu'il fait |
 |---|---|---|
 | `.github/workflows/ci.yml` | chaque PR ; push sur `main` qui change `Cargo.lock` ou `ci.yml` ; manuel | une tâche **CI** : format, clippy (Linux et Windows), tests ; à la demande, l'exe Windows |
-| `.github/workflows/release.yml` | tag `vX.Y.Z`, manuel | publie la Release (voir [publication.md](publication.md)) |
+| `.github/workflows/release.yml` | tag `vX.Y.Z` (ou `vX.Y.Z-beta.N` : pre-release), manuel | publie la Release (voir [publication.md](publication.md)) |
 | `.github/dependabot.yml` | chaque mois | PR de mise à jour des actions et des dépendances Rust |
 
 ### La tâche CI

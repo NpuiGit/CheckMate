@@ -2,6 +2,7 @@
 # Assemble les livrables Windows d'une version (utilisé par .github/workflows/release.yml, lançable en local).
 #
 #   packaging/assembler.sh X.Y.Z chemin/CheckMate.exe dossier_ffmpeg
+#   (X.Y.Z-beta.N pour une préversion)
 #
 # dossier_ffmpeg : dossier qui contient ffmpeg.exe, ffprobe.exe, leurs DLL et LICENSE.txt
 # (le dossier bin\ d'une build BtbN, avec LICENSE.txt copié à côté).
@@ -36,7 +37,7 @@ cp "$FF"/*.exe "$FF"/*.dll "$D/ffmpeg/" 2>/dev/null || cp "$FF"/*.exe "$D/ffmpeg
 cp "$FF/LICENSE.txt" "$D/ffmpeg/" 2>/dev/null || echo "avertissement : pas de LICENSE.txt pour ffmpeg" >&2
 
 # installateur : makensis lit les chemins par rapport au script .nsi
-makensis -V2 -DVERSION="$V" -DSOURCE="$PWD/$D" -DSORTIE="$PWD/CheckMate_v${V}_Setup.exe" \
+makensis -V2 -DVERSION="$V" -DVERSION_NUM="${V%%-*}" -DSOURCE="$PWD/$D" -DSORTIE="$PWD/CheckMate_v${V}_Setup.exe" \
   packaging/installateur/checkmate.nsi
 
 ls -la "CheckMate_v${V}_Setup.exe"

@@ -19,6 +19,27 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
+- Mises à jour : voir ci-dessous.
+
+## Mises à jour
+
+CheckMate cherche une nouvelle version sur GitHub au lancement (tâche de fond, rien n'est installé sans le
+demander). S'il en trouve une, un bouton **⬆ CheckMate X.Y.Z disponible** apparaît à droite de la barre de menus.
+**Aide > Rechercher une mise à jour…** ouvre la même fenêtre : notes de version, **Télécharger**, puis
+**Installer et redémarrer** (CheckMate se ferme, l'installateur remplace les fichiers en silencieux et le relance ;
+la session et les réglages sont conservés). Seule une copie posée par l'installateur peut se mettre à jour ainsi.
+
+Le dépôt est privé : il faut un **jeton GitHub** personnel, saisi dans **Réglages > Général > Mises à jour**.
+
+1. Sur GitHub : *Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
+   token* (lien « Créer un jeton » dans les Réglages).
+2. *Repository access* : **Only select repositories** > `NpuiGit/CheckMate`.
+3. *Permissions* : **Contents : Read-only** (rien d'autre). Choisir une date d'expiration.
+4. Coller le jeton dans CheckMate puis **Enregistrer**. Il est rangé dans le Gestionnaire d'identification de
+   Windows (« CheckMate/github »), pas dans `settings.json` ; **Supprimer** l'efface.
+
+Dans la même section : recherche au lancement (activée par défaut) et **Proposer aussi les préversions (bêta)**
+(versions `X.Y.Z-beta.N`, publiées avant la version finale).
 
 ## Profils pipeline
 
@@ -68,5 +89,6 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Annotations, notes et statuts | `annotations\` |
 | Profils pipeline de ce poste | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
+| Jeton GitHub (mises à jour) | Gestionnaire d'identification de Windows, « CheckMate/github » |
 
 Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
