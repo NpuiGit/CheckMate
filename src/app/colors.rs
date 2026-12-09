@@ -15,7 +15,13 @@ impl App {
     pub(super) fn setup_color(&mut self, c: &mut ClipState) {
         self.restore_par(c);
         let cfg = config();
-        let (mut cs, mut why) = cfg.detect(&c.meta, c.kind);
+        // file matched by the OCIO file rules: the QuickTime, or the sequence's first frame
+        let path = if c.kind == FileKind::Movie {
+            Some(c.seq.movie_path.clone())
+        } else {
+            c.seq.frames.values().next().cloned()
+        };
+        let (mut cs, mut why) = cfg.detect(&c.meta, c.kind, path.as_deref());
         // department's default Input (pipeline profile), if the metadata says nothing
         let dept_input = pipeline::current().dept(&c.version.dept).map(|d| d.input.clone()).unwrap_or_default();
         if !dept_input.is_empty() && (why.starts_with("défaut") || why.contains("default (no metadata)")) {

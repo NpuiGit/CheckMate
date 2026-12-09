@@ -1,6 +1,9 @@
 //! Scopes (DaVinci Resolve-style): RGB parade, waveform, vectorscope, histogram.
 //! Computed on the CPU from the displayed image (display values 0..1, after color conversion and
 //! correction), sampled (512 columns × 720 rows at most). Recomputed only when the image or the color changes.
+//! HDR / wide gamut displays: the scale follows the display signal (PQ graduated in nits, HLG with its reference
+//! white), the vectorscope uses the display's Y'CbCr coefficients (BT.2020 for Rec.2020 / Rec.2100), and values
+//! outside the display range, clipped in the plots, are counted and reported.
 
 use crate::app::{App, Mode};
 use crate::color::config;
@@ -43,6 +46,61 @@ struct Samples {
     w: usize,
     h: usize,
     px: Vec<[f32; 3]>,
+    /// display with Rec.2020 primaries: BT.2020 Y'CbCr in the vectorscope
+    wide: bool,
+    /// fraction of samples with a component above 1 / below 0 (clipped in the plots)
+    over: f32,
+    under: f32,
+}
+
+const OUT_OF_RANGE_HELP: &str = "Part de l'image dont une composante sort de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut) : ramenée à 0 ou au maximum dans les scopes.";
+
+/// Signal encoded by the display: sets the level scale.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Signal {
+    Sdr,
+    Pq,
+    Hlg,
+}
+
+/// Display signal and gamut, from the display's name (OCIO names: "Rec.2100-PQ - Display",
+/// "ST2084-P3-D65 - Display", "Rec.2100-HLG - Display"…). `wide`: Rec.2020 primaries (BT.2020 Y'CbCr).
+fn display_signal(name: &str) -> (Signal, bool) {
+    let n = name.to_lowercase();
+    let signal = if n.contains("pq") || n.contains("st2084") || n.contains("st-2084") || n.contains("2084") {
+        Signal::Pq
+    } else if n.contains("hlg") {
+        Signal::Hlg
+    } else {
+        Signal::Sdr
+    };
+    (signal, n.contains("2100") || n.contains("2020"))
+}
+
+/// SMPTE ST 2084 (PQ) code value of a luminance in nits.
+fn pq_code(nits: f32) -> f32 {
+    let (m1, m2, c1, c2, c3) = (0.159_301_76, 78.843_75, 0.835_937_5, 18.851_563, 18.6875);
+    let y = (nits / 10000.0).max(0.0).powf(m1);
+    ((c1 + c2 * y) / (1.0 + c3 * y)).powf(m2)
+}
+
+/// Graduations of the level axis: (position 0..1, label, main line).
+fn ticks(signal: Signal) -> Vec<(f32, String, bool)> {
+    match signal {
+        Signal::Pq => [0.0, 1.0, 10.0, 100.0, 203.0, 1000.0, 4000.0, 10000.0]
+            .iter()
+            .map(|&n| (pq_code(n), format!("{n}"), n == 100.0 || n == 1000.0))
+            .collect(),
+        _ => {
+            let mut t: Vec<(f32, String, bool)> =
+                (0..=8).map(|i| (i as f32 / 8.0, (if i == 8 { 1023 } else { i * 128 }).to_string(), i == 8)).collect();
+            if signal == Signal::Hlg {
+                // BT.2408 reference white: 75 % HLG = 203 nits
+                t.push((0.75, "75 %".into(), true));
+            }
+            t
+        }
+    }
 }
 
 pub struct ScopesWin {
@@ -90,7 +148,8 @@ fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
     let clip = if which == 0 { app.a.as_ref()? } else { app.b.as_ref()? };
     let t = clip.transform.clone();
     let grade = app.grade_for(which);
-    let key = format!("{:p}|{:p}|{:?}|{which}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
+    let (_, wide) = display_signal(&app.display);
+    let key = format!("{:p}|{:p}|{:?}|{which}|{wide}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
     let w = fr.w.clamp(1, SAMPLE_W);
     // more points vertically than the width (dense traces like in Resolve), 720 rows at most
     let h = fr.h.clamp(1, 720);
@@ -103,13 +162,20 @@ fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
             (0..w).map(move |x| {
                 let sx = ((x as f32 + 0.5) * fr.w as f32 / w as f32) as u32;
                 let p = fr.pixel(sx, sy);
-                let d =
-                    if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply_graded(t, [p[0], p[1], p[2]], grade.as_ref()) };
-                d.map(|v| v.clamp(0.0, 1.0))
+                if fr.baked {
+                    [p[0], p[1], p[2]]
+                } else {
+                    cfg.apply_graded(t, [p[0], p[1], p[2]], grade.as_ref())
+                }
             })
         })
         .collect();
-    Some((key, Samples { w: w as usize, h: h as usize, px }))
+    // out of the display range (HDR overs, negative wide gamut values): counted, then clipped
+    let n = px.len().max(1) as f32;
+    let over = px.iter().filter(|p| p.iter().any(|v| *v > 1.0 + 1e-3)).count() as f32 / n;
+    let under = px.iter().filter(|p| p.iter().any(|v| *v < -1e-3)).count() as f32 / n;
+    let px = px.into_iter().map(|d| d.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 })).collect();
+    Some((key, Samples { w: w as usize, h: h as usize, px, over, under, wide }))
 }
 
 fn level(v: f32) -> usize {
@@ -198,10 +264,11 @@ fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     img
 }
 
-/// Cb, Cr (Rec.709) of a display value, in -0.5..0.5.
-fn cbcr(p: [f32; 3]) -> (f32, f32) {
-    let y = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    ((p[2] - y) / 1.8556, (p[0] - y) / 1.5748)
+/// Cb, Cr of a display value, in -0.5..0.5: Rec.709 coefficients, or BT.2020 ones (`wide`).
+fn cbcr(p: [f32; 3], wide: bool) -> (f32, f32) {
+    let (kr, kb) = if wide { (0.2627, 0.0593) } else { (0.2126, 0.0722) };
+    let y = kr * p[0] + (1.0 - kr - kb) * p[1] + kb * p[2];
+    ((p[2] - y) / (2.0 * (1.0 - kb)), (p[0] - y) / (2.0 * (1.0 - kr)))
 }
 
 fn vector_image(s: &Samples) -> egui::ColorImage {
@@ -209,7 +276,7 @@ fn vector_image(s: &Samples) -> egui::ColorImage {
     let mut counts = vec![0u32; n * n];
     let mut col = vec![[0f32; 3]; n * n];
     for p in &s.px {
-        let (cb, cr) = cbcr(*p);
+        let (cb, cr) = cbcr(*p, s.wide);
         let x = (((cb + 0.5) * (n - 1) as f32).round() as usize).min(n - 1);
         let y = (((0.5 - cr) * (n - 1) as f32).round() as usize).min(n - 1);
         counts[y * n + x] += 1;
@@ -292,18 +359,16 @@ fn histogram(s: &Samples) -> [Vec<f32>; 3] {
 const GRID: Color32 = Color32::from_rgb(120, 95, 45);
 const LABEL: Color32 = Color32::from_rgb(220, 170, 80);
 
-/// 0..1023 graduations (vertical axis) left of the plot.
-fn draw_levels_axis(p: &egui::Painter, r: Rect) {
-    for i in 0..=8 {
-        let v = i as f32 / 8.0;
+/// Level graduations (vertical axis) left of the plot: 0..1023, or nits on a PQ display.
+fn draw_levels_axis(p: &egui::Painter, r: Rect, signal: Signal) {
+    for (v, t, main) in ticks(signal) {
         let y = r.bottom() - v * r.height();
-        p.hline(r.x_range(), y, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
-        let t = if i == 8 { 1023 } else { i * 128 };
-        p.text(pos2(r.left() - 4.0, y), Align2::RIGHT_CENTER, t.to_string(), FontId::proportional(11.0), LABEL);
+        p.hline(r.x_range(), y, Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.6 })));
+        p.text(pos2(r.left() - 4.0, y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), LABEL);
     }
 }
 
-fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32) {
+fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32, wide: bool) {
     p.circle_stroke(c, rad, Stroke::new(1.0, GRID));
     p.hline(c.x - rad..=c.x + rad, c.y, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
     p.vline(c.x, c.y - rad..=c.y + rad, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
@@ -325,7 +390,7 @@ fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32) {
         ("G", [0.0, 0.75, 0.0]),
         ("Yl", [0.75, 0.75, 0.0]),
     ] {
-        let (cb, cr) = cbcr(rgb);
+        let (cb, cr) = cbcr(rgb, wide);
         let q = pos2(c.x + cb * 2.0 * rad, c.y - cr * 2.0 * rad);
         let b = 7.0;
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -361,7 +426,14 @@ impl ScopesWin {
         self.tex[i].clone()
     }
 
-    fn panel(&mut self, ui: &mut egui::Ui, idx: usize, size: egui::Vec2, settings: &mut crate::settings::Settings) {
+    fn panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        size: egui::Vec2,
+        settings: &mut crate::settings::Settings,
+        signal: Signal,
+    ) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 3.0, Color32::from_rgb(14, 14, 16));
@@ -405,7 +477,7 @@ impl ScopesWin {
         }
         match k {
             Kind::Parade | Kind::Waveform => {
-                draw_levels_axis(&p, area);
+                draw_levels_axis(&p, area, signal);
                 if let Some(t) = self.texture(ui.ctx(), k) {
                     p.image(t.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
@@ -423,21 +495,15 @@ impl ScopesWin {
                     let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
                     p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
-                draw_vector_graticule(&p, c, rad);
+                let wide = self.samples.as_ref().is_some_and(|s| s.wide);
+                draw_vector_graticule(&p, c, rad, wide);
             }
             Kind::Histogram => {
                 let Some(h) = self.hist.as_ref() else { return };
-                for i in 0..=8 {
-                    let x = area.left() + area.width() * i as f32 / 8.0;
-                    p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(0.6)));
-                    let t = if i == 8 { 1023 } else { i * 128 };
-                    p.text(
-                        pos2(x, area.top() - 2.0),
-                        Align2::CENTER_BOTTOM,
-                        t.to_string(),
-                        FontId::proportional(10.0),
-                        LABEL,
-                    );
+                for (v, t, main) in ticks(signal) {
+                    let x = area.left() + area.width() * v;
+                    p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.6 })));
+                    p.text(pos2(x, area.top() - 2.0), Align2::CENTER_BOTTOM, t, FontId::proportional(10.0), LABEL);
                 }
                 let band = area.height() / 3.0;
                 for (k, col) in
@@ -488,6 +554,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             w.key.clear();
         }
     }
+    let (signal, _) = display_signal(&app.display);
     let mut open = true;
     let title = crate::ui::win_title(crate::i18n::tr("Scopes"));
     let resp = egui::Window::new(title)
@@ -499,13 +566,33 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let src = if which == 1 { "B" } else { "A" };
-                ui.label(
-                    egui::RichText::new(crate::tf!(
+                let text = match signal {
+                    Signal::Pq => crate::tf!(
+                        "Image analysée : {src} (valeurs affichées, PQ, échelle en nits)",
+                        "Analysed image: {src} (displayed values, PQ, scale in nits)"
+                    ),
+                    Signal::Hlg => crate::tf!(
+                        "Image analysée : {src} (valeurs affichées, HLG, 0-1023)",
+                        "Analysed image: {src} (displayed values, HLG, 0-1023)"
+                    ),
+                    Signal::Sdr => crate::tf!(
                         "Image analysée : {src} (valeurs affichées, 0-1023)",
                         "Analysed image: {src} (displayed values, 0-1023)"
-                    ))
-                    .color(Color32::from_gray(160)),
-                );
+                    ),
+                };
+                ui.label(egui::RichText::new(text).color(Color32::from_gray(160)));
+                // values outside the display range, clipped in the scopes
+                if let Some(s) = w.samples.as_ref().filter(|s| s.over > 0.0 || s.under > 0.0) {
+                    let (o, u) = (s.over * 100.0, s.under * 100.0);
+                    ui.label(
+                        egui::RichText::new(crate::tf!(
+                            "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
+                            "outside the display: {o:.1} % above, {u:.1} % below"
+                        ))
+                        .color(Color32::from_rgb(230, 150, 60)),
+                    )
+                    .on_hover_text(crate::i18n::tr(OUT_OF_RANGE_HELP));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     for n in [4usize, 2, 1] {
                         let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
@@ -532,7 +619,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             for _ in 0..rows {
                 ui.horizontal(|ui| {
                     for _ in 0..cols {
-                        w.panel(ui, idx, cell, &mut app.settings);
+                        w.panel(ui, idx, cell, &mut app.settings, signal);
                         idx += 1;
                     }
                 });
@@ -541,5 +628,29 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let _ = resp;
     if open {
         app.scopes_win = Some(w);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hdr_displays() {
+        assert_eq!(display_signal("Rec.2100-PQ - Display"), (Signal::Pq, true));
+        assert_eq!(display_signal("ST2084-P3-D65 - Display"), (Signal::Pq, false));
+        assert_eq!(display_signal("Rec.2100-HLG - Display"), (Signal::Hlg, true));
+        assert_eq!(display_signal("sRGB - Display"), (Signal::Sdr, false));
+        // PQ: 100 nits ≈ 51 %, 1000 nits ≈ 75 %, 10000 nits = 100 %
+        assert!((pq_code(100.0) - 0.508).abs() < 0.002);
+        assert!((pq_code(1000.0) - 0.752).abs() < 0.002);
+        assert!((pq_code(10000.0) - 1.0).abs() < 1e-4);
+        // vectorscope: white at the center, BT.2020 red on the Cr axis edge
+        for wide in [false, true] {
+            let (cb, cr) = cbcr([1.0, 1.0, 1.0], wide);
+            assert!(cb.abs() < 1e-6 && cr.abs() < 1e-6);
+            let (_, cr) = cbcr([1.0, 0.0, 0.0], wide);
+            assert!((cr - 0.5).abs() < 1e-6, "{cr}");
+        }
     }
 }

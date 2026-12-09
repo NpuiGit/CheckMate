@@ -242,6 +242,7 @@ Section "Uninstall"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\README.fr.md"
   Delete "$INSTDIR\CHANGELOG.md"
+  Delete "$INSTDIR\third-party-licenses.txt"
   Delete "$INSTDIR\Uninstall.exe"
   ; not recursive: a folder where the user added files is left in place
   RMDir "$INSTDIR"

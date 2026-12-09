@@ -29,7 +29,7 @@ démonstration.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
-- Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image.
+- Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image. Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
 - Zébras (bouton sous les scopes) : montrent où l'image a perdu de l'information par rapport à son colorspace d'entrée, c'est-à-dire les composantes écrêtées à ses bornes (valeurs du fichier, avant conversion) : 0 et 1 pour un espace vidéo (sRGB, Rec.709…) et pour tout fichier 8 bits ou vidéo ; du noir (code du linéaire 0) à 1 pour un log caméra ; de 0,0729 à 1,468 pour l'ACEScct ; de 0 au maximum du flottant half (65504) pour un EXR linéaire (ACEScg, ACES2065-1…). Hautes lumières en bandes blanches, noirs en bandes cyan inclinées dans l'autre sens. La correction couleur ne les change pas. Clic droit sur le bouton : cases « Hautes lumières écrêtées » et « Noirs écrêtés » (cochées par défaut), et aplats fuchsia (hautes lumières) et cyan (noirs) à la place des bandes. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 
@@ -47,6 +47,35 @@ démonstration.
 - Session : le dernier shot / version / mode / frame sont rouverts au lancement.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
 - Mises à jour : voir ci-dessous.
+- Config couleur : voir ci-dessous.
+
+## Config couleur
+
+**Réglages > Général > Config couleur** choisit d'où viennent les Entrées, Écrans et Views :
+
+- **Intégrée** (par défaut) : config ACES studio (ACES 2.0) fournie par OpenColorIO (`ocio://studio-config-latest`),
+  plus la view « ACES 1.0 - SDR Video » (config ACES 1.3 d'OCIO, comme Nuke) et la view directe « sRGB ».
+- **Variable d'environnement OCIO** : le fichier désigné par `OCIO` (valeur affichée à côté).
+- **Fichier .ocio** : chemin d'un `config.ocio` (bouton Parcourir… sous Windows), ou une config intégrée à
+  OpenColorIO comme `ocio://studio-config-latest` ou `ocio://cg-config-latest`.
+
+Le choix est pris en compte **au lancement suivant**. La ligne « En cours » indique la config utilisée ; si la
+config choisie ne se charge pas (fichier absent, erreur dans la config, variable non définie), CheckMate garde la
+config intégrée et affiche l'erreur en rouge.
+
+OpenColorIO lit la config au lancement (environ 0,3 s pour la config ACES) puis chaque conversion est
+échantillonnée : OCIO ne tourne pas pendant la lecture, qui reste aussi fluide. Les views « matrice + courbe »
+(Un-tone-mapped, Video…) sont calculées exactement ; les autres (rendus ACES, LUT) passent par une LUT 3D
+65×65×65, préparée en fond au lancement (environ 1 s). Les entrées qui ne se ramènent pas à « courbe puis
+matrice » (LUT 3D caméra, ADX, ACEScc, HLG…) ont leur propre LUT, calculée au premier affichage (environ 50 ms) ;
+pour elles, la correction couleur porte sur la réponse neutre de l'entrée (valeur approchée).
+
+### Entrée couleur d'un fichier
+
+Dans l'ordre : métadonnées du fichier (EXR : `colorSpace`, `oiio:ColorSpace`…), **règles de fichiers de la
+config** (`file_rules` : motif sur le nom, extension), conteneur ACES, primaires d'un EXR, courbe et primaires
+d'une vidéo (PQ, HLG, sRGB, BT.709, linéaire ; Rec.2020 ou P3 quand la config a la variante), puis le défaut du
+type de fichier. Une règle « Default » seule ne compte pas. La raison du choix est affichée à côté de l'entrée.
 
 ## Mises à jour
 

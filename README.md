@@ -48,7 +48,8 @@ After a crash, details are written to `%APPDATA%\CheckMate\crash.log` and errors
 
 - **Project browser**: shots, departments, versions, status badges (missing frames, different range…).
 - **A / B comparison**: A, B, side by side, rotatable split, difference, matte overlay.
-- **Color**: pre-baked ACES studio OCIO config (ACES 2.0), applied on the GPU.
+- **Color**: built-in OpenColorIO, ACES studio config (ACES 2.0) by default or the studio's own OCIO config (.ocio
+  file, OCIO variable, file rules); applied on the GPU, HDR videos (PQ, HLG) recognized.
 - **Annotations** per frame, note and status per version, review export.
 - **Video export**: MP4 H.264, ProRes 422 HQ / 4444, with comparison, burn-ins and sound.
 - **Pipeline profiles**: describe a studio's folder tree and naming without touching the code.
@@ -78,3 +79,6 @@ More screenshots in the [user guide](docs/usage.md) (screenshots show the French
 
 The `ffmpeg\` folder shipped by the installer is a GPL build from [BtbN](https://github.com/BtbN/FFmpeg-Builds)
 (with x264); its license is in `ffmpeg\LICENSE.txt`.
+
+OpenColorIO and its dependencies (yaml-cpp, Expat, Imath, pystring, zlib, minizip-ng) are built into
+`CheckMate.exe`; their licenses are in `third-party-licenses.txt`.

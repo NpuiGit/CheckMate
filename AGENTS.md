@@ -59,7 +59,8 @@ webhook-triggered, agent-spawned).
 - Nothing blocking on the UI thread (server access, ffprobe, decoding): use the background tasks (`scanner.rs`,
   `cache.rs`). Don't keep images deeper than the source (4K is heavy).
 - User data (`%APPDATA%\CheckMate\`): don't break annotations, settings or pipeline-profile formats; migrate old files.
-- `assets/ocio_bake.bin` is generated: don't edit by hand.
+- OpenColorIO is built by `build.rs` (version and patches in `mod ocio`): bump `REV` when build options or
+  patches change.
 - New dependency: mention it in the PR and commit `Cargo.lock`.
 - Never commit binaries (`*.exe`, `*.dll`, `*.zip`, `ffmpeg/`), project media or secrets.
 
