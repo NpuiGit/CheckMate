@@ -25,7 +25,10 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
 4. **Visible change**: a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in the style of previous
    versions (bold keyword, from the user's point of view). Also update [docs/usage.md](docs/usage.md) and its
    French version [docs/usage.fr.md](docs/usage.fr.md) if a shortcut or behavior changes.
-5. Open the PR to `main` and fill in the template; attach a screenshot if the interface changes.
+5. **Speed**: a change on decoding, the cache, color, scanning or per-frame interface code is measured before and
+   after with `checkmate --perf` (see [docs/performance.md](docs/performance.md)); the **Perf** CI job also
+   compares the PR with its base.
+6. Open the PR to `main` and fill in the template; attach a screenshot if the interface changes.
 
 ## Review and merge
 
@@ -33,7 +36,8 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
   (`.github/CODEOWNERS`): ask for it when the PR deserves it.
 - The branch must be up to date with `main` before merging ("Update branch" button).
 - CI must be green: format, Linux and Windows clippy, tests, in about a minute (see
-  [docs/ci-cd.md](docs/ci-cd.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
+  [docs/ci-cd.md](docs/ci-cd.md)). A red **Perf** job is a slowdown to explain: re-run it to rule out noise, then
+  fix it, or accept the cost with the `perf-ok` label (see [docs/performance.md](docs/performance.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
 - **Squash** merge: the PR title becomes the commit message, so make it a good one.
 - Merging is done by the maintainer, or by an agent they drive live and explicitly ask to
   (see [AGENTS.md](AGENTS.md#merge-and-release-only-under-direct-control)).

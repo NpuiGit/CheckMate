@@ -5,6 +5,7 @@
 | File | Trigger | What it does |
 |---|---|---|
 | `.github/workflows/ci.yml` | every PR; push to `main` that changes `Cargo.lock` or `ci.yml`; manual | one **CI** job: format, clippy (Linux and Windows), tests; on demand, the Windows exe |
+| `.github/workflows/perf.yml` | every PR that changes code; push to `main`; manual | **Perf** job: benchmarks of the PR against its base, table in the job summary (see [performance.md](performance.md#in-ci-the-perf-job)) |
 | `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
 | `.github/workflows/dev-build.yml` | PR with the `dev-build` label (every push), PR closed | Windows dev build of the PR, launched from CheckMate (see below) |
 | `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies (Rust: minor / patch only, breaking upgrades by hand) |
@@ -68,6 +69,13 @@ PR: branch, commit, date), downloads them to `%LOCALAPPDATA%\CheckMate\dev\pr<N>
 the installed version, with its ffmpeg (`CHECKMATE_FFMPEG_DIR` variable). The build knows its branch, commit and PR
 (`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, read at compile time) and shows them in its
 title. Downloads go, like updates, through `github.com` then release file storage (`*.githubusercontent.com`).
+
+### Perf job
+
+Builds the PR and its base (`ci` profile), runs the headless benchmarks of each 3 times alternately on the same
+runner and compares them; fails on a slowdown beyond the noise margins, unless the PR has the `perf-ok` label
+(read when the job compares: add it, then re-run the job). On `main`, keeps the results 90 days as an artifact.
+Not a required check (shared runners are noisy). Details: [performance.md](performance.md#in-ci-the-perf-job).
 
 ### Speed
 

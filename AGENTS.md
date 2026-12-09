@@ -13,6 +13,10 @@ Target is **Windows**; also builds on Linux (dev, CI).
 Windows build: `WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu`; if
 Windows-only code changed (`#[cfg(windows)]`, `dragout.rs`, `audio.rs`…) and the target is missing, say so in the PR.
 
+Change on a hot path (decoding, cache, color, scanning, per-frame interface code): compare `checkmate --perf` before
+and after ([docs/performance.md](docs/performance.md)) and put the table in the PR; a new cost of its own gets its
+scenario. Never add the `perf-ok` label yourself.
+
 ## Branches
 
 - Never push to `main`; everything lands via squash-merged PR.
@@ -64,6 +68,7 @@ webhook-triggered, agent-spawned).
 - Shortcut, menu, behavior → `docs/usage.md` **and** `docs/usage.fr.md`.
 - `README.md` ↔ `README.fr.md`: change both in the same PR.
 - Build, module, architecture → `docs/development.md`.
+- Benchmark scenario, Perf job → `docs/performance.md`.
 - Workflow, packaging → `docs/ci-cd.md`, `docs/releasing.md`.
 - Contribution/branch rules → `CONTRIBUTING.md`, `docs/branches.md`, this file.
 
