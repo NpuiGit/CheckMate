@@ -41,6 +41,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         app.store.notes(&path).notes.iter().map(|n| (n.id.clone(), n.frame_in, n.frame_out, n.text.clone())).collect();
     let list_h = (ui.available_height() - 36.0).max(60.0);
     let mut go: Option<(String, i64)> = None;
+    let mut toggle: Option<(String, i64)> = None;
     let mut delete: Option<String> = None;
     let mut typed: Option<(String, String)> = None;
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
@@ -55,8 +56,8 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                     let range = if b > a { format!("{a}–{b}") } else { a.to_string() };
                     let head = format!("{range}  ·  {}", app.timecode(a));
                     let r = ui.add(egui::Label::new(RichText::new(head).strong()).sense(Sense::click()));
-                    if r.on_hover_text(crate::i18n::tr("Aller à la note")).clicked() {
-                        go = Some((id.clone(), a));
+                    if r.on_hover_text(crate::i18n::tr("Aller à la note (re-clic : désélectionner)")).clicked() {
+                        toggle = Some((id.clone(), a));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icons::button(ui, "trash", vec2(20.0, 18.0), false, crate::i18n::tr("Supprimer la note"))
@@ -98,6 +99,9 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     }
     if let Some((id, f)) = go {
         app.go_to_note(&id, f);
+    }
+    if let Some((id, f)) = toggle {
+        app.toggle_note(&id, f);
     }
     if let Some(id) = delete {
         app.delete_note(&id);

@@ -156,6 +156,10 @@ impl App {
 
     /// Esc: first leave the annotation tool, then full screen.
     pub fn leave(&mut self, ctx: &egui::Context) {
+        if self.notes.selected.is_some() {
+            self.deselect_note();
+            return;
+        }
         if self.annot.tool.is_none() && self.annot.draft.is_none() {
             self.set_viewer_full(ctx, false);
         }
@@ -175,7 +179,7 @@ pub const HK_FULL_VIEWER: Action =
 pub const HK_LEAVE: Action = Action::new(
     "general.leave",
     Group::General,
-    "Quitter l'outil d'annotation, puis le plein écran",
+    "Désélectionner la note, quitter l'outil d'annotation, puis le plein écran",
     &[plain(Key::Escape)],
     |app, ctx| app.leave(ctx),
 );

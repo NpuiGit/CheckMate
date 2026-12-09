@@ -63,6 +63,28 @@ impl App {
         self.timeline.selected = self.notes.selected.clone();
         self.set_frame(frame);
     }
+    /// Click on a note (bar or card): selects it and goes to it, or deselects it if it was selected.
+    pub fn toggle_note(&mut self, id: &str, frame: i64) {
+        if self.notes.selected.as_deref() == Some(id) {
+            self.deselect_note();
+        } else {
+            self.go_to_note(id, frame);
+        }
+    }
+    pub fn deselect_note(&mut self) {
+        self.notes.selected = None;
+        self.timeline.selected = None;
+        self.notes.focus_text = false;
+    }
+    /// The selected note is dropped once the current frame leaves its range (scrub, playback, arrows).
+    pub fn deselect_off_frame(&mut self) {
+        let Some(id) = &self.notes.selected else { return };
+        let f = self.play.frame;
+        let inside = self.timeline.notes.iter().any(|m| &m.id == id && m.frame_in <= f && f <= m.frame_out);
+        if !inside {
+            self.deselect_note();
+        }
+    }
 
     pub fn notes_path(&self) -> Option<PathBuf> {
         self.a.as_ref().map(|a| a.version.path.clone())

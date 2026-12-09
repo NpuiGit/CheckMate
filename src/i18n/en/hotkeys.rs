@@ -40,7 +40,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Frame annotée précédente", "Previous annotated frame"),
     ("Frame annotée suivante", "Next annotated frame"),
     // general ("Viewer en plein écran": header, "Réglages…": general)
-    ("Quitter l'outil d'annotation, puis le plein écran", "Leave the annotation tool, then full screen"),
+    ("Désélectionner la note, quitter l'outil d'annotation, puis le plein écran", "Deselect the note, leave the annotation tool, then full screen"),
     ("Copier le viewport tel qu'affiché (zoom compris)", "Copy the viewport as displayed (zoom included)"),
     ("Copier l'image affichée à 100 % (sans le zoom)", "Copy the displayed image at 100 % (without zoom)"),
 ];

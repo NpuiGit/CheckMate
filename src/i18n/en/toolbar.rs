@@ -33,7 +33,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Afficher / masquer les annotations", "Show / hide annotations"),
     ("+ Note", "+ Note"),
     ("Nouvelle note sur cette frame, sans dessin", "New note on this frame, without drawing"),
-    ("Aller à la note", "Go to the note"),
+    ("Aller à la note (re-clic : désélectionner)", "Go to the note (click again: deselect)"),
     ("Supprimer la note", "Delete the note"),
     ("Commentaire…", "Comment…"),
     ("Remarques générales sur cette version…", "General remarks on this version…"),
