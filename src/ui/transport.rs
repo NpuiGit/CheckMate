@@ -10,7 +10,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             app.set_note_range(&id, frame_in, frame_out, done);
         }
         Some(crate::timeline::Hit::Note(id, f)) => {
-            app.toggle_note(&id, f);
+            app.go_to_note(&id, f);
             app.notes.reveal = true;
         }
         _ => {}

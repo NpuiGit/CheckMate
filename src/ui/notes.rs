@@ -56,7 +56,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                     let range = if b > a { format!("{a}–{b}") } else { a.to_string() };
                     let head = format!("{range}  ·  {}", app.timecode(a));
                     let r = ui.add(egui::Label::new(RichText::new(head).strong()).sense(Sense::click()));
-                    if r.on_hover_text(crate::i18n::tr("Aller à la note (re-clic : désélectionner)")).clicked() {
+                    if r.on_hover_text(crate::i18n::tr("Aller à la note")).clicked() {
                         toggle = Some((id.clone(), a));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -101,7 +101,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         app.go_to_note(&id, f);
     }
     if let Some((id, f)) = toggle {
-        app.toggle_note(&id, f);
+        app.go_to_note(&id, f);
     }
     if let Some(id) = delete {
         app.delete_note(&id);
