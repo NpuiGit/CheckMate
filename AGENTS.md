@@ -29,6 +29,19 @@ never add `perf` or `perf-ok` yourself.
 - Don't touch repo settings (branch protection, secrets, webhooks).
 - Open a PR only when asked; fill `.github/pull_request_template.md`.
 
+## Issues: keep status in sync
+
+When the task is an issue (`#N`), track it through its life (Status = project field Backlog → Todo → In progress →
+In review):
+
+- Start: Status **In progress**; assign the person who started you (their GitHub login; ask if unknown); comment
+  the branch name(s).
+- PR opened: `Closes #N` in its body (links them); Status **In review** if the PR completes the issue, otherwise
+  `Part of #N` and keep In progress.
+- PR merged: check the issue closed (close it if not). PR closed unmerged: close the issue as *not planned* unless
+  the work continues in another PR (then link it).
+- Status needs GraphQL (`gh project item-edit`); if your tool can't, set the rest and say so in the PR.
+
 ## Merge and release: only under direct control
 
 By default an agent does **not** merge PRs, tag, run the Release workflow, or change `version` in `Cargo.toml`.

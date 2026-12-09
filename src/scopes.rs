@@ -1,6 +1,8 @@
 //! Scopes (DaVinci Resolve-style): RGB parade, waveform, vectorscope, histogram.
-//! Computed on the CPU from the displayed image (display values 0..1, after color conversion and
-//! correction), sampled (512 columns × 720 rows at most). Recomputed only when the image or the color changes.
+//! Computed from the displayed image (display values 0..1, after color conversion and correction), sampled
+//! (512 columns × 720 rows at most, about one pixel in 22 on a 4K image). Recomputed only when the image or
+//! the color changes. Computed on the GPU (`scopes_gpu.rs`, `scopes.wgsl`) when it has compute shaders, so
+//! playback isn't slowed down; the CPU version below is the fallback and the reference of the GPU maths.
 //! HDR / wide gamut displays: the scale follows the display signal (PQ graduated in nits, HLG with its reference
 //! white), the vectorscope uses the display's Y'CbCr coefficients (BT.2020 for Rec.2020 / Rec.2100), and values
 //! outside the display range, clipped in the plots, are counted and reported.
@@ -42,15 +44,15 @@ impl Kind {
 }
 
 /// Sampled display values of the displayed image.
-struct Samples {
+pub(crate) struct Samples {
     w: usize,
     h: usize,
     px: Vec<[f32; 3]>,
     /// display with Rec.2020 primaries: BT.2020 Y'CbCr in the vectorscope
     wide: bool,
     /// fraction of samples with a component above 1 / below 0 (clipped in the plots)
-    over: f32,
-    under: f32,
+    pub(crate) over: f32,
+    pub(crate) under: f32,
 }
 
 const OUT_OF_RANGE_HELP: &str = "Part de l'image dont une composante sort de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut) : ramenée à 0 ou au maximum dans les scopes.";
@@ -113,6 +115,12 @@ pub struct ScopesWin {
     tex: [Option<egui::TextureHandle>; 4],
     tex_key: [String; 4],
     hist: Option<[Vec<f32>; 3]>,
+    /// GPU scopes: columns of the analysed image's sample grid (None: no image, or CPU scopes)
+    gpu_cols: Option<u32>,
+    /// vectorscope with BT.2020 coefficients
+    wide: bool,
+    /// fractions of the samples above / below the display range (clipped in the plots)
+    range: (f32, f32),
 }
 
 impl ScopesWin {
@@ -130,6 +138,9 @@ impl ScopesWin {
             tex: [None, None, None, None],
             tex_key: Default::default(),
             hist: None,
+            gpu_cols: None,
+            wide: false,
+            range: (0.0, 0.0),
         }
     }
 }
@@ -143,39 +154,70 @@ fn source_slot(app: &App) -> usize {
     }
 }
 
-fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
-    let fr = app.view.shown[which].clone()?;
+/// Sample grid of an image: columns, rows.
+fn grid(fr: &crate::readers::Frame) -> [u32; 2] {
+    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
+    [fr.w.clamp(1, SAMPLE_W), fr.h.clamp(1, 720)]
+}
+
+/// Image analysed and what changes its scopes (frame, color transform, correction, display gamut).
+struct Source {
+    key: String,
+    frame: std::sync::Arc<crate::readers::Frame>,
+    transform: std::sync::Arc<crate::color::ColorTransform>,
+    grade: Option<crate::color::Grade>,
+    wide: bool,
+}
+
+fn source(app: &App, which: usize) -> Option<Source> {
+    let frame = app.view.shown[which].clone()?;
     let clip = if which == 0 { app.a.as_ref()? } else { app.b.as_ref()? };
-    let t = clip.transform.clone();
+    let transform = clip.transform.clone();
     let grade = app.grade_for(which);
     let (_, wide) = display_signal(&app.display);
-    let key = format!("{:p}|{:p}|{:?}|{which}|{wide}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
-    let w = fr.w.clamp(1, SAMPLE_W);
-    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
-    let h = fr.h.clamp(1, 720);
-    let cfg = config();
+    let key = format!(
+        "{:p}|{:p}|{:?}|{which}|{wide}",
+        std::sync::Arc::as_ptr(&frame),
+        std::sync::Arc::as_ptr(&transform),
+        grade
+    );
+    Some(Source { key, frame, transform, grade, wide })
+}
+
+/// Display values of the sample grid of `fr`, converted by `conv`; values out of the display range (HDR
+/// overs, negative wide gamut values) are counted, then clipped.
+pub(crate) fn cpu_samples(
+    fr: &crate::readers::Frame,
+    grid: [u32; 2],
+    wide: bool,
+    conv: impl Fn([f32; 3]) -> [f32; 3] + Sync,
+) -> Samples {
+    let [w, h] = grid;
     let px: Vec<[f32; 3]> = (0..h)
         .into_par_iter()
         .flat_map_iter(|y| {
             let sy = ((y as f32 + 0.5) * fr.h as f32 / h as f32) as u32;
-            let (fr, t, cfg) = (&fr, &t, &cfg);
+            let conv = &conv;
             (0..w).map(move |x| {
                 let sx = ((x as f32 + 0.5) * fr.w as f32 / w as f32) as u32;
                 let p = fr.pixel(sx, sy);
-                if fr.baked {
-                    [p[0], p[1], p[2]]
-                } else {
-                    cfg.apply_graded(t, [p[0], p[1], p[2]], grade.as_ref())
-                }
+                conv([p[0], p[1], p[2]])
             })
         })
         .collect();
-    // out of the display range (HDR overs, negative wide gamut values): counted, then clipped
     let n = px.len().max(1) as f32;
     let over = px.iter().filter(|p| p.iter().any(|v| *v > 1.0 + 1e-3)).count() as f32 / n;
     let under = px.iter().filter(|p| p.iter().any(|v| *v < -1e-3)).count() as f32 / n;
     let px = px.into_iter().map(|d| d.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 })).collect();
-    Some((key, Samples { w: w as usize, h: h as usize, px, over, under, wide }))
+    Samples { w: w as usize, h: h as usize, px, over, under, wide }
+}
+
+fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
+    let src = source(app, which)?;
+    let (fr, t, grade) = (&src.frame, &src.transform, src.grade.as_ref());
+    let cfg = config();
+    let s = cpu_samples(fr, grid(fr), src.wide, |p| if fr.baked { p } else { cfg.apply_graded(t, p, grade) });
+    Some((src.key, s))
 }
 
 fn level(v: f32) -> usize {
@@ -195,7 +237,7 @@ const WF_LEVELS: usize = 512;
 /// R, G and B overlap, the trace is white. In parade, R, G and B are side by side, each on a third
 /// of the width. A bin's brightness grows with the number of pixels landing in it, then saturates, so that
 /// sparse areas stay readable (like the brightness setting of Resolve's scopes).
-fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
+pub(crate) fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     let w = s.w;
     let lv = WF_LEVELS;
     let lvl = |v: f32| ((v * (lv - 1) as f32).round() as usize).min(lv - 1);
@@ -271,7 +313,7 @@ fn cbcr(p: [f32; 3], wide: bool) -> (f32, f32) {
     ((p[2] - y) / (2.0 * (1.0 - kb)), (p[0] - y) / (2.0 * (1.0 - kr)))
 }
 
-fn vector_image(s: &Samples) -> egui::ColorImage {
+pub(crate) fn vector_image(s: &Samples) -> egui::ColorImage {
     let n = LEVELS;
     let mut counts = vec![0u32; n * n];
     let mut col = vec![[0f32; 3]; n * n];
@@ -465,7 +507,7 @@ impl ScopesWin {
         if area.width() < 20.0 || area.height() < 20.0 {
             return;
         }
-        if self.samples.is_none() {
+        if self.samples.is_none() && self.gpu_cols.is_none() {
             p.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -478,7 +520,11 @@ impl ScopesWin {
         match k {
             Kind::Parade | Kind::Waveform => {
                 draw_levels_axis(&p, area, signal);
-                if let Some(t) = self.texture(ui.ctx(), k) {
+                if let (Some(g), Some(cols)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    let id = if k == Kind::Parade { g.parade } else { g.waveform };
+                    let u = cols as f32 / crate::scopes_gpu::WF_W as f32;
+                    p.image(id, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(u, 1.0)), Color32::WHITE);
+                } else if let Some(t) = self.texture(ui.ctx(), k) {
                     p.image(t.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 if k == Kind::Parade {
@@ -491,20 +537,26 @@ impl ScopesWin {
             Kind::Vector => {
                 let rad = area.width().min(area.height()) / 2.0 - 4.0;
                 let c = area.center();
-                if let Some(t) = self.texture(ui.ctx(), k) {
-                    let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
-                    p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                if let (Some(g), Some(_)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    p.image(g.vector, r, uv, Color32::WHITE);
+                } else if let Some(t) = self.texture(ui.ctx(), k) {
+                    p.image(t.id(), r, uv, Color32::WHITE);
                 }
-                let wide = self.samples.as_ref().is_some_and(|s| s.wide);
-                draw_vector_graticule(&p, c, rad, wide);
+                draw_vector_graticule(&p, c, rad, self.wide);
             }
             Kind::Histogram => {
-                let Some(h) = self.hist.as_ref() else { return };
                 for (v, t, main) in ticks(signal) {
                     let x = area.left() + area.width() * v;
                     p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.6 })));
                     p.text(pos2(x, area.top() - 2.0), Align2::CENTER_BOTTOM, t, FontId::proportional(10.0), LABEL);
                 }
+                if let (Some(g), Some(_)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    p.image(g.histogram, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    return;
+                }
+                let Some(h) = self.hist.as_ref() else { return };
                 let band = area.height() / 3.0;
                 for (k, col) in
                     [Color32::from_rgb(200, 70, 70), Color32::from_rgb(70, 190, 70), Color32::from_rgb(70, 110, 220)]
@@ -541,17 +593,59 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.scopes_win.take() else { return };
     // samples of the displayed image, recomputed if it changed
     let which = source_slot(app);
-    match sample(app, which) {
-        Some((key, s)) if key != w.key => {
-            w.hist = Some(histogram(&s));
-            w.samples = Some(s);
-            w.key = key;
+    // GPU: analysis recorded by a paint callback, drawn from the textures it fills
+    let mut gpu_cb = None;
+    if crate::scopes_gpu::textures().is_some() {
+        w.samples = None;
+        w.hist = None;
+        w.gpu_cols = None;
+        w.range = (0.0, 0.0);
+        if let Some(src) = source(app, which) {
+            let g = grid(&src.frame);
+            w.gpu_cols = Some(g[0]);
+            w.wide = src.wide;
+            // counts of the values out of the display range: read back a frame or two later
+            match crate::scopes_gpu::out_of_range() {
+                Some((key, over, under)) => {
+                    w.range = (over, under);
+                    if key != src.key {
+                        ctx.request_repaint();
+                    }
+                }
+                None => ctx.request_repaint(),
+            }
+            // 8-bit cache: image already converted, like in the viewer
+            let color = if src.frame.baked {
+                std::sync::Arc::new(crate::color::ColorTransform::passthrough())
+            } else {
+                src.transform
+            };
+            let slot = crate::gpu::SlotDraw {
+                frame: Some(src.frame),
+                missing: false,
+                color,
+                rect: [0.0; 4],
+                grade: src.grade,
+            };
+            gpu_cb = Some(crate::scopes_gpu::ScopesCallback { which, slot, grid: g, wide: src.wide, key: src.key });
         }
-        Some(_) => {}
-        None => {
-            w.samples = None;
-            w.hist = None;
-            w.key.clear();
+    } else {
+        w.gpu_cols = None;
+        match sample(app, which) {
+            Some((key, s)) if key != w.key => {
+                w.hist = Some(histogram(&s));
+                w.wide = s.wide;
+                w.range = (s.over, s.under);
+                w.samples = Some(s);
+                w.key = key;
+            }
+            Some(_) => {}
+            None => {
+                w.samples = None;
+                w.hist = None;
+                w.range = (0.0, 0.0);
+                w.key.clear();
+            }
         }
     }
     let (signal, _) = display_signal(&app.display);
@@ -564,6 +658,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         .min_size(vec2(280.0, 200.0))
         .resizable(true)
         .show(ctx, |ui| {
+            if let Some(cb) = gpu_cb.take() {
+                ui.painter().add(eframe::egui_wgpu::Callback::new_paint_callback(ui.max_rect(), cb));
+            }
             ui.horizontal(|ui| {
                 let src = if which == 1 { "B" } else { "A" };
                 let text = match signal {
@@ -582,8 +679,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 };
                 ui.label(egui::RichText::new(text).color(Color32::from_gray(160)));
                 // values outside the display range, clipped in the scopes
-                if let Some(s) = w.samples.as_ref().filter(|s| s.over > 0.0 || s.under > 0.0) {
-                    let (o, u) = (s.over * 100.0, s.under * 100.0);
+                if w.range.0 > 0.0 || w.range.1 > 0.0 {
+                    let (o, u) = (w.range.0 * 100.0, w.range.1 * 100.0);
                     ui.label(
                         egui::RichText::new(crate::tf!(
                             "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
