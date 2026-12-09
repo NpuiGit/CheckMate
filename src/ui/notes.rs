@@ -167,7 +167,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         pick_note_images(app, &id);
     }
     image_window(app, ui.ctx());
-    if ui.button(crate::i18n::tr("Exporter la review (PNG + notes)…")).clicked() {
+    if ui.button(crate::i18n::tr("Exporter la review (PDF)…")).clicked() {
         pick_export(app);
     }
 }

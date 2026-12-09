@@ -494,6 +494,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "env_logger",
+ "flate2",
  "half",
  "image",
  "log",

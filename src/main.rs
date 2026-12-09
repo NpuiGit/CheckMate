@@ -16,6 +16,7 @@ mod i18n;
 mod icons;
 mod movie;
 mod ocio;
+mod pdf;
 mod perf;
 mod pipeline;
 mod readers;

@@ -217,6 +217,9 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
         clipboard_section(app, ui);
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Export de la review"));
+        review_export_section(app, ui);
+        ui.end_row();
         crate::updater_ui::settings_section(app, ui);
     });
 }
@@ -301,6 +304,37 @@ fn pick_ocio_file(ui: &mut egui::Ui) -> Option<String> {
 #[cfg(not(windows))]
 fn pick_ocio_file(_ui: &mut egui::Ui) -> Option<String> {
     None
+}
+
+/// Review export: image format (JPEG by default, PNG), JPEG quality, images next to the PDF.
+fn review_export_section(app: &mut App, ui: &mut egui::Ui) {
+    use crate::app::ReviewExport;
+    ui.vertical(|ui| {
+        let mut o = ReviewExport::from_settings(&app.settings);
+        let before = o;
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Format des images"));
+            ui.radio_value(&mut o.png, false, "JPEG");
+            ui.radio_value(&mut o.png, true, "PNG");
+            ui.add_enabled(
+                !o.png,
+                egui::Slider::new(&mut o.jpeg_quality, 50..=100).text(crate::i18n::tr("qualité")),
+            );
+        });
+        ui.checkbox(&mut o.images, crate::i18n::tr("Exporter aussi les images à côté du PDF"));
+        if o != before {
+            o.save(&mut app.settings);
+            app.settings.save();
+        }
+        let txt = if crate::i18n::en() {
+            "Export review writes a PDF: a cover page, then one page per note (capture with its drawings, frames, \
+             timecode, comment, reference images). Captures are JPEG (light) or PNG (lossless, heavier)."
+        } else {
+            "L'export de la review écrit un PDF : une page de garde, puis une page par note (capture avec ses dessins, \
+             frames, timecode, commentaire, images de référence). Les captures sont en JPEG (léger) ou PNG (sans perte, plus lourd)."
+        };
+        ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+    });
 }
 
 /// Clipboard copies (Ctrl+C, Ctrl+Shift+C): weight limit and longest side.

@@ -109,4 +109,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Pris en compte au prochain lancement de CheckMate.", "Applied the next time CheckMate starts."),
     ("Parcourir…", "Browse…"),
     ("Config OCIO", "OCIO config"),
+    ("Export de la review", "Review export"),
+    ("Format des images", "Image format"),
+    ("qualité", "quality"),
+    ("Exporter aussi les images à côté du PDF", "Also export the images next to the PDF"),
 ];
