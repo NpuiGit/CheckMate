@@ -162,7 +162,7 @@ fn hsv(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-fn srgb_to_linear(v: f32) -> f32 {
+pub(crate) fn srgb_to_linear(v: f32) -> f32 {
     if v <= 0.04045 {
         v / 12.92
     } else {
@@ -274,25 +274,31 @@ impl LookMode {
     }
 }
 
-/// Selection shown in a Cryptomatte view: decoded into the frame, so it goes with the cache, A / B and exports.
+/// Selection of a Cryptomatte layer, shown in its view or on another layer of the same file (the beauty):
+/// decoded into the frame, so it goes with the cache, A / B and exports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
     pub mode: LookMode,
+    /// Cryptomatte layer the IDs come from (`CryptoObject`…)
+    pub layer: String,
     /// selected IDs (float bits), sorted
     pub ids: Vec<u32>,
 }
 
 impl Look {
-    pub fn new(mode: LookMode, ids: impl IntoIterator<Item = u32>) -> Look {
+    pub fn new(mode: LookMode, layer: &str, ids: impl IntoIterator<Item = u32>) -> Look {
         let mut ids: Vec<u32> = ids.into_iter().collect();
         ids.sort_unstable();
         ids.dedup();
-        Look { mode, ids }
+        Look { mode, layer: layer.to_string(), ids }
     }
 
     /// Stable key of the look (part of the cache key).
     pub fn key(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (self.mode as u64 + 1);
+        for b in self.layer.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
         for id in &self.ids {
             h = (h ^ *id as u64).wrapping_mul(0x0100_0000_01b3);
         }
@@ -439,10 +445,97 @@ impl IdMap {
             .collect()
     }
 
+    /// Overlay of the IDs for which `hit` is true (outliner hover): RGBA, `color` with alpha = 75 % of their coverage,
+    /// downscaled so that its longest side is at most `max` pixels.
+    pub fn overlay(&self, hit: impl Fn(u32) -> bool, color: [u8; 3], max: u32) -> (u32, u32, Vec<u8>) {
+        if self.w == 0 || self.h == 0 {
+            return (0, 0, vec![]);
+        }
+        let s = self.w.max(self.h).div_ceil(max.max(1)).max(1);
+        let (w, h) = (self.w.div_ceil(s), self.h.div_ceil(s));
+        // per palette entry, once: whether its ID is hit
+        let on: Vec<bool> = self.palette.iter().enumerate().map(|(k, id)| k > 0 && hit(id.to_bits())).collect();
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        out.par_chunks_mut(w as usize * 4).enumerate().for_each(|(y, row)| {
+            let sy = (y as u32 * s).min(self.h - 1);
+            for (x, q) in row.chunks_mut(4).enumerate() {
+                let o = (sy * self.w + (x as u32 * s).min(self.w - 1)) as usize;
+                let c: u32 =
+                    (0..MAP_RANKS).filter(|&k| on[self.ids[o][k] as usize]).map(|k| self.cov[o][k] as u32).sum();
+                if c > 0 {
+                    q.copy_from_slice(&[color[0], color[1], color[2], (c.min(255) * 190 / 255) as u8]);
+                }
+            }
+        });
+        (w, h, out)
+    }
+
     /// Name of an ID from the manifest, or its hexadecimal value.
     pub fn name(&self, id: f32) -> String {
         self.names.get(&id.to_bits()).cloned().unwrap_or_else(|| format!("{:08x}", id.to_bits()))
     }
+}
+
+/// Coverage of the selection per pixel of the display window (for a look shown on another layer).
+fn selection_mask(p: &Planes, look: &Look) -> Vec<f32> {
+    let mut out = vec![0f32; p.w * p.h];
+    out.par_chunks_mut(p.w).enumerate().for_each(|(y, row)| {
+        for (x, m) in row.iter_mut().enumerate() {
+            let Some(i) = p.index(x, y) else { continue };
+            *m = p
+                .pairs
+                .iter()
+                .filter(|(a, c)| c[i] > 0.0 && c[i].is_finite() && look.has(a[i].to_bits()))
+                .map(|(_, c)| c[i])
+                .sum::<f32>()
+                .min(1.0);
+        }
+    });
+    out
+}
+
+/// Shows the selection of `look` on a frame of another layer of the same file (the beauty), before any color
+/// conversion: highlight dims the rest, isolate keeps the selection only (premultiplied by its coverage), matte
+/// replaces the image by the selection's coverage. Frames other than half floats, or of another size, are left
+/// as is; a frame without alpha gets one.
+pub fn apply_look(frame: &mut Frame, bytes: &[u8], look: &Look, threads: bool) -> ReadResult<()> {
+    if !matches!(frame.pixels, Pixels::F16(_) | Pixels::Rgb16(_)) {
+        return Ok(());
+    }
+    let p = read_planes(bytes, &look.layer, threads)?;
+    if (p.w, p.h) != (frame.w as usize, frame.h as usize) {
+        return Ok(());
+    }
+    if let Pixels::Rgb16(rgb) = &frame.pixels {
+        let one = half::f16::ONE.to_bits();
+        let rgba = rgb.chunks_exact(3).flat_map(|q| [q[0], q[1], q[2], one]).collect();
+        frame.pixels = Pixels::F16(rgba);
+    }
+    let Pixels::F16(px) = &mut frame.pixels else { return Ok(()) };
+    let mask = selection_mask(&p, look);
+    let mode = look.mode;
+    px.par_chunks_mut(4).zip(mask.par_iter()).for_each(|(q, &m)| {
+        let f = |v: u16| half::f16::from_bits(v).to_f32();
+        let t = |v: f32| half::f16::from_f32(v).to_bits();
+        match mode {
+            LookMode::Highlight => {
+                let k = DIM + (1.0 - DIM) * m;
+                for v in &mut q[..3] {
+                    *v = t(f(*v) * k);
+                }
+            }
+            LookMode::Isolate => {
+                for v in q.iter_mut() {
+                    *v = t(f(*v) * m);
+                }
+            }
+            LookMode::Matte => q.copy_from_slice(&[t(m); 4]),
+        }
+    });
+    if mode != LookMode::Highlight {
+        frame.alpha_varies = true;
+    }
+    Ok(())
 }
 
 /// Reads the IDs of a frame and its manifest (color picker).
@@ -628,24 +721,24 @@ mod tests {
         let (plain, av) = px(None);
         assert!(!av);
         // highlight: chair as is, table dimmed, coverage alpha
-        let (hi, av) = px(Some(&Look::new(LookMode::Highlight, [chair])));
+        let (hi, av) = px(Some(&Look::new(LookMode::Highlight, "CryptoObject", [chair])));
         assert!(!av);
         assert_eq!(&hi[4..8], &plain[4..8]);
         assert!(hi[8..11].iter().zip(&plain[8..11]).all(|(a, b)| a < b || *b == 0));
         assert_eq!(hi[11], 255);
         // isolate: table black and transparent
-        let (iso, av) = px(Some(&Look::new(LookMode::Isolate, [chair])));
+        let (iso, av) = px(Some(&Look::new(LookMode::Isolate, "CryptoObject", [chair])));
         assert!(av);
         assert_eq!(&iso[8..12], &[0, 0, 0, 0]);
         assert_eq!(&iso[4..8], &plain[4..8]);
         // matte: white where chair, half on the chair / table edge
-        let (m, av) = px(Some(&Look::new(LookMode::Matte, [chair])));
+        let (m, av) = px(Some(&Look::new(LookMode::Matte, "CryptoObject", [chair])));
         assert!(av);
         assert_eq!(&m[4..8], &[255; 4]);
         assert_eq!(&m[8..12], &[0; 4]);
         assert!((m[15] as i32 - 128).abs() <= 1);
         // keys differ by mode and selection, not by order
-        let k = |m, ids: &[u32]| Look::new(m, ids.iter().copied()).key();
+        let k = |m, ids: &[u32]| Look::new(m, "CryptoObject", ids.iter().copied()).key();
         assert_eq!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[2, 1, 2]));
         assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Isolate, &[1, 2]));
         assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[1]));
@@ -656,9 +749,73 @@ mod tests {
         let bytes = sample_exr(["R", "G", "B", "A"]);
         let headers = rusty_exr::read_headers(&bytes).unwrap();
         assert_eq!(names(&headers), vec!["CryptoObject".to_string()]);
-        assert_eq!(crate::readers::contact_layers(&headers, true), vec!["".to_string(), "CryptoObject00".to_string()]);
-        assert_eq!(crate::readers::contact_layers(&headers, false), vec!["".to_string()]);
+        let view = layer_id("CryptoObject");
+        assert_eq!(
+            crate::readers::contact_layers(&headers, true),
+            vec!["".to_string(), view.clone(), "CryptoObject00".to_string()]
+        );
+        assert_eq!(crate::readers::contact_layers(&headers, false), vec!["".to_string(), view]);
+        // the Cryptomatte tile shows the false colors (4 × 1 image, 2 tiles of 2 × 1)
+        let f = crate::readers::decode_exr(&bytes, Some(crate::readers::CONTACT), false).unwrap();
+        let Pixels::F16(px) = &f.pixels else { panic!() };
+        let v = |i: usize| half::f16::from_bits(px[i]).to_f32();
+        let chair = id_color(name_id("chair")).map(|c| srgb_to_linear((c * 255.0 + 0.5).floor() / 255.0));
+        for k in 0..3 {
+            assert!((v(2 * 4 + k) - chair[k]).abs() < 0.01, "{k}: {} vs {}", v(2 * 4 + k), chair[k]);
+        }
         assert!(crate::readers::is_contact(crate::readers::contact_id(true)));
         assert_ne!(crate::readers::contact_id(true), crate::readers::contact_id(false));
+    }
+
+    #[test]
+    fn look_on_another_layer() {
+        let bytes = sample_exr(["R", "G", "B", "A"]);
+        let chair = name_id("chair").to_bits();
+        let one = half::f16::ONE.to_bits();
+        let frame = |rgb: bool| Frame {
+            w: 4,
+            h: 1,
+            pixels: if rgb { Pixels::Rgb16(vec![one; 12]) } else { Pixels::F16(vec![one; 16]) },
+            alpha_varies: false,
+            baked: false,
+        };
+        let px = |f: &Frame| match &f.pixels {
+            Pixels::F16(v) => v.iter().map(|b| half::f16::from_bits(*b).to_f32()).collect::<Vec<f32>>(),
+            _ => panic!(),
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        // highlight: the rest dimmed, alpha kept; pixels: background, chair, table, chair / table at 50 %
+        let mut f = frame(false);
+        apply_look(&mut f, &bytes, &Look::new(LookMode::Highlight, "CryptoObject", [chair]), false).unwrap();
+        let v = px(&f);
+        assert!(near(v[0], DIM) && near(v[4], 1.0) && near(v[8], DIM) && near(v[12], DIM + (1.0 - DIM) * 0.5));
+        assert!(v.chunks(4).all(|q| near(q[3], 1.0)) && !f.alpha_varies);
+        // isolate, on a frame without alpha: premultiplied by the coverage, alpha added
+        let mut f = frame(true);
+        apply_look(&mut f, &bytes, &Look::new(LookMode::Isolate, "CryptoObject", [chair]), false).unwrap();
+        let v = px(&f);
+        assert!(near(v[3], 0.0) && near(v[7], 1.0) && near(v[11], 0.0) && near(v[15], 0.5) && near(v[12], 0.5));
+        assert!(f.alpha_varies);
+        // matte: the coverage everywhere
+        let mut f = frame(false);
+        apply_look(&mut f, &bytes, &Look::new(LookMode::Matte, "CryptoObject", [chair]), false).unwrap();
+        assert_eq!(px(&f)[12..], [0.5; 4]);
+        // another size: left as is
+        let mut f = Frame { w: 2, ..frame(false) };
+        apply_look(&mut f, &bytes, &Look::new(LookMode::Matte, "CryptoObject", [chair]), false).unwrap();
+        assert!(px(&f).iter().all(|v| *v == 1.0));
+    }
+
+    #[test]
+    fn hover_overlay() {
+        let bytes = sample_exr(["R", "G", "B", "A"]);
+        let m = IdMap::build(&read_planes(&bytes, "CryptoObject", false).unwrap(), HashMap::new());
+        let chair = name_id("chair").to_bits();
+        let (w, h, px) = m.overlay(|b| b == chair, [255, 0, 0], 2048);
+        assert_eq!((w, h), (4, 1));
+        let alpha: Vec<u8> = px.chunks(4).map(|q| q[3]).collect();
+        assert_eq!(alpha, [0, 190, 0, 95]);
+        // downscaled to the longest side
+        assert_eq!(m.overlay(|_| true, [255, 0, 0], 2).0, 2);
     }
 }

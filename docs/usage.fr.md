@@ -28,8 +28,9 @@ démonstration.
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
-  dans le menu AOV après RGBA et affichent les ID en fausses couleurs (une couleur par ID, mélangées selon leur
-  couverture), sans conversion de couleur. Les calques bruts qui les composent (`CryptoObject00`…) sont masqués, dans le menu et la ContactSheet ;
+  dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
+  mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
+  calques bruts qui les composent (`CryptoObject00`…) sont masqués, dans le menu et la ContactSheet ;
   Réglages > Général > Cryptomatte les affiche de nouveau. Sur ces vues, la pipette (`P`) donne le nom des objets
   sous le pointeur et leur couverture.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
@@ -40,15 +41,18 @@ démonstration.
   couleur de chacun dans la vue en fausses couleurs, triés par nom. Clic sur la flèche d'un groupe (ou double-clic)
   pour le replier, ⊞ / ⊟ déplient / replient tout ; au-delà de 300 noms, les groupes démarrent repliés. Un clic sur
   un groupe sélectionne tout ce qu'il contient. Le filtre garde les noms qui contiennent tous les mots tapés (sans
-  tenir compte de la casse) et les groupes qui y mènent. La fenêtre
-  suit A (B en mode B) et la vue Cryptomatte affichée dans le viewer ; son menu liste un autre calque. Avec la
-  pipette sur la vue, les objets sous le pointeur sont surlignés avec leur couverture. Les noms viennent du manifeste
-  de la première frame.
-- Sélection Cryptomatte : avec la pipette sur une vue Cryptomatte, clic sur un objet pour le sélectionner, Ctrl / Maj
-  + clic pour en ajouter ou en retirer un, clic sur le fond pour tout désélectionner ; les lignes de l'outliner
-  sélectionnent de la même façon. La barre de l'outliner donne le nombre et l'affichage : **Surligner** (le reste
-  assombri), **Isoler** (le reste en noir transparent) ou **Matte** (blanc, alpha = couverture). La sélection est
-  décodée dans chaque frame (en arrière-plan, l'image précédente reste affichée en attendant), s'applique à A et B
+  tenir compte de la casse) et les groupes qui y mènent. La fenêtre suit A (B en mode B). Quand le viewer montre une
+  vue Cryptomatte, le menu de calque de la fenêtre et le menu AOV sont liés (changer l'un change l'autre) ; sinon le
+  menu de la fenêtre choisit le calque dont la sélection s'affiche sur le calque montré. Survoler une ligne surligne
+  ses objets dans le viewer. Avec la pipette, les lignes sous le pointeur sont entourées, avec leur couverture. Les
+  noms viennent du manifeste de la première frame.
+- Sélection Cryptomatte : avec la pipette, clic sur un objet pour le sélectionner, Ctrl / Maj + clic pour en ajouter
+  ou en retirer un, clic sur le fond pour tout désélectionner. Dans l'outliner, clic sur une ligne pour la
+  sélectionner, Ctrl + clic pour l'ajouter ou la retirer, Maj + clic pour sélectionner jusqu'à la dernière ligne
+  cliquée (Ctrl + Maj : ajouter la plage). La barre de l'outliner donne le nombre et l'affichage : **Surligner** (le
+  reste assombri), **Isoler** (le reste en noir transparent) ou **Matte** (blanc, alpha = couverture). La sélection
+  s'affiche sur la vue Cryptomatte ou, tant que l'outliner est ouvert, sur le calque montré (la beauty ou un autre
+  AOV du même fichier) ; la pipette y nomme alors aussi les objets. Elle est décodée dans chaque frame (en arrière-plan, l'image précédente reste affichée en attendant), s'applique à A et B
   quand ils montrent le même calque, et en Isoler ou Matte la vue sert de matte roto pour la superposition A / B.
   **Copier** copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke) ;
   **Désélectionner** vide la sélection.

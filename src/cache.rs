@@ -108,7 +108,7 @@ type Key = (u64, LayerKey, i64);
 pub struct Variant {
     pub layer: Option<String>,
     pub bake: Option<Arc<Baker>>,
-    /// Cryptomatte view: selection decoded into the frame
+    /// Cryptomatte selection decoded into the frame (in its view, or on another layer of the file)
     pub crypto: Option<Arc<crate::cryptomatte::Look>>,
 }
 impl Variant {
@@ -638,7 +638,16 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
                 {
                     return crate::cryptomatte::read_view(&p, name, Some(look), threads);
                 }
-                readers::read_image(&p, layer.as_deref(), threads).map(|f| match (&bake, &f.pixels) {
+                // another layer with a Cryptomatte selection shown on it: the IDs come from the same file
+                let decoded = match look.as_deref() {
+                    Some(look) => readers::read_file(&p).and_then(|bytes| {
+                        let mut f = readers::decode_image(&bytes, &p, layer.as_deref(), threads)?;
+                        crate::cryptomatte::apply_look(&mut f, &bytes, look, threads)?;
+                        Ok(f)
+                    }),
+                    None => readers::read_image(&p, layer.as_deref(), threads),
+                };
+                decoded.map(|f| match (&bake, &f.pixels) {
                     // 8-bit cache: color conversion done here, once and for all
                     (Some(b), Pixels::F16(v)) => Frame {
                         w: f.w,

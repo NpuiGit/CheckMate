@@ -29,6 +29,12 @@ pub struct Outliner {
     pub selected: HashMap<String, BTreeSet<u32>>,
     /// how the selection is shown
     pub mode: crate::cryptomatte::LookMode,
+    /// row last clicked without Shift: start of a Shift + click range
+    anchor: Option<String>,
+    /// row under the pointer (set by the window each frame): highlighted in the viewer
+    pub hover: Option<String>,
+    /// overlay of the hovered row: (clip uid, layer, frame, path) → texture
+    hover_tex: Option<((u64, String, i64, String), egui::TextureHandle)>,
 }
 
 /// How a click changes the selection.
@@ -38,6 +44,8 @@ pub enum Pick {
     Replace,
     /// the clicked ID is added, or removed if it was selected
     Toggle,
+    /// the clicked IDs are added (Ctrl + Shift + click on a range)
+    Add,
 }
 
 /// Applies a pick of `id` (None: background) to a selection.
@@ -52,6 +60,7 @@ pub fn apply_pick(sel: &mut BTreeSet<u32>, id: Option<u32>, how: Pick) {
                 sel.insert(id);
             }
         }
+        (Pick::Add, id) => sel.extend(id),
         (Pick::Toggle, None) => {}
     }
 }
@@ -77,7 +86,7 @@ pub fn apply_pick_many(sel: &mut BTreeSet<u32>, ids: &[u32], how: Pick) {
                 sel.remove(b);
             }
         }
-        Pick::Toggle => sel.extend(ids),
+        Pick::Toggle | Pick::Add => sel.extend(ids),
     }
 }
 
@@ -272,6 +281,117 @@ impl App {
         self.outliner.open = !self.outliner.open;
     }
 
+    /// Lists another Cryptomatte layer in the outliner; when the viewer shows a Cryptomatte view, it switches to
+    /// that layer's view too (the two menus are linked).
+    pub fn outliner_set_layer(&mut self, layer: String) {
+        let which = self.outliner_slot();
+        let shows_crypto = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() })
+            .and_then(|c| c.layer.as_deref())
+            .and_then(crate::cryptomatte::layer_name)
+            .is_some();
+        if shows_crypto {
+            self.change_aov(which, Some(crate::cryptomatte::layer_id(&layer)));
+            self.outliner.followed = Some(layer.clone());
+        }
+        self.outliner.layer = layer;
+        self.sync_crypto_looks();
+    }
+
+    /// Cryptomatte layer whose selection applies to slot `which`: the view it shows, or else, while the outliner
+    /// is open, the layer the outliner lists (its selection then shows on the displayed layer, the beauty…).
+    pub fn crypto_active(&self, which: usize) -> Option<String> {
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() }?;
+        if let Some(n) = c.layer.as_deref().and_then(crate::cryptomatte::layer_name) {
+            return Some(n.to_string());
+        }
+        if !self.outliner.open || c.layer.as_deref().is_some_and(crate::readers::is_contact) {
+            return None;
+        }
+        let i = c.crypto.iter().find(|i| i.name == self.outliner.layer).or(c.crypto.first())?;
+        Some(i.name.clone())
+    }
+
+    /// IDs of a frame of a Cryptomatte layer (picker, clicks, hover), re-read in the background, one file at a
+    /// time: None while they're being read (the request is made here).
+    pub fn crypto_map(&mut self, which: usize, name: &str, frame: i64) -> Option<Arc<crate::cryptomatte::IdMap>> {
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let c = c.filter(|c| c.seq.kind == SeqKind::Images && c.seq.frames.contains_key(&frame))?;
+        let key = (c.shared.uid, name.to_string(), frame);
+        match self.probe.crypto.get(&key) {
+            Some(m) => m.clone(),
+            None if self.probe.busy => None,
+            None => {
+                self.probe.busy = true;
+                self.probe.crypto.insert(key.clone(), None);
+                let path = c.seq.frames[&frame].clone();
+                let tx = self.tx.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let r = std::panic::catch_unwind(|| crate::cryptomatte::read_id_map(&path, &key.1))
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .map(Arc::new);
+                    let _ = tx.send(BgMsg::ProbeCrypto(key, r));
+                    ctx.request_repaint();
+                });
+                None
+            }
+        }
+    }
+
+    /// Overlay of the outliner row under the pointer, for the viewer: (slot, texture, image size). The IDs of the
+    /// frame are requested when missing; the overlay is rebuilt only when the row, the frame or the layer change.
+    pub fn outliner_hover_overlay(&mut self, ctx: &egui::Context) -> Option<(usize, egui::TextureHandle)> {
+        let path = self.outliner.hover.clone().filter(|_| self.outliner.open);
+        let Some(path) = path else {
+            self.outliner.hover_tex = None;
+            return None;
+        };
+        let which = self.outliner_slot();
+        let layer = self.crypto_active(which)?;
+        let frame = self.play.frame + if which == 1 { self.b_offset() } else { 0 };
+        let uid = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() })?.shared.uid;
+        let key = (uid, layer.clone(), frame, path.clone());
+        if let Some((k, t)) = &self.outliner.hover_tex {
+            if *k == key {
+                return Some((which, t.clone()));
+            }
+        }
+        let map = self.crypto_map(which, &layer, frame)?;
+        let (tree, _) = self.outliner_tree(&layer)?;
+        let n = tree.nodes.iter().position(|n| n.path == path)?;
+        let (w, h, px) = map.overlay(|b| tree.holds(n, b), [255, 190, 40], 2048);
+        if w == 0 {
+            return None;
+        }
+        let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px);
+        let tex = ctx.load_texture("crypto_hover", img, egui::TextureOptions::LINEAR);
+        self.outliner.hover_tex = Some((key, tex.clone()));
+        Some((which, tex))
+    }
+
+    /// Click on row `i` of the visible rows: plain click selects it, Ctrl + click adds or removes it, Shift + click
+    /// selects the range from the last clicked row (Ctrl + Shift: adds the range).
+    pub fn outliner_click(&mut self, layer: &str, rows: &[OutlinerRow], i: usize, shift: bool, ctrl: bool) {
+        let Some((t, _)) = self.outliner_tree(layer) else { return };
+        let node = |r: &OutlinerRow| t.nodes.iter().position(|n| n.path == r.path);
+        let anchor = self.outliner.anchor.as_ref().and_then(|a| rows.iter().position(|r| r.path == *a));
+        let sel = self.outliner.selected.entry(layer.to_string()).or_default();
+        match (shift, anchor) {
+            (true, Some(a)) => {
+                let (lo, hi) = (a.min(i), a.max(i));
+                let ids: Vec<u32> = rows[lo..=hi].iter().filter_map(node).flat_map(|n| t.ids(n).to_vec()).collect();
+                apply_pick_many(sel, &ids, if ctrl { Pick::Add } else { Pick::Replace });
+            }
+            _ => {
+                let Some(n) = node(&rows[i]) else { return };
+                apply_pick_many(sel, t.ids(n), if ctrl || shift { Pick::Toggle } else { Pick::Replace });
+                self.outliner.anchor = Some(rows[i].path.clone());
+            }
+        }
+        self.sync_crypto_looks();
+    }
+
     /// Slot the outliner describes: A, or B in B mode (like the scopes).
     pub fn outliner_slot(&self) -> usize {
         if self.cmp.mode == Mode::B && self.b.is_some() {
@@ -400,24 +520,12 @@ impl App {
         }
     }
 
-    /// Pick of a whole group (or an object) of the outliner: its IDs.
-    pub fn outliner_pick_path(&mut self, layer: &str, path: &str, how: Pick) {
-        let Some((t, _)) = self.outliner_tree(layer) else { return };
-        let Some(n) = t.nodes.iter().position(|n| n.path == path) else { return };
-        let sel = self.outliner.selected.entry(layer.to_string()).or_default();
-        apply_pick_many(sel, t.ids(n), how);
-        self.sync_crypto_looks();
-    }
-
-    /// (ID, coverage) under the color picker on `which`, when it shows the Cryptomatte view `layer`.
+    /// (ID, coverage) under the color picker on `which`, when its selection comes from `layer`.
     fn outliner_picked(&self, which: usize, layer: &str) -> Vec<(f32, f32)> {
-        if !self.probe.on {
+        if !self.probe.on || self.crypto_active(which).as_deref() != Some(layer) {
             return vec![];
         }
         let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { return vec![] };
-        if c.layer.as_deref().and_then(crate::cryptomatte::layer_name) != Some(layer) {
-            return vec![];
-        }
         let Some(&(x, y, _)) = self.probe.last.iter().find(|p| p.2 == which) else { return vec![] };
         if x < 0.0 || y < 0.0 {
             return vec![];
@@ -449,15 +557,13 @@ impl App {
     }
 
     /// Click in the viewer with the color picker: picks the ID covering the most of the pixel, on the first
-    /// pointed slot showing a Cryptomatte view (IDs re-read for the picker; nothing while they're loading).
+    /// pointed slot with a Cryptomatte selection (its view, or another layer while the outliner is open; IDs
+    /// re-read for the picker, nothing while they're loading).
     pub fn crypto_click(&mut self, pts: &[(f32, f32, usize)], how: Pick) {
         for &(x, y, which) in pts {
-            let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { continue };
-            let Some(name) = c.layer.as_deref().and_then(crate::cryptomatte::layer_name).map(String::from) else {
-                continue;
-            };
+            let Some(name) = self.crypto_active(which) else { continue };
             let frame = self.play.frame + if which == 1 { self.b_offset() } else { 0 };
-            let Some(Some(m)) = self.probe.crypto.get(&(c.shared.uid, name.clone(), frame)) else { return };
+            let Some(m) = self.crypto_map(which, &name, frame) else { return };
             if m.w == 0 {
                 return;
             }
@@ -468,22 +574,20 @@ impl App {
         }
     }
 
-    /// Puts the selection of each slot's Cryptomatte view into its cache variant (only when it changed:
+    /// Puts the Cryptomatte selection of each slot into its cache variant (only when it changed:
     /// a new look re-decodes the frames in the background, the previous image stays shown meanwhile).
     pub fn sync_crypto_looks(&mut self) {
         let mode = self.outliner.mode;
         let mut changed = false;
         for which in 0..2 {
+            let active = self.crypto_active(which);
             let sel = &self.outliner.selected;
             let c = if which == 0 { self.a.as_mut() } else { self.b.as_mut() };
             let Some(c) = c else { continue };
-            let look = c
-                .layer
-                .as_deref()
-                .and_then(crate::cryptomatte::layer_name)
-                .and_then(|n| sel.get(n))
-                .filter(|s| !s.is_empty())
-                .map(|s| crate::cryptomatte::Look::new(mode, s.iter().copied()));
+            let look = active.and_then(|n| {
+                let s = sel.get(&n).filter(|s| !s.is_empty())?;
+                Some(crate::cryptomatte::Look::new(mode, &n, s.iter().copied()))
+            });
             if c.crypto_look.as_deref() != look.as_ref() {
                 c.crypto_look = look.map(Arc::new);
                 changed = true;

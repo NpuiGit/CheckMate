@@ -70,6 +70,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // Cryptomatte selection into the cache variants (after an AOV change, a click…)
     app.sync_crypto_looks();
+    // outliner row under the pointer: its objects highlighted over the image
+    let hover = app.outliner_hover_overlay(ui.ctx());
     // current frame images
     let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
@@ -435,6 +437,16 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
         }
+        if let Some((w, tex)) = &hover {
+            if app.cmp.mode != Mode::Side || i == *w {
+                let r = app.slot_rect(*w);
+                let rr = Rect::from_min_max(
+                    to_screen(app, *vp, c, [r[0], r[1]]),
+                    to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
+                );
+                p.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
         // side by side: each half shows the shapes drawn on it; the other modes show the A ones
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
         draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
@@ -473,14 +485,13 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
 /// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).
 pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
-    // the mosaic holds the file's layers, not the Cryptomatte views; nor, unless asked, the raw layers making them
-    // up (same list as `readers::contact_layers`)
+    // the mosaic holds the layers of the AOV menu: the Cryptomatte views, not the raw layers making them up unless
+    // asked (same list as `readers::contact_layers`)
     let with_raw = c.layer.as_deref() == Some(crate::readers::CONTACT_RAW);
     let names: Vec<&str> = if with_raw { vec![] } else { c.crypto.iter().map(|i| i.name.as_str()).collect() };
     let layers: Vec<&String> = c
         .layers
         .iter()
-        .filter(|l| crate::cryptomatte::layer_name(l).is_none())
         .enumerate()
         .filter(|(i, l)| *i == 0 || !crate::cryptomatte::is_raw_layer(l, &names))
         .map(|(_, l)| l)

@@ -27,8 +27,9 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 - Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
 - Cryptomatte: the layers found in the EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) appear in the AOV
-  menu after RGBA and show the IDs in false colors (one color per ID, mixed by coverage), without color conversion.
-  The raw layers making them up (`CryptoObject00`…) are hidden, in the menu and the ContactSheet; Settings > General > Cryptomatte lists them again.
+  menu after RGBA, marked `◆ CryptoObject`, and show the IDs in false colors (one color per ID, mixed by coverage),
+  without color conversion; the ContactSheet has a tile for each. The raw layers making them up (`CryptoObject00`…)
+  are hidden, in the menu and the ContactSheet; Settings > General > Cryptomatte lists them again.
   On these views the color picker (`P`) gives the names of the objects under the pointer and their coverage.
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
@@ -37,13 +38,18 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
   object / material names of the file's manifest as a collapsible hierarchy (paths split on `/` and `|`), with the
   color of each in the false-color view, sorted by name. Click a group's arrow (or double-click it) to fold it,
   ⊞ / ⊟ unfold / fold everything; above 300 names, groups start folded. Clicking a group selects everything under
-  it. The filter keeps the names containing all the typed words (case-insensitive) and the groups leading to them. The window follows A (B in B mode)
-  and the Cryptomatte view shown in the viewer; its menu lists another layer. With the color picker on the view,
-  the objects under the pointer are highlighted with their coverage. Names come from the first frame's manifest.
-- Cryptomatte selection: with the color picker on a Cryptomatte view, click an object to select it, Ctrl / Shift +
-  click to add or remove one, click the background to deselect all; outliner rows select the same way. The
+  it. The filter keeps the names containing all the typed words (case-insensitive) and the groups leading to them.
+  The window follows A (B in B mode). When the viewer shows a Cryptomatte view, the window's layer menu and the AOV
+  menu are linked (changing one changes the other); otherwise the window's menu picks the layer whose selection
+  shows on the displayed layer. Hovering a row highlights its objects in the viewer. With the color picker on, the
+  rows under the pointer are outlined with their coverage. Names come from the first frame's manifest.
+- Cryptomatte selection: with the color picker on, click an object to select it, Ctrl / Shift + click to add or
+  remove one, click the background to deselect all. In the outliner, click a row to select it, Ctrl + click to add
+  or remove it, Shift + click to select the range from the last clicked row (Ctrl + Shift: add the range). The
   outliner's bar shows the count and the display: **Highlight** (the rest dimmed), **Isolate** (the rest
-  transparent black) or **Matte** (white, alpha = coverage). The selection is decoded into every frame (in the
+  transparent black) or **Matte** (white, alpha = coverage). The selection shows on the Cryptomatte view, or, while
+  the outliner is open, on the layer displayed (the beauty or another AOV of the same file); the color picker then
+  names the objects there too. It is decoded into every frame (in the
   background, the previous image stays shown meanwhile), applies to A and B when they show the same layer, and in
   Isolate or Matte the view serves as the roto matte of the A / B overlay. **Copy** copies the selected names
   (comma-separated, like Nuke's matte list); **Deselect** clears the selection.

@@ -327,7 +327,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         ui.add_enabled_ui(layers.len() > 1, |ui| {
             ui.label(crate::i18n::tr("AOV :"));
             egui::ComboBox::from_id_salt(("aov", which))
-                .selected_text(crate::readers::layer_label(cur_layer.as_deref().unwrap_or("")))
+                .selected_text(layer_text(cur_layer.as_deref().unwrap_or("")))
                 .width(70.0)
                 .show_ui(ui, |ui| {
                     let cs = Some(crate::readers::contact_id(show_raw).to_string());
@@ -341,7 +341,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                     ui.separator();
                     for (i, l) in layers.iter().enumerate() {
                         let val = if i == 0 { None } else { Some(l.clone()) };
-                        let mut r = ui.selectable_label(val == cur_layer, crate::readers::layer_label(l));
+                        let mut r = ui.selectable_label(val == cur_layer, layer_text(l));
                         if crate::cryptomatte::layer_name(l).is_some() {
                             r = r.on_hover_text(crate::i18n::tr(
                                 "Cryptomatte : un ID par couleur, mélangées selon leur couverture",
@@ -428,4 +428,14 @@ pub(super) fn narrow<R>(ui: &mut egui::Ui, w: f32, add: impl FnOnce(&mut egui::U
         add(ui)
     })
     .inner
+}
+
+/// Name of a layer in the AOV menu: the Cryptomatte views marked and tinted, apart from the raw layers.
+fn layer_text(l: &str) -> RichText {
+    let t = RichText::new(crate::readers::layer_label(l));
+    if crate::cryptomatte::layer_name(l).is_some() {
+        t.color(Color32::from_rgb(190, 165, 255))
+    } else {
+        t
+    }
 }

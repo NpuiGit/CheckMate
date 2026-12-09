@@ -54,9 +54,18 @@ impl App {
             let ids = self.crypto_probe(which, name.to_string(), frame, xi as u32, yi as u32);
             return format!("{tag}  x {xi}  y {yi}\n{ids}\n{disp}");
         }
+        // objects under the pointer when the outliner's selection shows on this layer
+        let objects = match self.crypto_active(which) {
+            Some(name) => format!("\n{}", self.crypto_probe(which, name, frame, xi as u32, yi as u32)),
+            None => String::new(),
+        };
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let Some(c) = c else { return String::new() };
         let mut src = String::new();
-        // exact values already in memory: 8-bit image, or all-half-float EXR (float cache)
+        // exact values already in memory: 8-bit image, or all-half-float EXR (float cache), unless a Cryptomatte
+        // selection was drawn into it
         let exact = !img.baked
+            && c.crypto_look.is_none()
             && match &img.pixels {
                 crate::readers::Pixels::U8(_) => true,
                 crate::readers::Pixels::F16(_) | crate::readers::Pixels::Rgb16(_) => {
@@ -140,7 +149,7 @@ impl App {
                 g = if crate::i18n::en() { "G" } else { "V" }
             );
         }
-        format!("{tag}  x {xi}  y {yi}\n{src}\n{disp}")
+        format!("{tag}  x {xi}  y {yi}{objects}\n{src}\n{disp}")
     }
 }
 
@@ -148,14 +157,9 @@ impl App {
     /// Objects under pixel (x, y) of a Cryptomatte view: "name  coverage %" per ID, the IDs of the frame being
     /// re-read in the background (one file at a time, like the source values).
     fn crypto_probe(&mut self, which: usize, name: String, frame: i64, x: u32, y: u32) -> String {
-        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
-        let Some(c) = c.filter(|c| c.seq.kind == SeqKind::Images && c.shared.has(frame)) else {
-            return format!("{name} …");
-        };
-        let key = (c.shared.uid, name.clone(), frame);
-        match self.probe.crypto.get(&key) {
-            Some(Some(m)) if m.w == 0 => format!("{name} : {}", crate::i18n::tr("illisible")),
-            Some(Some(m)) => {
+        match self.crypto_map(which, &name, frame) {
+            Some(m) if m.w == 0 => format!("{name} : {}", crate::i18n::tr("illisible")),
+            Some(m) => {
                 let ids = m.at(x, y);
                 if ids.is_empty() {
                     return format!("{name} : {}", crate::i18n::tr("aucun objet"));
@@ -164,24 +168,7 @@ impl App {
                     ids.iter().map(|(id, cov)| format!("{}  {:.0} %", m.name(*id), cov * 100.0)).collect();
                 format!("{name} : {}", parts.join("  ·  "))
             }
-            Some(None) => format!("{name} …"),
-            None if self.probe.busy => format!("{name} …"),
-            None => {
-                self.probe.busy = true;
-                self.probe.crypto.insert(key.clone(), None);
-                let path = c.seq.frames[&frame].clone();
-                let tx = self.tx.clone();
-                let ctx = self.ctx.clone();
-                std::thread::spawn(move || {
-                    let r = std::panic::catch_unwind(|| crate::cryptomatte::read_id_map(&path, &key.1))
-                        .ok()
-                        .and_then(|r| r.ok())
-                        .map(Arc::new);
-                    let _ = tx.send(BgMsg::ProbeCrypto(key, r));
-                    ctx.request_repaint();
-                });
-                format!("{name} …")
-            }
+            None => format!("{name} …"),
         }
     }
 

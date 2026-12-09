@@ -42,7 +42,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     });
                 });
                 if let Some(l) = pick {
-                    app.outliner.layer = l;
+                    app.outliner_set_layer(l);
                 }
             });
             ui.add(
@@ -83,10 +83,11 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
             selection_bar(app, ui, &cur);
             ui.separator();
             let row_h = 20.0;
-            let mut pick: Option<(String, crate::app::Pick)> = None;
+            let mut pick: Option<(usize, bool, bool)> = None;
             let mut fold: Option<String> = None;
+            let mut hover: Option<String> = None;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
-                for r in &rows[range] {
+                for (i, r) in rows.iter().enumerate().skip(range.start).take(range.len()) {
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                     let p = ui.painter();
                     let bg = match r.selected {
@@ -137,25 +138,32 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     }
                     tip += "\n";
                     tip += if r.group {
-                        crate::i18n::tr("Clic : sélectionner le groupe · Ctrl / Maj + clic : ajouter ou retirer · flèche ou double-clic : replier")
+                        crate::i18n::tr("Clic : sélectionner le groupe · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici · flèche ou double-clic : replier")
                     } else {
-                        crate::i18n::tr("Clic : sélectionner · Ctrl / Maj + clic : ajouter ou retirer")
+                        crate::i18n::tr("Clic : sélectionner · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici")
                     };
+                    if resp.hovered() {
+                        hover = Some(r.path.clone());
+                    }
                     let resp = resp.on_hover_text(tip);
                     let on_arrow = resp.interact_pointer_pos().is_some_and(|q| arrow.contains(q));
                     if r.group && (resp.double_clicked() || (resp.clicked() && on_arrow)) {
                         fold = Some(r.path.clone());
                     } else if resp.clicked() {
                         let m = ui.input(|i| i.modifiers);
-                        let how = if m.shift || m.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
-                        pick = Some((r.path.clone(), how));
+                        pick = Some((i, m.shift, m.command));
                     }
                 }
             });
+            // the viewer highlights the hovered row (drawn there next frame)
+            if hover != app.outliner.hover {
+                app.outliner.hover = hover;
+                ui.ctx().request_repaint();
+            }
             if let Some(path) = fold {
                 app.outliner_fold(&cur, &path);
-            } else if let Some((path, how)) = pick {
-                app.outliner_pick_path(&cur, &path, how);
+            } else if let Some((i, shift, ctrl)) = pick {
+                app.outliner_click(&cur, &rows, i, shift, ctrl);
             }
         });
     if !open {

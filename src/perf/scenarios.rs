@@ -119,7 +119,7 @@ fn decode(r: &mut Runner, fx: &Fixtures) {
         megapixels_per_s,
     );
     let ids = [3u32, 40, 77].map(|k| 0x3F80_0000 | (k.wrapping_mul(0x9E37_79B1) >> 9));
-    let look = cryptomatte::Look::new(cryptomatte::LookMode::Highlight, ids);
+    let look = cryptomatte::Look::new(cryptomatte::LookMode::Highlight, "CryptoObject", ids);
     cryptomatte::decode(&files.crypto, "CryptoObject", Some(&look), false).expect("decode");
     r.measure(
         find("decode/exr-crypto-select"),

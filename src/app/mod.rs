@@ -123,11 +123,9 @@ impl ClipState {
         }
     }
     pub fn var(&self) -> Variant {
-        // the selection only applies to the Cryptomatte view it was made in
-        let crypto = self
-            .crypto_look
-            .clone()
-            .filter(|_| self.layer.as_deref().is_some_and(|l| l.starts_with(crate::cryptomatte::PREFIX)));
+        // a Cryptomatte selection shows in its view or on another layer, never on the ContactSheet
+        let crypto =
+            self.crypto_look.clone().filter(|_| !self.layer.as_deref().is_some_and(crate::readers::is_contact));
         Variant { layer: self.layer.clone(), bake: self.bake.clone(), crypto }
     }
 }

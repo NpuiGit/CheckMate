@@ -611,34 +611,32 @@ pub fn is_contact(l: &str) -> bool {
     l == CONTACT || l == CONTACT_RAW
 }
 
-/// Layers of the ContactSheet mosaic, in order: `layers_from_headers`, without the raw Cryptomatte layers
-/// unless `show_raw`.
+/// Layers of the ContactSheet mosaic, in order (that of the AOV menu): the main layer, the Cryptomatte views,
+/// then the other layers of `layers_from_headers`, without the raw Cryptomatte layers unless `show_raw`.
 pub fn contact_layers(headers: &[Header], show_raw: bool) -> Vec<String> {
     let layers = layers_from_headers(headers);
-    let crypto = if show_raw { vec![] } else { crate::cryptomatte::names(headers) };
+    let crypto = crate::cryptomatte::names(headers);
     if crypto.is_empty() {
         return layers;
     }
-    let names: Vec<&str> = crypto.iter().map(String::as_str).collect();
-    // the main layer always stays (first tile)
-    layers
-        .into_iter()
-        .enumerate()
-        .filter(|(i, l)| *i == 0 || !crate::cryptomatte::is_raw_layer(l, &names))
-        .map(|(_, l)| l)
-        .collect()
+    let names: Vec<&str> = if show_raw { vec![] } else { crypto.iter().map(String::as_str).collect() };
+    let mut out: Vec<String> = layers.first().cloned().into_iter().collect();
+    out.extend(crypto.iter().map(|n| crate::cryptomatte::layer_id(n)));
+    out.extend(layers.into_iter().skip(1).filter(|l| !crate::cryptomatte::is_raw_layer(l, &names)));
+    out
 }
 
-/// Display name of a layer.
-pub fn layer_label(l: &str) -> &str {
+/// Display name of a layer. A Cryptomatte view is marked (`◆ CryptoObject`), so it isn't mistaken for the raw
+/// layer of the same name (the preview some renderers write).
+pub fn layer_label(l: &str) -> String {
     if is_contact(l) {
-        "ContactSheet"
+        "ContactSheet".into()
     } else if let Some(name) = crate::cryptomatte::layer_name(l) {
-        name
+        format!("◆ {name}")
     } else if l.is_empty() {
-        "RGBA"
+        "RGBA".into()
     } else {
-        l
+        l.into()
     }
 }
 
@@ -659,7 +657,11 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         .threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
     let layers = contact_layers(&headers, show_raw);
-    let sels: Vec<Selection> = layers.iter().filter_map(|l| select(&headers, Some(l)).ok()).collect();
+    // one tile per layer; the Cryptomatte views are decoded apart (no selection of channels)
+    let sels: Vec<Option<Selection>> = layers
+        .iter()
+        .map(|l| if crate::cryptomatte::layer_name(l).is_some() { None } else { select(&headers, Some(l)).ok() })
+        .collect();
     let h0 = headers.first().ok_or(crate::i18n::tr("aucun canal lisible"))?;
     let dw0 = h0.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
     let sw0 = h0.display_window().unwrap_or(dw0);
@@ -675,7 +677,7 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         px[3] = 1.0;
     }
     for part in 0..headers.len() {
-        let idx: Vec<usize> = (0..sels.len()).filter(|&k| sels[k].part == part).collect();
+        let idx: Vec<usize> = (0..sels.len()).filter(|&k| sels[k].as_ref().is_some_and(|s| s.part == part)).collect();
         if idx.is_empty() {
             continue;
         }
@@ -699,7 +701,8 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         let mut cur: Vec<usize> = vec![];
         let mut nch = 0;
         for &k in &idx {
-            let c: Vec<usize> = sels[k].src.iter().flatten().copied().collect();
+            let Some(s) = &sels[k] else { continue };
+            let c: Vec<usize> = s.src.iter().flatten().copied().collect();
             if nch + c.len() > 8 && !cur.is_empty() {
                 batches.push(std::mem::take(&mut cur));
                 nch = 0;
@@ -709,7 +712,8 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         }
         batches.push(cur);
         for batch in batches {
-            let mut need: Vec<usize> = batch.iter().flat_map(|&k| sels[k].src.iter().flatten().copied()).collect();
+            let mut need: Vec<usize> =
+                batch.iter().filter_map(|&k| sels[k].as_ref()).flat_map(|s| s.src.iter().flatten().copied()).collect();
             need.sort_unstable();
             need.dedup();
             let mut p32: Vec<Vec<f32>> = vec![vec![]; chans.len()];
@@ -744,7 +748,7 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
                 }
             };
             for &k in &batch {
-                let sel = &sels[k];
+                let Some(sel) = &sels[k] else { continue };
                 let (col, row) = (k % cols, k / cols);
                 let (ox, oy) = (col * tw, row * th);
                 out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
@@ -784,6 +788,30 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
                 });
             }
         }
+    }
+    // Cryptomatte views: their false colors, back to linear (the mosaic goes through the view transform)
+    for (k, l) in layers.iter().enumerate() {
+        let Some(name) = crate::cryptomatte::layer_name(l) else { continue };
+        let Ok(f) = crate::cryptomatte::decode(bytes, name, None, threads) else { continue };
+        let Pixels::U8(px) = &f.pixels else { continue };
+        let (fw, fh) = (f.w as usize, f.h as usize);
+        let lut: Vec<f32> = (0..256).map(|v| crate::cryptomatte::srgb_to_linear(v as f32 / 255.0)).collect();
+        let (col, row) = (k % cols, k / cols);
+        let (ox, oy) = (col * tw, row * th);
+        out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
+            let sy = (((y - oy) as f64 + 0.5) * fh as f64 / th as f64) as usize;
+            for tx in 0..tw.min(w - ox) {
+                let sx = ((tx as f64 + 0.5) * fw as f64 / tw as f64) as usize;
+                let i = (sy.min(fh - 1) * fw + sx.min(fw - 1)) * 4;
+                let o = (ox + tx) * 4;
+                line[o..o + 3].copy_from_slice(&[
+                    lut[px[i] as usize],
+                    lut[px[i + 1] as usize],
+                    lut[px[i + 2] as usize],
+                ]);
+                line[o + 3] = 1.0;
+            }
+        });
     }
     Ok((w as u32, h as u32, out))
 }
