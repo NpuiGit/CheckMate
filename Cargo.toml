@@ -36,6 +36,8 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 sha2 = "0.11"
 # dev builds: GitHub Actions artifacts (zip), pure-Rust deflate decompression
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# default interface language from the system on first install
+sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.18"

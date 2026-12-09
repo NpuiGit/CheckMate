@@ -156,9 +156,9 @@ fn main() -> eframe::Result<()> {
         .with_title(format!("{} {}", app::APP_NAME, app::VERSION));
     // remembered layout: size, position, full screen
     {
-        let st = settings::Settings::load();
-        // color config chosen in the settings, loaded before the first frame
-        i18n::set_lang(&st.get_str("lang", "fr"));
+        let mut st = settings::Settings::load();
+        // language and color config chosen in the settings, loaded before the first frame
+        i18n::init(&mut st);
         color::init(color::Source::from_settings(&st));
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
         if w >= 900.0 && h >= 560.0 {

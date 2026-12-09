@@ -32,6 +32,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   Review export: JPEG (default, with quality) or PNG images, and the images next to the PDF if wanted. The
   `notes.txt` file is no longer written.
 - Annotation cursor: a white crosshair with a dark outline, visible on dark images.
+- **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
+  French and English otherwise (it used to always start in French). The choice is saved and can still be changed
+  in Settings. Existing installs keep their language.
 
 ## [0.6.0]
 

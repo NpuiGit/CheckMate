@@ -7,17 +7,26 @@ pub struct Settings {
     path: PathBuf,
     map: Map<String, Value>,
     dirty: bool,
+    /// `settings.json` was there when loaded (false on a fresh install).
+    existed: bool,
 }
 
 impl Settings {
     pub fn load() -> Self {
-        let path = crate::annotations::data_dir().join("settings.json");
+        Self::load_from(crate::annotations::data_dir().join("settings.json"))
+    }
+    pub fn load_from(path: PathBuf) -> Self {
+        let existed = path.exists();
         let map = std::fs::read_to_string(&path)
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
-        Settings { path, map, dirty: false }
+        Settings { path, map, dirty: false, existed }
+    }
+    /// `settings.json` existed when these settings were loaded.
+    pub fn existed(&self) -> bool {
+        self.existed
     }
     pub fn get_str(&self, k: &str, def: &str) -> String {
         self.map.get(k).and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| def.to_string())
