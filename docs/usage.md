@@ -34,7 +34,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
 - Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image on the graphics card (playback isn't slowed down). On a PQ display the scale is in nits, on an HLG display the 75 % reference white is marked, and the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100 displays. The share of the image outside the display range (HDR without tone mapping, out-of-gamut colors), clipped in the plots, is shown above them.
-- Cryptomatte outliner (button below the scopes, active when A or B has Cryptomatte layers): window listing the
+- Cryptomatte outliner (button below the info button (i), active when A or B has Cryptomatte layers): window listing the
   object / material names of the file's manifest as a collapsible hierarchy (paths split on `/` and `|`), with the
   color of each in the false-color view, sorted by name. Click a group's arrow (or double-click it) to fold it,
   ⊞ / ⊟ unfold / fold everything; above 300 names, groups start folded. Clicking a group selects everything under

@@ -19,7 +19,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu and the ContactSheet, Settings > General >
   Cryptomatte shows them again. On a Cryptomatte view, the **color picker** names the objects under the pointer
   with their coverage, from the file's manifest.
-- **Cryptomatte outliner**: a new toolbar button (below the scopes) opens a window listing the object / material
+- **Cryptomatte outliner**: a new toolbar button (below the info button) opens a window listing the object / material
   names of the file's Cryptomatte manifest as a collapsible hierarchy (paths split on `/` and `|`), with their
   false-color swatch and a filter. A click on a group selects everything under it; groups start folded above 300
   names. Its layer menu is linked with the viewer's when the viewer shows a Cryptomatte view. Hovering a row

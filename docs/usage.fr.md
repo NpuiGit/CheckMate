@@ -36,7 +36,7 @@ démonstration.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image par la carte graphique (la lecture n'est pas ralentie). Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
-- Outliner Cryptomatte (bouton sous les scopes, actif quand A ou B a des calques Cryptomatte) : fenêtre listant les
+- Outliner Cryptomatte (bouton sous le bouton infos (i), actif quand A ou B a des calques Cryptomatte) : fenêtre listant les
   noms d'objets / matériaux du manifeste du fichier en hiérarchie repliable (chemins coupés sur `/` et `|`), avec la
   couleur de chacun dans la vue en fausses couleurs, triés par nom. Clic sur la flèche d'un groupe (ou double-clic)
   pour le replier, ⊞ / ⊟ déplient / replient tout ; au-delà de 300 noms, les groupes démarrent repliés. Un clic sur

@@ -223,16 +223,6 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "scope", s, open, tip).clicked() {
             app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
         }
-        let has_crypto = [app.a.as_ref(), app.b.as_ref()].iter().flatten().any(|c| !c.crypto.is_empty());
-        let tip = if has_crypto {
-            crate::i18n::tr("Cryptomatte : liste des objets et matériaux de l'image, avec filtre")
-        } else {
-            crate::i18n::tr("Cryptomatte : pas de calque Cryptomatte dans A ou B")
-        };
-        let open = app.outliner.open;
-        if ui.add_enabled_ui(has_crypto || open, |ui| icons::button(ui, "outliner", s, open, tip)).inner.clicked() {
-            app.toggle_outliner();
-        }
         let tip = if app.view.zebra_style == 1 {
             crate::i18n::tr("Zébras : bandes animées là où l'image est écrêtée aux bornes de son colorspace d'entrée, blanches sur les hautes lumières, cyan sur les noirs — clic droit pour choisir zébras ou aplats de couleur")
         } else {
@@ -286,6 +276,16 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 meta_overlay(app, ui.ctx(), r.rect);
             }
+        }
+        let has_crypto = [app.a.as_ref(), app.b.as_ref()].iter().flatten().any(|c| !c.crypto.is_empty());
+        let tip = if has_crypto {
+            crate::i18n::tr("Cryptomatte : liste des objets et matériaux de l'image, avec filtre")
+        } else {
+            crate::i18n::tr("Cryptomatte : pas de calque Cryptomatte dans A ou B")
+        };
+        let open = app.outliner.open;
+        if ui.add_enabled_ui(has_crypto || open, |ui| icons::button(ui, "outliner", s, open, tip)).inner.clicked() {
+            app.toggle_outliner();
         }
         let tip = crate::i18n::tr("Timecode HH:MM:SS:FF à la place du n° de frame (celui du média s'il existe, sinon 00:00:00:00 au début du shot)");
         let r = icons::button(ui, "tc", s, app.view.show_tc, tip);
