@@ -11,6 +11,9 @@ From left to right: the project **browser**, the **viewer** (A / B, comparison m
 the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, export) and the
 **review notes** of the displayed version. Screenshots in this guide are taken on a demo project.
 
+**Language**: on first install, the interface follows the system language (French if Windows is in French,
+English otherwise). Change it in **Settings > General > Language**; installs from before this choice keep French.
+
 ## Features
 
 <img src="images/browser.png" width="320" align="right" alt="Browser: shots, departments, versions and status badges">

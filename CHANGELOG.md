@@ -11,6 +11,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
+  French and English otherwise (it used to always start in French). The choice is saved and can still be changed
+  in Settings. Existing installs keep their language.
+
 ## [0.6.0]
 
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
