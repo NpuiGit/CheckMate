@@ -100,8 +100,33 @@ defined alongside the `App` methods that handle it:
 | `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
+| `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |
 
 As in `ui/`, each file starts with `use super::*;`; internal methods are `pub(super)`.
+
+### Keyboard shortcuts
+
+Shortcuts are not written in the UI code. Each action declares itself in the file of its topic: an `Action` const
+(`HK_…`) with a stable id (`topic.name`), a help-window group, a French label, its default shortcuts and its
+handler (`fn(&mut App, &egui::Context)`), listed in that module's `ACTIONS`:
+
+```rust
+pub const HK_UNDO: Action =
+    Action::new("annot.undo", Group::Annotations, "Annuler la dernière annotation", &[ctrl(Key::Z)], |app, _| {
+        app.undo_shape()
+    });
+pub(super) const ACTIONS: &[Action] = &[/* …, */ HK_UNDO];
+```
+
+`Hotkeys` (`app/hotkeys.rs`, `app.hotkeys`) gathers the lists of `DECLARED` (a module that declares actions for
+the first time is added there). `ui/shortcuts.rs` asks it each frame for the actions pressed and runs them; the
+most specific shortcuts are tried first (Ctrl+Shift+C before Ctrl+C, Shift+→ before →). Actions are listened to
+in the viewer only (no text field focused, no settings window or text prompt), unless declared `.always()`.
+
+Tooltips, menus and the help window never spell a key: they ask the manager, `app.hotkeys.tip(label, &HK_UNDO)`
+(`label (Ctrl+Z)`) or `app.hotkeys.text(&HK_UNDO)` (`Ctrl+Z`); the help window lists every declared action by
+group. Labels go in `src/i18n/en/hotkeys.rs`. Tests check that ids are unique, that no two actions share a
+shortcut and that every label is translated.
 
 ### Adding a feature
 
@@ -126,7 +151,7 @@ own file:
 | `drag_out.rs` | dragging a version to Explorer, media choice |
 | `drop.rs` | files dropped on the window |
 | `menus.rs` | menu bar, folder and file pickers |
-| `shortcuts.rs` | keyboard shortcuts |
+| `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
 | `compare.rs` | comparison bar |
 | `transport.rs` | playback bar, sound, status text |
@@ -159,6 +184,7 @@ Translations are grouped by area, so two PRs don't add their lines in the same p
 | `viewer.rs` | viewer, HUD, color picker, loupe |
 | `toolbar.rs` | right-hand toolbar, info / metadata / color correction windows, annotations, notes |
 | `settings.rs`, `export.rs`, `updater.rs`, `dev_builds.rs` | Settings, Export, Update, Dev builds windows |
+| `hotkeys.rs` | shortcut action labels, help-window groups, key names |
 | `general.rs` | strings shared by several areas, menus, shortcuts, dialogs |
 
 A new area can have its own table: one more file in `src/i18n/en/`, added to `TABLES` in `src/i18n/en/mod.rs`.

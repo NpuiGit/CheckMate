@@ -21,15 +21,18 @@ use std::time::Instant;
 
 mod annot;
 mod browser;
+pub mod clipboard;
 mod colors;
 mod compare;
 mod diagnostic;
 mod drag_out;
+mod hotkeys;
 mod media;
 mod meta;
 mod playback;
 mod probe;
 mod review;
+mod scrub;
 mod session;
 mod sound;
 mod view;
@@ -40,10 +43,12 @@ pub use browser::*;
 pub use colors::*;
 pub use compare::*;
 pub use drag_out::*;
+pub use hotkeys::*;
 pub use media::*;
 pub use meta::*;
 pub use playback::*;
 pub use probe::*;
+pub use review::*;
 pub use session::*;
 pub use sound::*;
 pub use view::*;
@@ -210,6 +215,8 @@ pub struct App {
     pub audio: AudioState,
     /// Layout: panels shown, widths, full screen, window geometry.
     pub layout: Layout,
+    /// Keyboard shortcuts of the actions (declared by each topic, see `hotkeys.rs`).
+    pub hotkeys: Hotkeys,
 }
 
 fn version_from_path(path: &Path) -> Version {
@@ -361,6 +368,7 @@ impl App {
                 dir: 1,
                 wait_cache: l_wait_cache,
                 tc_zero: l_tc_zero,
+                scrub: Default::default(),
             },
             cmp: Compare {
                 b_enabled: false,
@@ -416,6 +424,7 @@ impl App {
                 shape_kind: l_shape_kind,
                 text_prompt: None,
                 draft: None,
+                draft_vp: 0,
                 confirm_clear_all: false,
             },
             notes: NotesState { text: String::new(), dirty: None },
@@ -444,6 +453,7 @@ impl App {
                 a_drop_rect: None,
                 b_drop_rect: None,
             },
+            hotkeys: Hotkeys::default(),
         };
         app.select_pipeline(Path::new(""));
         crate::updater::forget_legacy_token();

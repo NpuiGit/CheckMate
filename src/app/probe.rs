@@ -137,3 +137,18 @@ impl App {
         format!("{tag}  x {xi}  y {yi}\n{src}\n{disp}")
     }
 }
+
+impl App {
+    pub fn toggle_probe(&mut self) {
+        self.probe.on = !self.probe.on;
+        self.probe.text.clear();
+    }
+}
+
+// ====================================================================== hotkeys
+pub const HK_PROBE: Action =
+    Action::new("view.probe", Group::View, "Pipette (valeurs du pixel)", &[plain(egui::Key::P)], |app, _| {
+        app.toggle_probe()
+    });
+
+pub(super) const ACTIONS: &[Action] = &[HK_PROBE];

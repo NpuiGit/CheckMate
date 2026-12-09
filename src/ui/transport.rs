@@ -81,11 +81,16 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new(format!("in {} · out {}", app.lo(), app.hi())).color(Color32::from_rgb(150, 150, 220)),
             )
-            .on_hover_text(crate::i18n::tr("Points d'entrée / sortie (I / O, Alt+X pour effacer)"));
-            if ui.small_button("✕").on_hover_text(crate::i18n::tr("Effacer in / out (Alt+X)")).clicked() {
-                app.play.inp = None;
-                app.play.out = None;
-                app.request();
+            .on_hover_text(crate::tf!(
+                "Points d'entrée / sortie ({} / {}, {} pour effacer)",
+                "In / out points ({} / {}, {} to clear)",
+                app.hotkeys.text(&HK_SET_IN),
+                app.hotkeys.text(&HK_SET_OUT),
+                app.hotkeys.text(&HK_CLEAR_IN_OUT)
+            ));
+            let tip = app.hotkeys.tip(crate::i18n::tr("Effacer in / out"), &HK_CLEAR_IN_OUT);
+            if ui.small_button("✕").on_hover_text(tip).clicked() {
+                app.clear_in_out();
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

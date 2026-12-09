@@ -36,7 +36,7 @@ démonstration.
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
   ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
 
@@ -113,7 +113,10 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
 | Ctrl+F | viewer en plein écran : seule l'image reste, raccourcis actifs ; Ctrl+F, Échap ou le bouton en haut à droite pour en sortir |
+| Ctrl+glisser (plein écran) | se balader dans le plan vers la gauche / la droite, en butée sur la première et la dernière frame (pas de boucle) ; une timeline simplifiée apparaît en fondu en bas au centre et disparaît après 1 s sans bouger ou à la reprise de la lecture |
 | Ctrl+, | réglages |
+
+Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Général > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
 
 ## Données enregistrées sur le poste
 

@@ -779,7 +779,7 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
     };
     let font = crate::render::font_pub();
     if !shapes.is_empty() {
-        draw_annotations(&mut pix, shapes, snap.shape_map(w, h), font);
+        draw_annotations(&mut pix, shapes, &snap.shape_maps(w, h), None, font);
     }
     if let (Some((big, small)), Some(f)) = (labels, font) {
         draw_frame_info(&mut pix, f, big, small);

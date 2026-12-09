@@ -947,18 +947,26 @@ impl Default for Grade {
 
 /// Contrast pivot: mid grey in linear.
 pub const GRADE_PIVOT: f32 = 0.18;
+/// Bound of the corrected values before the saturation (same value in viewer.wgsl).
+pub const GRADE_LIMIT: f32 = 1e18;
 
 impl Grade {
     pub fn is_identity(&self) -> bool {
         *self == Grade::default()
     }
 
-    /// Values passed to the shader: [gain, offset, gamma, saturation], [contrast, tint, 0, 0].
-    pub fn gpu(&self) -> [f32; 8] {
-        [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint, 0.0, 0.0]
+    /// Values passed to the shader: cc0 = [gain, offset, gamma, saturation], cc1.xy = [contrast, tint].
+    /// cc1.z (on / off) and cc1.w (zebra threshold) are written apart: they must not be overwritten here.
+    pub fn gpu(&self) -> [f32; 6] {
+        [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint]
     }
 
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        // infinite / NaN values (depth or position AOV backgrounds...) are left as they are: the maths below
+        // would turn them into NaN, i.e. a background whose colour changes as soon as a slider moves
+        if rgb.iter().any(|x| !x.is_finite()) {
+            return rgb;
+        }
         let tint = [(self.tint * 0.25).exp2(), (-self.tint * 0.5).exp2(), (self.tint * 0.25).exp2()];
         let inv_g = 1.0 / self.gamma.max(0.01);
         let mut v = [0f32; 3];
@@ -968,7 +976,8 @@ impl Grade {
                 x = GRADE_PIVOT * (x / GRADE_PIVOT).powf(self.contrast);
                 x = x.powf(inv_g);
             }
-            v[k] = x * tint[k];
+            // bounded so that the saturation never computes inf - inf (huge AOV values, low gamma)
+            v[k] = (x * tint[k]).clamp(-GRADE_LIMIT, GRADE_LIMIT);
         }
         let l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
         v.map(|x| l + (x - l) * self.saturation)
@@ -995,6 +1004,50 @@ mod grade_tests {
         let g = Grade { saturation: 0.0, ..Grade::default() };
         let o = g.apply([1.0, 0.0, 0.0]);
         assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
+    }
+
+    /// Every slider over its whole range (the UI ranges), on AOV-like values: black backgrounds stay
+    /// black (only the offset lifts them, by design), infinite / NaN backgrounds stay as they are, and no
+    /// finite value turns into NaN / inf.
+    #[test]
+    fn every_param_on_aov_backgrounds() {
+        let d = Grade::default();
+        let steps = |lo: f32, hi: f32| (0..=8).map(move |i| lo + (hi - lo) * i as f32 / 8.0);
+        let mut grades: Vec<(&str, Grade)> = vec![];
+        grades.extend(steps(0.0, 3.0).map(|v| ("saturation", Grade { saturation: v, ..d })));
+        grades.extend(steps(0.25, 3.0).map(|v| ("contrast", Grade { contrast: v, ..d })));
+        grades.extend(steps(0.2, 4.0).map(|v| ("gamma", Grade { gamma: v, ..d })));
+        grades.extend(steps(0.0, 8.0).map(|v| ("gain", Grade { gain: v, ..d })));
+        grades.extend(steps(-0.5, 0.5).map(|v| ("offset", Grade { offset: v, ..d })));
+        grades.extend(steps(-1.0, 1.0).map(|v| ("tint", Grade { tint: v, ..d })));
+        // the extremes all together
+        grades.push(("all", Grade { saturation: 3.0, contrast: 3.0, gamma: 0.2, gain: 8.0, offset: 0.5, tint: 1.0 }));
+        let finite: [[f32; 3]; 7] = [
+            [0.0; 3],
+            [-0.0; 3],
+            [1e-6, 0.0, 0.0],
+            [-1.0, 0.0, 1.0],
+            [65504.0; 3],
+            [1e10, 1e10, 1e10],
+            [3e38, -3e38, 0.5],
+        ];
+        let odd = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3], [f32::NAN; 3], [f32::INFINITY, 0.0, f32::NAN]];
+        for (name, g) in &grades {
+            for p in finite {
+                let o = g.apply(p);
+                assert!(o.iter().all(|x| x.is_finite()), "{name} {g:?} {p:?} -> {o:?}");
+            }
+            let o = g.apply([0.0; 3]);
+            if *name != "offset" && *name != "all" {
+                assert!(o.iter().all(|x| x.abs() < 1e-6), "{name} {g:?}: black background -> {o:?}");
+            }
+            for p in odd {
+                let o = g.apply(p);
+                for k in 0..3 {
+                    assert!(o[k] == p[k] || (o[k].is_nan() && p[k].is_nan()), "{name} {g:?} {p:?} -> {o:?}");
+                }
+            }
+        }
     }
 }
 

@@ -24,6 +24,8 @@ pub struct Playback {
     pub wait_cache: bool,
     /// timecode: start at 0 at the start of the shot even if the media has a timecode
     pub tc_zero: bool,
+    /// Ctrl + drag scrubbing in full screen
+    pub scrub: super::scrub::Scrub,
 }
 
 impl App {
@@ -127,6 +129,44 @@ impl App {
         }
         self.play.playing = false;
         self.play.waiting = false;
+        self.request();
+    }
+
+    /// Stops and goes to the first frame of the range (in point if set).
+    pub fn go_to_start(&mut self) {
+        self.stop();
+        let lo = self.lo();
+        self.set_frame(lo);
+    }
+
+    /// Stops and goes to the last frame of the range (out point if set).
+    pub fn go_to_end(&mut self) {
+        self.stop();
+        let hi = self.hi();
+        self.set_frame(hi);
+    }
+
+    /// In point on the current frame (an out point before it is dropped).
+    pub fn set_in_point(&mut self) {
+        self.play.inp = Some(self.play.frame);
+        if self.play.out.is_some_and(|o| o < self.play.frame) {
+            self.play.out = None;
+        }
+        self.request();
+    }
+
+    /// Out point on the current frame (an in point after it is dropped).
+    pub fn set_out_point(&mut self) {
+        self.play.out = Some(self.play.frame);
+        if self.play.inp.is_some_and(|i| i > self.play.frame) {
+            self.play.inp = None;
+        }
+        self.request();
+    }
+
+    pub fn clear_in_out(&mut self) {
+        self.play.inp = None;
+        self.play.out = None;
         self.request();
     }
 
@@ -286,3 +326,63 @@ impl App {
         }
     }
 }
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+pub const HK_PLAY_PAUSE: Action =
+    Action::new("playback.play_pause", Group::Playback, "Lecture / pause", &[plain(Key::Space)], |app, _| {
+        app.toggle_play()
+    });
+pub const HK_PREV_FRAME: Action =
+    Action::new("playback.prev_frame", Group::Playback, "Frame précédente", &[plain(Key::ArrowLeft)], |app, _| {
+        app.step(-1)
+    });
+pub const HK_NEXT_FRAME: Action =
+    Action::new("playback.next_frame", Group::Playback, "Frame suivante", &[plain(Key::ArrowRight)], |app, _| {
+        app.step(1)
+    });
+pub const HK_BACK_10: Action =
+    Action::new("playback.back_10", Group::Playback, "10 frames en arrière", &[shift(Key::ArrowLeft)], |app, _| {
+        app.step(-10)
+    });
+pub const HK_FORWARD_10: Action =
+    Action::new("playback.forward_10", Group::Playback, "10 frames en avant", &[shift(Key::ArrowRight)], |app, _| {
+        app.step(10)
+    });
+pub const HK_FIRST_FRAME: Action =
+    Action::new("playback.first_frame", Group::Playback, "Première frame", &[plain(Key::Home)], |app, _| {
+        app.go_to_start()
+    });
+pub const HK_LAST_FRAME: Action =
+    Action::new("playback.last_frame", Group::Playback, "Dernière frame", &[plain(Key::End)], |app, _| {
+        app.go_to_end()
+    });
+pub const HK_SET_IN: Action =
+    Action::new("playback.set_in", Group::Playback, "Point d'entrée de la boucle", &[plain(Key::I)], |app, _| {
+        app.set_in_point()
+    });
+pub const HK_SET_OUT: Action =
+    Action::new("playback.set_out", Group::Playback, "Point de sortie de la boucle", &[plain(Key::O)], |app, _| {
+        app.set_out_point()
+    });
+pub const HK_CLEAR_IN_OUT: Action = Action::new(
+    "playback.clear_in_out",
+    Group::Playback,
+    "Effacer les points d'entrée / sortie",
+    &[alt(Key::X)],
+    |app, _| app.clear_in_out(),
+);
+
+pub(super) const ACTIONS: &[Action] = &[
+    HK_PLAY_PAUSE,
+    HK_PREV_FRAME,
+    HK_NEXT_FRAME,
+    HK_BACK_10,
+    HK_FORWARD_10,
+    HK_FIRST_FRAME,
+    HK_LAST_FRAME,
+    HK_SET_IN,
+    HK_SET_OUT,
+    HK_CLEAR_IN_OUT,
+];
