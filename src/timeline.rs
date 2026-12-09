@@ -38,6 +38,16 @@ pub enum Hit {
     Frame(i64),
     /// click on a note bar: its id and first frame
     Note(String, i64),
+    /// a bar edge dragged: note id, new first and last frame, `done` on release (time to save)
+    Range { id: String, frame_in: i64, frame_out: i64, done: bool },
+}
+
+/// Bar edge being dragged (kept in egui's memory between frames): note id, left edge, frame of the other edge.
+#[derive(Clone)]
+struct EdgeDrag {
+    id: String,
+    left: bool,
+    other: i64,
 }
 
 /// Bars of the notes, each on the first lane free at its first frame (notes sorted by first frame).
@@ -148,6 +158,26 @@ impl Timeline {
         let hit_at =
             |pos: egui::Pos2| bars.iter().rev().find(|(r, _)| r.expand2(vec2(2.0, 1.0)).contains(pos)).map(|(_, m)| *m);
         let hovered = hover.and_then(hit_at);
+        // edge of a bar under the pointer (4 px around it); a narrow bar gives the side nearest the pointer
+        let edge_at = |pos: egui::Pos2| -> Option<(&NoteMark, bool)> {
+            bars.iter().rev().find_map(|(r, m)| {
+                if !r.expand2(vec2(4.0, 1.0)).contains(pos) {
+                    return None;
+                }
+                let (dl, dr) = ((pos.x - r.left()).abs(), (pos.x - r.right()).abs());
+                if r.width() < 12.0 {
+                    Some((*m, dl < dr))
+                } else if dl <= 4.0 {
+                    Some((*m, true))
+                } else if dr <= 4.0 {
+                    Some((*m, false))
+                } else {
+                    None
+                }
+            })
+        };
+        let drag_id = egui::Id::unique("timeline_note_edge");
+        let mut drag: Option<EdgeDrag> = ui.data(|d| d.get_temp(drag_id));
         for (r, m) in &bars {
             let sel = self.selected.as_deref() == Some(m.id.as_str());
             let hot = hovered.is_some_and(|h| h.id == m.id);
@@ -197,8 +227,38 @@ impl Timeline {
             Color32::from_rgba_unmultiplied(255, 255, 255, 90),
         );
         p.line_segment([pos2(xx, top + 2.0), pos2(xx, top + h - 2.0)], Stroke::new(2.0, Color32::WHITE));
-        if let Some(m) = hovered {
+        if drag.is_some() || hover.and_then(edge_at).is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if let (Some(m), None) = (hovered, &drag) {
             resp.clone().on_hover_text_at_pointer(&m.tip);
+        }
+        // dragging a bar edge changes the note's range (the other edge stays)
+        let frame_at = |px: f32| (self.first + ((px - x0) / w * n).floor() as i64).clamp(self.first, self.last);
+        if resp.drag_started() {
+            drag = ui.input(|i| i.pointer.press_origin()).and_then(edge_at).map(|(m, left)| EdgeDrag {
+                id: m.id.clone(),
+                left,
+                other: if left { m.frame_out } else { m.frame_in },
+            });
+            match &drag {
+                Some(d) => {
+                    ui.data_mut(|m| m.insert_temp(drag_id, d.clone()));
+                }
+                None => ui.data_mut(|m| m.remove::<EdgeDrag>(drag_id)),
+            }
+        }
+        if let Some(d) = drag {
+            let done = resp.drag_stopped() || !resp.is_pointer_button_down_on();
+            if done {
+                ui.data_mut(|m| m.remove::<EdgeDrag>(drag_id));
+            }
+            if let Some(pp) = resp.interact_pointer_pos().or(hover) {
+                let f = frame_at(pp.x);
+                let (a, b) = if d.left { (f.min(d.other), d.other) } else { (d.other, f.max(d.other)) };
+                return Some(Hit::Range { id: d.id, frame_in: a, frame_out: b, done });
+            }
+            return None;
         }
         // a press on a bar selects its note on release (no scrubbing), unless the pointer drags away
         // (egui forgets the press origin on release: the click is tested at its own position)
@@ -213,8 +273,7 @@ impl Timeline {
         }
         if resp.clicked() || resp.dragged() || resp.is_pointer_button_down_on() {
             if let Some(pp) = resp.interact_pointer_pos() {
-                let f = self.first + ((pp.x - x0) / w * n).floor() as i64;
-                return Some(Hit::Frame(f.clamp(self.first, self.last)));
+                return Some(Hit::Frame(frame_at(pp.x)));
             }
         }
         None

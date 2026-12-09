@@ -98,6 +98,31 @@ impl App {
         self.notes.dirty = Some(Instant::now());
         self.refresh_note_marks();
     }
+    /// A bar edge dragged in the timeline: new range, the image follows the moved edge; saved on release.
+    pub fn set_note_range(&mut self, id: &str, frame_in: i64, frame_out: i64, done: bool) {
+        let Some(p) = self.notes_path() else { return };
+        let n = self.store.notes(&p);
+        let old = n.notes.iter().find(|x| x.id == id).map(|x| (x.frame_in, x.frame_out));
+        n.set_range(id, frame_in, frame_out);
+        if done {
+            n.save();
+        }
+        self.stop();
+        self.notes.selected = Some(id.to_string());
+        if let Some((a, b)) = old {
+            let f = if frame_in != a {
+                frame_in
+            } else if frame_out != b {
+                frame_out
+            } else {
+                self.play.frame
+            };
+            if f != self.play.frame {
+                self.set_frame(f);
+            }
+        }
+        self.refresh_note_marks();
+    }
     pub fn delete_note(&mut self, id: &str) {
         let Some(p) = self.notes_path() else { return };
         self.store.notes(&p).remove(id);

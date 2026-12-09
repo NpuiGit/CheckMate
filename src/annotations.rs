@@ -269,6 +269,17 @@ impl VersionNotes {
             }
         }
     }
+    /// Changes a note's frames in memory (`save` once the drag ends).
+    pub fn set_range(&mut self, id: &str, frame_in: i64, frame_out: i64) {
+        if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+            if (n.frame_in, n.frame_out) != (frame_in, frame_out) {
+                n.frame_in = frame_in.min(frame_out);
+                n.frame_out = frame_out.max(frame_in);
+                n.touch();
+            }
+        }
+        self.sort();
+    }
     /// Deletes a note.
     pub fn remove(&mut self, id: &str) {
         let before = self.notes.len();
@@ -470,6 +481,18 @@ mod notes_tests {
         n.add(5, s);
         n.clear(5);
         assert!(n.notes.is_empty());
+    }
+
+    /// Range changes keep in <= out and the notes sorted by first frame.
+    #[test]
+    fn set_range() {
+        let mut n = VersionNotes::load("X:/v", tmp("range"));
+        let a = n.add_empty(20);
+        let b = n.add_empty(30);
+        n.set_range(&b, 35, 10);
+        assert_eq!((n.notes[0].id.as_str(), n.notes[0].frame_in, n.notes[0].frame_out), (b.as_str(), 10, 35));
+        assert_eq!(n.notes[1].id, a);
+        assert_eq!(n.shapes(12).len(), 0);
     }
 
     /// A text-only note is kept once it has a text; an empty one is not written.

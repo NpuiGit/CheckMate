@@ -22,6 +22,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **A comment per note** (#73): the notes panel shows one card per note (frame or range, timecode, text field,
   delete button). After drawing a new note, its text field takes the keyboard; **+ Note** adds a note without
   drawing on the current frame. The text shows in the timeline tooltip and in the review export.
+- **Notes over several frames** (#73): drag the left or right edge of a note's bar in the timeline to change its
+  range; the image follows the dragged edge. The note's drawings show on every frame of its range.
 
 ## [0.6.0]
 
