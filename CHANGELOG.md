@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.5.7]
+
 - **Zebras**: touching the color correction no longer puts zebras on most of the image. The correction
   overwrote the highlight threshold of the zebras; they now look only at the file's values, whatever the
   correction.
