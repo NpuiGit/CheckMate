@@ -29,6 +29,7 @@ mod drag_out;
 mod hotkeys;
 mod media;
 mod meta;
+mod outliner;
 mod playback;
 mod probe;
 mod review;
@@ -46,6 +47,7 @@ pub use drag_out::*;
 pub use hotkeys::*;
 pub use media::*;
 pub use meta::*;
+pub use outliner::*;
 pub use playback::*;
 pub use probe::*;
 pub use review::*;
@@ -209,6 +211,8 @@ pub struct App {
     pub cc: ColorCorrection,
     /// Color picker and loupe.
     pub probe: Probe,
+    /// Cryptomatte outliner window.
+    pub outliner: Outliner,
     /// Annotation tools: chosen tool, color, width, shape in progress.
     pub annot: AnnotTools,
     /// Notes panel.
@@ -411,6 +415,7 @@ impl App {
                 copy_full: l_copy_full,
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
+            outliner: Outliner::default(),
             probe: Probe {
                 on: false,
                 text: String::new(),

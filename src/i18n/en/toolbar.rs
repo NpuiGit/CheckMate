@@ -1,6 +1,10 @@
 //! English translations — Right-hand toolbar, info / metadata / color correction windows, annotations, notes.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("Cryptomatte : liste des objets et matériaux de l'image, avec filtre", "Cryptomatte: list of the image's objects and materials, with a filter"),
+    ("Cryptomatte : pas de calque Cryptomatte dans A ou B", "Cryptomatte: no Cryptomatte layer in A or B"),
+    ("Filtrer les noms…", "Filter names…"),
+    ("Pas de manifeste dans le fichier : les noms ne sont pas connus (la vue et la pipette donnent les ID).", "No manifest in the file: names are unknown (the view and the color picker give the IDs)."),
     ("Résolution", "Resolution"),
     ("Codec", "Codec"),
     ("Format pixel", "Pixel format"),

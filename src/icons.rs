@@ -300,6 +300,13 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
             line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
         }
+        "outliner" => {
+            // list: a swatch and a line per entry
+            for y in [16.0, 32.0, 48.0] {
+                p.rect_filled(Rect::from_center_size(map(r, 14.0, y), vec2(9.0, 9.0) * s), 1.5 * s, fg);
+                line(&[(24.0, y), (54.0, y)], 4.5);
+            }
+        }
         "zebra" => {
             // frame and diagonal stripes (camera zebras)
             let (a, b) = (10.0f32, 54.0f32);

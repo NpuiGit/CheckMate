@@ -101,6 +101,7 @@ defined alongside the `App` methods that handle it:
 | `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
+| `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner: listed layer, filter, sorted manifest names, IDs under the picker |
 | `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
@@ -164,6 +165,7 @@ own file:
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
 | `notes.rs` | notes panel |
+| `outliner.rs` | Cryptomatte outliner window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 
 Each submodule starts with `use super::*;` and so sees the imports and constants of `ui/mod.rs`; its functions
