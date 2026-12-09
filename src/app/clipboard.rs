@@ -64,7 +64,7 @@ fn png_size(img: &ColorImage) -> usize {
 pub fn fit(img: ColorImage, lim: Limits) -> (ColorImage, bool) {
     let [w, h] = img.resolution();
     let mut rgba: Vec<u8> = img.as_raw().to_vec();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[3] = 255;
     }
     let src = image::RgbaImage::from_raw(w as u32, h as u32, rgba).expect("ColorImage size");
@@ -121,7 +121,7 @@ mod tests {
         let (out, shrunk) = fit(img, Limits::default());
         assert!(!shrunk);
         assert_eq!(out.resolution(), [64, 32]);
-        assert!(out.as_raw().chunks_exact(4).all(|c| c[3] == 255));
+        assert!(out.as_raw().as_chunks::<4>().0.iter().all(|c| c[3] == 255));
     }
 
     #[test]
