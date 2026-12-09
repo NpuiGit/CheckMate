@@ -4,9 +4,9 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-/// A4 landscape, in points.
-pub const PAGE_W: f32 = 842.0;
-pub const PAGE_H: f32 = 595.0;
+/// A4 portrait, in points.
+pub const PAGE_W: f32 = 595.0;
+pub const PAGE_H: f32 = 842.0;
 
 /// An image stored in the document, to place on pages.
 #[derive(Clone, Copy)]
@@ -133,22 +133,6 @@ impl Page {
             PAGE_H - y - size * 0.8,
             escape(s)
         );
-    }
-
-    /// Wrapped text in a column; returns the y below the last line. Stops at `max_y` (ellipsis).
-    pub fn paragraph(&mut self, x: f32, y: f32, w: f32, size: f32, rgb: [u8; 3], s: &str, max_y: f32) -> f32 {
-        let lh = size * 1.3;
-        let mut y = y;
-        let lines = wrap(s, w, size);
-        for (i, line) in lines.iter().enumerate() {
-            if y + 2.0 * lh > max_y && i + 1 < lines.len() {
-                self.text(x, y, size, false, rgb, &format!("{line} …"));
-                return y + lh;
-            }
-            self.text(x, y, size, false, rgb, line);
-            y += lh;
-        }
-        y
     }
 
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, rgb: [u8; 3]) {

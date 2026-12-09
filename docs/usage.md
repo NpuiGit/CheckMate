@@ -148,7 +148,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+drag (full screen) | scrub through the shot left / right, stopping at the first and last frames (no loop); a mini timeline fades in at the bottom centre and fades out after 1 s without moving or when playback resumes |
 | Ctrl+, | settings |
 
-**Review export** (notes panel, Export review (PDF)…): a folder `review_<version>` with `<version>_review.pdf`: a cover page (path, date, sequence, missing frames, compared version, general note), then one page per note: capture of its first frame as displayed with its drawings, frames, timecode, comment, author and date, reference images. Settings > General > Review export: image format (JPEG by default with its quality, or PNG lossless) and "also export the images next to the PDF".
+**Review export** (notes panel, Export review (PDF)…): a folder `review_<version>` with `<version>_review.pdf` in A4 portrait, titled with the version name as in the browser (with shot and department): a summary page (path, date, sequence, missing frames, compared version, general note, list of the notes with a thumbnail and the start of their comment), then at least one page per note: frames and timecode, capture of its first frame as displayed with its drawings across the page, comment, author and date, reference images (a long comment or many images continue on the next page). Settings > General > Review export: image format (JPEG by default with its quality, or PNG lossless) and "also export the images next to the PDF".
 
 Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > General > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
 
