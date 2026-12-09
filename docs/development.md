@@ -58,6 +58,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
+| `attachments.rs` | reference images of the notes: import (file, clipboard), shrink, store by hash in `annotations\attachments\` |
+| `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images) |
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
@@ -99,9 +101,10 @@ defined alongside the `App` methods that handle it:
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
 | `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
-| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes |
+| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes, selection |
+| `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
-| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF, `ReviewExport` settings) |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
 | `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |

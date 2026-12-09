@@ -23,7 +23,15 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   delete button). After drawing a new note, its text field takes the keyboard; **+ Note** adds a note without
   drawing on the current frame. The text shows in the timeline tooltip and in the review export.
 - **Notes over several frames** (#73): drag the left or right edge of a note's bar in the timeline to change its
-  range; the image follows the dragged edge. The note's drawings show on every frame of its range.
+  range; the image follows the dragged edge. The note's drawings show on every frame of its range. A note is
+  deselected when the current frame leaves its range.
+- **Reference images on notes** (#73): attach images to a note (Image…, drop on its card, or Paste from the
+  clipboard); thumbnails on the card, click to enlarge. Copied into the user folder, shrunk to 2048 px.
+- **PDF review export** (#73): Export review now writes a PDF: a cover page, then one page per note with the
+  capture of its first frame and its drawings, frames, timecode, comment and reference images. Settings > General >
+  Review export: JPEG (default, with quality) or PNG images, and the images next to the PDF if wanted. The
+  `notes.txt` file is no longer written.
+- Annotation cursor: a white crosshair with a dark outline, visible on dark images.
 
 ## [0.6.0]
 

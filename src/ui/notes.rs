@@ -115,6 +115,10 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                             unlink = Some((id.clone(), name.clone()));
                         }
                     }
+                    // add buttons on the selected note only (the others stay compact)
+                    if !sel {
+                        return;
+                    }
                     if cfg!(windows)
                         && ui
                             .small_button(crate::i18n::tr("Image…"))

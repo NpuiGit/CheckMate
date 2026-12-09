@@ -255,7 +255,7 @@ impl App {
                 ));
             }
         }
-        pdf.add_page(cover_page(&v.name, &info, &note));
+        pdf.add_page(cover_page(&v.name, &info, &note, &date));
         for p in pages {
             pdf.add_page(p);
         }
@@ -333,7 +333,7 @@ fn footer(p: &mut crate::pdf::Page, name: &str, date: &str, page: &str) {
     p.text(crate::pdf::PAGE_W - MARGIN - w, PAGE_H - 24.0, 8.0, false, GREY, page);
 }
 
-fn cover_page(name: &str, info: &[(String, String)], note: &str) -> crate::pdf::Page {
+fn cover_page(name: &str, info: &[(String, String)], note: &str, date: &str) -> crate::pdf::Page {
     use crate::pdf::{Page, PAGE_H, PAGE_W};
     let mut p = Page::new();
     p.rect(0.0, 0.0, PAGE_W, 6.0, ACCENT);
@@ -347,7 +347,7 @@ fn cover_page(name: &str, info: &[(String, String)], note: &str) -> crate::pdf::
     p.text(MARGIN, y, 12.0, true, INK, crate::i18n::tr("Note générale"));
     let body = if note.trim().is_empty() { "—" } else { note.trim() };
     p.paragraph(MARGIN, y + 20.0, PAGE_W - 2.0 * MARGIN, 11.0, INK, body, PAGE_H - 50.0);
-    footer(&mut p, name, "", "");
+    footer(&mut p, name, date, "");
     p
 }
 
