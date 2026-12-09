@@ -1,6 +1,8 @@
-//! Cryptomatte outliner window: object / material names of the manifest, with a filter.
+//! Cryptomatte outliner window: object / material names of the manifest as a collapsible hierarchy, filter,
+//! selection.
 
 use super::*;
+use crate::app::RowSel;
 
 /// Floating window, like the scopes; follows A (B in B mode).
 pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
@@ -48,14 +50,27 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     .hint_text(crate::i18n::tr("Filtrer les noms…"))
                     .desired_width(f32::INFINITY),
             );
-            let (rows, total) = app.outliner_rows(&cur);
-            let count = if app.outliner.filter.trim().is_empty() {
-                crate::tf!("{total} noms", "{total} names")
-            } else {
-                let n = rows.len();
-                crate::tf!("{n} / {total} noms", "{n} / {total} names")
-            };
-            ui.label(RichText::new(count).color(grey));
+            let (rows, total, n_match) = app.outliner_rows(&cur);
+            let mut fold_all = None;
+            ui.horizontal(|ui| {
+                let count = if app.outliner.filter.trim().is_empty() {
+                    crate::tf!("{total} noms", "{total} names")
+                } else {
+                    crate::tf!("{n_match} / {total} noms", "{n_match} / {total} names")
+                };
+                ui.label(RichText::new(count).color(grey));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("⊟").on_hover_text(crate::i18n::tr("Tout replier")).clicked() {
+                        fold_all = Some(true);
+                    }
+                    if ui.small_button("⊞").on_hover_text(crate::i18n::tr("Tout déplier")).clicked() {
+                        fold_all = Some(false);
+                    }
+                });
+            });
+            if let Some(f) = fold_all {
+                app.outliner_fold_all(&cur, f);
+            }
             if total == 0 {
                 ui.label(
                     RichText::new(crate::i18n::tr(
@@ -68,51 +83,79 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
             selection_bar(app, ui, &cur);
             ui.separator();
             let row_h = 20.0;
-            let mut clicked: Option<(u32, crate::app::Pick)> = None;
+            let mut pick: Option<(String, crate::app::Pick)> = None;
+            let mut fold: Option<String> = None;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
                 for r in &rows[range] {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                     let p = ui.painter();
-                    if r.selected {
-                        p.rect_filled(rect, 3.0, Color32::from_rgb(30, 90, 170));
-                    } else if resp.hovered() {
-                        p.rect_filled(rect, 3.0, Color32::from_gray(45));
+                    let bg = match r.selected {
+                        RowSel::All => Some(Color32::from_rgb(30, 90, 170)),
+                        RowSel::Part => Some(Color32::from_rgb(32, 52, 82)),
+                        RowSel::None if resp.hovered() => Some(Color32::from_gray(45)),
+                        RowSel::None => None,
+                    };
+                    if let Some(bg) = bg {
+                        p.rect_filled(rect, 3.0, bg);
                     }
                     // under the color picker
                     if r.picked.is_some() {
                         p.rect_stroke(rect, 3.0, Stroke::new(1.5, Color32::from_rgb(120, 190, 255)), egui::StrokeKind::Inside);
                     }
+                    let x0 = rect.left() + 4.0 + r.depth as f32 * 14.0;
+                    // fold arrow
+                    let arrow = Rect::from_min_size(pos2(x0, rect.top()), vec2(14.0, row_h));
+                    if r.group {
+                        let c = arrow.center();
+                        let pts = if r.folded {
+                            vec![pos2(c.x - 3.0, c.y - 4.5), pos2(c.x + 3.5, c.y), pos2(c.x - 3.0, c.y + 4.5)]
+                        } else {
+                            vec![pos2(c.x - 4.5, c.y - 3.0), pos2(c.x + 4.5, c.y - 3.0), pos2(c.x, c.y + 3.5)]
+                        };
+                        p.add(egui::Shape::convex_polygon(pts, Color32::from_gray(170), Stroke::NONE));
+                    }
+                    let mut x = arrow.right() + 2.0;
                     // the color of the ID in the false-color view
-                    let c = crate::cryptomatte::id_color(r.id).map(|v| (v * 255.0 + 0.5) as u8);
-                    let sw = Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), vec2(12.0, 12.0));
-                    p.rect_filled(sw, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
-                    let mut text = r.name.clone();
+                    if let Some(id) = r.id {
+                        let c = crate::cryptomatte::id_color(id).map(|v| (v * 255.0 + 0.5) as u8);
+                        let sw = Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0));
+                        p.rect_filled(sw, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
+                        x += 16.0;
+                    }
+                    let mut text = r.label.clone();
+                    if r.group {
+                        text += &format!("  ({})", r.count);
+                    }
                     if let Some(cov) = r.picked {
                         text += &format!("   {:.0} %", cov * 100.0);
                     }
-                    p.text(
-                        pos2(rect.left() + 24.0, rect.center().y),
-                        Align2::LEFT_CENTER,
-                        text,
-                        FontId::proportional(13.0),
-                        Color32::from_gray(225),
-                    );
-                    let resp = resp.on_hover_text(format!(
-                        "{}\nID {:08x}\n{}",
-                        r.name,
-                        r.id.to_bits(),
+                    let color = if r.id.is_some() { Color32::from_gray(225) } else { Color32::from_gray(185) };
+                    p.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.0), color);
+                    let mut tip = r.name.clone();
+                    if let Some(id) = r.id {
+                        tip += &format!("\nID {:08x}", id.to_bits());
+                    }
+                    tip += "\n";
+                    tip += if r.group {
+                        crate::i18n::tr("Clic : sélectionner le groupe · Ctrl / Maj + clic : ajouter ou retirer · flèche ou double-clic : replier")
+                    } else {
                         crate::i18n::tr("Clic : sélectionner · Ctrl / Maj + clic : ajouter ou retirer")
-                    ));
-                    if resp.clicked() {
+                    };
+                    let resp = resp.on_hover_text(tip);
+                    let on_arrow = resp.interact_pointer_pos().is_some_and(|q| arrow.contains(q));
+                    if r.group && (resp.double_clicked() || (resp.clicked() && on_arrow)) {
+                        fold = Some(r.path.clone());
+                    } else if resp.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let how = if m.shift || m.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
-                        clicked = Some((r.id.to_bits(), how));
+                        pick = Some((r.path.clone(), how));
                     }
                 }
             });
-            if let Some((id, how)) = clicked {
-                app.crypto_pick(&cur, Some(id), how);
+            if let Some(path) = fold {
+                app.outliner_fold(&cur, &path);
+            } else if let Some((path, how)) = pick {
+                app.outliner_pick_path(&cur, &path, how);
             }
         });
     if !open {

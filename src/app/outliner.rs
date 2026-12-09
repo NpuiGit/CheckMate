@@ -1,7 +1,11 @@
-//! Cryptomatte outliner: state of the window listing the object / material names of the manifest.
+//! Cryptomatte outliner: state of the window listing the object / material names of the manifest, as a
+//! collapsible hierarchy (names split on `/` and `|`), and the selection.
 
 use super::*;
 use std::collections::BTreeSet;
+
+/// Past this many names, a new outliner starts folded below its top level.
+const FOLD_ABOVE: usize = 300;
 
 /// Cryptomatte outliner window (names of the manifest, filter).
 #[derive(Default)]
@@ -13,8 +17,14 @@ pub struct Outliner {
     pub layer: String,
     /// Cryptomatte view last seen in the viewer: the outliner follows it when it changes
     followed: Option<String>,
-    /// sorted names of the listed layer: (clip uid, layer) → (ID bits, name)
-    sorted: Option<((u64, String), Arc<Vec<(u32, String)>>)>,
+    /// hierarchy of the listed layer's names: (clip uid, layer) → tree
+    tree: Option<((u64, String), Arc<NameTree>)>,
+    /// filter matches per node of the tree: (clip uid, layer, filter) → matches
+    matches: Option<((u64, String, String), Arc<Vec<bool>>)>,
+    /// folded groups: "layer\npath"
+    folded: HashSet<String>,
+    /// layers whose default folding was applied: (clip uid, layer)
+    fold_init: HashSet<(u64, String)>,
     /// selected IDs (float bits) per Cryptomatte layer name: the same objects are selected in A and B
     pub selected: HashMap<String, BTreeSet<u32>>,
     /// how the selection is shown
@@ -46,13 +56,209 @@ pub fn apply_pick(sel: &mut BTreeSet<u32>, id: Option<u32>, how: Pick) {
     }
 }
 
-/// One entry of the outliner list.
+/// Selection state of a row: none, part of a group, all.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RowSel {
+    None,
+    Part,
+    All,
+}
+
+/// Applies a pick of several IDs (a group): Replace selects them; Toggle removes them if all are selected,
+/// adds them otherwise.
+pub fn apply_pick_many(sel: &mut BTreeSet<u32>, ids: &[u32], how: Pick) {
+    match how {
+        Pick::Replace => {
+            sel.clear();
+            sel.extend(ids);
+        }
+        Pick::Toggle if ids.iter().all(|b| sel.contains(b)) => {
+            for b in ids {
+                sel.remove(b);
+            }
+        }
+        Pick::Toggle => sel.extend(ids),
+    }
+}
+
+/// One visible row of the outliner: a group (path segment) or an object, or both (an object whose name is also a
+/// path prefix of others).
 pub struct OutlinerRow {
-    pub id: f32,
+    pub depth: usize,
+    /// segment(s) shown
+    pub label: String,
+    /// full manifest name (object) or path (group)
     pub name: String,
-    pub selected: bool,
-    /// coverage under the color picker (None: not under it)
+    /// path key (folding)
+    pub path: String,
+    /// object ID (None: group only)
+    pub id: Option<f32>,
+    /// has children
+    pub group: bool,
+    pub folded: bool,
+    /// objects in the subtree (itself included)
+    pub count: usize,
+    pub selected: RowSel,
+    /// coverage under the color picker, summed over the subtree (None: not under it)
     pub picked: Option<f32>,
+}
+
+/// A node of the name hierarchy.
+pub struct TreeNode {
+    pub label: String,
+    pub path: String,
+    pub depth: usize,
+    pub children: Vec<usize>,
+    /// object of this exact name: (ID bits, manifest name)
+    pub id: Option<(u32, String)>,
+    /// the subtree's IDs are `NameTree::leaf_ids[lo..hi]`
+    pub lo: usize,
+    pub hi: usize,
+}
+
+/// Hierarchy of manifest names, split on `/` and `|`; chains of groups with a single subgroup are merged
+/// (`root/geo`). Node 0 is the invisible root.
+pub struct NameTree {
+    pub nodes: Vec<TreeNode>,
+    /// object IDs in display order (depth first): each subtree is a contiguous range
+    pub leaf_ids: Vec<u32>,
+    /// ID → position in `leaf_ids`
+    pos: HashMap<u32, usize>,
+}
+
+impl NameTree {
+    pub fn build(names: &HashMap<u32, String>) -> NameTree {
+        let node = |label: &str, path: String| TreeNode {
+            label: label.to_string(),
+            path,
+            depth: 0,
+            children: vec![],
+            id: None,
+            lo: 0,
+            hi: 0,
+        };
+        let mut nodes = vec![node("", String::new())];
+        let mut index: HashMap<(usize, String), usize> = HashMap::new();
+        let mut sorted: Vec<(&u32, &String)> = names.iter().collect();
+        sorted.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(b.0)));
+        for (&bits, name) in sorted {
+            let mut segs: Vec<&str> = name.split(['/', '|']).filter(|s| !s.is_empty()).collect();
+            if segs.is_empty() {
+                segs.push(name.as_str());
+            }
+            let (mut cur, mut path) = (0usize, String::new());
+            for seg in segs {
+                path.push('/');
+                path.push_str(seg);
+                cur = match index.get(&(cur, seg.to_string())) {
+                    Some(&n) => n,
+                    None => {
+                        nodes.push(node(seg, path.clone()));
+                        let n = nodes.len() - 1;
+                        nodes[cur].children.push(n);
+                        index.insert((cur, seg.to_string()), n);
+                        n
+                    }
+                };
+            }
+            if nodes[cur].id.is_some() {
+                // same path spelt differently ("a/b", "a|b"): a sibling of its own
+                let parent = nodes.iter().position(|n| n.children.contains(&cur)).unwrap_or(0);
+                let label = nodes[cur].label.clone();
+                nodes.push(node(&label, format!("{path}#{bits:08x}")));
+                let n = nodes.len() - 1;
+                nodes[parent].children.push(n);
+                cur = n;
+            }
+            nodes[cur].id = Some((bits, name.clone()));
+        }
+        // merge chains of groups: a group without its own ID whose only child is a group
+        let mut stack = vec![0usize];
+        while let Some(n) = stack.pop() {
+            for k in 0..nodes[n].children.len() {
+                let c = nodes[n].children[k];
+                loop {
+                    let only = match nodes[c].children.as_slice() {
+                        [o] if nodes[c].id.is_none() && !nodes[*o].children.is_empty() => *o,
+                        _ => break,
+                    };
+                    let (label, path, children, id) = {
+                        let o = &mut nodes[only];
+                        (o.label.clone(), o.path.clone(), std::mem::take(&mut o.children), o.id.take())
+                    };
+                    let cn = &mut nodes[c];
+                    cn.label = format!("{}/{label}", cn.label);
+                    cn.path = path;
+                    cn.children = children;
+                    cn.id = id;
+                }
+                stack.push(c);
+            }
+        }
+        // children sorted by label, then depth and ID ranges, depth first
+        for n in 0..nodes.len() {
+            let mut ch = std::mem::take(&mut nodes[n].children);
+            ch.sort_by(|a, b| nodes[*a].label.to_lowercase().cmp(&nodes[*b].label.to_lowercase()));
+            nodes[n].children = ch;
+        }
+        let mut leaf_ids = vec![];
+        fn walk(nodes: &mut [TreeNode], n: usize, depth: usize, leaf_ids: &mut Vec<u32>) {
+            nodes[n].depth = depth;
+            nodes[n].lo = leaf_ids.len();
+            if let Some((b, _)) = &nodes[n].id {
+                leaf_ids.push(*b);
+            }
+            for c in nodes[n].children.clone() {
+                walk(nodes, c, depth + 1, leaf_ids);
+            }
+            nodes[n].hi = leaf_ids.len();
+        }
+        walk(&mut nodes, 0, 0, &mut leaf_ids);
+        let pos = leaf_ids.iter().enumerate().map(|(i, b)| (*b, i)).collect();
+        NameTree { nodes, leaf_ids, pos }
+    }
+
+    /// Per node: an object of its subtree matches the filter (all true without filter).
+    pub fn matches(&self, filter: &str) -> Vec<bool> {
+        let mut m = vec![false; self.nodes.len()];
+        fn walk(t: &NameTree, n: usize, filter: &str, m: &mut [bool]) -> bool {
+            let mut any = t.nodes[n].id.as_ref().is_some_and(|(_, name)| outliner_match(name, filter));
+            for &c in &t.nodes[n].children {
+                any |= walk(t, c, filter, m);
+            }
+            m[n] = any;
+            any
+        }
+        walk(self, 0, filter, &mut m);
+        m
+    }
+
+    /// Visible nodes, in display order: groups folded hide their subtree; with a filter, only the branches with
+    /// matches, all unfolded.
+    pub fn visible(&self, is_folded: impl Fn(&str) -> bool, matches: Option<&[bool]>) -> Vec<usize> {
+        let mut out = vec![];
+        let mut stack: Vec<usize> = self.nodes[0].children.iter().rev().copied().collect();
+        while let Some(n) = stack.pop() {
+            if matches.is_some_and(|m| !m[n]) {
+                continue;
+            }
+            out.push(n);
+            if matches.is_some() || !is_folded(&self.nodes[n].path) {
+                stack.extend(self.nodes[n].children.iter().rev());
+            }
+        }
+        out
+    }
+
+    /// IDs of a node's subtree.
+    pub fn ids(&self, n: usize) -> &[u32] {
+        &self.leaf_ids[self.nodes[n].lo..self.nodes[n].hi]
+    }
+
+    /// Node holding an ID in its subtree.
+    fn holds(&self, n: usize, bits: u32) -> bool {
+        self.pos.get(&bits).is_some_and(|&p| p >= self.nodes[n].lo && p < self.nodes[n].hi)
+    }
 }
 
 /// Names matching a filter: every word of the filter appears in the name (case-insensitive).
@@ -91,36 +297,116 @@ impl App {
         (names, cur)
     }
 
-    /// Rows of the listed layer, filtered, sorted by name; with the IDs under the color picker.
-    /// Returns (rows, total number of names in the manifest).
-    pub fn outliner_rows(&mut self, layer: &str) -> (Vec<OutlinerRow>, usize) {
+    /// Name hierarchy of a layer of the outliner's slot (built once per clip and layer).
+    fn outliner_tree(&mut self, layer: &str) -> Option<(Arc<NameTree>, (u64, String))> {
         let which = self.outliner_slot();
-        let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { return (vec![], 0) };
-        let Some(info) = c.crypto.iter().find(|i| i.name == layer) else { return (vec![], 0) };
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() }?;
+        let info = c.crypto.iter().find(|i| i.name == layer)?;
         let key = (c.shared.uid, layer.to_string());
-        let sorted = match &self.outliner.sorted {
-            Some((k, v)) if *k == key => v.clone(),
-            _ => {
-                let mut v: Vec<(u32, String)> = info.names.iter().map(|(b, n)| (*b, n.clone())).collect();
-                v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
-                let v = Arc::new(v);
-                self.outliner.sorted = Some((key, v.clone()));
-                v
+        if let Some((k, t)) = &self.outliner.tree {
+            if *k == key {
+                return Some((t.clone(), key));
+            }
+        }
+        let t = Arc::new(NameTree::build(&info.names));
+        // a big manifest starts folded below its top level
+        if self.outliner.fold_init.insert(key.clone()) && t.leaf_ids.len() > FOLD_ABOVE {
+            for n in t.nodes.iter().filter(|n| n.depth >= 2 && !n.children.is_empty()) {
+                self.outliner.folded.insert(format!("{layer}\n{}", n.path));
+            }
+        }
+        self.outliner.tree = Some((key.clone(), t.clone()));
+        Some((t, key))
+    }
+
+    /// Visible rows of the listed layer (hierarchy, folding, filter), with the selection and the IDs under the
+    /// color picker. Returns (rows, number of names, number matching the filter).
+    pub fn outliner_rows(&mut self, layer: &str) -> (Vec<OutlinerRow>, usize, usize) {
+        let Some((tree, key)) = self.outliner_tree(layer) else { return (vec![], 0, 0) };
+        let filter = self.outliner.filter.trim().to_string();
+        let matches = if filter.is_empty() {
+            None
+        } else {
+            let mk = (key.0, key.1.clone(), filter.clone());
+            match &self.outliner.matches {
+                Some((k, m)) if *k == mk => Some(m.clone()),
+                _ => {
+                    let m = Arc::new(tree.matches(&filter));
+                    self.outliner.matches = Some((mk, m.clone()));
+                    Some(m)
+                }
             }
         };
-        let picked = self.outliner_picked(which, layer);
-        let sel = self.outliner.selected.get(layer);
-        let rows = sorted
-            .iter()
-            .filter(|(_, n)| outliner_match(n, &self.outliner.filter))
-            .map(|(b, n)| OutlinerRow {
-                id: f32::from_bits(*b),
-                name: n.clone(),
-                selected: sel.is_some_and(|s| s.contains(b)),
-                picked: picked.iter().find(|(id, _)| id.to_bits() == *b).map(|(_, c)| *c),
+        let n_match = match &matches {
+            Some(_) => {
+                tree.nodes.iter().filter(|n| n.id.as_ref().is_some_and(|(_, nm)| outliner_match(nm, &filter))).count()
+            }
+            None => tree.leaf_ids.len(),
+        };
+        let folded = &self.outliner.folded;
+        let is_folded = |path: &str| folded.contains(&format!("{layer}\n{path}"));
+        let vis = tree.visible(is_folded, matches.as_deref().map(|m| m.as_slice()));
+        let picked = self.outliner_picked(self.outliner_slot(), layer);
+        let empty = BTreeSet::new();
+        let sel = self.outliner.selected.get(layer).unwrap_or(&empty);
+        let rows = vis
+            .into_iter()
+            .map(|n| {
+                let nd = &tree.nodes[n];
+                let ids = tree.ids(n);
+                let k = ids.iter().filter(|b| sel.contains(b)).count();
+                let cov: f32 = picked.iter().filter(|(id, _)| tree.holds(n, id.to_bits())).map(|(_, c)| c).sum();
+                OutlinerRow {
+                    depth: nd.depth.saturating_sub(1),
+                    label: nd.label.clone(),
+                    name: nd.id.as_ref().map(|(_, nm)| nm.clone()).unwrap_or_else(|| nd.path.clone()),
+                    path: nd.path.clone(),
+                    id: nd.id.as_ref().map(|(b, _)| f32::from_bits(*b)),
+                    group: !nd.children.is_empty(),
+                    folded: matches.is_none() && is_folded(&nd.path),
+                    count: ids.len(),
+                    selected: if k == 0 {
+                        RowSel::None
+                    } else if k == ids.len() {
+                        RowSel::All
+                    } else {
+                        RowSel::Part
+                    },
+                    picked: (cov > 0.0).then_some(cov),
+                }
             })
             .collect();
-        (rows, sorted.len())
+        (rows, tree.leaf_ids.len(), n_match)
+    }
+
+    /// Folds or unfolds a group of the outliner.
+    pub fn outliner_fold(&mut self, layer: &str, path: &str) {
+        let k = format!("{layer}\n{path}");
+        if !self.outliner.folded.remove(&k) {
+            self.outliner.folded.insert(k);
+        }
+    }
+
+    /// Folds (or unfolds) every group of a layer.
+    pub fn outliner_fold_all(&mut self, layer: &str, fold: bool) {
+        let prefix = format!("{layer}\n");
+        self.outliner.folded.retain(|k| !k.starts_with(&prefix));
+        if fold {
+            if let Some((t, _)) = self.outliner_tree(layer) {
+                for n in t.nodes.iter().skip(1).filter(|n| !n.children.is_empty()) {
+                    self.outliner.folded.insert(format!("{prefix}{}", n.path));
+                }
+            }
+        }
+    }
+
+    /// Pick of a whole group (or an object) of the outliner: its IDs.
+    pub fn outliner_pick_path(&mut self, layer: &str, path: &str, how: Pick) {
+        let Some((t, _)) = self.outliner_tree(layer) else { return };
+        let Some(n) = t.nodes.iter().position(|n| n.path == path) else { return };
+        let sel = self.outliner.selected.entry(layer.to_string()).or_default();
+        apply_pick_many(sel, t.ids(n), how);
+        self.sync_crypto_looks();
     }
 
     /// (ID, coverage) under the color picker on `which`, when it shows the Cryptomatte view `layer`.
@@ -225,8 +511,63 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_pick, outliner_match, Pick};
-    use std::collections::BTreeSet;
+    use super::{apply_pick, apply_pick_many, outliner_match, NameTree, Pick};
+    use std::collections::{BTreeSet, HashMap};
+
+    fn tree(names: &[&str]) -> NameTree {
+        let m: HashMap<u32, String> = names.iter().enumerate().map(|(i, n)| (i as u32 + 1, n.to_string())).collect();
+        NameTree::build(&m)
+    }
+
+    /// Visible rows as "depth:label".
+    fn shown(t: &NameTree, folded: &[&str], filter: &str) -> Vec<String> {
+        let m = t.matches(filter);
+        let m = (!filter.is_empty()).then_some(m.as_slice());
+        t.visible(|p| folded.contains(&p), m)
+            .into_iter()
+            .map(|n| format!("{}:{}", t.nodes[n].depth - 1, t.nodes[n].label))
+            .collect()
+    }
+
+    #[test]
+    fn hierarchy() {
+        let t = tree(&[
+            "/root/geo/ball",
+            "/root/geo/crate_01",
+            "/root/set/ground",
+            "/root/set",
+            "wood",
+            "/a/b/c/x",
+            "/a/b/c/y",
+        ]);
+        assert_eq!(
+            shown(&t, &[], ""),
+            ["0:a/b/c", "1:x", "1:y", "0:root", "1:geo", "2:ball", "2:crate_01", "1:set", "2:ground", "0:wood"]
+        );
+        // "/root/set" is an object and a group: its row stands for both
+        let set = t.nodes.iter().position(|n| n.path == "/root/set").unwrap();
+        assert_eq!(t.nodes[set].id.as_ref().map(|i| i.1.as_str()), Some("/root/set"));
+        assert_eq!(t.ids(set).len(), 2);
+        assert_eq!(t.ids(0).len(), 7);
+        // folding hides the subtree
+        assert_eq!(shown(&t, &["/root/geo", "/a/b/c"], "")[..4], ["0:a/b/c", "0:root", "1:geo", "1:set"]);
+        // filter: branches with matches, unfolded
+        assert_eq!(shown(&t, &["/root"], "crate"), ["0:root", "1:geo", "2:crate_01"]);
+        assert!(shown(&t, &[], "nothing").is_empty());
+    }
+
+    #[test]
+    fn group_picks() {
+        let mut s: BTreeSet<u32> = [9].into();
+        apply_pick_many(&mut s, &[1, 2], Pick::Toggle);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [1, 2, 9]);
+        apply_pick_many(&mut s, &[1, 2], Pick::Toggle);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [9]);
+        apply_pick_many(&mut s, &[1, 9], Pick::Toggle);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [1, 9]);
+        apply_pick_many(&mut s, &[3, 4], Pick::Replace);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [3, 4]);
+    }
 
     #[test]
     fn picks() {

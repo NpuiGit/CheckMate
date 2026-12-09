@@ -15,12 +15,14 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   them in the **AOV** menu, right after RGBA. Choosing one shows the IDs in false colors (one stable color per
   object or material, mixed by coverage on edges) instead of the raw data; the view bypasses the color
   conversion, works in A / B compare and is decoded in the background like any frame. The layers making up a
-  Cryptomatte (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu; Settings > General > Cryptomatte shows
+  Cryptomatte (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu and the ContactSheet; Settings > General > Cryptomatte shows
   them again. On a Cryptomatte view, the **color picker** names the objects under the pointer with their coverage,
   from the file's manifest.
 - **Cryptomatte outliner**: a new toolbar button (below the scopes) opens a window listing the object / material
-  names of the file's Cryptomatte manifest, with their false-color swatch and a filter. It follows A (B in B mode)
-  and the Cryptomatte view shown; with the color picker on, the objects under the pointer are highlighted.
+  names of the file's Cryptomatte manifest as a collapsible hierarchy (paths split on `/` and `|`), with their
+  false-color swatch and a filter. A click on a group selects everything under it; groups start folded above 300
+  names. It follows A (B in B mode) and the Cryptomatte view shown; with the color picker on, the objects under the
+  pointer are highlighted.
 - **Cryptomatte selection**: with the color picker on a Cryptomatte view, a click selects the object under the
   pointer, Ctrl / Shift + click adds or removes one, a click on the background deselects all; rows of the outliner
   select the same way. The selection is shown **highlighted** (the rest dimmed), **isolated** (the rest transparent
