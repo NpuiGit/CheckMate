@@ -226,8 +226,15 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     let mut pick: Option<Option<Version>> = None;
     let tip = if which == 0 {
         crate::i18n::tr("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.")
+            .to_string()
     } else {
-        crate::i18n::tr("Version B de comparaison (version précédente, plate…). ↑/↓ pour changer.")
+        let (up, down) = (app.hotkeys.text(&HK_NEXT_B), app.hotkeys.text(&HK_PREV_B));
+        crate::tf!(
+            "Version B de comparaison (version précédente, plate…). {}/{} pour changer.",
+            "Comparison version B (previous version, plate…). {}/{} to change.",
+            up,
+            down
+        )
     };
     ui.add_enabled_ui(app.a.is_some(), |ui| {
         egui::ComboBox::from_id_salt(("ver", which))

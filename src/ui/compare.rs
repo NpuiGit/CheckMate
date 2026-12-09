@@ -47,7 +47,7 @@ pub(super) fn compare_row(app: &mut App, ui: &mut egui::Ui) {
                 k => k,
             };
             let enabled = *m == Mode::A || has_b;
-            let r = ui.add_enabled_ui(enabled, |ui| icons::button(ui, kind, vec2(40.0, 24.0), app.cmp.mode == *m, &format!("{} (Ctrl+{})", crate::i18n::tr(label), i + 1))).inner;
+            let r = ui.add_enabled_ui(enabled, |ui| icons::button(ui, kind, vec2(40.0, 24.0), app.cmp.mode == *m, &app.hotkeys.tip(crate::i18n::tr(label), &HK_MODES[i]))).inner;
             if r.clicked() {
                 app.set_mode(*m);
             }
@@ -124,9 +124,10 @@ pub(super) fn compare_row(app: &mut App, ui: &mut egui::Ui) {
         }
         // full screen, aligned right of the bar
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icons::button(ui, "full", vec2(32.0, 24.0), false, crate::i18n::tr("Viewer en plein écran (Ctrl+F)")).clicked() {
+            let tip = app.hotkeys.tip(crate::i18n::tr("Viewer en plein écran"), &HK_FULL_VIEWER);
+            if icons::button(ui, "full", vec2(32.0, 24.0), false, &tip).clicked() {
                 let ctx = ui.ctx().clone();
-                set_viewer_full(app, &ctx, true);
+                app.set_viewer_full(&ctx, true);
             }
         });
     });

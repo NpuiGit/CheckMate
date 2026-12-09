@@ -11,6 +11,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Keyboard shortcuts** window: every shortcut is listed on its own line, grouped (Playback, View, Comparison,
+  Annotations, General, Mouse). Shortcuts themselves are unchanged. In French, Shift is now written "Maj" in
+  tooltips (e.g. Ctrl+Maj+C).
+
 ## [0.5.7]
 
 - **Zebras**: touching the color correction no longer puts zebras on most of the image. The correction
