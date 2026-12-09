@@ -1,6 +1,7 @@
 //! English translations — Strings shared by several areas, menus, shortcuts, dialogs, opening media.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("taille maximale des réglages", "maximum size of the settings"),
     ("Cadence", "Frame rate"),
     ("Taille", "Size"),
     ("Son", "Sound"),

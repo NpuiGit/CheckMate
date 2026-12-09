@@ -115,7 +115,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit |
 | Ctrl+, | settings |
 
-Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size.
+Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > General > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
 
 ## Data stored on the machine
 

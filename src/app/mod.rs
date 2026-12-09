@@ -21,7 +21,7 @@ use std::time::Instant;
 
 mod annot;
 mod browser;
-mod clipboard;
+pub mod clipboard;
 mod colors;
 mod compare;
 mod diagnostic;

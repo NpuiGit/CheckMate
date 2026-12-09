@@ -6,8 +6,43 @@
 
 use egui::ColorImage;
 
-/// Largest PNG put in the clipboard (5 MB).
+/// Default largest PNG put in the clipboard (5 MB, Discord's limit).
 pub const MAX_BYTES: usize = 5_000_000;
+/// Weight limit choices in the settings (MB).
+pub const DEFAULT_MB: f64 = 5.0;
+pub const MIN_MB: f64 = 0.5;
+pub const MAX_MB: f64 = 100.0;
+/// Longest side choices in the settings (0 = original size).
+pub const SIDES: [i64; 6] = [0, 3840, 2560, 1920, 1280, 1024];
+
+/// Limits of the clipboard images, chosen in Settings > General.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    /// largest PNG in bytes (None = no limit)
+    pub max_bytes: Option<usize>,
+    /// longest side in pixels (None = original size)
+    pub max_side: Option<u32>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { max_bytes: Some(MAX_BYTES), max_side: None }
+    }
+}
+
+impl Limits {
+    /// From the settings: `copy/limit` (weight limit on, default true), `copy/max_mb` (default 5) and
+    /// `copy/max_side` (0 = original).
+    pub fn from_settings(s: &crate::settings::Settings) -> Self {
+        let on = s.get_bool("copy/limit", true);
+        let mb = s.get_f64("copy/max_mb", DEFAULT_MB);
+        let side = s.get_i64("copy/max_side", 0);
+        Limits {
+            max_bytes: (on && mb > 0.0).then(|| (mb.clamp(MIN_MB, MAX_MB) * 1e6) as usize),
+            max_side: (side > 0).then(|| side.clamp(16, 65536) as u32),
+        }
+    }
+}
 
 /// PNG size of an image, encoded like the clipboard does it (RGBA 8 bits, default settings).
 fn png_size(img: &ColorImage) -> usize {
@@ -24,29 +59,39 @@ fn png_size(img: &ColorImage) -> usize {
     }
 }
 
-/// Image ready for the clipboard: opaque, and shrunk if its PNG goes over `max_bytes`.
-/// Returns the image and whether it was shrunk.
-pub fn fit(img: ColorImage, max_bytes: usize) -> (ColorImage, bool) {
+/// Image ready for the clipboard: opaque, no larger than `max_side`, and shrunk until its PNG fits
+/// `max_bytes`. Returns the image and whether it was shrunk.
+pub fn fit(img: ColorImage, lim: Limits) -> (ColorImage, bool) {
     let [w, h] = img.resolution();
     let mut rgba: Vec<u8> = img.as_raw().to_vec();
     for px in rgba.chunks_exact_mut(4) {
         px[3] = 255;
     }
     let src = image::RgbaImage::from_raw(w as u32, h as u32, rgba).expect("ColorImage size");
-    let mut out = ColorImage::from_rgba_unmultiplied([w, h], src.as_raw());
-    let mut size = png_size(&out);
+    let resized = |scale: f64| {
+        let nw = ((w as f64 * scale).round() as u32).max(16);
+        let nh = ((h as f64 * scale).round() as u32).max(16);
+        let small = image::imageops::resize(&src, nw, nh, image::imageops::FilterType::Triangle);
+        ColorImage::from_rgba_unmultiplied([nw as usize, nh as usize], small.as_raw())
+    };
     let mut scale = 1.0f64;
-    let mut shrunk = false;
+    let mut out = match lim.max_side {
+        Some(m) if w.max(h) as u32 > m => {
+            scale = m as f64 / w.max(h) as f64;
+            resized(scale)
+        }
+        _ => ColorImage::from_rgba_unmultiplied([w, h], src.as_raw()),
+    };
+    let mut shrunk = scale < 1.0;
+    let Some(max_bytes) = lim.max_bytes else { return (out, shrunk) };
+    let mut size = png_size(&out);
     // PNG size goes roughly with the pixel count: aim a bit lower, a few tries at most
     for _ in 0..8 {
         if size <= max_bytes || out.resolution()[0] <= 16 || out.resolution()[1] <= 16 {
             break;
         }
         scale *= ((max_bytes as f64 / size as f64).sqrt() * 0.92).min(0.9);
-        let nw = ((w as f64 * scale).round() as u32).max(16);
-        let nh = ((h as f64 * scale).round() as u32).max(16);
-        let small = image::imageops::resize(&src, nw, nh, image::imageops::FilterType::Triangle);
-        out = ColorImage::from_rgba_unmultiplied([nw as usize, nh as usize], small.as_raw());
+        out = resized(scale);
         size = png_size(&out);
         shrunk = true;
     }
@@ -73,7 +118,7 @@ mod tests {
     #[test]
     fn small_image_kept_as_is_and_opaque() {
         let img = ColorImage::from_rgba_unmultiplied([64, 32], &[10u8, 20, 30, 0].repeat(64 * 32));
-        let (out, shrunk) = fit(img, MAX_BYTES);
+        let (out, shrunk) = fit(img, Limits::default());
         assert!(!shrunk);
         assert_eq!(out.resolution(), [64, 32]);
         assert!(out.as_raw().chunks_exact(4).all(|c| c[3] == 255));
@@ -83,12 +128,31 @@ mod tests {
     fn noisy_4k_fits_under_the_limit() {
         let (w, h) = (3840, 2160);
         assert!(png_size(&noise(w, h)) > MAX_BYTES);
-        let (out, shrunk) = fit(noise(w, h), MAX_BYTES);
+        let (out, shrunk) = fit(noise(w, h), Limits::default());
         assert!(shrunk);
         let size = png_size(&out);
         assert!(size <= MAX_BYTES, "{size}");
         // not shrunk more than needed (same proportions, still large)
         assert!(out.resolution()[0] > 1200, "{:?}", out.resolution());
         assert!((out.resolution()[0] as f32 / out.resolution()[1] as f32 - w as f32 / h as f32).abs() < 0.01);
+    }
+
+    #[test]
+    fn max_side_and_no_limit() {
+        let none = Limits { max_bytes: None, max_side: None };
+        let (out, shrunk) = fit(noise(3840, 2160), none);
+        assert!(!shrunk);
+        assert_eq!(out.resolution(), [3840, 2160]);
+        let (out, shrunk) = fit(noise(3840, 2160), Limits { max_bytes: None, max_side: Some(1920) });
+        assert!(shrunk);
+        assert_eq!(out.resolution(), [1920, 1080]);
+        // a smaller image is never enlarged
+        let (out, shrunk) = fit(noise(800, 600), Limits { max_bytes: None, max_side: Some(1920) });
+        assert!(!shrunk);
+        assert_eq!(out.resolution(), [800, 600]);
+        // both: the size limit still applies after the side limit
+        let lim = Limits { max_bytes: Some(1_000_000), max_side: Some(2560) };
+        let (out, _) = fit(noise(3840, 2160), lim);
+        assert!(png_size(&out) <= 1_000_000 && out.resolution()[0] <= 2560);
     }
 }

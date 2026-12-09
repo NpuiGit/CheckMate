@@ -115,7 +115,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+F | viewer en plein écran : seule l'image reste, raccourcis actifs ; Ctrl+F, Échap ou le bouton en haut à droite pour en sortir |
 | Ctrl+, | réglages |
 
-Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille.
+Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Général > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
 
 ## Données enregistrées sur le poste
 

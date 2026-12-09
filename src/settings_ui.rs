@@ -211,7 +211,66 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
+        clipboard_section(app, ui);
+        ui.end_row();
         crate::updater_ui::settings_section(app, ui);
+    });
+}
+
+/// Clipboard copies (Ctrl+C, Ctrl+Shift+C): weight limit and longest side.
+fn clipboard_section(app: &mut App, ui: &mut egui::Ui) {
+    use crate::app::clipboard::{DEFAULT_MB, MAX_MB, MIN_MB, SIDES};
+    ui.vertical(|ui| {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            let mut on = app.settings.get_bool("copy/limit", true);
+            if ui.checkbox(&mut on, crate::i18n::tr("Poids maximum")).changed() {
+                app.settings.set("copy/limit", on);
+                changed = true;
+            }
+            let mut mb = app.settings.get_f64("copy/max_mb", DEFAULT_MB);
+            let r = ui.add_enabled(
+                on,
+                egui::DragValue::new(&mut mb).range(MIN_MB..=MAX_MB).speed(0.1).max_decimals(1).suffix(crate::i18n::tr(" Mo")),
+            );
+            if r.changed() {
+                app.settings.set("copy/max_mb", mb);
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Taille maximum"));
+            let cur = app.settings.get_i64("copy/max_side", 0);
+            let label = |s: i64| {
+                if s == 0 {
+                    crate::i18n::tr("Originale").to_string()
+                } else {
+                    crate::tf!("{s} px (plus grand côté)", "{s} px (longest side)")
+                }
+            };
+            egui::ComboBox::from_id_salt("copy_max_side").selected_text(label(cur)).width(180.0).show_ui(ui, |ui| {
+                for s in SIDES {
+                    if ui.selectable_label(s == cur, label(s)).clicked() {
+                        app.settings.set("copy/max_side", s);
+                        changed = true;
+                    }
+                }
+            });
+        });
+        if changed {
+            app.settings.save();
+        }
+        let txt = if crate::i18n::en() {
+            "Ctrl+C and Ctrl+Shift+C put an 8-bit PNG in the clipboard (lossless: its weight depends on the size and the grain).\n\
+             An image over the maximum weight is shrunk until it fits: 5 MB by default, so it can be pasted into Discord.\n\
+             The maximum size shrinks every copy to that longest side first."
+        } else {
+            "Ctrl+C et Ctrl+Maj+C mettent une image PNG 8 bits dans le presse-papiers (sans perte : son poids dépend de la taille et du grain).\n\
+             Une image plus lourde que le poids maximum est réduite jusqu'à passer : 5 Mo par défaut, pour pouvoir la coller dans Discord.\n\
+             La taille maximum réduit d'abord toute copie à ce plus grand côté."
+        };
+        ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
     });
 }
 

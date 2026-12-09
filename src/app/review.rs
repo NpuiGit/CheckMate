@@ -143,23 +143,28 @@ impl App {
         self.put_in_clipboard(ctx, img, true);
     }
 
-    /// Puts an image in the clipboard as an 8-bit PNG of at most 5 MB (shrunk if needed, so that it can
-    /// be pasted into Discord & co) and says so.
+    /// Puts an image in the clipboard as an 8-bit PNG within the limits of Settings > General (5 MB by
+    /// default, so that it can be pasted into Discord & co; shrunk if needed) and says so.
     fn put_in_clipboard(&mut self, ctx: &egui::Context, img: egui::ColorImage, full: bool) {
         let [w0, h0] = img.resolution();
-        let (img, shrunk) = super::clipboard::fit(img, super::clipboard::MAX_BYTES);
+        let lim = super::clipboard::Limits::from_settings(&self.settings);
+        let (img, shrunk) = super::clipboard::fit(img, lim);
+        let why = match lim.max_bytes {
+            Some(b) => crate::tf!("pour rester sous {} Mo", "to stay under {} MB", mb_text(b)),
+            None => crate::i18n::tr("taille maximale des réglages").to_string(),
+        };
         let [w, h] = img.resolution();
         ctx.copy_image(img);
         let msg = match (full, shrunk) {
             (false, false) => crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"),
             (true, false) => crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"),
             (false, true) => crate::tf!(
-                "Viewport copié en {w} × {h} (réduit de {w0} × {h0} pour rester sous 5 Mo)",
-                "Viewport copied at {w} × {h} (shrunk from {w0} × {h0} to stay under 5 MB)"
+                "Viewport copié en {w} × {h} (réduit de {w0} × {h0} : {why})",
+                "Viewport copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
             ),
             (true, true) => crate::tf!(
-                "Image copiée en {w} × {h} (réduite de {w0} × {h0} pour rester sous 5 Mo)",
-                "Image copied at {w} × {h} (shrunk from {w0} × {h0} to stay under 5 MB)"
+                "Image copiée en {w} × {h} (réduite de {w0} × {h0} : {why})",
+                "Image copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
             ),
         };
         self.toast = Some((msg, std::time::Instant::now()));
@@ -260,5 +265,15 @@ impl App {
             msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", errors.join("\n"));
         }
         self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
+    }
+}
+
+/// "5", "2.5" (MB, at most one decimal).
+fn mb_text(bytes: usize) -> String {
+    let mb = bytes as f64 / 1e6;
+    if (mb - mb.round()).abs() < 0.05 {
+        format!("{}", mb.round())
+    } else {
+        format!("{mb:.1}")
     }
 }
