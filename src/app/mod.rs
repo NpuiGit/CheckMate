@@ -30,6 +30,7 @@ mod meta;
 mod playback;
 mod probe;
 mod review;
+mod scrub;
 mod session;
 mod sound;
 mod view;
@@ -361,6 +362,7 @@ impl App {
                 dir: 1,
                 wait_cache: l_wait_cache,
                 tc_zero: l_tc_zero,
+                scrub: Default::default(),
             },
             cmp: Compare {
                 b_enabled: false,

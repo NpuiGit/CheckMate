@@ -113,6 +113,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
 | Ctrl+F | viewer en plein écran : seule l'image reste, raccourcis actifs ; Ctrl+F, Échap ou le bouton en haut à droite pour en sortir |
+| Ctrl+glisser (plein écran) | se balader dans le plan vers la gauche / la droite, en butée sur la première et la dernière frame (pas de boucle) ; une timeline simplifiée apparaît en fondu en bas au centre et disparaît après 1 s sans bouger ou à la reprise de la lecture |
 | Ctrl+, | réglages |
 
 ## Données enregistrées sur le poste

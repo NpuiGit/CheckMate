@@ -11,6 +11,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Full-screen scrubbing**: in full screen, hold Ctrl and drag left or right to move through the shot. It
+  stops at the first and last frames (no loop) and stops playback. A mini timeline with a vertical line at the
+  current frame fades in at the bottom centre; it fades out after 1 s without moving or when playback resumes
+  (Space). Dragging across the mini timeline's width goes through the whole shot.
 - Drag and drop: a single image whose name doesn't end with a frame number (`canary_wharf_2k.exr`) now
   opens, as it does from the browser, instead of "Nothing readable in".
 

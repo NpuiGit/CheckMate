@@ -67,6 +67,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("pipette (valeurs du pixel)", "colour picker (pixel values)"),
     ("masquer les infos à l'écran", "hide on-screen info"),
     ("viewer en plein écran (Échap : en sortir)", "full-screen viewer (Esc: exit)"),
+    ("Ctrl+glisser", "Ctrl+drag"),
+    ("en plein écran : se balader dans le plan, en butée au début et à la fin", "in full screen: scrub through the shot, stopping at the start and end"),
     ("Quitter le plein écran (Ctrl+F, Échap)", "Exit full screen (Ctrl+F, Esc)"),
     ("Supprimer", "Delete"),
     ("Nom", "Name"),
