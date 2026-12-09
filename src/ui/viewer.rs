@@ -244,7 +244,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if app.annot.tool.is_some() && resp.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+        // own crosshair, white over a dark outline: visible on black as on white images (the system
+        // crosshair disappears on dark frames)
+        if let Some(hp) = resp.hover_pos() {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+            draw_annot_cursor(&ctx, resp.rect, hp, app.annot.color);
+        }
     }
     // color picker
     if app.probe.on {
@@ -545,4 +550,24 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
             _ => {}
         }
     }
+}
+
+/// Annotation cursor: a crosshair drawn twice (dark then light) and a dot of the pen color in the middle.
+fn draw_annot_cursor(ctx: &egui::Context, clip: Rect, p: Pos2, pen: Color32) {
+    let painter = ctx
+        .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("annot_cursor")))
+        .with_clip_rect(clip);
+    let (gap, arm) = (4.0, 11.0);
+    let segs = [
+        [pos2(p.x - arm, p.y), pos2(p.x - gap, p.y)],
+        [pos2(p.x + gap, p.y), pos2(p.x + arm, p.y)],
+        [pos2(p.x, p.y - arm), pos2(p.x, p.y - gap)],
+        [pos2(p.x, p.y + gap), pos2(p.x, p.y + arm)],
+    ];
+    for (w, c) in [(3.5, Color32::from_black_alpha(200)), (1.5, Color32::WHITE)] {
+        for s in segs {
+            painter.line_segment(s, Stroke::new(w, c));
+        }
+    }
+    painter.circle(p, 2.0, pen, Stroke::new(1.0, Color32::from_black_alpha(200)));
 }
