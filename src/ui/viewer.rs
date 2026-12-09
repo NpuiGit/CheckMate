@@ -71,7 +71,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // Cryptomatte selection into the cache variants (after an AOV change, a click…)
     app.sync_crypto_looks();
     // outliner row under the pointer: its objects highlighted over the image
-    let hover = app.outliner_hover_overlay(ui.ctx());
+    let hover = app.outliner_hover_overlays(ui.ctx());
     // current frame images
     let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
@@ -437,8 +437,16 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
         }
-        if let Some((w, tex)) = &hover {
-            if app.cmp.mode != Mode::Side || i == *w {
+        for (w, tex) in &hover {
+            // each slot's overlay where that slot is shown: its half side by side, B in B mode; in the modes that
+            // mix A and B (same place), A's, or B's when only B is listed
+            let shown = match app.cmp.mode {
+                Mode::Side => i == *w,
+                Mode::B => *w == 1,
+                Mode::A => *w == 0,
+                _ => *w == 0 || hover.iter().all(|(x, _)| *x == 1),
+            };
+            if shown {
                 let r = app.slot_rect(*w);
                 let rr = Rect::from_min_max(
                     to_screen(app, *vp, c, [r[0], r[1]]),

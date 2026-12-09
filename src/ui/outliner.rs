@@ -2,7 +2,7 @@
 //! selection.
 
 use super::*;
-use crate::app::RowSel;
+use crate::app::{OutlinerSource, RowSel};
 
 /// Floating window, like the scopes; follows A (B in B mode).
 pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
@@ -11,17 +11,47 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
     }
     let mut open = true;
     let (layers, cur) = app.outliner_layers();
-    let which = app.outliner_slot();
+    let source = app.outliner_source();
     egui::Window::new(win_title("Cryptomatte"))
         .id(egui::Id::unique("crypto_outliner"))
         .open(&mut open)
-        .default_size(vec2(320.0, 460.0))
+        .default_size(vec2(400.0, 480.0))
         .min_size(vec2(220.0, 160.0))
         .resizable(true)
         .show(ctx, |ui| {
             let grey = Color32::from_gray(160);
-            let src = if which == 1 { "B" } else { "A" };
+            let src_label = |s: OutlinerSource| match s {
+                OutlinerSource::A => "A",
+                OutlinerSource::B => "B",
+                OutlinerSource::Both => "A + B",
+            };
+            ui.horizontal(|ui| {
+                // images listed: A, B or both (when both have Cryptomatte layers)
+                ui.label(RichText::new(crate::i18n::tr("Image")).color(grey));
+                let sources = app.outliner_sources();
+                let mut chosen = None;
+                ui.add_enabled_ui(app.b.is_some(), |ui| {
+                    egui::ComboBox::from_id_salt("outliner_source")
+                        .selected_text(src_label(source))
+                        .width(56.0)
+                        .show_ui(ui, |ui| {
+                            for (s, ok) in sources {
+                                let r = ui.add_enabled(ok, egui::Button::selectable(s == source, src_label(s)));
+                                if r.clicked() {
+                                    chosen = Some(s);
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(crate::i18n::tr("Images listées : A, B ou les deux (même sélection)"));
+                });
+                if let Some(s) = chosen {
+                    app.outliner.source = Some(s);
+                    app.sync_crypto_looks();
+                }
+            });
             let Some(cur) = cur else {
+                let src = src_label(source);
                 ui.label(RichText::new(crate::tf!(
                     "Image {src} : pas de Cryptomatte",
                     "Image {src}: no Cryptomatte"
@@ -30,7 +60,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 return;
             };
             ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::tf!("Image {src}", "Image {src}")).color(grey));
+                ui.label(RichText::new(crate::i18n::tr("Calque")).color(grey));
                 let mut pick = None;
                 ui.add_enabled_ui(layers.len() > 1, |ui| {
                     egui::ComboBox::from_id_salt("outliner_layer").selected_text(&cur).show_ui(ui, |ui| {
@@ -51,7 +81,6 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     .desired_width(f32::INFINITY),
             );
             let (rows, total, n_match) = app.outliner_rows(&cur);
-            let mut fold_all = None;
             ui.horizontal(|ui| {
                 let count = if app.outliner.filter.trim().is_empty() {
                     crate::tf!("{total} noms", "{total} names")
@@ -59,18 +88,13 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     crate::tf!("{n_match} / {total} noms", "{n_match} / {total} names")
                 };
                 ui.label(RichText::new(count).color(grey));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("⊟").on_hover_text(crate::i18n::tr("Tout replier")).clicked() {
-                        fold_all = Some(true);
-                    }
-                    if ui.small_button("⊞").on_hover_text(crate::i18n::tr("Tout déplier")).clicked() {
-                        fold_all = Some(false);
-                    }
-                });
+                // selection count on the same line
+                let n = app.outliner.selected.get(&cur).map(|s| s.len()).unwrap_or(0);
+                ui.label(RichText::new("·").color(grey));
+                ui.label(RichText::new(crate::tf!("Sélection : {n}", "Selection: {n}")).color(grey)).on_hover_text(
+                    crate::i18n::tr("Avec la pipette sur la vue Cryptomatte, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner"),
+                );
             });
-            if let Some(f) = fold_all {
-                app.outliner_fold_all(&cur, f);
-            }
             if total == 0 {
                 ui.label(
                     RichText::new(crate::i18n::tr(
@@ -84,7 +108,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
             ui.separator();
             let row_h = 20.0;
             let mut pick: Option<(usize, bool, bool)> = None;
-            let mut fold: Option<String> = None;
+            let mut fold: Option<(String, bool)> = None;
             let mut hover: Option<String> = None;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
                 for (i, r) in rows.iter().enumerate().skip(range.start).take(range.len()) {
@@ -138,7 +162,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     }
                     tip += "\n";
                     tip += if r.group {
-                        crate::i18n::tr("Clic : sélectionner le groupe · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici · flèche ou double-clic : replier")
+                        crate::i18n::tr("Clic : sélectionner le groupe · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici · flèche ou double-clic : replier · Maj + clic sur la flèche : avec tous les sous-groupes")
                     } else {
                         crate::i18n::tr("Clic : sélectionner · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici")
                     };
@@ -148,7 +172,8 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     let resp = resp.on_hover_text(tip);
                     let on_arrow = resp.interact_pointer_pos().is_some_and(|q| arrow.contains(q));
                     if r.group && (resp.double_clicked() || (resp.clicked() && on_arrow)) {
-                        fold = Some(r.path.clone());
+                        // Shift: the sub-groups too
+                        fold = Some((r.path.clone(), ui.input(|i| i.modifiers.shift)));
                     } else if resp.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         pick = Some((i, m.shift, m.command));
@@ -160,8 +185,8 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 app.outliner.hover = hover;
                 ui.ctx().request_repaint();
             }
-            if let Some(path) = fold {
-                app.outliner_fold(&cur, &path);
+            if let Some((path, all)) = fold {
+                app.outliner_fold(&cur, &path, all);
             } else if let Some((i, shift, ctrl)) = pick {
                 app.outliner_click(&cur, &rows, i, shift, ctrl);
             }
@@ -171,15 +196,11 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// Selection: count, display mode, copy of the names, clear.
+/// Selection: display mode on the left; copy of the names and clear on the right (another kind of action).
 fn selection_bar(app: &mut App, ui: &mut egui::Ui, layer: &str) {
     use crate::cryptomatte::LookMode;
     let n = app.outliner.selected.get(layer).map(|s| s.len()).unwrap_or(0);
-    ui.horizontal(|ui| {
-        let grey = Color32::from_gray(160);
-        ui.label(RichText::new(crate::tf!("Sélection : {n}", "Selection: {n}")).color(grey)).on_hover_text(
-            crate::i18n::tr("Avec la pipette sur la vue Cryptomatte, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner"),
-        );
+    let wide = ui.horizontal(|ui| {
         let mut mode = None;
         for m in LookMode::ALL {
             let tip = match m {
@@ -196,17 +217,42 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, layer: &str) {
         if let Some(m) = mode {
             app.set_crypto_mode(m);
         }
-        ui.add_enabled_ui(n > 0, |ui| {
-            if ui
-                .small_button(crate::i18n::tr("Copier"))
-                .on_hover_text(crate::i18n::tr("Copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke)"))
-                .clicked()
-            {
-                ui.ctx().copy_text(app.crypto_selection_text(layer));
-            }
-            if ui.small_button(crate::i18n::tr("Désélectionner")).on_hover_text(crate::i18n::tr("Vide la sélection")).clicked() {
-                app.crypto_clear(layer);
-            }
+        // actions on the selection, apart on the right; on their own row when the window is too narrow
+        let room = ui.available_width() > 200.0;
+        if room {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                selection_actions(app, ui, layer, n);
+                ui.separator();
+            });
+        }
+        room
+    });
+    if !wide.inner {
+        let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            selection_actions(app, ui, layer, n)
         });
+    }
+}
+
+/// Copy of the names and clear, right to left (Deselect, then Copy).
+fn selection_actions(app: &mut App, ui: &mut egui::Ui, layer: &str, n: usize) {
+    ui.add_enabled_ui(n > 0, |ui| {
+        if ui
+            .small_button(crate::i18n::tr("Désélectionner"))
+            .on_hover_text(crate::i18n::tr("Vide la sélection"))
+            .clicked()
+        {
+            app.crypto_clear(layer);
+        }
+        if ui
+            .small_button(crate::i18n::tr("Copier"))
+            .on_hover_text(crate::i18n::tr(
+                "Copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke)",
+            ))
+            .clicked()
+        {
+            ui.ctx().copy_text(app.crypto_selection_text(layer));
+        }
     });
 }

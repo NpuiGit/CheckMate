@@ -29,12 +29,22 @@ pub struct Outliner {
     pub selected: HashMap<String, BTreeSet<u32>>,
     /// how the selection is shown
     pub mode: crate::cryptomatte::LookMode,
+    /// images listed: A, B or both (None: A, or B in B mode, like the scopes)
+    pub source: Option<OutlinerSource>,
     /// row last clicked without Shift: start of a Shift + click range
     anchor: Option<String>,
     /// row under the pointer (set by the window each frame): highlighted in the viewer
     pub hover: Option<String>,
-    /// overlay of the hovered row: (clip uid, layer, frame, path) → texture
-    hover_tex: Option<((u64, String, i64, String), egui::TextureHandle)>,
+    /// overlay of the hovered row, per slot: (clip uid, layer, frame, path) → texture
+    hover_tex: [Option<((u64, String, i64, String), egui::TextureHandle)>; 2],
+}
+
+/// Images the outliner lists (and its selection applies to, on layers other than a Cryptomatte view).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OutlinerSource {
+    A,
+    B,
+    Both,
 }
 
 /// How a click changes the selection.
@@ -284,17 +294,43 @@ impl App {
     /// Lists another Cryptomatte layer in the outliner; when the viewer shows a Cryptomatte view, it switches to
     /// that layer's view too (the two menus are linked).
     pub fn outliner_set_layer(&mut self, layer: String) {
-        let which = self.outliner_slot();
-        let shows_crypto = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() })
-            .and_then(|c| c.layer.as_deref())
-            .and_then(crate::cryptomatte::layer_name)
-            .is_some();
-        if shows_crypto {
-            self.change_aov(which, Some(crate::cryptomatte::layer_id(&layer)));
-            self.outliner.followed = Some(layer.clone());
+        for which in self.outliner_slots() {
+            let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+            let Some(c) = c else { continue };
+            let shows_crypto = c.layer.as_deref().and_then(crate::cryptomatte::layer_name).is_some();
+            if shows_crypto && c.crypto.iter().any(|i| i.name == layer) {
+                self.change_aov(which, Some(crate::cryptomatte::layer_id(&layer)));
+                self.outliner.followed = Some(layer.clone());
+            }
         }
         self.outliner.layer = layer;
         self.sync_crypto_looks();
+    }
+
+    /// Images the outliner can list: (source, available), A, B and both.
+    pub fn outliner_sources(&self) -> [(OutlinerSource, bool); 3] {
+        let has = |c: Option<&ClipState>| c.is_some_and(|c| !c.crypto.is_empty());
+        let (a, b) = (has(self.a.as_ref()), has(self.b.as_ref()));
+        [(OutlinerSource::A, a), (OutlinerSource::B, b), (OutlinerSource::Both, a && b)]
+    }
+
+    /// Source shown: the one chosen, or A (B in B mode).
+    pub fn outliner_source(&self) -> OutlinerSource {
+        self.outliner.source.unwrap_or(if self.cmp.mode == Mode::B && self.b.is_some() {
+            OutlinerSource::B
+        } else {
+            OutlinerSource::A
+        })
+    }
+
+    /// Slots the outliner lists, those with Cryptomatte layers first.
+    pub fn outliner_slots(&self) -> Vec<usize> {
+        let v: &[usize] = match self.outliner_source() {
+            OutlinerSource::A => &[0],
+            OutlinerSource::B => &[1],
+            OutlinerSource::Both => &[0, 1],
+        };
+        v.iter().copied().filter(|&w| if w == 0 { self.a.is_some() } else { self.b.is_some() }).collect()
     }
 
     /// Cryptomatte layer whose selection applies to slot `which`: the view it shows, or else, while the outliner
@@ -304,7 +340,10 @@ impl App {
         if let Some(n) = c.layer.as_deref().and_then(crate::cryptomatte::layer_name) {
             return Some(n.to_string());
         }
-        if !self.outliner.open || c.layer.as_deref().is_some_and(crate::readers::is_contact) {
+        if !self.outliner.open
+            || c.layer.as_deref().is_some_and(crate::readers::is_contact)
+            || !self.outliner_slots().contains(&which)
+        {
             return None;
         }
         let i = c.crypto.iter().find(|i| i.name == self.outliner.layer).or(c.crypto.first())?;
@@ -339,22 +378,35 @@ impl App {
         }
     }
 
-    /// Overlay of the outliner row under the pointer, for the viewer: (slot, texture, image size). The IDs of the
-    /// frame are requested when missing; the overlay is rebuilt only when the row, the frame or the layer change.
-    pub fn outliner_hover_overlay(&mut self, ctx: &egui::Context) -> Option<(usize, egui::TextureHandle)> {
+    /// Overlays of the outliner row under the pointer, for the viewer: (slot, texture), one per listed slot. The
+    /// IDs of the frame are requested when missing; an overlay is rebuilt only when the row, the frame or the layer
+    /// change.
+    pub fn outliner_hover_overlays(&mut self, ctx: &egui::Context) -> Vec<(usize, egui::TextureHandle)> {
         let path = self.outliner.hover.clone().filter(|_| self.outliner.open);
         let Some(path) = path else {
-            self.outliner.hover_tex = None;
-            return None;
+            self.outliner.hover_tex = [None, None];
+            return vec![];
         };
-        let which = self.outliner_slot();
+        let slots = self.outliner_slots();
+        let mut out = vec![];
+        for which in 0..2 {
+            let tex = if slots.contains(&which) { self.hover_overlay(ctx, which, &path) } else { None };
+            if tex.is_none() {
+                self.outliner.hover_tex[which] = None;
+            }
+            out.extend(tex.map(|t| (which, t)));
+        }
+        out
+    }
+
+    fn hover_overlay(&mut self, ctx: &egui::Context, which: usize, path: &str) -> Option<egui::TextureHandle> {
         let layer = self.crypto_active(which)?;
         let frame = self.play.frame + if which == 1 { self.b_offset() } else { 0 };
         let uid = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() })?.shared.uid;
-        let key = (uid, layer.clone(), frame, path.clone());
-        if let Some((k, t)) = &self.outliner.hover_tex {
+        let key = (uid, layer.clone(), frame, path.to_string());
+        if let Some((k, t)) = &self.outliner.hover_tex[which] {
             if *k == key {
-                return Some((which, t.clone()));
+                return Some(t.clone());
             }
         }
         let map = self.crypto_map(which, &layer, frame)?;
@@ -367,9 +419,9 @@ impl App {
             return None;
         }
         let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px);
-        let tex = ctx.load_texture("crypto_hover", img, egui::TextureOptions::NEAREST);
-        self.outliner.hover_tex = Some((key, tex.clone()));
-        Some((which, tex))
+        let tex = ctx.load_texture(format!("crypto_hover_{which}"), img, egui::TextureOptions::NEAREST);
+        self.outliner.hover_tex[which] = Some((key, tex.clone()));
+        Some(tex)
     }
 
     /// Click on row `i` of the visible rows: plain click selects it, Ctrl + click adds or removes it, Shift + click
@@ -394,21 +446,21 @@ impl App {
         self.sync_crypto_looks();
     }
 
-    /// Slot the outliner describes: A, or B in B mode (like the scopes).
-    pub fn outliner_slot(&self) -> usize {
-        if self.cmp.mode == Mode::B && self.b.is_some() {
-            1
-        } else {
-            0
-        }
-    }
-
-    /// Cryptomatte layers of the outliner's slot, and the one listed (following the viewer's AOV when it's one).
+    /// Cryptomatte layers of the listed slots, and the one listed (following the viewer's AOV when it's one).
     pub fn outliner_layers(&mut self) -> (Vec<String>, Option<String>) {
-        let which = self.outliner_slot();
-        let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { return (vec![], None) };
-        let names: Vec<String> = c.crypto.iter().map(|i| i.name.clone()).collect();
-        let shown = c.layer.as_deref().and_then(crate::cryptomatte::layer_name).map(String::from);
+        let mut names: Vec<String> = vec![];
+        let mut shown = None;
+        for which in self.outliner_slots() {
+            let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { continue };
+            for i in c.crypto.iter() {
+                if !names.contains(&i.name) {
+                    names.push(i.name.clone());
+                }
+            }
+            if shown.is_none() {
+                shown = c.layer.as_deref().and_then(crate::cryptomatte::layer_name).map(String::from);
+            }
+        }
         if shown != self.outliner.followed {
             if let Some(s) = &shown {
                 self.outliner.layer = s.clone();
@@ -419,18 +471,38 @@ impl App {
         (names, cur)
     }
 
-    /// Name hierarchy of a layer of the outliner's slot (built once per clip and layer).
+    /// Manifest names of a layer over the listed slots (A + B: both manifests), with a key of the clips.
+    fn outliner_names(&self, layer: &str) -> Option<(u64, HashMap<u32, String>)> {
+        let mut key = 0u64;
+        let mut names: Option<HashMap<u32, String>> = None;
+        for which in self.outliner_slots() {
+            let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { continue };
+            let Some(info) = c.crypto.iter().find(|i| i.name == layer) else { continue };
+            key = key.rotate_left(21) ^ c.shared.uid;
+            match &mut names {
+                None => names = Some(info.names.clone()),
+                Some(n) => n.extend(info.names.iter().map(|(k, v)| (*k, v.clone()))),
+            }
+        }
+        names.map(|n| (key, n))
+    }
+
+    /// Name hierarchy of a layer of the listed slots (built once per clip(s) and layer).
     fn outliner_tree(&mut self, layer: &str) -> Option<(Arc<NameTree>, (u64, String))> {
-        let which = self.outliner_slot();
-        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() }?;
-        let info = c.crypto.iter().find(|i| i.name == layer)?;
-        let key = (c.shared.uid, layer.to_string());
+        let uids: u64 = self
+            .outliner_slots()
+            .iter()
+            .filter_map(|&w| if w == 0 { self.a.as_ref() } else { self.b.as_ref() })
+            .filter(|c| c.crypto.iter().any(|i| i.name == layer))
+            .fold(0, |k, c| k.rotate_left(21) ^ c.shared.uid);
+        let key = (uids, layer.to_string());
         if let Some((k, t)) = &self.outliner.tree {
             if *k == key {
                 return Some((t.clone(), key));
             }
         }
-        let t = Arc::new(NameTree::build(&info.names));
+        let (_, names) = self.outliner_names(layer)?;
+        let t = Arc::new(NameTree::build(&names));
         // a big manifest starts folded below its top level
         if self.outliner.fold_init.insert(key.clone()) && t.leaf_ids.len() > FOLD_ABOVE {
             for n in t.nodes.iter().filter(|n| n.depth >= 2 && !n.children.is_empty()) {
@@ -468,7 +540,8 @@ impl App {
         let folded = &self.outliner.folded;
         let is_folded = |path: &str| folded.contains(&format!("{layer}\n{path}"));
         let vis = tree.visible(is_folded, matches.as_deref().map(|m| m.as_slice()));
-        let picked = self.outliner_picked(self.outliner_slot(), layer);
+        let picked: Vec<(f32, f32)> =
+            self.outliner_slots().into_iter().flat_map(|w| self.outliner_picked(w, layer)).collect();
         let empty = BTreeSet::new();
         let sel = self.outliner.selected.get(layer).unwrap_or(&empty);
         let rows = vis
@@ -501,24 +574,30 @@ impl App {
         (rows, tree.leaf_ids.len(), n_match)
     }
 
-    /// Folds or unfolds a group of the outliner.
-    pub fn outliner_fold(&mut self, layer: &str, path: &str) {
+    /// Folds or unfolds a group of the outliner; `all`: its sub-groups too, to the same state.
+    pub fn outliner_fold(&mut self, layer: &str, path: &str, all: bool) {
         let k = format!("{layer}\n{path}");
-        if !self.outliner.folded.remove(&k) {
+        let fold = !self.outliner.folded.remove(&k);
+        if fold {
             self.outliner.folded.insert(k);
         }
-    }
-
-    /// Folds (or unfolds) every group of a layer.
-    pub fn outliner_fold_all(&mut self, layer: &str, fold: bool) {
-        let prefix = format!("{layer}\n");
-        self.outliner.folded.retain(|k| !k.starts_with(&prefix));
-        if fold {
-            if let Some((t, _)) = self.outliner_tree(layer) {
-                for n in t.nodes.iter().skip(1).filter(|n| !n.children.is_empty()) {
-                    self.outliner.folded.insert(format!("{prefix}{}", n.path));
-                }
+        if !all {
+            return;
+        }
+        let Some((t, _)) = self.outliner_tree(layer) else { return };
+        let Some(n) = t.nodes.iter().position(|n| n.path == path) else { return };
+        let mut stack = t.nodes[n].children.clone();
+        while let Some(c) = stack.pop() {
+            if t.nodes[c].children.is_empty() {
+                continue;
             }
+            let k = format!("{layer}\n{}", t.nodes[c].path);
+            if fold {
+                self.outliner.folded.insert(k);
+            } else {
+                self.outliner.folded.remove(&k);
+            }
+            stack.extend(t.nodes[c].children.iter().copied());
         }
     }
 
@@ -604,9 +683,8 @@ impl App {
     /// Names of the selection of a layer (manifest order: sorted), for the clipboard: the Nuke Cryptomatte
     /// matte list format, `name1, name2`; unknown IDs as `<hex>`.
     pub fn crypto_selection_text(&self, layer: &str) -> String {
-        let which = self.outliner_slot();
-        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
-        let names = c.and_then(|c| c.crypto.iter().find(|i| i.name == layer)).map(|i| &i.names);
+        let names = self.outliner_names(layer).map(|(_, n)| n);
+        let names = names.as_ref();
         let Some(sel) = self.outliner.selected.get(layer) else { return String::new() };
         let mut v: Vec<String> =
             sel.iter().map(|b| names.and_then(|n| n.get(b)).cloned().unwrap_or_else(|| format!("<{b:08x}>"))).collect();
