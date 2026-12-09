@@ -446,7 +446,7 @@ impl IdMap {
     }
 
     /// Overlay of the IDs for which `hit` is true (outliner hover): RGBA, `color` with alpha = 75 % of their coverage,
-    /// downscaled so that its longest side is at most `max` pixels.
+    /// one texel per pixel; reduced only if the image is larger than `max` (the GPU's texture limit).
     pub fn overlay(&self, hit: impl Fn(u32) -> bool, color: [u8; 3], max: u32) -> (u32, u32, Vec<u8>) {
         if self.w == 0 || self.h == 0 {
             return (0, 0, vec![]);

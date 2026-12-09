@@ -360,12 +360,14 @@ impl App {
         let map = self.crypto_map(which, &layer, frame)?;
         let (tree, _) = self.outliner_tree(&layer)?;
         let n = tree.nodes.iter().position(|n| n.path == path)?;
-        let (w, h, px) = map.overlay(|b| tree.holds(n, b), [255, 190, 40], 2048);
+        // one texel per image pixel (only beyond the GPU's texture limit is it reduced)
+        let max = ctx.input(|i| i.max_texture_side) as u32;
+        let (w, h, px) = map.overlay(|b| tree.holds(n, b), [255, 190, 40], max);
         if w == 0 {
             return None;
         }
         let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px);
-        let tex = ctx.load_texture("crypto_hover", img, egui::TextureOptions::LINEAR);
+        let tex = ctx.load_texture("crypto_hover", img, egui::TextureOptions::NEAREST);
         self.outliner.hover_tex = Some((key, tex.clone()));
         Some((which, tex))
     }
