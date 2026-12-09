@@ -1,7 +1,7 @@
 //! Review notes: each note has a text and drawings (circles, rectangles, arrows, freehand strokes, texts) over
 //! one frame or a range of frames, plus a general note per version.
 //! Stored as JSON in the user folder (never on the server): %APPDATA%/CheckMate/annotations/
-//! Files of CheckMate 0.1 to 0.5 (per-frame format) are migrated when read, the old file kept as `.v1.json.bak`.
+//! Files of CheckMate 0.1 to 0.6 (per-frame format) are migrated when read, the old file kept as `.v1.json.bak`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -103,7 +103,7 @@ impl Note {
     }
 }
 
-/// Current file format. 1 (CheckMate up to 0.5): `frames` {frame: [shapes]} and a `status`, no `version`.
+/// Current file format. 1 (CheckMate up to 0.6): `frames` {frame: [shapes]} and a `status`, no `version`.
 const FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize, Default)]
@@ -377,7 +377,7 @@ mod notes_tests {
         d.join("v.json")
     }
 
-    /// A per-frame file (CheckMate 0.1 to 0.5) becomes one single-frame note per annotated frame;
+    /// A per-frame file (CheckMate 0.1 to 0.6) becomes one single-frame note per annotated frame;
     /// the general note is kept, the status dropped, the old file kept as a backup.
     #[test]
     fn migrates_format_1() {
