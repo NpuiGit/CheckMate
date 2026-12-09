@@ -182,6 +182,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     ("P", crate::i18n::tr("pipette (valeurs du pixel)")),
                     ("H", crate::i18n::tr("masquer les infos à l'écran")),
                     ("Ctrl+F", crate::i18n::tr("viewer en plein écran (Échap : en sortir)")),
+                    (crate::i18n::tr("Ctrl+glisser"), crate::i18n::tr("en plein écran : se balader dans le plan, en butée au début et à la fin")),
                     (crate::i18n::tr("Clic long"), crate::i18n::tr("(ou clic droit) sur une icône avec une encoche en haut à droite : ouvre un menu avec des options supplémentaires")),
                     (crate::i18n::tr("Glisser-déposer"), crate::i18n::tr("depuis l'Explorateur : sur le viewer remplace tout, sur le cadre A remplace A, sur le cadre B charge en B")),
                 ] {

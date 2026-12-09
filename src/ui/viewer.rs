@@ -127,7 +127,11 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if resp.drag_started() {
         let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
         let (vi, vp) = vp_at(pos);
-        if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
+        if app.layout.viewer_full && mods.command && !middle_down && resp.dragged_by(egui::PointerButton::Primary) {
+            // full screen: Ctrl + drag scrubs through the shot
+            app.view.drag = Some("scrub");
+            app.scrub_start();
+        } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
@@ -182,6 +186,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                Some("scrub") => {
+                    let k = super::scrub::frames_per_point(app, ctx.content_rect());
+                    app.scrub_by(delta.x as f64 * k);
+                }
                 Some("wipe_move") => app.cmp.wipe_pos = Some(to_image(app, vp, c, pos)),
                 Some("wipe_rot") => {
                     let cs = to_screen(app, vp, c, wipe_c);
@@ -210,9 +218,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
+        if app.view.drag == Some("scrub") {
+            app.scrub_end();
+        }
         app.view.drag = None;
     }
-    if resp.clicked() && app.annot.tool == Some("text") {
+    if resp.clicked() && app.annot.tool == Some("text") && !(app.layout.viewer_full && mods.command) {
         if let Some(pos) = pointer {
             let (vi, vp) = vp_at(pos);
             app.annot.draft_vp = if app.cmp.mode == Mode::Side { vi.min(1) } else { 0 };
