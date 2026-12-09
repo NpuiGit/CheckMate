@@ -24,6 +24,8 @@ pub struct Playback {
     pub wait_cache: bool,
     /// timecode: start at 0 at the start of the shot even if the media has a timecode
     pub tc_zero: bool,
+    /// Ctrl + drag scrubbing in full screen
+    pub scrub: super::scrub::Scrub,
 }
 
 impl App {

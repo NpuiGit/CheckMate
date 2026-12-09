@@ -21,6 +21,7 @@ use std::time::Instant;
 
 mod annot;
 mod browser;
+pub mod clipboard;
 mod colors;
 mod compare;
 mod diagnostic;
@@ -31,6 +32,7 @@ mod meta;
 mod playback;
 mod probe;
 mod review;
+mod scrub;
 mod session;
 mod sound;
 mod view;
@@ -366,6 +368,7 @@ impl App {
                 dir: 1,
                 wait_cache: l_wait_cache,
                 tc_zero: l_tc_zero,
+                scrub: Default::default(),
             },
             cmp: Compare {
                 b_enabled: false,
@@ -421,6 +424,7 @@ impl App {
                 shape_kind: l_shape_kind,
                 text_prompt: None,
                 draft: None,
+                draft_vp: 0,
                 confirm_clear_all: false,
             },
             notes: NotesState { text: String::new(), dirty: None },

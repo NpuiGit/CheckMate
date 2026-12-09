@@ -29,6 +29,7 @@ mod loupe;
 mod menus;
 mod notes;
 mod overlays;
+mod scrub;
 mod shortcuts;
 mod toolbar;
 mod transport;
@@ -185,6 +186,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if full {
         full_exit_button(app, ui.ctx());
     }
+    scrub::mini_timeline(app, ui.ctx());
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());

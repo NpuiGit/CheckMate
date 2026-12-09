@@ -405,18 +405,20 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     } else {
         (t.zebra_lo, t.zebra_hi)
     };
-    put_f32(b, o + 140, z_lo);
-    put_f32(b, o + 188, z_hi);
     for k in 0..4 {
         put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
     if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
-        let v = g.gpu();
-        for (k, x) in v.iter().enumerate() {
+        // cc0 (160..176) and cc1.xy (176..184), then cc1.z = on
+        for (k, x) in g.gpu().iter().enumerate() {
             put_f32(b, o + 160 + k * 4, *x);
         }
         put_f32(b, o + 184, 1.0);
     }
+    // zebra bounds written last: the colour correction must never change them (the zebras look at the
+    // file's values, before any correction)
+    put_f32(b, o + 140, z_lo);
+    put_f32(b, o + 188, z_hi);
 }
 
 impl egui_wgpu::CallbackTrait for ViewerCallback {
@@ -512,5 +514,49 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         rp.set_pipeline(&r.pipeline);
         rp.set_bind_group(0, bg, &[]);
         rp.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::color::{ColorTransform, Grade};
+
+    fn slot(grade: Option<Grade>) -> Vec<u8> {
+        let mut t = ColorTransform::passthrough();
+        t.zebra_lo = -0.25;
+        t.zebra_hi = 1234.0;
+        let s = SlotDraw { frame: None, missing: false, color: Arc::new(t), rect: [0.0; 4], grade };
+        let mut b = vec![0u8; SLOT_SIZE];
+        write_slot(&mut b, 0, &s, 2.0);
+        b
+    }
+    fn f32_at(b: &[u8], o: usize) -> f32 {
+        f32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    }
+
+    /// The colour correction must not touch the zebra bounds (it used to write 0 over the highlight
+    /// threshold, putting zebras on the whole image as soon as a slider moved).
+    #[test]
+    fn grade_keeps_zebra_bounds() {
+        let none = slot(None);
+        let d = Grade::default();
+        for g in [
+            Grade { saturation: 0.3, ..d },
+            Grade { contrast: 2.0, ..d },
+            Grade { gamma: 0.5, ..d },
+            Grade { gain: 3.0, ..d },
+            Grade { offset: 0.2, ..d },
+            Grade { tint: -0.7, ..d },
+        ] {
+            let b = slot(Some(g));
+            assert_eq!(f32_at(&b, 140), -0.25, "{g:?}");
+            assert_eq!(f32_at(&b, 188), 1234.0, "{g:?}");
+            assert_eq!(f32_at(&b, 184), 1.0, "{g:?}");
+            // everything but the correction block is the same as without correction
+            assert_eq!(b[..160], none[..160], "{g:?}");
+        }
+        assert_eq!(f32_at(&none, 188), 1234.0);
+        assert_eq!(f32_at(&none, 184), 0.0);
     }
 }

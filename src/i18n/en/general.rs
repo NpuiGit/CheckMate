@@ -1,6 +1,7 @@
 //! English translations — Strings shared by several areas, menus, shortcuts, dialogs, opening media.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("taille maximale des réglages", "maximum size of the settings"),
     ("Cadence", "Frame rate"),
     ("Taille", "Size"),
     ("Son", "Sound"),
@@ -50,6 +51,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Double-clic / Ctrl+double-clic", "Double-click / Ctrl+double-click"),
     ("charger la version en A / en B (navigateur)", "load the version in A / in B (browser)"),
     ("glisser la ligne pour la déplacer, la poignée jaune pour la tourner (Maj : pas de 15°)", "drag the line to move it, the yellow handle to rotate it (Shift: 15° steps)"),
+    ("Ctrl+glisser", "Ctrl+drag"),
+    ("en plein écran : se balader dans le plan, en butée au début et à la fin", "in full screen: scrub through the shot, stopping at the start and end"),
     ("Supprimer", "Delete"),
     ("Nom", "Name"),
     ("Dossier", "Folder"),

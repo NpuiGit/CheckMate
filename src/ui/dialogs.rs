@@ -91,6 +91,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     width: app.annot.pen_width,
                     text: Some(text.clone()),
                     size: Some(22.0),
+                    side: app.annot.draft_vp.min(1) as u8,
                 });
             }
         } else if keep {
@@ -183,6 +184,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     (crate::i18n::tr("Double-clic / Ctrl+double-clic"), crate::i18n::tr("charger la version en A / en B (navigateur)")),
                     (crate::i18n::tr("Maj+double-clic"), crate::i18n::tr("remplacer A en gardant B (navigateur)")),
                     ("Split", crate::i18n::tr("glisser la ligne pour la déplacer, la poignée jaune pour la tourner (Maj : pas de 15°)")),
+                    (crate::i18n::tr("Ctrl+glisser"), crate::i18n::tr("en plein écran : se balader dans le plan, en butée au début et à la fin")),
                     (crate::i18n::tr("Clic long"), crate::i18n::tr("(ou clic droit) sur une icône avec une encoche en haut à droite : ouvre un menu avec des options supplémentaires")),
                     (crate::i18n::tr("Glisser-déposer"), crate::i18n::tr("depuis l'Explorateur : sur le viewer remplace tout, sur le cadre A remplace A, sur le cadre B charge en B")),
                 ] {

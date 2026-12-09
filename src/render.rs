@@ -112,8 +112,19 @@ impl Snap {
         }
     }
 
-    /// Reference image -> output factor and panel offset of each annotation (side by side: A panel).
-    pub fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
+    /// Reference image -> output factor and offset of the annotations, once per panel: side by side, A's
+    /// half then B's half, each with the shapes drawn on it (`Shape::side`), like in the viewer.
+    pub fn shape_maps(&self, out_w: u32, out_h: u32) -> Vec<(f32, f32, f32, f32)> {
+        let m = self.shape_map(out_w, out_h);
+        if self.mode == Mode::Side {
+            vec![m, (m.0, m.1, m.2 + out_w as f32 / 2.0, m.3)]
+        } else {
+            vec![m]
+        }
+    }
+
+    /// Reference image -> output factor and offset of the annotations (side by side: A panel).
+    fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
         let pw = if self.mode == Mode::Side { out_w as f32 / 2.0 } else { out_w as f32 };
         if self.mode == Mode::B {
             // B alone: the reference image is B's place
@@ -310,22 +321,27 @@ fn fill_rect(pix: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32, c: [u8
 }
 
 /// Annotations of a frame drawn on the output image (reference image coordinates).
+/// `maps`: one (factor x, factor y, offset x, offset y) per panel (`Snap::shape_maps`); panel `i` gets the
+/// shapes whose `side` is `i`. `k`: line width scale (None = the x factor).
 pub fn draw_annotations(
     pix: &mut tiny_skia::Pixmap,
     shapes: &[Shape],
-    map: (f32, f32, f32, f32),
+    maps: &[(f32, f32, f32, f32)],
+    k: Option<f32>,
     font: Option<&ab_glyph::FontVec>,
 ) {
-    let (kx, ky, ox, oy) = map;
-    let moved: Vec<Shape> = shapes
-        .iter()
-        .map(|s| {
-            let mut s = s.clone();
-            s.pts = s.pts.iter().map(|p| [p[0] * kx + ox, p[1] * ky + oy]).collect();
-            s
-        })
-        .collect();
-    draw_shapes(pix, &moved, kx.max(0.25), font);
+    for (i, &(kx, ky, ox, oy)) in maps.iter().enumerate() {
+        let moved: Vec<Shape> = shapes
+            .iter()
+            .filter(|s| s.side as usize == i)
+            .map(|s| {
+                let mut s = s.clone();
+                s.pts = s.pts.iter().map(|p| [p[0] * kx + ox, p[1] * ky + oy]).collect();
+                s
+            })
+            .collect();
+        draw_shapes(pix, &moved, k.unwrap_or(kx).max(0.25), font);
+    }
 }
 
 /// Shared font (loaded only once).
@@ -464,5 +480,40 @@ pub fn draw_shapes(pix: &mut tiny_skia::Pixmap, shapes: &[Shape], k: f32, font: 
         if let Some(path) = pb.finish() {
             pix.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod annot_tests {
+    use super::*;
+
+    fn rect(side: u8) -> Shape {
+        Shape {
+            kind: "rect".into(),
+            pts: vec![[10.0, 10.0], [40.0, 40.0]],
+            color: "#ff0000".into(),
+            width: 4.0,
+            text: None,
+            size: None,
+            side,
+        }
+    }
+    /// Red pixels in the left / right half of a 200×60 image.
+    fn halves(shapes: &[Shape], maps: &[(f32, f32, f32, f32)]) -> (bool, bool) {
+        let mut pix = tiny_skia::Pixmap::new(200, 60).unwrap();
+        draw_annotations(&mut pix, shapes, maps, None, None);
+        let red = |x0: u32, x1: u32| (0..60).any(|y| (x0..x1).any(|x| pix.pixel(x, y).unwrap().red() > 100));
+        (red(0, 100), red(100, 200))
+    }
+
+    /// Side by side: a shape drawn on a half is burnt on that half only, never mirrored.
+    #[test]
+    fn side_by_side_shapes_stay_on_their_half() {
+        let side = [(1.0, 1.0, 0.0, 0.0), (1.0, 1.0, 100.0, 0.0)];
+        assert_eq!(halves(&[rect(0)], &side), (true, false));
+        assert_eq!(halves(&[rect(1)], &side), (false, true));
+        assert_eq!(halves(&[rect(0), rect(1)], &side), (true, true));
+        // one panel (A, B, split…): only the A shapes
+        assert_eq!(halves(&[rect(1)], &side[..1]), (false, false));
     }
 }
