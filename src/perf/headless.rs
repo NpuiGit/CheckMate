@@ -1,0 +1,86 @@
+//! The real `App` and interface (`ui::draw`) run without a window: an egui context fed with an empty input,
+//! then tessellated, as eframe does each frame. Only the GPU side is missing (texture upload, wgpu rendering).
+
+use crate::app::App;
+use std::time::{Duration, Instant};
+
+/// Logical window size (points), the default size of the CheckMate window.
+const SCREEN: egui::Vec2 = egui::vec2(1600.0, 950.0);
+
+pub struct Headless {
+    pub ctx: egui::Context,
+    pub app: App,
+    t0: Instant,
+}
+
+impl Headless {
+    /// Same setup as `main`: fonts, style, then `App::new` (settings, color config, cache threads…).
+    pub fn new(root: Option<String>) -> Self {
+        let ctx = egui::Context::default();
+        crate::setup_fonts(&ctx);
+        crate::setup_style(&ctx);
+        let app = App::new(ctx.clone(), root);
+        Headless { ctx, app, t0: Instant::now() }
+    }
+
+    /// One interface frame (UI pass + tessellation): its duration.
+    pub fn frame(&mut self) -> Duration {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            time: Some(self.t0.elapsed().as_secs_f64()),
+            ..Default::default()
+        };
+        let t = Instant::now();
+        let out = self.ctx.run_ui(input, |ui| crate::ui::draw(&mut self.app, ui));
+        let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        let d = t.elapsed();
+        std::hint::black_box(prims);
+        d
+    }
+
+    /// Runs frames (as the background tasks wake the interface) until `done`, at most `timeout`.
+    pub fn until(&mut self, timeout: Duration, done: impl Fn(&App) -> bool) -> bool {
+        let t = Instant::now();
+        loop {
+            self.frame();
+            if done(&self.app) {
+                return true;
+            }
+            if t.elapsed() > timeout {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Current A frame is decoded and in the cache.
+    pub fn a_ready(app: &App) -> bool {
+        app.a.is_some() && app.image_for(0, app.play.frame).0.is_some()
+    }
+
+    /// Whole A clip is in the cache.
+    pub fn a_cached(app: &App) -> bool {
+        let Some(a) = &app.a else { return false };
+        app.cache.cached_frames(&a.shared, &a.var()).len() >= a.seq.frames.len()
+    }
+}
+
+impl Drop for Headless {
+    fn drop(&mut self) {
+        self.app.cache.shutdown();
+    }
+}
+
+/// `--perf child [<root>]`: process measured by the startup scenarios. Starts like CheckMate (fonts, style, App),
+/// draws the first frame, and with a root waits for the shot list; then exits.
+pub fn child(args: &[String]) -> i32 {
+    let root = args.first().cloned();
+    let with_root = root.is_some();
+    let mut h = Headless::new(root);
+    h.frame();
+    if with_root && !h.until(Duration::from_secs(60), |a| !a.browser.shots.is_empty()) {
+        eprintln!("shot list not read");
+        return 1;
+    }
+    0
+}

@@ -16,6 +16,7 @@
 cargo build --release                       # dev machine (Linux or Windows)
 cargo test                                  # unit tests (color, scan, pipeline, YUV conversion)
 cargo run --release                         # run CheckMate
+./target/release/checkmate --perf run       # headless benchmarks (see performance.md)
 ```
 
 Windows exe from Linux (what CI and Release do):
@@ -73,6 +74,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
 | `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
+| `perf/` | headless benchmarks `checkmate --perf`: synthetic media, scenarios, comparison of two builds (see [performance.md](performance.md)) |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
 Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on

@@ -1,0 +1,145 @@
+# Performance: runs the headless benchmarks (`checkmate --perf`, see docs/performance.md).
+# - PR: opt-in. Runs when a person adds the "perf" label, then on each new push while the label stays. Compares the
+#   PR (built here) with the binary the last run on main kept, so main isn't rebuilt (built here from the PR base
+#   if none is available). Both run several times interleaved on the same runner. The table goes to the job
+#   summary; the job fails if a scenario got slower than its noise margin, unless the PR carries the "perf-ok"
+#   label (a person adds it when the cost is accepted, then re-runs the job: it is read when the job compares).
+# - push to main that changes code: measures main alone, keeps the results (history over time) and the binary
+#   (the base for PRs).
+# Wall-clock time on a shared runner: a lone red line close to its margin can be noise; re-run the job to confirm.
+name: Perf
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  push:
+    branches: [main]
+    paths: ["src/**", "!src/i18n/**", "assets/**", "build.rs", "Cargo.toml", "Cargo.lock", ".github/workflows/perf.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # read the PR labels ("perf-ok")
+  pull-requests: read
+  # download the binary kept by the last run on main
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # pinned, same as ci.yml (bump both by hand)
+  RUST_VERSION: "1.100.1"
+  # interleaved runs of each build: the best median of each scenario counts
+  ROUNDS: 3
+
+jobs:
+  perf:
+    name: Perf
+    # PR: only with the "perf" label; adding another label (e.g. "perf-ok") doesn't start a run
+    if: >-
+      github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'perf') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'perf'))
+    # at job level: a skipped run (another label) doesn't cancel the one in progress
+    concurrency:
+      group: perf-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: perf
+      # "ci" profile (release without LTO): faster to build; base and head are built the same way
+      - name: Build head
+        run: |
+          cargo build --locked --profile ci
+          mkdir -p ../perf && cp target/ci/checkmate ../perf/head
+      # The binary kept by the last run on main. A PR is checked out merged into the latest main, so that is
+      # its base. Built here from the PR base when none is available (expired, or main never measured).
+      - name: Get base
+        id: base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/perf.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)
+          if [[ "$RUN" =~ ^[0-9]+$ ]] && gh run download "$RUN" -n perf-bin -D ../perf/main; then
+            cp ../perf/main/checkmate ../perf/base && chmod +x ../perf/base
+            echo "sha=$(cat ../perf/main/sha)" >> "$GITHUB_OUTPUT"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::notice::No binary kept from main: building the base."
+          git fetch --depth 1 origin "$BASE"
+          git worktree add ../perf/base-src "$BASE"
+          if [ ! -f ../perf/base-src/src/perf/mod.rs ]; then
+            echo "::notice::The base has no performance harness yet: head measured alone."
+            exit 0
+          fi
+          # same target folder: the dependencies are built once for both
+          (cd ../perf/base-src && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --profile ci)
+          cp target/ci/checkmate ../perf/base
+          echo "sha=$BASE" >> "$GITHUB_OUTPUT"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Measure
+        env:
+          BASE_OK: ${{ steps.base.outputs.ok }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p perf-results
+          for i in $(seq "$ROUNDS"); do
+            if [ "$BASE_OK" = true ]; then
+              ../perf/base --perf run --quick --label "base ${BASE_SHA::7}" --out "perf-results/base-$i.json"
+            fi
+            ../perf/head --perf run --quick --label "head ${HEAD_SHA::7}" --out "perf-results/head-$i.json"
+          done
+      - name: Compare
+        env:
+          BASE_OK: ${{ steps.base.outputs.ok }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ACCEPTED=false
+          if [ -n "$PR" ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx perf-ok; then
+            ACCEPTED=true
+          fi
+          ARGS=(--head perf-results/head-*.json --md perf-results/summary.md)
+          if [ "$BASE_OK" = true ]; then
+            ARGS+=(--base perf-results/base-*.json)
+            [ "$ACCEPTED" = true ] || ARGS+=(--fail)
+          fi
+          set +e
+          ../perf/head --perf compare "${ARGS[@]}" > /dev/null
+          CODE=$?
+          set -e
+          cat perf-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACCEPTED" = true ]; then
+            echo "Label **perf-ok**: slowdowns accepted." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$CODE" = 3 ]; then
+            echo "::error::Performance regression beyond the noise margin (see the job summary)."
+          fi
+          exit "$CODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: perf-${{ github.event.pull_request.head.sha || github.sha }}
+          path: perf-results/
+          retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
+      # main: keep the binary, the base of the next PR runs (the newest successful run is used)
+      - name: Keep the binary
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p perf-bin && cp ../perf/head perf-bin/checkmate && echo "$GITHUB_SHA" > perf-bin/sha
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: perf-bin
+          path: perf-bin/
+          retention-days: 90
