@@ -242,8 +242,8 @@ fn role(dept: &str) -> Role {
 
 impl App {
     pub fn new(ctx: egui::Context, root_arg: Option<String>) -> Self {
-        let settings = Settings::load();
-        crate::i18n::set_lang(&settings.get_str("lang", "fr"));
+        let mut settings = Settings::load();
+        crate::i18n::init(&mut settings);
         let cache_8bit = settings.get_bool("cache/8bit", false);
         let ram = crate::cache::total_ram_mb();
         let cache_mb = settings.get_i64("cache_mb", (ram / 2).max(2048) as i64) as u64;

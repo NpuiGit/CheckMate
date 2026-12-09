@@ -12,6 +12,10 @@ et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipe
 les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
 démonstration.
 
+**Langue** : à la première installation, l'interface suit la langue du système (français si Windows est en
+français, anglais sinon). Elle se change dans **Réglages > Général > Langue** ; les installations antérieures à
+ce choix restent en français.
+
 ## Fonctions
 
 <img src="images/browser.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
