@@ -35,6 +35,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Keyboard shortcuts** window: every shortcut is listed on its own line, grouped (Playback, View, Comparison,
   Annotations, General, Mouse). Shortcuts themselves are unchanged. In French, Shift is now written "Maj" in
   tooltips (e.g. Ctrl+Maj+C).
+- **Scopes** are computed on the graphics card: with the scopes window open, playback no longer stutters, even
+  on 4K EXR. Same sampling as before (512 × 720 points, about one pixel in 22 in 4K) and same look. The
+  processor version stays as a fallback for graphics cards without compute shaders.
 
 ## [0.5.7]
 
