@@ -232,20 +232,50 @@ impl VersionNotes {
             .map(|(i, _)| i)
     }
     /// Adds a shape to the note shown on `frame` (a new single-frame note if there is none).
-    pub fn add(&mut self, frame: i64, s: Shape) {
-        match self.target(frame) {
+    /// Returns the note's id and whether it was created.
+    pub fn add(&mut self, frame: i64, s: Shape) -> (String, bool) {
+        let r = match self.target(frame) {
             Some(i) => {
                 self.notes[i].shapes.push(s);
                 self.notes[i].touch();
+                (self.notes[i].id.clone(), false)
             }
             None => {
                 let mut n = Note::new(frame);
                 n.shapes.push(s);
+                let id = n.id.clone();
                 self.notes.push(n);
                 self.sort();
+                (id, true)
+            }
+        };
+        self.save();
+        r
+    }
+    /// New note without drawing on `frame` (saved once it has a text). Returns its id.
+    pub fn add_empty(&mut self, frame: i64) -> String {
+        let n = Note::new(frame);
+        let id = n.id.clone();
+        self.notes.push(n);
+        self.sort();
+        id
+    }
+    /// Changes a note's text in memory (the caller saves when typing pauses).
+    pub fn set_text(&mut self, id: &str, text: &str) {
+        if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+            if n.text != text {
+                n.text = text.to_string();
+                n.touch();
             }
         }
-        self.save();
+    }
+    /// Deletes a note.
+    pub fn remove(&mut self, id: &str) {
+        let before = self.notes.len();
+        self.notes.retain(|n| n.id != id);
+        if self.notes.len() != before {
+            self.save();
+        }
     }
     /// Removes the last shape of the note shown on `frame`; a note left without shapes nor text goes away.
     pub fn undo(&mut self, frame: i64) {
@@ -280,7 +310,7 @@ impl VersionNotes {
             path: self.path.clone(),
             saved: now_stamp(),
             note: self.note.clone(),
-            notes: self.notes.clone(),
+            notes: self.notes.iter().filter(|n| !n.is_empty()).cloned().collect(),
             frames: BTreeMap::new(),
         };
         if let Some(dir) = self.file.parent() {
@@ -440,5 +470,22 @@ mod notes_tests {
         n.add(5, s);
         n.clear(5);
         assert!(n.notes.is_empty());
+    }
+
+    /// A text-only note is kept once it has a text; an empty one is not written.
+    #[test]
+    fn text_notes() {
+        let f = tmp("text");
+        let mut n = VersionNotes::load("X:/v", f.clone());
+        let empty = n.add_empty(7);
+        let id = n.add_empty(9);
+        n.set_text(&id, "grain too strong");
+        n.save();
+        let back = VersionNotes::load("X:/v", f.clone());
+        assert_eq!(back.notes.len(), 1);
+        assert_eq!((back.notes[0].frame_in, back.notes[0].text.as_str()), (9, "grain too strong"));
+        assert!(back.notes.iter().all(|x| x.id != empty));
+        n.remove(&id);
+        assert_eq!(VersionNotes::load("X:/v", f).notes.len(), 0);
     }
 }

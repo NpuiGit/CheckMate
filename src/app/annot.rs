@@ -26,6 +26,10 @@ pub struct NotesState {
     pub selected: Option<String>,
     /// scroll the panel list to the selected note (selected from the timeline)
     pub reveal: bool,
+    /// give the keyboard to the selected note's text (note just created)
+    pub focus_text: bool,
+    /// a note's text was typed and is not saved yet (saved with the general note)
+    pub notes_dirty: bool,
 }
 
 impl App {
@@ -67,7 +71,36 @@ impl App {
     pub fn add_shape(&mut self, s: Shape) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
-        self.store.notes(&p).add(f, s);
+        let (id, created) = self.store.notes(&p).add(f, s);
+        self.select_note(&id, created);
+        self.refresh_note_marks();
+    }
+    /// Selects a note (panel + timeline); `type_text` gives the keyboard to its text field.
+    pub fn select_note(&mut self, id: &str, type_text: bool) {
+        self.notes.selected = Some(id.to_string());
+        self.timeline.selected = self.notes.selected.clone();
+        self.notes.reveal = true;
+        self.notes.focus_text |= type_text;
+    }
+    /// New text-only note on the current frame, selected, its text field ready to type in.
+    pub fn add_text_note(&mut self) {
+        let Some(p) = self.notes_path() else { return };
+        let f = self.play.frame;
+        let id = self.store.notes(&p).add_empty(f);
+        self.select_note(&id, true);
+        self.refresh_note_marks();
+    }
+    /// Text typed in a note of the panel.
+    pub fn set_note_text(&mut self, id: &str, text: &str) {
+        let Some(p) = self.notes_path() else { return };
+        self.store.notes(&p).set_text(id, text);
+        self.notes.notes_dirty = true;
+        self.notes.dirty = Some(Instant::now());
+        self.refresh_note_marks();
+    }
+    pub fn delete_note(&mut self, id: &str) {
+        let Some(p) = self.notes_path() else { return };
+        self.store.notes(&p).remove(id);
         self.refresh_note_marks();
     }
     pub fn undo_shape(&mut self) {
@@ -111,12 +144,13 @@ impl App {
         if let Some(p) = self.notes_path() {
             let t = self.notes.text.clone();
             let n = self.store.notes(&p);
-            if n.note != t {
+            if n.note != t || self.notes.notes_dirty {
                 n.note = t;
                 n.save();
             }
         }
         self.notes.dirty = None;
+        self.notes.notes_dirty = false;
     }
 }
 
