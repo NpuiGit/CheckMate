@@ -1,89 +1,51 @@
-//! Color management: pre-baked OCIO data (ACES studio-config) applied on the GPU.
+//! Color management: OCIO config read by OpenColorIO, sampled into curves and 3D LUTs applied by the
+//! GPU (`viewer.wgsl`) and, identically, by the CPU (`apply`, `Baker`).
 //!
-//! Pipeline (see tools/bake_ocio.py):
-//!   input   : lin = M_in · curve_in(code)
-//!   view    : matrix (Un-tone-mapped, Video) or ACES 2.0 / ACES 1.0 3D LUT (ACEScct -> XYZ, stored as |v|^(1/2.4)),
-//!             or "direct" (sRGB view: display curve on the linear input values)
-//!   display : code = curve_disp(M_disp · xyz)  (mirrored for negatives)
-//!   non-separable displays (HLG): full 3D LUT ACEScct -> display code.
+//! Config: OpenColorIO's built-in one (ACES studio, `ocio://studio-config-latest`), a .ocio file or the OCIO
+//! variable (Settings > General > Color config). The sampling is in `color_ocio.rs`:
+//!   input  : lin = M_in · curve_in(code)          (or a full LUT if not separable)
+//!   mode 1 : code = display_curve(M · lin)       ("matrix + curve" views, exact)
+//!   mode 3 : code = LUT3D(ACEScct(M · lin))       (ACES renders, LUTs…)
 
 use half::f16;
 use rayon::prelude::*;
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-static BAKE_BYTES: &[u8] = include_bytes!("../assets/ocio_bake.bin");
+#[path = "color_ocio.rs"]
+mod ocio_config;
 
-#[derive(Deserialize, Clone, Debug)]
+/// Config built into OpenColorIO (OpenColorIO-Config-ACES configs embedded in the library).
+pub const BUILTIN_CONFIG: &str = "ocio://studio-config-latest";
+
+#[derive(Clone, Debug)]
 pub struct CsInfo {
     pub name: String,
     pub aliases: Vec<String>,
     pub encoding: String,
-    pub curve: i32,
-    pub matrix: [[f64; 3]; 3],
     pub raw: bool,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct ViewInfo {
     pub name: String,
     pub raw: bool,
-    #[serde(default)]
-    pub vt_kind: String,
-    #[serde(default)]
-    pub vt_matrix: Option<[[f64; 3]; 3]>,
-    #[serde(default)]
-    pub lut: Option<usize>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct DisplayInfo {
     pub name: String,
-    /// present in the OCIO bake, not used yet
-    #[allow(dead_code)]
-    pub hdr: bool,
-    pub xmax: f64,
-    pub matrix: [[f64; 3]; 3],
-    pub curve: i32,
     pub views: Vec<ViewInfo>,
 }
 
-#[derive(Deserialize)]
-struct CurveMeta {
-    lo: f64,
-    hi: f64,
-    offset: usize,
-}
-#[derive(Deserialize)]
-struct LutMeta {
-    n: usize,
-    offset: usize,
-}
-
-#[derive(Deserialize)]
-struct Header {
-    config: String,
-    curve_n: usize,
-    curves: Vec<CurveMeta>,
-    luts: Vec<LutMeta>,
-    colorspaces: Vec<CsInfo>,
-    displays: Vec<DisplayInfo>,
-    identity: Vec<[String; 3]>,
-    default_display: String,
-    default_view: String,
-    ap0_to_ap1: [[f64; 3]; 3],
-}
-
+/// Sampled 1D curve (its domain is carried by each `ColorTransform`).
 pub struct Curve {
-    pub lo: f32,
-    pub hi: f32,
     pub data: Vec<f32>,
 }
 
 pub struct Lut3d {
     pub n: usize,
-    /// RGB f16, R fastest then G then B
+    /// RGB f16, R fastest, then G, then B
     pub data: Vec<u16>,
 }
 
@@ -91,30 +53,129 @@ pub struct ColorConfig {
     pub config_name: String,
     pub curve_n: usize,
     pub curves: Vec<Curve>,
-    pub luts: Vec<Lut3d>,
+    /// 3D LUTs, computed by OCIO on first use
+    luts: Vec<OnceLock<Lut3d>>,
     pub colorspaces: Vec<CsInfo>,
     pub displays: Vec<DisplayInfo>,
-    identity: Vec<[String; 3]>,
     pub default_display: String,
     pub default_view: String,
-    pub ap0_to_ap1: [[f32; 3]; 3],
     lookup: HashMap<String, usize>,
+    /// what's needed to compute the conversions and LUTs
+    ocio: ocio_config::Backend,
+}
+
+/// Color config chosen in the settings (Settings > General > Color config), read at launch.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// ACES studio config built into OpenColorIO
+    Builtin,
+    /// file named by the OCIO environment variable
+    Env,
+    /// chosen .ocio file (or a config built into OCIO: "ocio://studio-config-latest"…)
+    File(String),
+}
+
+pub const SETTING_SOURCE: &str = "color/config";
+pub const SETTING_FILE: &str = "color/config_file";
+
+impl Source {
+    pub fn from_settings(s: &crate::settings::Settings) -> Source {
+        match s.get_str(SETTING_SOURCE, "builtin").as_str() {
+            "env" => Source::Env,
+            "file" => Source::File(s.get_str(SETTING_FILE, "")),
+            _ => Source::Builtin,
+        }
+    }
+    pub fn key(&self) -> &'static str {
+        match self {
+            Source::Builtin => "builtin",
+            Source::Env => "env",
+            Source::File(_) => "file",
+        }
+    }
+}
+
+/// Result of loading the config, shown in the settings.
+#[derive(Clone, Debug)]
+pub struct Status {
+    /// requested config
+    pub source: Source,
+    /// config read (file or ocio:// URI)
+    pub path: String,
+    /// loading error: the built-in config is used instead
+    pub error: Option<String>,
+}
+
+static CONFIG: OnceLock<ColorConfig> = OnceLock::new();
+static STATUS: OnceLock<Status> = OnceLock::new();
+
+fn builtin() -> ColorConfig {
+    ocio_config::load(BUILTIN_CONFIG).expect("built-in OCIO config unreadable")
+}
+
+/// Loads the requested color config, once, at launch (before the first call to `config()`).
+/// On error, the built-in config is used and the error is kept in `status()`.
+pub fn init(source: Source) {
+    if CONFIG.get().is_some() {
+        return;
+    }
+    let mut status = Status { source: source.clone(), path: String::new(), error: None };
+    let path = match &source {
+        Source::Builtin => None,
+        Source::Env => match std::env::var("OCIO") {
+            Ok(p) if !p.trim().is_empty() => Some(p.trim().to_string()),
+            _ => {
+                status.error = Some(crate::i18n::tr("variable d'environnement OCIO non définie").into());
+                None
+            }
+        },
+        Source::File(p) if p.trim().is_empty() => {
+            status.error = Some(crate::i18n::tr("aucun fichier .ocio choisi").into());
+            None
+        }
+        Source::File(p) => Some(p.trim().to_string()),
+    };
+    let cfg = match path {
+        None => {
+            status.path = BUILTIN_CONFIG.into();
+            builtin()
+        }
+        Some(p) => {
+            status.path = p.clone();
+            match ocio_config::load(&p) {
+                Ok(c) => {
+                    log::info!("config OCIO externe : {p} ({})", c.config_name);
+                    c
+                }
+                Err(e) => {
+                    log::error!("OCIO config {p} unreadable, built-in config used: {e}");
+                    status.error = Some(e);
+                    status.path = BUILTIN_CONFIG.into();
+                    builtin()
+                }
+            }
+        }
+    };
+    if CONFIG.set(cfg).is_ok() {
+        let _ = STATUS.set(status);
+        ocio_config::warm_up();
+    }
+}
+
+/// Built-in OpenColorIO version.
+pub fn ocio_version() -> String {
+    crate::ocio::version()
+}
+
+/// Config loaded at launch and possible error.
+pub fn status() -> &'static Status {
+    STATUS.get_or_init(|| Status { source: Source::Builtin, path: BUILTIN_CONFIG.into(), error: None })
 }
 
 pub fn config() -> &'static ColorConfig {
-    static C: OnceLock<ColorConfig> = OnceLock::new();
-    C.get_or_init(|| ColorConfig::load(BAKE_BYTES).expect("données couleur intégrées illisibles"))
+    CONFIG.get_or_init(builtin)
 }
 
-fn m32(m: &[[f64; 3]; 3]) -> [[f32; 3]; 3] {
-    let mut o = [[0f32; 3]; 3];
-    for i in 0..3 {
-        for j in 0..3 {
-            o[i][j] = m[i][j] as f32;
-        }
-    }
-    o
-}
 pub fn mat_mul(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
     let mut o = [[0f32; 3]; 3];
     for i in 0..3 {
@@ -169,29 +230,41 @@ const KNOWN_CHROMA: [(&str, [f32; 8]); 5] = [
     ("Linear P3-D65", [0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3127, 0.3290]),
     ("Linear Rec.2020", [0.708, 0.292, 0.170, 0.797, 0.131, 0.046, 0.3127, 0.3290]),
 ];
-const MOVIE_TRC: [(&str, &str); 10] = [
-    ("IEC61966_2_1", "sRGB Encoded Rec.709 (sRGB)"),
-    ("IEC61966-2-1", "sRGB Encoded Rec.709 (sRGB)"),
-    ("BT709", "Gamma 2.4 Encoded Rec.709"),
-    ("SMPTE170M", "Gamma 2.4 Encoded Rec.709"),
-    ("GAMMA22", "Gamma 2.2 Encoded Rec.709"),
-    ("LINEAR", "Linear Rec.709 (sRGB)"),
-    ("BT470M", "Gamma 2.2 Encoded Rec.709"),
-    ("SMPTE240M", "Gamma 2.4 Encoded Rec.709"),
-    ("BT2020_10", "Gamma 2.4 Encoded Rec.709"),
-    ("BT2020_12", "Gamma 2.4 Encoded Rec.709"),
-];
+/// Candidate color spaces of a video from its transfer (`color_trc`) and primaries (`color_primaries`), ffprobe
+/// names, by preference: the transfer wins, the primaries pick the variant when the config has it.
+/// l'a.
+fn movie_candidates(trc: &str, primaries: &str) -> &'static [&'static str] {
+    let norm = |s: &str| s.trim().to_lowercase().replace('_', "-");
+    let (trc, prim) = (norm(trc), norm(primaries));
+    let p3 = prim == "smpte432";
+    let wide = prim == "bt2020";
+    match trc.as_str() {
+        "smpte2084" if p3 => &["ST2084-P3-D65 - Display", "Rec.2100-PQ - Display"],
+        "smpte2084" => &["Rec.2100-PQ - Display", "ST2084-P3-D65 - Display"],
+        "arib-std-b67" => &["Rec.2100-HLG - Display"],
+        "iec61966-2-1" if p3 => &["sRGB Encoded P3-D65", "sRGB Encoded Rec.709 (sRGB)"],
+        "iec61966-2-1" => &["sRGB Encoded Rec.709 (sRGB)"],
+        "linear" if wide => &["Linear Rec.2020", "Linear Rec.709 (sRGB)"],
+        "linear" if p3 => &["Linear P3-D65", "Linear Rec.709 (sRGB)"],
+        "linear" => &["Linear Rec.709 (sRGB)"],
+        "gamma22" | "bt470m" => &["Gamma 2.2 Encoded Rec.709"],
+        "bt709" | "smpte170m" | "smpte240m" | "bt2020-10" | "bt2020-12" | "bt601" => &["Gamma 2.4 Encoded Rec.709"],
+        _ => &[],
+    }
+}
 
-/// Metadata useful to detect the color space.
+/// Metadata used to detect the color space.
 #[derive(Clone, Debug, Default)]
 pub struct Meta {
     pub text: Vec<(String, String)>,
     pub chromaticities: Option<[f32; 8]>,
     pub aces_container: bool,
     pub color_trc: String,
-    /// width / height ratio of a pixel read from the file (anamorphic: 2, 1.8…)
+    /// primaries of a video (ffprobe: bt709, bt2020, smpte432…)
+    pub color_primaries: String,
+    /// pixel width / height ratio read from the file (anamorphic: 2, 1.8…)
     pub pixel_aspect: Option<f32>,
-    /// start timecode read from the file [h, m, s, f] and the frame it matches
+    /// start timecode read from the file [h, m, s, f] and the frame it belongs to
     pub timecode: Option<[u32; 4]>,
     pub tc_at: i64,
 }
@@ -206,68 +279,13 @@ pub enum FileKind {
 }
 
 impl ColorConfig {
-    fn load(bytes: &[u8]) -> Result<Self, String> {
-        if &bytes[..8] != b"CMOCIO1\0" {
-            return Err("signature".into());
-        }
-        let rd = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as usize;
-        let (hl, raw_len, comp_len) = (rd(8), rd(12), rd(16));
-        let hdr: Header = serde_json::from_slice(&bytes[20..20 + hl]).map_err(|e| e.to_string())?;
-        let blob = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[20 + hl..20 + hl + comp_len])
-            .map_err(|e| format!("{e:?}"))?;
-        if blob.len() != raw_len {
-            return Err("taille".into());
-        }
-        let curves = hdr
-            .curves
-            .iter()
-            .map(|c| Curve {
-                lo: c.lo as f32,
-                hi: c.hi as f32,
-                data: blob[c.offset..c.offset + hdr.curve_n * 4]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|b| f32::from_le_bytes(*b))
-                    .collect(),
-            })
-            .collect();
-        let luts = hdr
-            .luts
-            .iter()
-            .map(|l| {
-                let n = l.n * l.n * l.n * 3;
-                Lut3d {
-                    n: l.n,
-                    data: blob[l.offset..l.offset + n * 2]
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|b| u16::from_le_bytes(*b))
-                        .collect(),
-                }
-            })
-            .collect();
-        let mut lookup = HashMap::new();
-        for (i, cs) in hdr.colorspaces.iter().enumerate() {
-            lookup.insert(cs.name.to_lowercase(), i);
-            for a in &cs.aliases {
-                lookup.entry(a.to_lowercase()).or_insert(i);
-            }
-        }
-        Ok(ColorConfig {
-            config_name: hdr.config,
-            curve_n: hdr.curve_n,
-            curves,
-            luts,
-            colorspaces: hdr.colorspaces,
-            displays: hdr.displays,
-            identity: hdr.identity,
-            default_display: hdr.default_display,
-            default_view: hdr.default_view,
-            ap0_to_ap1: m32(&hdr.ap0_to_ap1),
-            lookup,
-        })
+    pub fn lut_count(&self) -> usize {
+        self.luts.len()
+    }
+
+    /// 3D LUT n° `i` (computed by OCIO on first use).
+    pub fn lut(&self, i: usize) -> &Lut3d {
+        self.luts[i].get_or_init(|| self.ocio.build_lut(i))
     }
 
     pub fn colorspace_names(&self) -> Vec<String> {
@@ -340,8 +358,10 @@ impl ColorConfig {
         }
     }
 
-    /// Returns (color space, explanation) from the metadata.
-    pub fn detect(&self, meta: &Meta, kind: FileKind) -> (String, String) {
+    /// Returns (color space, explanation) from the metadata and the file path, in this order: color space written
+    /// in the file, the OCIO config's file rules (`file_rules`, except the default rule), ACES container, EXR
+    /// primaries, QuickTime transfer / primaries, default per file type.
+    pub fn detect(&self, meta: &Meta, kind: FileKind, path: Option<&std::path::Path>) -> (String, String) {
         if kind != FileKind::Movie {
             for k in CS_KEYS {
                 let kl = k.to_lowercase();
@@ -352,6 +372,13 @@ impl ColorConfig {
                             return (r, crate::tf!("métadonnée « {mk} = {mvv} »", "metadata “{mk} = {mvv}”"));
                         }
                     }
+                }
+            }
+        }
+        if let Some(p) = path {
+            if let Some(rule) = self.ocio.file_rule(&p.to_string_lossy()) {
+                if let Some(r) = self.resolve(&rule) {
+                    return (r, crate::tf!("règle de fichiers OCIO « {rule} »", "OCIO file rule “{rule}”"));
                 }
             }
         }
@@ -370,11 +397,23 @@ impl ColorConfig {
             }
         }
         if kind == FileKind::Movie {
-            let trc = meta.color_trc.to_uppercase();
-            if let Some((_, cs)) = MOVIE_TRC.iter().find(|(k, _)| *k == trc) {
-                if let Some(r) = self.resolve(cs) {
-                    return (r, format!("QuickTime color_trc = {trc}"));
-                }
+            let (trc, prim) = (&meta.color_trc, &meta.color_primaries);
+            if let Some(r) = movie_candidates(trc, prim).iter().find_map(|c| self.resolve(c)) {
+                let why = if prim.is_empty() {
+                    format!("color_trc = {trc}")
+                } else {
+                    format!("color_trc = {trc}, color_primaries = {prim}")
+                };
+                // primaries with no match in the config (Rec.2020 in gamma 2.4…): reported
+                let gamut = matches!(prim.as_str(), "bt2020" | "smpte432" | "smpte431");
+                let lr = r.to_lowercase();
+                let kept = ["2020", "2100", "p3"].iter().any(|k| lr.contains(k));
+                let why = if gamut && !kept {
+                    crate::tf!("{why} (primaires absentes de la config)", "{why} (primaries not in the config)")
+                } else {
+                    why
+                };
+                return (r, why);
             }
         }
         let (def, tag) = match kind {
@@ -384,80 +423,32 @@ impl ColorConfig {
             FileKind::Movie => ("sRGB Encoded Rec.709 (sRGB)", "MOVIE"),
         };
         (
-            self.resolve(def).unwrap_or_else(|| self.colorspaces[0].name.clone()),
+            self.resolve(def).or_else(|| self.fallback(kind)).unwrap_or_else(|| self.colorspaces[0].name.clone()),
             crate::tf!("défaut {tag} (aucune métadonnée)", "{tag} default (no metadata)"),
         )
     }
 
-    fn is_identity(&self, cs: &str, display: &str, view: &str) -> bool {
-        self.identity.iter().any(|t| t[0] == cs && t[1] == display && t[2] == view)
-    }
-
-    /// Range of an input color space in encoded values, for the zebras.
-    /// Linear spaces: 0 to the half-float ceiling. Encoded spaces (video, log): from the code of linear 0
-    /// (black) to 1; ACEScc / ACEScct go up to 1.468, the code of the half-float ceiling.
-    fn zebra_bounds(&self, csi: &CsInfo) -> (f32, f32) {
-        if csi.raw || csi.curve < 0 {
-            return (0.0, HALF_MAX);
+    /// Default for a config without the usual ACES names: scene_linear role for float images, first
+    /// non-linear "sRGB" color space for the others.
+    fn fallback(&self, kind: FileKind) -> Option<String> {
+        match kind {
+            FileKind::Exr | FileKind::Hdr => self.cs("scene_linear").map(|c| c.name.clone()),
+            FileKind::Ldr | FileKind::Movie => self
+                .colorspaces
+                .iter()
+                .find(|c| {
+                    let l = c.name.to_lowercase();
+                    l.contains("srgb") && !l.contains("linear") && !c.raw
+                })
+                .map(|c| c.name.clone()),
         }
-        let c = &self.curves[csi.curve as usize];
-        let n = c.data.len().max(2);
-        // first code whose linear value reaches 0 (black)
-        let black = c
-            .data
-            .iter()
-            .position(|v| *v >= 0.0)
-            .map(|i| c.lo + (c.hi - c.lo) * i as f32 / (n - 1) as f32)
-            .unwrap_or(0.0)
-            .max(0.0);
-        let hi = if csi.name.to_lowercase().contains("acescc") { acescct_max() } else { 1.0 };
-        (black, hi)
     }
 
     /// Conversion parameters from an input color space to a display / view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
-        let csi = self.cs(cs);
-        let disp = self.display(display).or_else(|| self.displays.first()).unwrap();
-        let vi = disp.views.iter().find(|v| v.name == view).or_else(|| disp.views.first()).unwrap();
-        let mut t = ColorTransform::passthrough();
-        let Some(csi) = csi else { return Arc::new(t) };
-        (t.zebra_lo, t.zebra_hi) = self.zebra_bounds(csi);
-        if csi.raw || vi.raw || self.is_identity(&csi.name, &disp.name, &vi.name) {
-            return Arc::new(t);
-        }
-        t.in_curve = csi.curve;
-        if csi.curve >= 0 {
-            let c = &self.curves[csi.curve as usize];
-            t.in_lo = c.lo;
-            t.in_hi = c.hi;
-        }
-        let m_in = m32(&csi.matrix);
-        t.disp_curve = disp.curve;
-        t.disp_xmax = disp.xmax as f32;
-        let m_disp = m32(&disp.matrix);
-        match vi.vt_kind.as_str() {
-            // "sRGB" view: display curve applied directly to the linear input values
-            // (no primaries change or tone mapping, like nuke-default's sRGB view)
-            "direct" => {
-                t.mode = 1;
-                t.m1 = IDENT;
-            }
-            "matrix" => {
-                t.mode = 1;
-                let m_vt = m32(vi.vt_matrix.as_ref().unwrap());
-                t.m1 = mat_mul(&m_disp, &mat_mul(&m_vt, &m_in));
-            }
-            "lut" => {
-                t.mode = 2;
-                t.lut = vi.lut;
-                t.m1 = mat_mul(&self.ap0_to_ap1, &m_in);
-                t.m2 = m_disp;
-            }
-            _ => {
-                t.mode = 3;
-                t.lut = vi.lut;
-                t.m1 = mat_mul(&self.ap0_to_ap1, &m_in);
-            }
+        let mut t = self.ocio.transform(self, cs, display, view);
+        if let Some(&ci) = self.lookup.get(&cs.to_lowercase()) {
+            (t.zebra_lo, t.zebra_hi) = self.ocio.zebra_bounds(self, ci);
         }
         Arc::new(t)
     }
@@ -474,7 +465,7 @@ impl ColorConfig {
 
     #[inline]
     fn lut_eval(&self, idx: usize, x: [f32; 3]) -> [f32; 3] {
-        let l = &self.luts[idx];
+        let l = self.lut(idx);
         let n = l.n;
         let g = |r: usize, gg: usize, b: usize| -> [f32; 3] {
             let o = ((b * n + gg) * n + r) * 3;
@@ -513,7 +504,7 @@ impl ColorConfig {
         o
     }
 
-    /// CPU conversion of a source value -> display value (0..1), identical to the shader.
+    /// CPU conversion of a source value -> display value (0..1), same as the shader.
     pub fn apply(&self, t: &ColorTransform, rgb: [f32; 3]) -> [f32; 3] {
         self.apply_graded(t, rgb, None)
     }
@@ -546,22 +537,31 @@ impl ColorConfig {
         };
         match t.mode {
             1 => disp(mv(&t.m1, lin)),
-            2 => {
-                let ap1 = mv(&t.m1, lin);
-                let y = self.lut_eval(t.lut.unwrap(), [acescct(ap1[0]), acescct(ap1[1]), acescct(ap1[2])]);
-                let xyz = [
-                    y[0].abs().powf(2.4).copysign(y[0]),
-                    y[1].abs().powf(2.4).copysign(y[1]),
-                    y[2].abs().powf(2.4).copysign(y[2]),
-                ];
-                disp(mv(&t.m2, xyz))
-            }
             _ => {
-                let ap1 = mv(&t.m1, lin);
-                self.lut_eval(t.lut.unwrap(), [acescct(ap1[0]), acescct(ap1[1]), acescct(ap1[2])])
+                let r = mv(&t.m1, lin);
+                self.lut_eval(t.lut.unwrap(), [acescct(r[0]), acescct(r[1]), acescct(r[2])])
             }
         }
     }
+}
+
+/// Name (lower case) -> color space index table: names, aliases, then `extra` (OCIO roles…) when free.
+fn build_lookup(colorspaces: &[CsInfo], extra: &[(String, String)]) -> HashMap<String, usize> {
+    let mut lookup = HashMap::new();
+    for (i, cs) in colorspaces.iter().enumerate() {
+        lookup.insert(cs.name.to_lowercase(), i);
+    }
+    for (i, cs) in colorspaces.iter().enumerate() {
+        for a in &cs.aliases {
+            lookup.entry(a.to_lowercase()).or_insert(i);
+        }
+    }
+    for (k, target) in extra {
+        if let Some(&i) = lookup.get(&target.to_lowercase()) {
+            lookup.entry(k.to_lowercase()).or_insert(i);
+        }
+    }
+    lookup
 }
 
 #[inline]
@@ -576,7 +576,7 @@ pub fn acescct(x: f32) -> f32 {
 /// Conversion ready for the GPU / CPU.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorTransform {
-    /// 0 direct read, 1 matrix + curves, 2 view 3D LUT, 3 full 3D LUT
+    /// 0 direct read, 1 matrix + curves, 3 3D LUT (n° 2, the former pre-baked view LUT, no longer exists)
     pub mode: u32,
     pub in_curve: i32,
     pub in_lo: f32,
@@ -584,7 +584,9 @@ pub struct ColorTransform {
     pub disp_curve: i32,
     pub disp_xmax: f32,
     pub m1: [[f32; 3]; 3],
-    pub m2: [[f32; 3]; 3],
+    /// linear input value -> the config's linear reference space (scene_linear role): common measure of the
+    /// zebras and scopes, whatever the file's primaries and encoding (video, HDR)
+    pub m_ref: [[f32; 3]; 3],
     pub lut: Option<usize>,
     /// zebras: range of the input color space, in the file's encoded values. A component at or below
     /// `zebra_lo` is clipped in the blacks, at or above `zebra_hi` clipped in the highlights.
@@ -596,7 +598,7 @@ pub struct ColorTransform {
 pub const HALF_MAX: f32 = 65504.0;
 
 /// ACEScc / ACEScct code of the half-float ceiling (about 1.468).
-fn acescct_max() -> f32 {
+pub(crate) fn acescct_max() -> f32 {
     (HALF_MAX.log2() + 9.72) / 17.52
 }
 
@@ -610,7 +612,7 @@ impl ColorTransform {
             disp_curve: -1,
             disp_xmax: 1.0,
             m1: IDENT,
-            m2: IDENT,
+            m_ref: IDENT,
             lut: None,
             zebra_lo: 0.0,
             zebra_hi: HALF_MAX,
@@ -664,19 +666,41 @@ mod tests {
         let t = c.transform("sRGB Encoded Rec.709 (sRGB)", "sRGB - Display", "Un-tone-mapped");
         assert_eq!(t.mode, 0);
     }
+
+    /// Videos: transfer and primaries read by ffprobe (lower-case names, "bt2020-10"…).
+    #[test]
+    fn detects_movie_transfer_and_primaries() {
+        let c = config();
+        let movie = |trc: &str, prim: &str| {
+            let m = Meta { color_trc: trc.into(), color_primaries: prim.into(), ..Default::default() };
+            c.detect(&m, FileKind::Movie, None)
+        };
+        assert_eq!(movie("smpte2084", "bt2020").0, "Rec.2100-PQ - Display");
+        assert_eq!(movie("smpte2084", "smpte432").0, "ST2084-P3-D65 - Display");
+        assert_eq!(movie("arib-std-b67", "bt2020").0, "Rec.2100-HLG - Display");
+        assert_eq!(movie("iec61966-2-1", "smpte432").0, "sRGB Encoded P3-D65");
+        assert_eq!(movie("IEC61966_2_1", "").0, "sRGB Encoded Rec.709 (sRGB)");
+        assert_eq!(movie("linear", "bt2020").0, "Linear Rec.2020");
+        assert_eq!(movie("bt709", "bt709").0, "Gamma 2.4 Encoded Rec.709");
+        // Rec.2020 SDR: no match in the config, reported
+        let (cs, why) = movie("bt2020-10", "bt2020");
+        assert_eq!(cs, "Gamma 2.4 Encoded Rec.709");
+        assert!(why.contains("bt2020"), "{why}");
+        assert!(movie("", "").1.contains("MOVIE"));
+    }
 }
 
-/// 8-bit cache: color conversion is done on load, on the CPU.
-/// Same math as the shader (and as `apply`), sped up by tables: input curve and ACEScct
-/// indexed by the half-float bits, 3D LUT as f32, sampled display curves.
+/// 8-bit cache: the color conversion is done at load time, on the CPU.
+/// Same math as the shader (and `apply`), sped up by tables: input curve and ACEScct
+/// indexed by the half-float bits, 3D LUT in f32, sampled display curves.
 pub struct Baker {
     pub id: u64,
     t: ColorTransform,
     /// f16 bits -> linear value (input curve applied)
     lin: Vec<f32>,
-    /// f16 bits -> ACEScct (modes 2 / 3)
+    /// f16 bits -> ACEScct (mode 3)
     cct: Vec<f32>,
-    /// 3D LUT as f32
+    /// 3D LUT in f32
     lut: Vec<[f32; 3]>,
     lut_n: usize,
     /// display curve indexed by (|v|/xmax)^0.25
@@ -707,10 +731,17 @@ impl Baker {
         let cfg = config();
         let f16s = || (0..=u16::MAX).map(|b| f16::from_bits(b).to_f32());
         let lin: Vec<f32> = f16s()
-            .map(|x| if t.in_curve >= 0 && x.is_finite() { cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x) } else { x })
+            .map(|x| {
+                // direct read (mode 0): the input curve is only used by the shader's zebras
+                if t.mode != 0 && t.in_curve >= 0 && x.is_finite() {
+                    cfg.curve_eval(t.in_curve, t.in_lo, t.in_hi, x)
+                } else {
+                    x
+                }
+            })
             .collect();
         // ACEScct indexed by the f32's 16 high bits (middle of the interval): fast and accurate to ~0.2 %
-        let cct: Vec<f32> = if t.mode >= 2 {
+        let cct: Vec<f32> = if t.mode == 3 {
             (0..=u16::MAX)
                 .map(|b| f32::from_bits(((b as u32) << 16) | 0x8000))
                 .map(|x| if x.is_nan() { 0.0 } else { acescct(x) })
@@ -719,8 +750,8 @@ impl Baker {
             vec![]
         };
         let (lut, lut_n) = match t.lut {
-            Some(i) if t.mode >= 2 => {
-                let l = &cfg.luts[i];
+            Some(i) if t.mode == 3 => {
+                let l = cfg.lut(i);
                 (
                     l.data
                         .as_chunks::<3>()
@@ -739,30 +770,11 @@ impl Baker {
             }
             _ => (vec![], 0),
         };
-        let mut lut: Vec<[f32; 3]> = lut;
         let disp = if t.disp_curve >= 0 {
             (0..=TAB).map(|i| cfg.curve_eval(t.disp_curve, 0.0, 1.0, i as f32 / TAB as f32)).collect()
         } else {
             vec![]
         };
-        // mode 2: the rest (power 2.4, matrix, display curve) is baked into the LUT -> direct display output
-        let fold = t.mode == 2;
-        if fold {
-            let tmp = Baker {
-                id,
-                t: t.clone(),
-                lin: vec![],
-                cct: vec![],
-                lut: vec![],
-                lut_n: 0,
-                disp: disp.clone(),
-                alpha: vec![],
-            };
-            for y in lut.iter_mut() {
-                let xyz = y.map(|v| v.abs().powf(2.4).copysign(v));
-                *y = tmp.disp_eval(mv(&t.m2, xyz)).map(|v| v.clamp(-0.5, 1.5));
-            }
-        }
         let alpha = f16s().map(|a| if a.is_nan() { 0 } else { (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }).collect();
         Baker { id, t: t.clone(), lin, cct, lut, lut_n, disp, alpha }
     }
@@ -823,12 +835,9 @@ impl Baker {
         match t.mode {
             0 => lin,
             1 => self.disp_eval(mv(&t.m1, lin)),
-            m => {
-                let ap1 = mv(&t.m1, lin);
-                let c = ap1.map(|v| self.cct[(v.to_bits() >> 16) as usize]);
-                // mode 2: power, matrix and display curve already baked into the LUT
-                let _ = m;
-                self.lut_eval(c)
+            _ => {
+                let r = mv(&t.m1, lin);
+                self.lut_eval(r.map(|v| self.cct[(v.to_bits() >> 16) as usize]))
             }
         }
     }
@@ -917,7 +926,7 @@ mod bake_tests {
                 }
             }
             eprintln!(
-                "{view}: LUT {:.0} ms, bake 4K {:.0} ms, erreur max {maxe}/255, moyenne {:.3}",
+                "{view}: LUT {:.0} ms, bake 4K {:.0} ms, max error {maxe}/255, mean {:.3}",
                 tb.as_secs_f64() * 1000.0,
                 tk.as_secs_f64() * 1000.0,
                 sum as f64 / (n / 97 * 3) as f64
@@ -926,8 +935,8 @@ mod bake_tests {
     }
 }
 
-/// Slot color correction ("Color correction" window): applied to the linear input
-/// values, before the display transform. Same math as `grade()` in viewer.wgsl.
+/// Color correction of a slot ("Color correction" window): applied to the linear input values, before
+/// the display conversion. Same math as `grade()` in viewer.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grade {
     pub saturation: f32,
@@ -945,7 +954,7 @@ impl Default for Grade {
     }
 }
 
-/// Contrast pivot: mid grey in linear.
+/// Contrast pivot: mid gray in linear.
 pub const GRADE_PIVOT: f32 = 0.18;
 /// Bound of the corrected values before the saturation (same value in viewer.wgsl).
 pub const GRADE_LIMIT: f32 = 1e18;
@@ -1000,7 +1009,7 @@ mod grade_tests {
         // the contrast pivot doesn't move
         let g = Grade { contrast: 1.6, ..Grade::default() };
         assert!((g.apply([0.18, 0.18, 0.18])[0] - 0.18).abs() < 1e-5);
-        // saturation 0: grey
+        // saturation 0: gray
         let g = Grade { saturation: 0.0, ..Grade::default() };
         let o = g.apply([1.0, 0.0, 0.0]);
         assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
@@ -1074,26 +1083,36 @@ mod view_tests {
     #[test]
     fn aces1_matches_ocio() {
         let c = config();
+        let views = c.views("sRGB - Display");
+        assert_eq!(views.iter().position(|v| v == "ACES 1.0 - SDR Video"), Some(1), "{views:?}");
+        assert_eq!(views.iter().position(|v| v == "sRGB"), Some(2), "{views:?}");
         let t = c.transform("ACEScg", "sRGB - Display", "ACES 1.0 - SDR Video");
-        assert_eq!(t.mode, 2, "view ACES 1.0 absente du bake");
+        assert_eq!(t.mode, 3, "ACES 1.0 view missing");
         for (src, want) in
             [([0.18, 0.18, 0.18], [0.35595, 0.35595, 0.35595]), ([1.5, 0.4, 0.1], [0.98360, 0.55837, 0.20159])]
         {
             let got = c.apply(&t, src);
             for k in 0..3 {
-                assert!((got[k] - want[k]).abs() < 2.0 / 255.0, "{src:?} -> {got:?}, attendu {want:?}");
+                assert!((got[k] - want[k]).abs() < 2.0 / 255.0, "{src:?} -> {got:?}, expected {want:?}");
             }
         }
+        // not on HDR displays
+        assert!(!c.views("Rec.2100-PQ - Display").iter().any(|v| v == "ACES 1.0 - SDR Video"));
     }
     /// "sRGB" view: sRGB curve on the linear input values, no primaries change.
     #[test]
     fn srgb_direct() {
         let c = config();
+        let oetf = |x: f32| if x <= 0.0031308 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
         let t = c.transform("ACEScg", "sRGB - Display", "sRGB");
         let got = c.apply(&t, [0.18, 0.5, 1.0]);
-        let oetf = |x: f32| if x <= 0.0031308 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
         for (k, x) in [0.18f32, 0.5, 1.0].iter().enumerate() {
             assert!((got[k] - oetf(*x)).abs() < 1.0 / 255.0, "{got:?}");
         }
+        // log input: its own linear values (ARRI LogC4 -> linear AWG4), not ACEScg
+        let t = c.transform("ARRI LogC4", "sRGB - Display", "sRGB");
+        assert_eq!(t.mode, 1);
+        // an sRGB file on the sRGB view: direct read
+        assert_eq!(c.transform("sRGB Encoded Rec.709 (sRGB)", "sRGB - Display", "sRGB").mode, 0);
     }
 }

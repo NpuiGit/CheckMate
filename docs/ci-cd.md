@@ -17,10 +17,15 @@ A single job, about **1 minute** with the cache, in this order:
 2. `cargo clippy --locked --all-targets -- -D warnings`: no warning allowed; lints disabled for the whole repo are
    in `[lints.clippy]` of `Cargo.toml`;
 3. the same with `--target x86_64-pc-windows-gnu`: checks the `#[cfg(windows)]` code **without installing
-   MinGW** (clippy doesn't link);
+   MinGW** (clippy doesn't link, and `build.rs` skips building OpenColorIO under clippy);
 4. `cargo test --locked`.
 
 `--locked`: a PR that adds a dependency must also commit `Cargo.lock`.
+
+OpenColorIO, built by `build.rs` (see [development.md](development.md#color)), is kept in
+`~/.cache/checkmate-ocio` (`CHECKMATE_OCIO_CACHE` variable) with its own `actions/cache`, keyed on `build.rs`:
+about 2 extra minutes only when `build.rs` changes. Jobs that build the Windows exe (Windows exe, Dev build,
+Release) also install `g++-mingw-w64-x86-64`.
 
 Everything runs on a **pinned Rust version** (`RUST_VERSION` at the top of `ci.yml`): a new Rust release brings
 new lints and must not break `main`. To bump it: change `RUST_VERSION`, run

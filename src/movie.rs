@@ -191,6 +191,7 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
     info.file_size = v["format"]["size"].as_str().and_then(|b| b.parse().ok()).unwrap_or(0);
     info.audio = streams.iter().find(|s| s["codec_type"].as_str() == Some("audio")).and_then(crate::audio::from_stream);
     info.meta.color_trc = gs("color_trc");
+    info.meta.color_primaries = gs("color_primaries");
     // non-square pixels (anamorphic): sample_aspect_ratio "2:1"
     let sar = gs("sample_aspect_ratio");
     if let Some((a, b)) = sar.split_once(':') {

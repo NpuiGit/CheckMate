@@ -1,7 +1,7 @@
-// CheckMate: displays A / B images with pre-baked OCIO color conversion and comparison modes.
+// CheckMate: displays A / B images with sampled OCIO color conversion and comparison modes.
 
 struct Slot {
-    // color mode: 0 direct, 1 matrix + curves, 2 view LUT, 3 full LUT
+    // color mode: 0 direct, 1 matrix + curves, 3 3D LUT (see color.rs)
     mode: u32,
     in_curve: i32,
     disp_curve: i32,
@@ -11,11 +11,10 @@ struct Slot {
     disp_xmax: f32,
     alpha_varies: u32,
     m1: mat3x3<f32>,
-    m2: mat3x3<f32>,
+    m_ref: mat3x3<f32>, // linear input -> config's scene_linear reference (not read: zebras use the file values)
     size: vec2<f32>,   // texture size (pixels)
     lut_n: f32,
     z_lo: f32,         // zebras: input color space range (encoded values), clipped at or below z_lo
-
     rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
     cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
     cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), zebras: clipped at or above this value
@@ -178,13 +177,8 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
-    let ap1 = s.m1 * lin;
-    let y = lut_eval(which, s.lut_n, vec3<f32>(acescct(ap1.r), acescct(ap1.g), acescct(ap1.b)));
-    if (s.mode == 3u) {
-        return y;
-    }
-    let xyz = sign(y) * pow(abs(y), vec3<f32>(2.4));
-    return disp_curve(s, s.m2 * xyz);
+    let r = s.m1 * lin;
+    return lut_eval(which, s.lut_n, vec3<f32>(acescct(r.r), acescct(r.g), acescct(r.b)));
 }
 
 // displayed pixel (0..1) of a slot in A's coordinates

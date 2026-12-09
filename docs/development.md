@@ -3,8 +3,10 @@
 ## Prerequisites
 
 - Stable Rust (`rustup`), edition 2021.
+- `cmake`, `git`, a C++17 compiler and network access on the first build: `build.rs` downloads and builds
+  OpenColorIO (see [Color](#color)).
 - To build the Windows exe from Linux: `rustup target add x86_64-pc-windows-gnu` and the packages
-  `gcc-mingw-w64-x86-64` and `binutils-mingw-w64-x86-64` (or any `mingw-w64`).
+  `gcc-mingw-w64-x86-64`, `g++-mingw-w64-x86-64` and `binutils-mingw-w64-x86-64` (or any `mingw-w64`).
 - To run from source: `ffmpeg` and `ffprobe` in the `PATH` (or in an `ffmpeg/` folder next to the executable)
   for QuickTimes and video export.
 
@@ -38,12 +40,13 @@ Style is set by `rustfmt.toml` (120-column lines) and all code complies: run `ca
 
 ```
 src/              Rust code (one module per topic, see below)
-assets/           icons, logo, pre-baked color table (ocio_bake.bin), embedded in the exe
+assets/           icons, logo, embedded in the exe
 packaging/        Windows installer (NSIS), assembly script, example pipeline profiles
 docs/             documentation (screenshots in docs/images/)
 tools/            helper scripts (demo project for screenshots)
 .github/          CI, Release, PR template, Dependabot, CODEOWNERS
-build.rs          Windows resources (icon, stack)
+native/           C++ interface to OpenColorIO (ocio_shim.cpp)
+build.rs          Windows resources (icon, stack), builds OpenColorIO and native/
 ```
 
 ## Code architecture
@@ -59,7 +62,7 @@ build.rs          Windows resources (icon, stack)
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
-| `color.rs` | pre-baked OCIO / ACES color (`assets/ocio_bake.bin`) |
+| `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
 | `scopes.rs` | scopes (parade, waveform, vectorscope, histogram) computed on the CPU from the sampled displayed image |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
 | `timeline.rs` | timeline |
@@ -221,13 +224,29 @@ The other docs are English only.
 
 ## Color
 
-`assets/ocio_bake.bin` holds the pre-baked ACES studio OCIO config (ACES 2.0) (PyOpenColorIO 2.6), plus the
-"ACES 1.0 - SDR Video" view taken from the ACES 1.3 studio-config and a direct "sRGB" view (display curve on the
-linear input values). Don't edit this file by hand: regenerate it with
+Every config, the built-in one (`ocio://studio-config-latest`) as well as an external one (Settings > General >
+Color config), is read by **OpenColorIO 2.6**, statically linked. `build.rs` clones OCIO's tag, applies two
+MinGW patches, builds it with CMake (dependencies downloaded by OCIO: yaml-cpp, expat, Imath, pystring, zlib,
+minizip-ng) once per target into `target/ocio/<target>/` (about 2 minutes, shared by all profiles), then builds
+`native/ocio_shim.cpp` (small C interface called by `src/ocio.rs`). Useful variables: `CHECKMATE_OCIO_CACHE`
+(folder for these builds, used by CI), `CHECKMATE_OCIO_DIR` (already built OCIO install), `CHECKMATE_OCIO_SRC`
+(already downloaded sources). To change version or options, edit `VERSION` / `REV` in `build.rs`.
 
-```bash
-pip install opencolorio numpy
-python tools/bake_ocio.py assets/ocio_bake.bin
-```
+Under clippy (`RUSTC_WORKSPACE_WRAPPER` contains `clippy-driver`), `build.rs` doesn't build OpenColorIO: clippy
+doesn't link, so CI checks the Windows code without MinGW.
 
-The script prints the difference from OCIO for each input / display / view combination (in levels out of 255).
+OCIO doesn't run while displaying: `color_ocio.rs` reduces each input to "1D curve then matrix" to the
+`scene_linear` role (otherwise a full 3D LUT per view), each view to "matrix then display curve" (shader mode 1,
+exact) or to a 65³ 3D LUT indexed in ACEScct (mode 3). A non-separable input (HLG, ACEScc, ADX, 3D LUT) has a full
+LUT per view, shaped by its neutral response. Each slot's `m_ref` matrix gives the linear reference value; the zebras
+don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`), the others on first
+use; OCIO's processor cache is cleared afterwards.
+
+The built-in config adds two views, as Nuke users expect: "ACES 1.0 - SDR Video" on SDR displays, taken from
+OCIO's ACES 1.3 studio config (`ocio://studio-config-v2.2.0_aces-v1.3_ocio-v2.4`, same ACES2065-1 reference and
+XYZ D65 display space), and a direct "sRGB" view on the sRGB display (sRGB curve on the linear input values, no
+primaries change, like nuke-default's sRGB view).
+
+The tests in `color_ocio.rs` compare the result with OCIO applied pixel by pixel on OCIO's ACES studio config;
+`perf_audit` (ignored; run `cargo test --release perf_audit -- --ignored --nocapture`) measures analysis time,
+LUTs and memory.

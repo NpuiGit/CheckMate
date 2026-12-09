@@ -119,4 +119,10 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Infos à l'écran", "On-screen info"),
     ("Souris", "Mouse"),
     ("Double-clic", "Double-click"),
+    // OCIO color config (loading errors)
+    ("variable d'environnement OCIO non définie", "OCIO environment variable not set"),
+    ("aucun fichier .ocio choisi", "no .ocio file chosen"),
+    ("pas de rôle scene_linear dans la config", "no scene_linear role in the config"),
+    ("aucun écran ou aucun color space dans la config", "no display or no color space in the config"),
+    ("erreur OCIO", "OCIO error"),
 ];
