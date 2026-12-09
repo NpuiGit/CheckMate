@@ -16,6 +16,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   (one note per annotated frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake /
   Pending) is removed from the notes panel, the browser and the review export; the general note per version stays.
   The review export writes one image per note.
+- **Notes in the timeline** (#73): each note is a yellow bar one frame wide (or as wide as its frames), instead
+  of a dot; overlapping notes stack on several thin lanes. Hovering a bar shows the note; clicking it goes to the
+  note and selects it in the notes panel. `[` / `]` also select the note they jump to.
 
 ## [0.6.0]
 

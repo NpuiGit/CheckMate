@@ -4,10 +4,13 @@ use super::*;
 
 // ====================================================================== playback bar
 pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
-    if let Some(f) = app.timeline.ui(ui) {
-        if f != app.play.frame {
-            app.set_frame(f);
+    match app.timeline.ui(ui) {
+        Some(crate::timeline::Hit::Frame(f)) if f != app.play.frame => app.set_frame(f),
+        Some(crate::timeline::Hit::Note(id, f)) => {
+            app.go_to_note(&id, f);
+            app.notes.reveal = true;
         }
+        _ => {}
     }
     ui.horizontal(|ui| {
         let s = vec2(30.0, 24.0);

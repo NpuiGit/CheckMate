@@ -98,6 +98,26 @@ impl Note {
     fn is_empty(&self) -> bool {
         self.shapes.is_empty() && self.text.trim().is_empty()
     }
+    /// One line: "1029 : text" (or "1029–1036 : …"), the drawn texts or the shape count when it has no text.
+    pub fn summary(&self) -> String {
+        let range = if self.frame_out > self.frame_in {
+            format!("{}–{}", self.frame_in, self.frame_out)
+        } else {
+            self.frame_in.to_string()
+        };
+        let body = if !self.text.trim().is_empty() {
+            self.text.trim().replace('\n', " ")
+        } else {
+            let texts: Vec<String> =
+                self.shapes.iter().filter(|s| s.kind == "text").filter_map(|s| s.text.clone()).collect();
+            if texts.is_empty() {
+                crate::tf!("{} forme(s)", "{} shape(s)", self.shapes.len())
+            } else {
+                texts.join("; ")
+            }
+        };
+        format!("{range} : {body}")
+    }
     fn touch(&mut self) {
         self.modified = now_stamp();
     }
@@ -186,10 +206,6 @@ impl VersionNotes {
     /// Shapes of every note shown on `frame`.
     pub fn shapes(&self, frame: i64) -> Vec<Shape> {
         self.notes.iter().filter(|n| n.covers(frame)).flat_map(|n| n.shapes.iter().cloned()).collect()
-    }
-    /// Frames covered by at least one note.
-    pub fn annotated_frames(&self) -> BTreeSet<i64> {
-        self.notes.iter().flat_map(|n| n.frame_in..=n.frame_out).collect()
     }
     /// First frame of each note, without duplicates, in order.
     pub fn note_starts(&self) -> Vec<i64> {
@@ -414,7 +430,6 @@ mod notes_tests {
         n.notes[0].frame_out = 12;
         assert_eq!(n.shapes(12).len(), 2);
         assert!(n.shapes(13).is_empty());
-        assert_eq!(n.annotated_frames().into_iter().collect::<Vec<_>>(), vec![10, 11, 12]);
         assert_eq!(n.shapes_by_frame().len(), 3);
         n.add(11, s.clone());
         assert_eq!(n.notes.len(), 1, "frame 11 is inside the range: same note");

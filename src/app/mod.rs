@@ -427,7 +427,7 @@ impl App {
                 draft_vp: 0,
                 confirm_clear_all: false,
             },
-            notes: NotesState { text: String::new(), dirty: None },
+            notes: NotesState { text: String::new(), dirty: None, selected: None, reveal: false },
             meta: MediaInfo {
                 open: false,
                 kind: l_info_kind,

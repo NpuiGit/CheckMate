@@ -22,6 +22,10 @@ pub struct AnnotTools {
 pub struct NotesState {
     pub text: String,
     pub dirty: Option<Instant>,
+    /// id of the selected note (timeline bar or panel line)
+    pub selected: Option<String>,
+    /// scroll the panel list to the selected note (selected from the timeline)
+    pub reveal: bool,
 }
 
 impl App {
@@ -30,7 +34,30 @@ impl App {
         let n = self.store.notes(path);
         self.notes.text = n.note.clone();
         self.notes.dirty = None;
-        self.timeline.annotated = n.annotated_frames().into_iter().collect();
+        self.notes.selected = None;
+        self.refresh_note_marks();
+    }
+
+    /// Timeline bars from the notes of the version in A.
+    pub fn refresh_note_marks(&mut self) {
+        self.timeline.notes = match self.notes_path() {
+            Some(p) => crate::timeline::note_marks(&self.store.notes(&p).notes),
+            None => vec![],
+        };
+        if let Some(id) = &self.notes.selected {
+            if !self.timeline.notes.iter().any(|m| &m.id == id) {
+                self.notes.selected = None;
+            }
+        }
+        self.timeline.selected = self.notes.selected.clone();
+    }
+
+    /// Selects a note and goes to its first frame.
+    pub fn go_to_note(&mut self, id: &str, frame: i64) {
+        self.stop();
+        self.notes.selected = Some(id.to_string());
+        self.timeline.selected = self.notes.selected.clone();
+        self.set_frame(frame);
     }
 
     pub fn notes_path(&self) -> Option<PathBuf> {
@@ -40,30 +67,26 @@ impl App {
     pub fn add_shape(&mut self, s: Shape) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
-        let n = self.store.notes(&p);
-        n.add(f, s);
-        self.timeline.annotated = n.annotated_frames().into_iter().collect();
+        self.store.notes(&p).add(f, s);
+        self.refresh_note_marks();
     }
     pub fn undo_shape(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
-        let n = self.store.notes(&p);
-        n.undo(f);
-        self.timeline.annotated = n.annotated_frames().into_iter().collect();
+        self.store.notes(&p).undo(f);
+        self.refresh_note_marks();
     }
     pub fn clear_shapes(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
-        let n = self.store.notes(&p);
-        n.clear(f);
-        self.timeline.annotated = n.annotated_frames().into_iter().collect();
+        self.store.notes(&p).clear(f);
+        self.refresh_note_marks();
     }
     /// Deletes every note of the version (the general note stays).
     pub fn clear_all_shapes(&mut self) {
         let Some(p) = self.notes_path() else { return };
-        let n = self.store.notes(&p);
-        n.clear_all();
-        self.timeline.annotated = n.annotated_frames().into_iter().collect();
+        self.store.notes(&p).clear_all();
+        self.refresh_note_marks();
     }
     pub fn jump_annot(&mut self, d: i64) {
         let Some(p) = self.notes_path() else { return };
@@ -78,6 +101,10 @@ impl App {
         } else {
             cand.last().copied().unwrap_or(*fr.last().unwrap())
         };
+        let id = self.store.notes(&p).notes.iter().find(|n| n.frame_in == t).map(|n| n.id.clone());
+        self.notes.selected = id;
+        self.notes.reveal = true;
+        self.timeline.selected = self.notes.selected.clone();
         self.set_frame(t);
     }
     pub fn save_note(&mut self) {

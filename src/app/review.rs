@@ -251,7 +251,7 @@ impl App {
             crate::i18n::tr("Notes :").into(),
         ]);
         for nt in &notes {
-            lines.push(format!("  {}", crate::ui::note_summary(nt)));
+            lines.push(format!("  {}", nt.summary()));
         }
         let _ = std::fs::write(out.join("notes.txt"), lines.join("\n") + "\n");
         let mut msg = crate::tf!(
