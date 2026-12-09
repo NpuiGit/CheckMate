@@ -217,8 +217,49 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
         clipboard_section(app, ui);
         ui.end_row();
+        if crate::shell_menu::SUPPORTED {
+            grid_label(ui, crate::i18n::tr("Explorateur"));
+            ui.vertical(|ui| shell_menu_section(app, ui));
+            ui.end_row();
+        }
         crate::updater_ui::settings_section(app, ui);
     });
+}
+
+/// "Open with CheckMate" in Explorer's right-click menu (Windows): same keys as the installer component.
+fn shell_menu_section(app: &mut App, ui: &mut egui::Ui) {
+    let st = crate::shell_menu::status();
+    let mut on = st.on;
+    if ui.checkbox(&mut on, crate::i18n::tr("« Ouvrir avec CheckMate » dans le menu clic droit")).changed() {
+        if let Err(e) = crate::shell_menu::set(on) {
+            app.warn(crate::tf!("Menu clic droit non modifié :\n{}", "Right-click menu not changed:\n{}", e));
+        }
+    }
+    let gray = egui::Color32::from_gray(185);
+    ui.label(
+        RichText::new(crate::i18n::tr(
+            "Sur les médias (EXR, MOV…) et les dossiers, pour vous seul (sans droits administrateur) ;\n\
+             ne change pas le programme qui ouvre les fichiers. Sous Windows 11 : « Afficher d'autres options ».",
+        ))
+        .color(gray),
+    );
+    if let Some(exe) = st.other_exe {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(crate::tf!(
+                    "Le menu ouvre un autre CheckMate : {}",
+                    "The menu opens another CheckMate: {}",
+                    exe
+                ))
+                .color(gray),
+            );
+            if ui.button(crate::i18n::tr("Utiliser celui-ci")).clicked() {
+                if let Err(e) = crate::shell_menu::set(true) {
+                    app.warn(crate::tf!("Menu clic droit non modifié :\n{}", "Right-click menu not changed:\n{}", e));
+                }
+            }
+        });
+    }
 }
 
 /// Color config: built-in, OCIO variable or .ocio file. Read at launch: a change waits for the next one.

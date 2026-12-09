@@ -64,7 +64,8 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
   the right-click menu choice is remembered (`HKCU\Software\CheckMate\ShellMenu`).
 - Right-click menu: per-user verbs `HKCU\Software\Classes\<type>\shell\CheckMate` for `Directory`,
   `Directory\Background` and `SystemFileAssociations\.<ext>` (media extensions, list in the script); they don't
-  change the files' default program. Uninstall removes only these keys.
+  change the files' default program. Uninstall removes only these keys. Settings > General > Explorer writes the
+  same keys (`src/shell_menu.rs`, same extension list) and the same `ShellMenu` value.
 - Update over an existing install: the installer waits for CheckMate to close, empties `ffmpeg\`, `docs\` and
   `examples\`, then copies everything again.
 - Uninstall: removes the installed files and shortcuts; never `%APPDATA%\CheckMate` (user data).

@@ -144,7 +144,8 @@ FunctionEnd
   WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}\command" "" '"$INSTDIR\${EXE}" "${ARG}"'
 !macroend
 
-; media extensions (src/pipeline.rs: image_ext, movie_ext): runs macro M for each
+; media extensions (src/pipeline.rs: image_ext, movie_ext; same list as MEDIA_EXTS in src/shell_menu.rs,
+; which writes the same keys from Settings > General): runs macro M for each
 !macro ForEachExt M
   !insertmacro ${M} exr
   !insertmacro ${M} hdr

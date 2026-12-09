@@ -24,6 +24,7 @@ mod scopes;
 mod scopes_gpu;
 mod settings;
 mod settings_ui;
+mod shell_menu;
 mod timeline;
 mod ui;
 mod unpack;

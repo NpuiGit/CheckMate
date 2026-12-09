@@ -17,7 +17,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 
 - Browser: project root, shot filter ("20" → 0020, 0120), department filter (funnel: click = on / off, right-click = choose), status badges (green OK, orange missing frames or range different from the previous version, red unreadable), folders outside the naming convention.
 - Double-click: play in A. **Ctrl+double-click**: play in B. Right-click: play in A / B, open folder, copy path.
-- **Open with CheckMate** (Explorer right-click, on a media file or a folder, or inside a folder): a media file or a folder of images opens in A, a project folder in the browser, as if dropped on the window. Each one opens in a new CheckMate window. The same works from a command line: `CheckMate.exe <path> [<second path>]` (two paths: A and B). On Windows 11 the entry is under **Show more options**.
+- **Open with CheckMate** (Explorer right-click, on a media file or a folder, or inside a folder): a media file or a folder of images opens in A, a project folder in the browser, as if dropped on the window. Each one opens in a new CheckMate window. The same works from a command line: `CheckMate.exe <path> [<second path>]` (two paths: A and B). On Windows 11 the entry is under **Show more options**. Turned on or off by the installer or in Settings > General > **Explorer**.
 - Roto loaded in A: the plate (lab) is put in B as an overlay; paint: plate in B as a split.
 - A/B comparison: A, B, side by side, split (rotatable line: drag the line, the yellow handle rotates it, Shift = 15° steps), difference (gain), overlay (colored matte, + outline, outline only, cutout, alpha only, blend; choice of R G B A channels).
 

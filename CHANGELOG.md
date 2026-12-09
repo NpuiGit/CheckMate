@@ -14,7 +14,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Open with CheckMate** in Explorer's right-click menu, on media files (EXR, HDR, JPG, PNG, TIF, MOV, MP4…) and
   folders: opens them as if dropped on the window (media or folder of images in A, project folder in the
   browser), in a new window. Optional installer component, ticked by default (`/NOCONTEXTMENU` to skip it in a
-  silent install). On Windows 11 it is under **Show more options**.
+  silent install), and can be turned on or off any time in Settings > General > **Explorer**. On Windows 11 it is
+  under **Show more options**.
 - Command line: `CheckMate.exe <path> [<second path>]` opens a media file, a sequence frame or a folder like a
   drop (two paths: A and B). A project folder still opens in the browser.
 
