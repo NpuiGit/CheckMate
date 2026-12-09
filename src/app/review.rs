@@ -460,10 +460,11 @@ fn summary_pages(
         f.paragraph(MARGIN + 110.0, COL_W - 110.0, 9.0, INK, val);
         f.y += 3.0;
     }
-    f.y += 16.0;
-    f.label(crate::i18n::tr("Note générale"));
-    let body = if note.trim().is_empty() { "—" } else { note.trim() };
-    f.paragraph(MARGIN, COL_W, 11.0, INK, body);
+    if !note.trim().is_empty() {
+        f.y += 16.0;
+        f.label(crate::i18n::tr("Note générale"));
+        f.paragraph(MARGIN, COL_W, 11.0, INK, note.trim());
+    }
     if notes.is_empty() {
         return f.pages;
     }
@@ -528,12 +529,15 @@ fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usiz
         }
     }
     f.y += 20.0;
-    f.label(crate::i18n::tr("Commentaire"));
-    let text = if nt.text.trim().is_empty() { "—" } else { nt.text.trim() };
-    f.paragraph(MARGIN, COL_W, 11.0, INK, text);
+    // titles only over what the note has
+    let text = nt.text.trim();
+    if !text.is_empty() {
+        f.label(crate::i18n::tr("Commentaire"));
+        f.paragraph(MARGIN, COL_W, 11.0, INK, text);
+        f.y += 4.0;
+    }
     let who: Vec<&str> = [nt.author.as_str(), nt.modified.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
     if !who.is_empty() {
-        f.y += 4.0;
         f.need(12.0);
         let y = f.y;
         f.page().text(MARGIN, y, 8.0, false, GREY, &who.join(" · "));
@@ -541,26 +545,67 @@ fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usiz
     }
     if !shot.refs.is_empty() {
         f.y += 18.0;
-        // two per row, each in half the column; the title stays with the first row
-        let gap = 12.0;
-        let cell = (COL_W - gap) / 2.0;
-        let first = shot.refs.iter().take(2).map(|img| fit(*img, cell, 260.0).1).fold(0.0, f32::max);
-        f.need(16.0 + first);
-        f.label(crate::i18n::tr("Images de référence"));
-        for row in shot.refs.chunks(2) {
-            let sizes: Vec<(f32, f32)> = row.iter().map(|img| fit(*img, cell, 260.0)).collect();
-            let h = sizes.iter().map(|s| s.1).fold(0.0, f32::max);
-            f.need(h);
-            let y = f.y;
-            let mut x = MARGIN;
-            for (img, (w, ih)) in row.iter().zip(&sizes) {
-                f.page().image(*img, x, y, *w, *ih);
-                x += cell + gap;
-            }
-            f.y += h + gap;
+        // the reference images shrink to fit in the rest of the page, on one or two rows; a new page only when
+        // they would get too small there
+        let title = 16.0;
+        let mut grid = ref_grid(&shot.refs, BOTTOM - f.y - title, 2);
+        if grid.cell_h < MIN_REF_H {
+            f.new_page();
+            grid = ref_grid(&shot.refs, BOTTOM - f.y - title, shot.refs.len());
         }
+        f.label(crate::i18n::tr("Images de référence"));
+        // packed from the left: a narrow image leaves no hole
+        for (r, row) in shot.refs.chunks(grid.cols).enumerate() {
+            let y = f.y + r as f32 * (grid.cell_h + REF_GAP);
+            let mut x = MARGIN;
+            for img in row {
+                let (w, h) = fit(*img, grid.cell_w, grid.cell_h);
+                f.page().image(*img, x, y, w, h);
+                x += w + REF_GAP;
+            }
+        }
+        f.y += grid.rows as f32 * (grid.cell_h + REF_GAP);
     }
     f.pages
+}
+
+const REF_GAP: f32 = 10.0;
+/// Largest and smallest height of a reference image on a note page.
+const MAX_REF_H: f32 = 260.0;
+const MIN_REF_H: f32 = 80.0;
+
+struct RefGrid {
+    rows: usize,
+    cols: usize,
+    cell_w: f32,
+    cell_h: f32,
+}
+
+/// Grid of at most `max_rows` rows that shows the reference images largest in a `COL_W` x `avail_h` space.
+fn ref_grid(refs: &[crate::pdf::Img], avail_h: f32, max_rows: usize) -> RefGrid {
+    let n = refs.len().max(1);
+    let mut best: Option<(f32, RefGrid)> = None;
+    for rows in 1..=max_rows.clamp(1, n) {
+        let cols = n.div_ceil(rows);
+        let rows = n.div_ceil(cols);
+        let cell_w = (COL_W - REF_GAP * (cols - 1) as f32) / cols as f32;
+        let cell_h = ((avail_h - REF_GAP * (rows - 1) as f32) / rows as f32).min(MAX_REF_H);
+        if cell_h <= 0.0 {
+            continue;
+        }
+        // shown surface of the smallest image: no image is sacrificed to make the others larger
+        let score = refs
+            .iter()
+            .map(|img| {
+                let (w, h) = crate::pdf::fit(*img, cell_w, cell_h);
+                w * h
+            })
+            .fold(f32::MAX, f32::min);
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, RefGrid { rows, cols, cell_w, cell_h }));
+        }
+    }
+    best.map(|b| b.1).unwrap_or(RefGrid { rows: 1, cols: n, cell_w: COL_W / n as f32, cell_h: 0.0 })
 }
 
 /// "5", "2.5" (MB, at most one decimal).
