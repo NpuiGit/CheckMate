@@ -16,6 +16,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   (one note per annotated frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake /
   Pending) is removed from the notes panel, the browser and the review export; the general note per version stays.
   The review export writes one image per note.
+
+## [0.6.0]
+
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
   (OpenColorIO's ACES studio config, ACES 2.0, still the default), the config named by the **OCIO environment
   variable** or a chosen **.ocio file** (OpenColorIO's built-in configs work too, e.g. `ocio://cg-config-latest`).
