@@ -161,7 +161,7 @@ impl Timeline {
         // edge of a bar under the pointer (4 px around it); a narrow bar gives the side nearest the pointer
         let edge_at = |pos: egui::Pos2| -> Option<(&NoteMark, bool)> {
             bars.iter().rev().find_map(|(r, m)| {
-                if !r.expand2(vec2(4.0, 1.0)).contains(pos) {
+                if !r.expand2(vec2(4.0, 2.0)).contains(pos) {
                     return None;
                 }
                 let (dl, dr) = ((pos.x - r.left()).abs(), (pos.x - r.right()).abs());
