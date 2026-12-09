@@ -15,7 +15,7 @@ Windows-only code changed (`#[cfg(windows)]`, `dragout.rs`, `audio.rs`…) and t
 
 Change on a hot path (decoding, cache, color, scanning, per-frame interface code): compare `checkmate --perf` before
 and after ([docs/performance.md](docs/performance.md)) and put the table in the PR; a new cost of its own gets its
-scenario. Never add the `perf-ok` label yourself.
+scenario. Never add the `perf` or `perf-ok` labels yourself; suggest `perf` to the maintainer.
 
 ## Branches
 

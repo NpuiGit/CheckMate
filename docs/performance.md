@@ -92,25 +92,30 @@ only: compare builds on one machine, never figures between machines.
 
 ## In CI: the Perf job
 
-`.github/workflows/perf.yml`, on PRs (and pushes to `main`) that change code that can affect speed: `src/`
-(except translations), `assets/`, `build.rs`, `Cargo.toml`/`Cargo.lock` or the workflow itself. Docs,
-translation, packaging or other CI changes don't start it; run it by hand from *Actions > Perf* if needed.
+`.github/workflows/perf.yml`. On a PR it is **opt-in**: it runs when a person adds the **`perf`** label, then
+again on each new push while the label stays. Add it to a PR that touches a hot path (or that you suspect).
 
-1. builds the PR and its base with the `ci` profile (release without LTO), sharing the dependencies;
-2. runs `--perf run --quick` 3 times for each, alternating base and head on the same runner;
-3. compares them: the table goes to the **job summary**, the JSON results to the `perf-<commit>` artifact;
-4. **fails** on a regression beyond the margins.
+1. builds the PR with the `ci` profile (release without LTO);
+2. takes as the base the binary kept by the last Perf run on `main` (a PR is checked out merged into the latest
+   `main`, so that is its base): `main` isn't rebuilt. If none is available (expired, or `main` never
+   measured), it builds the PR base;
+3. runs `--perf run --quick` 3 times for each, alternating base and head on the same runner;
+4. compares them: the table goes to the **job summary**, the JSON results to the `perf-<commit>` artifact;
+5. **fails** on a regression beyond the margins.
 
-On `main`, it measures `main` alone and keeps the results 90 days (`perf-<commit>` artifact): the history of
-CheckMate's speed.
+On each push to `main` that changes code that can affect speed (`src/` except translations, `assets/`,
+`build.rs`, `Cargo.toml`/`Cargo.lock`, the workflow), it measures `main` alone and keeps for 90 days the results
+(`perf-<commit>` artifact: the history of CheckMate's speed) and the binary (`perf-bin` artifact: the base of the
+next PR runs). It can also be run by hand from *Actions > Perf*.
 
-The job takes about 10 minutes, most of it the two builds (the benchmarks take about 3 minutes). It runs
-alongside CI and isn't a required check, so it never holds up a merge: CI runners are shared machines, so a lone red line
-close to its margin can be noise. **Re-run the job** to confirm before looking for the cause.
+On a PR it takes about 5 minutes: one build (about 2 minutes with the cache) and the benchmarks (about
+3 minutes). It runs alongside CI and isn't a required check, so it never holds up a merge. CI runners are shared
+machines, so a lone red line close to its margin can be noise. **Re-run the job** to confirm before looking for
+the cause.
 
 **Accepted cost**: a feature that has to do more work can make a scenario slower on purpose. A person then adds
 the **`perf-ok`** label to the PR and re-runs the job: it still shows the table but doesn't fail. Say why in the
-PR. Create the label once with `.github/labels.sh`.
+PR. Create both labels once with `.github/labels.sh`.
 
 ## Startup log
 

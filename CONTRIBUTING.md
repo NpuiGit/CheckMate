@@ -26,8 +26,8 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
    versions (bold keyword, from the user's point of view). Also update [docs/usage.md](docs/usage.md) and its
    French version [docs/usage.fr.md](docs/usage.fr.md) if a shortcut or behavior changes.
 5. **Speed**: a change on decoding, the cache, color, scanning or per-frame interface code is measured before and
-   after with `checkmate --perf` (see [docs/performance.md](docs/performance.md)); the **Perf** CI job also
-   compares the PR with its base.
+   after with `checkmate --perf` (see [docs/performance.md](docs/performance.md)); add the `perf` label to the
+   PR to have the **Perf** CI job compare it with `main`.
 6. Open the PR to `main` and fill in the template; attach a screenshot if the interface changes.
 
 ## Review and merge

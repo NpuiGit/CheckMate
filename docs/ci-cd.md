@@ -5,7 +5,7 @@
 | File | Trigger | What it does |
 |---|---|---|
 | `.github/workflows/ci.yml` | every PR; push to `main` that changes `Cargo.lock` or `ci.yml`; manual | one **CI** job: format, clippy (Linux and Windows), tests; on demand, the Windows exe |
-| `.github/workflows/perf.yml` | PR or push to `main` that changes `src/` (not `i18n/`), `assets/`, `build.rs`, `Cargo.*` or `perf.yml`; manual | **Perf** job: benchmarks of the PR against its base, table in the job summary (see [performance.md](performance.md#in-ci-the-perf-job)) |
+| `.github/workflows/perf.yml` | PR with the `perf` label (opt-in); push to `main` that changes `src/` (not `i18n/`), `assets/`, `build.rs`, `Cargo.*` or `perf.yml`; manual | **Perf** job: benchmarks of the PR against its base, table in the job summary (see [performance.md](performance.md#in-ci-the-perf-job)) |
 | `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
 | `.github/workflows/dev-build.yml` | PR with the `dev-build` label (every push), PR closed | Windows dev build of the PR, launched from CheckMate (see below) |
 | `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies (Rust: minor / patch only, breaking upgrades by hand) |
@@ -72,10 +72,12 @@ title. Downloads go, like updates, through `github.com` then release file storag
 
 ### Perf job
 
-Builds the PR and its base (`ci` profile), runs the headless benchmarks of each 3 times alternately on the same
-runner and compares them; fails on a slowdown beyond the noise margins, unless the PR has the `perf-ok` label
-(read when the job compares: add it, then re-run the job). On `main`, keeps the results 90 days as an artifact.
-Not a required check (shared runners are noisy), so a PR it skips or hasn't finished isn't blocked. Details: [performance.md](performance.md#in-ci-the-perf-job).
+Opt-in on PRs: runs when a person adds the `perf` label, then on each push while it stays. Builds the PR
+(`ci` profile), takes as the base the binary kept by the last run on `main` (builds the PR base if there is none),
+runs the headless benchmarks of each 3 times alternately on the same runner and compares them; fails on a slowdown
+beyond the noise margins, unless the PR has the `perf-ok` label (read when the job compares: add it, then re-run
+the job). On `main`, keeps the results and the binary 90 days as artifacts. Not a required check (shared runners
+are noisy), so it never blocks a merge. Details: [performance.md](performance.md#in-ci-the-perf-job).
 
 ### Speed
 
