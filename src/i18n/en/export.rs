@@ -4,7 +4,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Impossible de créer\n{}\n{e}", "Cannot create\n{}\n{e}"),
     ("{f} : image illisible", "{f}: unreadable image"),
     ("Chemin : {}", "Path: {}"),
-    ("Statut : {st}", "Status: {st}"),
     ("Séquence : {}", "Sequence: {}"),
     ("Frames manquantes / vides : {}", "Missing / empty frames: {}"),
     ("Comparée à : {} (mode {})", "Compared with: {} (mode {})"),

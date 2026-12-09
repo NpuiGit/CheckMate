@@ -1,9 +1,10 @@
-//! Per-frame annotations (circles, rectangles, arrows, freehand strokes, texts) + note per version.
+//! Review notes: each note has a text and drawings (circles, rectangles, arrows, freehand strokes, texts) over
+//! one frame or a range of frames, plus a general note per version.
 //! Stored as JSON in the user folder (never on the server): %APPDATA%/CheckMate/annotations/
-//! Same format as CheckMate 0.1: existing annotations are picked up.
+//! Files of CheckMate 0.1 to 0.5 (per-frame format) are migrated when read, the old file kept as `.v1.json.bak`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -51,8 +52,64 @@ pub fn color_hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// One review note (a comment, as in Frame.io): a text and drawings over the frames `frame_in..=frame_out`
+/// (equal for a single-frame note). Id, author and dates are there so that notes from several people can be
+/// merged one day; `replies` is reserved for that and stays empty for now.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Note {
+    pub id: String,
+    #[serde(rename = "in")]
+    pub frame_in: i64,
+    #[serde(rename = "out")]
+    pub frame_out: i64,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub shapes: Vec<Shape>,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub created: String,
+    #[serde(default)]
+    pub modified: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<serde_json::Value>,
+}
+
+impl Note {
+    /// New single-frame note, by the current user, dated now.
+    pub fn new(frame: i64) -> Self {
+        let now = now_stamp();
+        Note {
+            id: new_id(),
+            frame_in: frame,
+            frame_out: frame,
+            text: String::new(),
+            shapes: vec![],
+            author: user_name(),
+            created: now.clone(),
+            modified: now,
+            replies: vec![],
+        }
+    }
+    pub fn covers(&self, frame: i64) -> bool {
+        self.frame_in <= frame && frame <= self.frame_out
+    }
+    fn is_empty(&self) -> bool {
+        self.shapes.is_empty() && self.text.trim().is_empty()
+    }
+    fn touch(&mut self) {
+        self.modified = now_stamp();
+    }
+}
+
+/// Current file format. 1 (CheckMate up to 0.5): `frames` {frame: [shapes]} and a `status`, no `version`.
+const FORMAT: u32 = 2;
+
 #[derive(Serialize, Deserialize, Default)]
 struct FileData {
+    #[serde(default)]
+    version: u32,
     #[serde(default)]
     path: String,
     #[serde(default)]
@@ -60,70 +117,155 @@ struct FileData {
     #[serde(default)]
     note: String,
     #[serde(default)]
-    status: String,
-    #[serde(default)]
+    notes: Vec<Note>,
+    /// format 1 only: read for the migration, never written
+    #[serde(default, skip_serializing)]
     frames: BTreeMap<String, Vec<Shape>>,
+}
+
+impl FileData {
+    /// Format 1 → 2: each annotated frame becomes a single-frame note dated from the file (author unknown).
+    /// The old `status` is dropped.
+    fn migrate(&mut self) -> bool {
+        if self.version >= FORMAT || self.frames.is_empty() {
+            return false;
+        }
+        let frames = std::mem::take(&mut self.frames);
+        for (k, shapes) in frames {
+            let Ok(f) = k.parse::<i64>() else { continue };
+            if shapes.is_empty() {
+                continue;
+            }
+            self.notes.push(Note {
+                id: new_id(),
+                frame_in: f,
+                frame_out: f,
+                text: String::new(),
+                shapes,
+                author: String::new(),
+                created: self.saved.clone(),
+                modified: self.saved.clone(),
+                replies: vec![],
+            });
+        }
+        true
+    }
 }
 
 pub struct VersionNotes {
     pub path: String,
     pub file: PathBuf,
-    pub frames: BTreeMap<i64, Vec<Shape>>,
+    /// sorted by first frame, then by creation
+    pub notes: Vec<Note>,
+    /// general note on the version
     pub note: String,
-    /// "", "ok", "retake", "wait"
-    pub status: String,
 }
 
 impl VersionNotes {
     fn load(path: &str, file: PathBuf) -> Self {
-        let mut n = VersionNotes {
-            path: path.into(),
-            file,
-            frames: BTreeMap::new(),
-            note: String::new(),
-            status: String::new(),
-        };
+        let mut n = VersionNotes { path: path.into(), file, notes: vec![], note: String::new() };
         if let Ok(s) = std::fs::read_to_string(&n.file) {
-            if let Ok(d) = serde_json::from_str::<FileData>(&s) {
-                n.frames = d
-                    .frames
-                    .into_iter()
-                    .filter_map(|(k, v)| k.parse().ok().filter(|_| !v.is_empty()).map(|f| (f, v)))
-                    .collect();
+            if let Ok(mut d) = serde_json::from_str::<FileData>(&s) {
+                if d.migrate() {
+                    // keep the format-1 file next to the new one, once (older CheckMate can't read format 2)
+                    let bak = n.file.with_extension("v1.json.bak");
+                    if !bak.exists() {
+                        let _ = std::fs::write(&bak, &s);
+                    }
+                }
+                n.notes = d.notes.into_iter().filter(|x| !x.is_empty()).collect();
                 n.note = d.note;
-                n.status = d.status;
+                n.sort();
             }
         }
         n
     }
-    pub fn shapes(&self, frame: i64) -> &[Shape] {
-        self.frames.get(&frame).map(|v| v.as_slice()).unwrap_or(&[])
+    fn sort(&mut self) {
+        self.notes.sort_by(|a, b| (a.frame_in, &a.created).cmp(&(b.frame_in, &b.created)));
     }
+    /// Shapes of every note shown on `frame`.
+    pub fn shapes(&self, frame: i64) -> Vec<Shape> {
+        self.notes.iter().filter(|n| n.covers(frame)).flat_map(|n| n.shapes.iter().cloned()).collect()
+    }
+    /// Frames covered by at least one note.
+    pub fn annotated_frames(&self) -> BTreeSet<i64> {
+        self.notes.iter().flat_map(|n| n.frame_in..=n.frame_out).collect()
+    }
+    /// First frame of each note, without duplicates, in order.
+    pub fn note_starts(&self) -> Vec<i64> {
+        let s: BTreeSet<i64> = self.notes.iter().map(|n| n.frame_in).collect();
+        s.into_iter().collect()
+    }
+    /// Shapes per frame, ranges expanded (burnt into exported movies).
+    pub fn shapes_by_frame(&self) -> HashMap<i64, Vec<Shape>> {
+        let mut m: HashMap<i64, Vec<Shape>> = HashMap::new();
+        for n in self.notes.iter().filter(|n| !n.shapes.is_empty()) {
+            for f in n.frame_in..=n.frame_out {
+                m.entry(f).or_default().extend(n.shapes.iter().cloned());
+            }
+        }
+        m
+    }
+    /// Index of the note that receives drawings made on `frame`: the latest one covering it.
+    fn target(&self, frame: i64) -> Option<usize> {
+        self.notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.covers(frame))
+            .max_by(|(_, a), (_, b)| a.created.cmp(&b.created))
+            .map(|(i, _)| i)
+    }
+    /// Adds a shape to the note shown on `frame` (a new single-frame note if there is none).
     pub fn add(&mut self, frame: i64, s: Shape) {
-        self.frames.entry(frame).or_default().push(s);
+        match self.target(frame) {
+            Some(i) => {
+                self.notes[i].shapes.push(s);
+                self.notes[i].touch();
+            }
+            None => {
+                let mut n = Note::new(frame);
+                n.shapes.push(s);
+                self.notes.push(n);
+                self.sort();
+            }
+        }
         self.save();
     }
+    /// Removes the last shape of the note shown on `frame`; a note left without shapes nor text goes away.
     pub fn undo(&mut self, frame: i64) {
-        if let Some(v) = self.frames.get_mut(&frame) {
-            v.pop();
-            if v.is_empty() {
-                self.frames.remove(&frame);
-            }
+        let Some(i) = self.target(frame) else { return };
+        if self.notes[i].shapes.pop().is_none() {
+            return;
+        }
+        self.notes[i].touch();
+        if self.notes[i].is_empty() {
+            self.notes.remove(i);
+        }
+        self.save();
+    }
+    /// Deletes the notes shown on `frame`.
+    pub fn clear(&mut self, frame: i64) {
+        let before = self.notes.len();
+        self.notes.retain(|n| !n.covers(frame));
+        if self.notes.len() != before {
             self.save();
         }
     }
-    pub fn clear(&mut self, frame: i64) {
-        if self.frames.remove(&frame).is_some() {
+    /// Deletes every note (the general note stays).
+    pub fn clear_all(&mut self) {
+        if !self.notes.is_empty() {
+            self.notes.clear();
             self.save();
         }
     }
     pub fn save(&self) {
         let d = FileData {
+            version: FORMAT,
             path: self.path.clone(),
-            saved: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            saved: now_stamp(),
             note: self.note.clone(),
-            status: self.status.clone(),
-            frames: self.frames.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            notes: self.notes.clone(),
+            frames: BTreeMap::new(),
         };
         if let Some(dir) = self.file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -135,6 +277,24 @@ impl VersionNotes {
             }
         }
     }
+}
+
+fn now_stamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+/// Session user name (USERNAME on Windows, USER elsewhere).
+fn user_name() -> String {
+    std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+}
+
+/// Unique enough note id: time in ns + a process counter + the user, hashed (no new dependency).
+fn new_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let seed = format!("{t}-{}-{}-{}", N.fetch_add(1, Ordering::Relaxed), std::process::id(), user_name());
+    sha1_smol::Sha1::from(seed.as_bytes()).digest().to_string()[..16].to_string()
 }
 
 /// User data folder: %APPDATA%/CheckMate (Windows), ~/.local/share/CheckMate otherwise.
@@ -182,9 +342,10 @@ impl AnnotationStore {
             VersionNotes::load(&path.to_string_lossy(), base.join(format!("{}_{}.json", name, &h[..16])))
         })
     }
-    pub fn peek(&mut self, path: &Path) -> (String, usize, bool) {
+    /// (number of notes, has a general note)
+    pub fn peek(&mut self, path: &Path) -> (usize, bool) {
         let n = self.notes(path);
-        (n.status.clone(), n.frames.len(), !n.note.is_empty())
+        (n.notes.len(), !n.note.is_empty())
     }
 }
 
@@ -202,5 +363,67 @@ mod side_tests {
         let b = Shape { side: 1, ..s };
         let back: Shape = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
         assert_eq!(back.side, 1);
+    }
+}
+
+#[cfg(test)]
+mod notes_tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("checkmate_notes_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d.join("v.json")
+    }
+
+    /// A per-frame file (CheckMate 0.1 to 0.5) becomes one single-frame note per annotated frame;
+    /// the general note is kept, the status dropped, the old file kept as a backup.
+    #[test]
+    fn migrates_format_1() {
+        let f = tmp("migrate");
+        let old = r##"{"path":"X:/v","saved":"2026-12-01 10:00:00","note":"general","status":"retake",
+            "frames":{"1029":[{"type":"free","pts":[[1,2],[3,4]]}],"1001":[{"type":"text","pts":[[0,0]],"text":"hi"}],"1050":[]}}"##;
+        std::fs::write(&f, old).unwrap();
+        let n = VersionNotes::load("X:/v", f.clone());
+        assert_eq!(n.note, "general");
+        assert_eq!(n.notes.len(), 2);
+        assert_eq!((n.notes[0].frame_in, n.notes[0].frame_out), (1001, 1001));
+        assert_eq!(n.notes[1].frame_in, 1029);
+        assert_eq!(n.notes[1].created, "2026-12-01 10:00:00");
+        assert_ne!(n.notes[0].id, n.notes[1].id);
+        assert!(f.with_extension("v1.json.bak").exists());
+        n.save();
+        let saved = std::fs::read_to_string(&f).unwrap();
+        assert!(saved.contains("\"version\": 2") && !saved.contains("status") && !saved.contains("\"frames\""));
+        let again = VersionNotes::load("X:/v", f.clone());
+        assert_eq!(again.notes, n.notes);
+    }
+
+    /// Drawings go to the note shown on the frame; undo empties then removes it; a range shows its shapes on
+    /// every frame it covers.
+    #[test]
+    fn add_undo_and_ranges() {
+        let f = tmp("ranges");
+        let mut n = VersionNotes::load("X:/v", f.clone());
+        let s: Shape = serde_json::from_str(r#"{"type":"rect","pts":[[0,0],[1,1]]}"#).unwrap();
+        n.add(10, s.clone());
+        n.add(10, s.clone());
+        assert_eq!(n.notes.len(), 1);
+        assert_eq!(n.shapes(10).len(), 2);
+        n.notes[0].frame_out = 12;
+        assert_eq!(n.shapes(12).len(), 2);
+        assert!(n.shapes(13).is_empty());
+        assert_eq!(n.annotated_frames().into_iter().collect::<Vec<_>>(), vec![10, 11, 12]);
+        assert_eq!(n.shapes_by_frame().len(), 3);
+        n.add(11, s.clone());
+        assert_eq!(n.notes.len(), 1, "frame 11 is inside the range: same note");
+        n.undo(11);
+        n.undo(11);
+        n.undo(11);
+        assert!(n.notes.is_empty());
+        n.add(5, s);
+        n.clear(5);
+        assert!(n.notes.is_empty());
     }
 }

@@ -36,9 +36,9 @@ démonstration.
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review (un PNG par note + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
-  ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
+  ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 
@@ -154,7 +154,7 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Élément | Emplacement |
 |---|---|
 | Réglages, disposition, session | `settings.json` |
-| Annotations, notes et statuts | `annotations\` |
+| Annotations et notes | `annotations\` |
 | Profils pipeline de ce poste | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 

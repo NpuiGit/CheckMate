@@ -68,7 +68,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
 | `timeline.rs` | timeline |
-| `annotations.rs` | per-frame annotations, notes, status |
+| `annotations.rs` | review notes (text + drawings over a frame range), general note, file format and migration |
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |
@@ -194,7 +194,7 @@ Translations are grouped by area, so two PRs don't add their lines in the same p
 A new area can have its own table: one more file in `src/i18n/en/`, added to `TABLES` in `src/i18n/en/mod.rs`.
 Two tests check the tables: no key is in two tables, and every `tr("…")` written in the code has its
 translation (a French string edited without editing its key makes `cargo test` fail). Strings passed to `tr`
-through a variable (`MODES`, `STATUSES` arrays…) are not checked.
+through a variable (`MODES` array…) are not checked.
 
 ## User data
 

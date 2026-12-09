@@ -37,7 +37,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Plage différente de la plate ({}-{})", "Range differs from the plate ({}-{})"),
     ("dossier : {rel}", "folder: {rel}"),
     ("⚠ Plage différente de la version précédente : {}", "⚠ Range differs from the previous version: {}"),
-    ("Review : {} · {} frame(s) annotée(s)", "Review: {} · {} annotated frame(s)"),
+    ("Review : {} note(s)", "Review: {} note(s)"),
     ("« {n} » (fichier du projet {})", "“{n}” (project file {})"),
     ("« {n} » — le fichier du projet {} est illisible : {e}", "“{n}” — the project file {} is unreadable: {e}"),
     ("« {n} » (réglages de ce poste)", "“{n}” (this workstation's settings)"),

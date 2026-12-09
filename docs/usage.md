@@ -35,9 +35,9 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), each frame's drawings form a review note, general note per version, review export (one PNG per note + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
 
-  ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
+  ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
@@ -154,7 +154,7 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Item | Location |
 |---|---|
 | Settings, layout, session | `settings.json` |
-| Annotations, notes and statuses | `annotations\` |
+| Annotations and notes | `annotations\` |
 | This machine's pipeline profiles | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 

@@ -727,7 +727,7 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
         let snap = w.snap(app);
         let (fa, fb) = app.frames_at(w.preview_f);
         let shapes = if w.burn_annot {
-            app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f).to_vec()).unwrap_or_default()
+            app.notes_path().map(|p| app.store.notes(&p).shapes(w.preview_f)).unwrap_or_default()
         } else {
             vec![]
         };
@@ -1041,7 +1041,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
         app.b.as_ref().filter(|_| use_b).map(|c| Feed::new(c, off_b, w.r_in, w.r_out)),
     ];
     let shapes: HashMap<i64, Vec<Shape>> = if w.burn_annot {
-        app.notes_path().map(|p| app.store.notes(&p).frames.clone().into_iter().collect()).unwrap_or_default()
+        app.notes_path().map(|p| app.store.notes(&p).shapes_by_frame()).unwrap_or_default()
     } else {
         HashMap::new()
     };

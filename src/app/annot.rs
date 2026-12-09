@@ -30,7 +30,7 @@ impl App {
         let n = self.store.notes(path);
         self.notes.text = n.note.clone();
         self.notes.dirty = None;
-        self.timeline.annotated = n.frames.keys().copied().collect();
+        self.timeline.annotated = n.annotated_frames().into_iter().collect();
     }
 
     pub fn notes_path(&self) -> Option<PathBuf> {
@@ -42,35 +42,32 @@ impl App {
         let f = self.play.frame;
         let n = self.store.notes(&p);
         n.add(f, s);
-        self.timeline.annotated = n.frames.keys().copied().collect();
+        self.timeline.annotated = n.annotated_frames().into_iter().collect();
     }
     pub fn undo_shape(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
         let n = self.store.notes(&p);
         n.undo(f);
-        self.timeline.annotated = n.frames.keys().copied().collect();
+        self.timeline.annotated = n.annotated_frames().into_iter().collect();
     }
     pub fn clear_shapes(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let f = self.play.frame;
         let n = self.store.notes(&p);
         n.clear(f);
-        self.timeline.annotated = n.frames.keys().copied().collect();
+        self.timeline.annotated = n.annotated_frames().into_iter().collect();
     }
-    /// Deletes the annotations of every frame of the version (note and status stay).
+    /// Deletes every note of the version (the general note stays).
     pub fn clear_all_shapes(&mut self) {
         let Some(p) = self.notes_path() else { return };
         let n = self.store.notes(&p);
-        if !n.frames.is_empty() {
-            n.frames.clear();
-            n.save();
-        }
-        self.timeline.annotated = n.frames.keys().copied().collect();
+        n.clear_all();
+        self.timeline.annotated = n.annotated_frames().into_iter().collect();
     }
     pub fn jump_annot(&mut self, d: i64) {
         let Some(p) = self.notes_path() else { return };
-        let fr: Vec<i64> = self.store.notes(&p).frames.keys().copied().collect();
+        let fr: Vec<i64> = self.store.notes(&p).note_starts();
         if fr.is_empty() {
             return;
         }

@@ -44,6 +44,7 @@ pub(crate) use header::*;
 use hud::*;
 use loupe::*;
 use menus::*;
+pub(crate) use notes::note_summary;
 use notes::*;
 use overlays::*;
 use shortcuts::*;

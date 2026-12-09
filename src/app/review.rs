@@ -131,7 +131,7 @@ impl App {
         let fnt = font_pub();
         if self.annot.show {
             if let Some(path) = self.notes_path() {
-                let shapes = self.store.notes(&path).shapes(f).to_vec();
+                let shapes = self.store.notes(&path).shapes(f);
                 draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
             }
         }
@@ -170,7 +170,7 @@ impl App {
         self.toast = Some((msg, std::time::Instant::now()));
     }
 
-    /// Review export: one PNG per annotated frame (current view + annotations) and notes.txt.
+    /// Review export: one PNG per note (its first frame, current view + its drawings) and notes.txt.
     pub fn export_review(&mut self, dir: &Path) {
         let Some(a) = &self.a else {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));
@@ -183,14 +183,16 @@ impl App {
             self.warn(crate::tf!("Impossible de créer\n{}\n{e}", "Cannot create\n{}\n{e}", out.display()));
             return;
         }
-        let (frames, note, status) = {
+        let (notes, note) = {
             let n = self.store.notes(&path);
-            (n.frames.clone(), n.note.clone(), n.status.clone())
+            (n.notes.clone(), n.note.clone())
         };
         let font = font_pub();
         let mut saved = 0;
         let mut errors = vec![];
-        for (f, shapes) in &frames {
+        let mut names = std::collections::HashSet::new();
+        for nt in &notes {
+            let (f, shapes) = (&nt.frame_in, &nt.shapes);
             let Some((w, h, rgba)) = self.render_frame(*f) else {
                 errors.push(crate::tf!("{f} : image illisible", "{f}: unreadable image"));
                 continue;
@@ -202,7 +204,14 @@ impl App {
             let maps = self.snap(self.cmp.mode).shape_maps(w, h);
             let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
             draw_annotations(&mut pix, shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font);
-            let p = out.join(format!("{}.{:04}.png", v.name, f));
+            // one image per note, on its first frame; a second note on the same frame gets a suffix
+            let mut name = format!("{}.{:04}.png", v.name, f);
+            let mut k = 2;
+            while !names.insert(name.clone()) {
+                name = format!("{}.{:04}_{k}.png", v.name, f);
+                k += 1;
+            }
+            let p = out.join(name);
             let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec()).unwrap();
             match image::DynamicImage::ImageRgba8(img).to_rgb8().save(&p) {
                 Ok(_) => saved += 1,
@@ -210,17 +219,10 @@ impl App {
             }
         }
         let a = self.a.as_ref().unwrap();
-        let st = match status.as_str() {
-            "ok" => "OK",
-            "retake" => "Retake",
-            "wait" => crate::i18n::tr("En attente"),
-            _ => "—",
-        };
         let mut lines = vec![
             format!("Review {}", v.name),
             crate::tf!("Chemin : {}", "Path: {}", v.path.display()),
             format!("Date : {}", chrono::Local::now().format("%Y-%m-%d %H:%M")),
-            crate::tf!("Statut : {st}", "Status: {st}"),
             crate::tf!("Séquence : {}", "Sequence: {}", a.seq.summary()),
         ];
         let bad = a.shared.bad_frames();
@@ -243,17 +245,13 @@ impl App {
         }
         lines.extend([
             "".into(),
-            crate::i18n::tr("Notes :").into(),
+            crate::i18n::tr("Note générale :").into(),
             if note.is_empty() { "—".into() } else { note },
             "".into(),
-            crate::i18n::tr("Frames annotées :").into(),
+            crate::i18n::tr("Notes :").into(),
         ]);
-        for (f, shapes) in &frames {
-            let txt: Vec<String> = shapes.iter().filter(|s| s.kind == "text").filter_map(|s| s.text.clone()).collect();
-            lines.push(format!(
-                "  {f} : {}",
-                if txt.is_empty() { crate::tf!("{} forme(s)", "{} shape(s)", shapes.len()) } else { txt.join("; ") }
-            ));
+        for nt in &notes {
+            lines.push(format!("  {}", crate::ui::note_summary(nt)));
         }
         let _ = std::fs::write(out.join("notes.txt"), lines.join("\n") + "\n");
         let mut msg = crate::tf!(
