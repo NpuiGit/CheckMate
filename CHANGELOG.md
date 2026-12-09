@@ -14,7 +14,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Cryptomatte view**: EXRs holding Cryptomatte layers (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) list
   them in the **AOV** menu, right after RGBA. Choosing one shows the IDs in false colors (one stable color per
   object or material, mixed by coverage on edges) instead of the raw data; the view bypasses the color
-  conversion, works in A / B compare and is decoded in the background like any frame.
+  conversion, works in A / B compare and is decoded in the background like any frame. The layers making up a
+  Cryptomatte (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu; Settings > General > Cryptomatte shows
+  them again. On a Cryptomatte view, the **color picker** names the objects under the pointer with their coverage,
+  from the file's manifest.
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
   (OpenColorIO's ACES studio config, ACES 2.0, still the default), the config named by the **OCIO environment
   variable** or a chosen **.ocio file** (OpenColorIO's built-in configs work too, e.g. `ocio://cg-config-latest`).

@@ -307,7 +307,19 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     // AOV
     let (layers, cur_layer, is_exr) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        (c.layers.clone(), c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
+        let mut layers = c.layers.clone();
+        // the layers making up a Cryptomatte are hidden behind its computed view (Settings > General)
+        if !c.crypto.is_empty() && !app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false) {
+            let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
+            let cur = c.layer.as_deref();
+            layers = layers
+                .into_iter()
+                .enumerate()
+                .filter(|(i, l)| *i == 0 || cur == Some(l) || !crate::cryptomatte::is_raw_layer(l, &names))
+                .map(|(_, l)| l)
+                .collect();
+        }
+        (layers, c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
     };
     if is_exr {
         let mut nl: Option<Option<String>> = None;

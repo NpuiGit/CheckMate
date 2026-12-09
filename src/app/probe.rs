@@ -13,6 +13,8 @@ pub struct Probe {
     pub loupe: Option<(egui::Pos2, f32, f32, usize)>,
     pub loupe_tex: Option<egui::TextureHandle>,
     pub cache: HashMap<(u64, Option<String>, i64), Option<Arc<(u32, u32, Vec<f32>, bool)>>>,
+    /// Cryptomatte IDs re-read for the color picker: (clip, layer name, frame) → IDs (None: being read)
+    pub crypto: HashMap<(u64, String, i64), Option<Arc<crate::cryptomatte::IdMap>>>,
 }
 
 impl App {
@@ -48,6 +50,10 @@ impl App {
             (d[2].clamp(0.0, 1.0) * 255.0).round() as i32
         );
         let frame = self.play.frame + if which == 1 { self.b_offset() } else { 0 };
+        if let Some(name) = c.layer.as_deref().and_then(crate::cryptomatte::layer_name) {
+            let ids = self.crypto_probe(which, name.to_string(), frame, xi as u32, yi as u32);
+            return format!("{tag}  x {xi}  y {yi}\n{ids}\n{disp}");
+        }
         let mut src = String::new();
         // exact values already in memory: 8-bit image, or all-half-float EXR (float cache)
         let exact = !img.baked
@@ -139,6 +145,62 @@ impl App {
 }
 
 impl App {
+    /// Objects under pixel (x, y) of a Cryptomatte view: "name  coverage %" per ID, the IDs of the frame being
+    /// re-read in the background (one file at a time, like the source values).
+    fn crypto_probe(&mut self, which: usize, name: String, frame: i64, x: u32, y: u32) -> String {
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let Some(c) = c.filter(|c| c.seq.kind == SeqKind::Images && c.shared.has(frame)) else {
+            return format!("{name} …");
+        };
+        let key = (c.shared.uid, name.clone(), frame);
+        match self.probe.crypto.get(&key) {
+            Some(Some(m)) if m.w == 0 => format!("{name} : {}", crate::i18n::tr("illisible")),
+            Some(Some(m)) => {
+                let ids = m.at(x, y);
+                if ids.is_empty() {
+                    return format!("{name} : {}", crate::i18n::tr("aucun objet"));
+                }
+                let parts: Vec<String> =
+                    ids.iter().map(|(id, cov)| format!("{}  {:.0} %", m.name(*id), cov * 100.0)).collect();
+                format!("{name} : {}", parts.join("  ·  "))
+            }
+            Some(None) => format!("{name} …"),
+            None if self.probe.busy => format!("{name} …"),
+            None => {
+                self.probe.busy = true;
+                self.probe.crypto.insert(key.clone(), None);
+                let path = c.seq.frames[&frame].clone();
+                let tx = self.tx.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let r = std::panic::catch_unwind(|| crate::cryptomatte::read_id_map(&path, &key.1))
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .map(Arc::new);
+                    let _ = tx.send(BgMsg::ProbeCrypto(key, r));
+                    ctx.request_repaint();
+                });
+                format!("{name} …")
+            }
+        }
+    }
+
+    pub(super) fn crypto_probe_loaded(&mut self, k: (u64, String, i64), v: Option<Arc<crate::cryptomatte::IdMap>>) {
+        self.probe.busy = false;
+        // a 4K frame weighs about 75 MB: the last 2 at most
+        self.probe.crypto.retain(|_, x| x.is_some());
+        while self.probe.crypto.len() > 1 {
+            let first = self.probe.crypto.keys().next().cloned().unwrap();
+            self.probe.crypto.remove(&first);
+        }
+        // an unreadable frame is kept as an empty map: not re-read at each pointer move
+        self.probe.crypto.insert(k, Some(v.unwrap_or_else(|| Arc::new(crate::cryptomatte::IdMap::empty()))));
+        let pts = self.probe.last.clone();
+        if !pts.is_empty() {
+            self.update_probes(pts);
+        }
+    }
+
     pub fn toggle_probe(&mut self) {
         self.probe.on = !self.probe.on;
         self.probe.text.clear();

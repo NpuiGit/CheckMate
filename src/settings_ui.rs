@@ -214,6 +214,21 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, "Cryptomatte");
+        ui.vertical(|ui| {
+            let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
+            if ui.checkbox(&mut on, crate::i18n::tr("Afficher les calques bruts dans le menu AOV")).changed() {
+                app.settings.set(crate::cryptomatte::SHOW_RAW_KEY, on);
+                app.settings.save();
+            }
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
+        });
+        ui.end_row();
         grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
         clipboard_section(app, ui);
         ui.end_row();

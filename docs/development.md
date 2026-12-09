@@ -61,7 +61,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
-| `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection from the EXR metadata, false-color ID view decoded as a `baked` 8-bit frame |
+| `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata, false-color ID view decoded as a `baked` 8-bit frame, compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |

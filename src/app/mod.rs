@@ -68,6 +68,8 @@ pub struct ClipState {
     pub kind: FileKind,
     pub layer: Option<String>,
     pub layers: Vec<String>,
+    /// Cryptomatte layers (names, manifests of the first frame)
+    pub crypto: Arc<Vec<crate::cryptomatte::Info>>,
     pub colorspace: String,
     pub colorspace_auto: String,
     pub reason: String,
@@ -125,6 +127,8 @@ pub enum BgMsg {
     ShotScanned(String, Shot),
     VersionScanned(String, String, VersionScan),
     Probe((u64, Option<String>, i64), Option<Arc<(u32, u32, Vec<f32>, bool)>>),
+    /// IDs of a Cryptomatte frame re-read for the color picker (None: unreadable)
+    ProbeCrypto((u64, String, i64), Option<Arc<crate::cryptomatte::IdMap>>),
     Diag(Result<String, String>),
     /// decoded sound track of a clip (uid), None if unreadable
     Audio(u64, Option<Arc<crate::audio::Track>>),
@@ -415,6 +419,7 @@ impl App {
                 loupe: None,
                 loupe_tex: None,
                 cache: HashMap::new(),
+                crypto: HashMap::new(),
             },
             annot: AnnotTools {
                 tool: None,
@@ -486,6 +491,7 @@ impl App {
                     }
                     self.after_version_scanned(&shot, &key);
                 }
+                BgMsg::ProbeCrypto(k, v) => self.crypto_probe_loaded(k, v),
                 BgMsg::Probe(k, v) => {
                     self.probe.busy = false;
                     // only images already re-read stay (each can weigh 133 MB in 4K): 2 at most
