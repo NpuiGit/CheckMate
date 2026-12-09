@@ -42,6 +42,8 @@ Rules:
 - **Same names for humans and AI agents.** No generated names (`claude/eloquent-davinci-9dp9s5`, `codex/…`): the
   name says what the branch does. If the name is taken, add a suffix (`-2`).
 - **One topic per branch** and per PR. An off-topic finding becomes another branch, or an [issue](../CONTRIBUTING.md#issues-todo-and-ideas).
+- **Few PRs per task**: an issue or task fits in one PR, two at most; don't split its steps (refactor, feature,
+  tests, docs) into separate PRs.
 - Short-lived branches: a few days. If `main` moves on, merge it in (`git merge origin/main`) rather than
   rewriting a branch that's already pushed and shared.
 - No force-push on a branch whose PR is under review, unless the reviewer agrees.
