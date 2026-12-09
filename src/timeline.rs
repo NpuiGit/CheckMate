@@ -72,8 +72,8 @@ pub fn note_marks(notes: &[crate::annotations::Note]) -> Vec<NoteMark> {
 }
 
 /// Height of a note lane and of a bar in it.
-const LANE_H: f32 = 6.0;
-const BAR_H: f32 = 4.0;
+const LANE_H: f32 = 4.0;
+const BAR_H: f32 = 2.0;
 /// Lanes drawn at most (deeper overlaps share the last one).
 const MAX_LANES: usize = 4;
 
@@ -156,7 +156,7 @@ impl Timeline {
         let hover = resp.hover_pos();
         // the hit zone is a little larger than the bar (thin bars stay easy to point at)
         let hit_at =
-            |pos: egui::Pos2| bars.iter().rev().find(|(r, _)| r.expand2(vec2(2.0, 1.0)).contains(pos)).map(|(_, m)| *m);
+            |pos: egui::Pos2| bars.iter().rev().find(|(r, _)| r.expand2(vec2(2.0, 2.0)).contains(pos)).map(|(_, m)| *m);
         let hovered = hover.and_then(hit_at);
         // edge of a bar under the pointer (4 px around it); a narrow bar gives the side nearest the pointer
         let edge_at = |pos: egui::Pos2| -> Option<(&NoteMark, bool)> {
