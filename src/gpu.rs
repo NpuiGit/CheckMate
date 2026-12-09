@@ -7,7 +7,7 @@ use half::f16;
 use std::sync::Arc;
 
 pub const SHADER: &str = include_str!("viewer.wgsl");
-const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
+pub const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
 /// size of a `Slot` in the parameter buffer (see viewer.wgsl)
 const SLOT_SIZE: usize = 192;
 
@@ -89,6 +89,8 @@ pub struct GpuResources {
     generation: usize,
     /// YUV / RGB -> RGBA conversion on the GPU (None: no compute shader)
     unpack: Option<crate::unpack::Unpacker>,
+    /// scopes on the GPU (None: computed on the CPU)
+    scopes: Option<crate::scopes_gpu::ScopesGpu>,
 }
 
 fn make_texture(
@@ -136,42 +138,7 @@ impl GpuResources {
             label: Some("viewer"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-        let tex_entry = |binding: u32, filterable: bool, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable },
-                view_dimension: dim,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("viewer"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                tex_entry(1, true, wgpu::TextureViewDimension::D2),
-                tex_entry(2, true, wgpu::TextureViewDimension::D2),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                tex_entry(4, false, wgpu::TextureViewDimension::D2),
-                tex_entry(5, false, wgpu::TextureViewDimension::D3),
-                tex_entry(6, false, wgpu::TextureViewDimension::D3),
-            ],
-        });
+        let layout = crate::scopes_gpu::viewer_layout(device, wgpu::ShaderStages::FRAGMENT);
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewer"),
             bind_group_layouts: &[Some(&layout)],
@@ -258,15 +225,21 @@ impl GpuResources {
             bind_keys: vec![(0, 0, None, None); 2],
             generation: 1,
             unpack: crate::unpack::Unpacker::new(device, &rs.adapter),
+            scopes: crate::scopes_gpu::ScopesGpu::new(device, &rs.adapter),
         };
         log::info!(
             "conversion des images sur la carte graphique : {}",
             if res.unpack.is_some() { "oui" } else { "non (processeur)" }
         );
-        rs.renderer.write().callback_resources.insert(res);
+        log::info!("scopes sur la carte graphique : {}", if res.scopes.is_some() { "oui" } else { "non (processeur)" });
+        let mut renderer = rs.renderer.write();
+        if let Some(s) = &res.scopes {
+            s.register(device, &mut renderer);
+        }
+        renderer.callback_resources.insert(res);
     }
 
-    fn ensure_lut(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, idx: usize) {
+    pub(crate) fn ensure_lut(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, idx: usize) {
         if self.luts[idx].is_some() {
             return;
         }
@@ -286,7 +259,7 @@ impl GpuResources {
         self.generation += 1;
     }
 
-    fn upload(
+    pub(crate) fn upload(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -349,6 +322,49 @@ impl GpuResources {
         }
         s.frame_ptr = ptr;
         s.keep = Some(f.clone());
+    }
+}
+
+impl GpuResources {
+    /// Analyses the image of slot `which` (A 0, B 1) for the scopes window, if it changed (`key`).
+    pub(crate) fn run_scopes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        which: usize,
+        slot: &SlotDraw,
+        (grid, wide): ([u32; 2], bool),
+        key: &str,
+    ) {
+        let which = which.min(1);
+        if self.scopes.is_none() || slot.frame.is_none() {
+            return;
+        }
+        // usually already done by the viewer this frame (same image: nothing to do)
+        self.upload(device, queue, enc, which, &slot.frame);
+        if let Some(l) = slot.color.lut {
+            self.ensure_lut(device, queue, l);
+        }
+        let lut = slot.color.lut.and_then(|l| self.luts[l].as_ref());
+        let mut params = vec![0u8; PARAMS_SIZE];
+        write_slot(&mut params, 0, slot, lut.map(|l| l.n as f32).unwrap_or(2.0));
+        let Some(img) = &self.slots[which] else { return };
+        let src = crate::scopes_gpu::Source {
+            params: &params,
+            image: &img.view,
+            image_size: [img.w, img.h],
+            dummy_tex: &self.dummy_tex,
+            sampler: &self.sampler,
+            curves: &self.curves_view,
+            lut: lut.map(|l| &l.view).unwrap_or(&self.dummy_lut),
+            dummy_lut: &self.dummy_lut,
+            grid,
+            wide,
+        };
+        if let Some(s) = self.scopes.as_mut() {
+            s.run(device, queue, enc, &src, key);
+        }
     }
 }
 

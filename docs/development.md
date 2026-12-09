@@ -65,7 +65,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
-| `scopes.rs` | scopes (parade, waveform, vectorscope, histogram) computed on the CPU from the sampled displayed image |
+| `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
+| `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
 | `timeline.rs` | timeline |
 | `annotations.rs` | per-frame annotations, notes, status |

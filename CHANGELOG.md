@@ -21,6 +21,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Cryptomatte outliner**: a new toolbar button (below the scopes) opens a window listing the object / material
   names of the file's Cryptomatte manifest, with their false-color swatch and a filter. It follows A (B in B mode)
   and the Cryptomatte view shown; with the color picker on, the objects under the pointer are highlighted.
+
+## [0.6.0]
+
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
   (OpenColorIO's ACES studio config, ACES 2.0, still the default), the config named by the **OCIO environment
   variable** or a chosen **.ocio file** (OpenColorIO's built-in configs work too, e.g. `ocio://cg-config-latest`).
@@ -45,6 +48,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Keyboard shortcuts** window: every shortcut is listed on its own line, grouped (Playback, View, Comparison,
   Annotations, General, Mouse). Shortcuts themselves are unchanged. In French, Shift is now written "Maj" in
   tooltips (e.g. Ctrl+Maj+C).
+- **Scopes** are computed on the graphics card: with the scopes window open, playback no longer stutters, even
+  on 4K EXR. Same sampling as before (512 × 720 points, about one pixel in 22 in 4K) and same look. The
+  processor version stays as a fallback for graphics cards without compute shaders.
 
 ## [0.5.7]
 
