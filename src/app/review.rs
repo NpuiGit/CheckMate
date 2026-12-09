@@ -255,7 +255,8 @@ impl App {
             }
         }
         let subtitle: Vec<&str> = [v.shot.as_str(), v.dept.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
-        let doc = Doc { title: &v.name, subtitle: &subtitle.join("  ·  "), date: &date };
+        let theme = if opt.dark { &DARK } else { &LIGHT };
+        let doc = Doc { title: &v.name, subtitle: &subtitle.join("  ·  "), date: &date, theme };
         let mut pages = summary_pages(&doc, &info, &note, &notes, &shots);
         for (i, (nt, shot)) in notes.iter().zip(&shots).enumerate() {
             pages.extend(note_pages(&doc, nt, shot, i + 1, notes.len()));
@@ -327,9 +328,28 @@ fn pdf_image(pdf: &mut crate::pdf::Pdf, rgb: image::RgbImage, opt: ReviewExport)
     }
 }
 
-const INK: [u8; 3] = [20, 20, 24];
-const GREY: [u8; 3] = [110, 110, 120];
-const LINE: [u8; 3] = [220, 220, 226];
+/// Page colours.
+struct Theme {
+    /// page background (None: the paper's white)
+    bg: Option<[u8; 3]>,
+    ink: [u8; 3],
+    grey: [u8; 3],
+    line: [u8; 3],
+    /// stand-in for a missing capture
+    empty: [u8; 3],
+}
+
+const LIGHT: Theme =
+    Theme { bg: None, ink: [20, 20, 24], grey: [110, 110, 120], line: [220, 220, 226], empty: [235, 235, 238] };
+/// Dark grey rather than black: easier on the eye, and the frames' blacks stay visible.
+const DARK: Theme = Theme {
+    bg: Some([38, 38, 42]),
+    ink: [232, 232, 236],
+    grey: [150, 150, 160],
+    line: [70, 70, 78],
+    empty: [56, 56, 62],
+};
+
 const ACCENT: [u8; 3] = [230, 160, 0];
 const MARGIN: f32 = 40.0;
 /// Text stops above the footer.
@@ -349,6 +369,7 @@ struct Doc<'a> {
     /// shot · department (empty for a media opened on its own)
     subtitle: &'a str,
     date: &'a str,
+    theme: &'a Theme,
 }
 
 /// Pages filled from top to bottom: a new page starts when the next block doesn't fit.
@@ -369,17 +390,20 @@ impl<'a> Flow<'a> {
     fn new_page(&mut self) {
         use crate::pdf::{text_width, Page, PAGE_W};
         let mut p = Page::new();
+        if let Some(bg) = self.doc.theme.bg {
+            p.rect(0.0, 0.0, PAGE_W, crate::pdf::PAGE_H, bg);
+        }
         p.rect(0.0, 0.0, PAGE_W, 6.0, ACCENT);
         let mut head = self.doc.title.to_string();
         if !self.doc.subtitle.is_empty() {
             head = format!("{}  ·  {head}", self.doc.subtitle);
         }
-        p.text(MARGIN, 18.0, 8.0, false, GREY, &head);
+        p.text(MARGIN, 18.0, 8.0, false, self.doc.theme.grey, &head);
         let mut tag = self.tag.clone();
         if !self.pages.is_empty() && !tag.is_empty() {
             tag += &crate::tf!(" (suite)", " (continued)");
         }
-        p.text(PAGE_W - MARGIN - text_width(&tag, 8.0), 18.0, 8.0, false, GREY, &tag);
+        p.text(PAGE_W - MARGIN - text_width(&tag, 8.0), 18.0, 8.0, false, self.doc.theme.grey, &tag);
         self.pages.push(p);
         self.y = 40.0;
     }
@@ -403,16 +427,16 @@ impl<'a> Flow<'a> {
     }
     fn label(&mut self, s: &str) {
         self.need(40.0);
-        let y = self.y;
-        self.page().text(MARGIN, y, 10.0, true, GREY, s);
+        let (y, grey) = (self.y, self.doc.theme.grey);
+        self.page().text(MARGIN, y, 10.0, true, grey, s);
         self.y += 16.0;
     }
 }
 
 fn footer(p: &mut crate::pdf::Page, doc: &Doc, page: &str) {
     use crate::pdf::{text_width, PAGE_H, PAGE_W};
-    p.text(MARGIN, PAGE_H - 30.0, 8.0, false, GREY, &format!("CheckMate · {} · {}", doc.title, doc.date));
-    p.text(PAGE_W - MARGIN - text_width(page, 8.0), PAGE_H - 30.0, 8.0, false, GREY, page);
+    p.text(MARGIN, PAGE_H - 30.0, 8.0, false, doc.theme.grey, &format!("CheckMate · {} · {}", doc.title, doc.date));
+    p.text(PAGE_W - MARGIN - text_width(page, 8.0), PAGE_H - 30.0, 8.0, false, doc.theme.grey, page);
 }
 
 /// `s` cut to `w` points, with an ellipsis.
@@ -445,25 +469,25 @@ fn summary_pages(
     shots: &[NoteShot],
 ) -> Vec<crate::pdf::Page> {
     let mut f = Flow::new(doc, String::new());
-    f.page().text(MARGIN, 40.0, 20.0, true, INK, &clip_text(doc.title, COL_W, 20.0));
+    f.page().text(MARGIN, 40.0, 20.0, true, doc.theme.ink, &clip_text(doc.title, COL_W, 20.0));
     f.y = 68.0;
     if !doc.subtitle.is_empty() {
         let y = f.y;
-        f.page().text(MARGIN, y, 12.0, false, GREY, doc.subtitle);
+        f.page().text(MARGIN, y, 12.0, false, doc.theme.grey, doc.subtitle);
         f.y += 20.0;
     }
     f.y += 10.0;
     for (k, val) in info {
         f.need(14.0);
         let y = f.y;
-        f.page().text(MARGIN, y, 9.0, true, GREY, k);
-        f.paragraph(MARGIN + 110.0, COL_W - 110.0, 9.0, INK, val);
+        f.page().text(MARGIN, y, 9.0, true, doc.theme.grey, k);
+        f.paragraph(MARGIN + 110.0, COL_W - 110.0, 9.0, doc.theme.ink, val);
         f.y += 3.0;
     }
     if !note.trim().is_empty() {
         f.y += 16.0;
         f.label(crate::i18n::tr("Note générale"));
-        f.paragraph(MARGIN, COL_W, 11.0, INK, note.trim());
+        f.paragraph(MARGIN, COL_W, 11.0, doc.theme.ink, note.trim());
     }
     if notes.is_empty() {
         return f.pages;
@@ -479,14 +503,14 @@ fn summary_pages(
         let y = f.y;
         let first = nt.text.lines().map(str::trim).find(|l| !l.is_empty());
         let p = f.page();
-        p.rect(MARGIN, y - 4.0, COL_W, 0.5, LINE);
-        p.text(MARGIN, y + 2.0, 10.0, true, INK, &(i + 1).to_string());
+        p.rect(MARGIN, y - 4.0, COL_W, 0.5, doc.theme.line);
+        p.text(MARGIN, y + 2.0, 10.0, true, doc.theme.ink, &(i + 1).to_string());
         if let Some(img) = shot.cap {
             let (w, h) = crate::pdf::fit(img, thumb_w, thumb_h);
             p.image(img, MARGIN + 24.0, y, w, h);
         }
-        p.text(c_range, y + 2.0, 10.0, false, INK, &range_text(nt));
-        p.text(c_range, y + 16.0, 9.0, false, GREY, &shot.tc);
+        p.text(c_range, y + 2.0, 10.0, false, doc.theme.ink, &range_text(nt));
+        p.text(c_range, y + 16.0, 9.0, false, doc.theme.grey, &shot.tc);
         let tw = MARGIN + COL_W - c_text;
         match first {
             Some(_) => {
@@ -494,10 +518,10 @@ fn summary_pages(
                 let lines = crate::pdf::wrap(nt.text.trim(), tw, 9.5);
                 for (k, l) in lines.iter().take(2).enumerate() {
                     let l = if k == 1 && lines.len() > 2 { clip_text(&format!("{l} …"), tw, 9.5) } else { l.clone() };
-                    p.text(c_text, y + 2.0 + k as f32 * 13.0, 9.5, false, INK, &l);
+                    p.text(c_text, y + 2.0 + k as f32 * 13.0, 9.5, false, doc.theme.ink, &l);
                 }
             }
-            None => p.text(c_text, y + 2.0, 9.5, false, GREY, crate::i18n::tr("(dessin seul)")),
+            None => p.text(c_text, y + 2.0, 9.5, false, doc.theme.grey, crate::i18n::tr("(dessin seul)")),
         }
         f.y += row_h;
     }
@@ -510,7 +534,7 @@ fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usiz
     use crate::pdf::fit;
     let mut f = Flow::new(doc, crate::tf!("Note {i} / {n}", "Note {i} / {n}"));
     let y = f.y;
-    f.page().text(MARGIN, y, 16.0, true, INK, &format!("{}   ·   {}", range_text(nt), shot.tc));
+    f.page().text(MARGIN, y, 16.0, true, doc.theme.ink, &format!("{}   ·   {}", range_text(nt), shot.tc));
     f.y += 30.0;
     let max_h = 420.0;
     match shot.cap {
@@ -523,8 +547,8 @@ fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usiz
         None => {
             let y = f.y;
             let p = f.page();
-            p.rect(MARGIN, y, COL_W, COL_W * 9.0 / 16.0, [235, 235, 238]);
-            p.text(MARGIN + 12.0, y + 12.0, 10.0, false, GREY, crate::i18n::tr("Image indisponible"));
+            p.rect(MARGIN, y, COL_W, COL_W * 9.0 / 16.0, doc.theme.empty);
+            p.text(MARGIN + 12.0, y + 12.0, 10.0, false, doc.theme.grey, crate::i18n::tr("Image indisponible"));
             f.y += COL_W * 9.0 / 16.0;
         }
     }
@@ -533,14 +557,14 @@ fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usiz
     let text = nt.text.trim();
     if !text.is_empty() {
         f.label(crate::i18n::tr("Commentaire"));
-        f.paragraph(MARGIN, COL_W, 11.0, INK, text);
+        f.paragraph(MARGIN, COL_W, 11.0, doc.theme.ink, text);
         f.y += 4.0;
     }
     let who: Vec<&str> = [nt.author.as_str(), nt.modified.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
     if !who.is_empty() {
         f.need(12.0);
         let y = f.y;
-        f.page().text(MARGIN, y, 8.0, false, GREY, &who.join(" · "));
+        f.page().text(MARGIN, y, 8.0, false, doc.theme.grey, &who.join(" · "));
         f.y += 12.0;
     }
     if !shot.refs.is_empty() {
@@ -654,6 +678,8 @@ pub struct ReviewExport {
     pub jpeg_quality: u8,
     /// also write the captures as image files next to the PDF
     pub images: bool,
+    /// dark pages (dark grey, light text) instead of white ones
+    pub dark: bool,
 }
 
 impl ReviewExport {
@@ -662,11 +688,13 @@ impl ReviewExport {
             png: s.get_str("review/image_format", "jpg") == "png",
             jpeg_quality: s.get_i64("review/jpeg_quality", 90).clamp(50, 100) as u8,
             images: s.get_bool("review/images", false),
+            dark: s.get_str("review/background", "light") == "dark",
         }
     }
     pub fn save(&self, s: &mut crate::settings::Settings) {
         s.set("review/image_format", if self.png { "png" } else { "jpg" });
         s.set("review/jpeg_quality", self.jpeg_quality as i64);
         s.set("review/images", self.images);
+        s.set("review/background", if self.dark { "dark" } else { "light" });
     }
 }

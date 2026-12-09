@@ -111,6 +111,9 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Config OCIO", "OCIO config"),
     ("Export de la review", "Review export"),
     ("Format des images", "Image format"),
+    ("Fond des pages", "Page background"),
+    ("Clair", "Light"),
+    ("Sombre", "Dark"),
     ("qualité", "quality"),
     ("Exporter aussi les images à côté du PDF", "Also export the images next to the PDF"),
 ];
