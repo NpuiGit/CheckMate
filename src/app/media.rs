@@ -214,6 +214,7 @@ impl App {
             layer: None,
             layers,
             crypto,
+            crypto_look: None,
             colorspace: String::new(),
             colorspace_auto: String::new(),
             reason: String::new(),

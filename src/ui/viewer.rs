@@ -68,6 +68,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
+    // Cryptomatte selection into the cache variants (after an AOV change, a click…)
+    app.sync_crypto_looks();
     // current frame images
     let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
@@ -274,6 +276,11 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_file(which).into_iter().collect()
             };
             app.probe.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
+            // click on a Cryptomatte view: selects the object (Shift / Ctrl: adds or removes it)
+            if resp.clicked() && app.annot.tool.is_none() {
+                let how = if mods.shift || mods.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
+                app.crypto_click(&pts, how);
+            }
             if pts.is_empty() {
                 app.probe.text.clear();
             } else {

@@ -755,7 +755,7 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
 
 pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
     if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
-        return crate::cryptomatte::decode(bytes, name, threads);
+        return crate::cryptomatte::decode(bytes, name, None, threads);
     }
     if layer == Some(CONTACT) {
         let (w, h, f) = contact_f32(bytes, threads)?;

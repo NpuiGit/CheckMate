@@ -65,17 +65,23 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 );
                 return;
             }
+            selection_bar(app, ui, &cur);
             ui.separator();
             let row_h = 20.0;
+            let mut clicked: Option<(u32, crate::app::Pick)> = None;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
                 for r in &rows[range] {
                     let (rect, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
+                        ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                     let p = ui.painter();
-                    if r.picked.is_some() {
-                        p.rect_filled(rect, 3.0, Color32::from_rgb(30, 70, 130));
+                    if r.selected {
+                        p.rect_filled(rect, 3.0, Color32::from_rgb(30, 90, 170));
                     } else if resp.hovered() {
                         p.rect_filled(rect, 3.0, Color32::from_gray(45));
+                    }
+                    // under the color picker
+                    if r.picked.is_some() {
+                        p.rect_stroke(rect, 3.0, Stroke::new(1.5, Color32::from_rgb(120, 190, 255)), egui::StrokeKind::Inside);
                     }
                     // the color of the ID in the false-color view
                     let c = crate::cryptomatte::id_color(r.id).map(|v| (v * 255.0 + 0.5) as u8);
@@ -92,11 +98,64 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                         FontId::proportional(13.0),
                         Color32::from_gray(225),
                     );
-                    resp.on_hover_text(format!("{}\nID {:08x}", r.name, r.id.to_bits()));
+                    let resp = resp.on_hover_text(format!(
+                        "{}\nID {:08x}\n{}",
+                        r.name,
+                        r.id.to_bits(),
+                        crate::i18n::tr("Clic : sélectionner · Ctrl / Maj + clic : ajouter ou retirer")
+                    ));
+                    if resp.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        let how = if m.shift || m.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
+                        clicked = Some((r.id.to_bits(), how));
+                    }
                 }
             });
+            if let Some((id, how)) = clicked {
+                app.crypto_pick(&cur, Some(id), how);
+            }
         });
     if !open {
         app.outliner.open = false;
     }
+}
+
+/// Selection: count, display mode, copy of the names, clear.
+fn selection_bar(app: &mut App, ui: &mut egui::Ui, layer: &str) {
+    use crate::cryptomatte::LookMode;
+    let n = app.outliner.selected.get(layer).map(|s| s.len()).unwrap_or(0);
+    ui.horizontal(|ui| {
+        let grey = Color32::from_gray(160);
+        ui.label(RichText::new(crate::tf!("Sélection : {n}", "Selection: {n}")).color(grey)).on_hover_text(
+            crate::i18n::tr("Avec la pipette sur la vue Cryptomatte, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner"),
+        );
+        let mut mode = None;
+        for m in LookMode::ALL {
+            let tip = match m {
+                LookMode::Highlight => crate::i18n::tr("Sélection dans ses couleurs, le reste assombri"),
+                LookMode::Isolate => crate::i18n::tr("Sélection seule, le reste en noir transparent"),
+                LookMode::Matte => crate::i18n::tr(
+                    "Matte blanc de la sélection, alpha = couverture : utilisable comme roto en superposition A / B",
+                ),
+            };
+            if ui.selectable_label(app.outliner.mode == m, crate::i18n::tr(m.label())).on_hover_text(tip).clicked() {
+                mode = Some(m);
+            }
+        }
+        if let Some(m) = mode {
+            app.set_crypto_mode(m);
+        }
+        ui.add_enabled_ui(n > 0, |ui| {
+            if ui
+                .small_button(crate::i18n::tr("Copier"))
+                .on_hover_text(crate::i18n::tr("Copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke)"))
+                .clicked()
+            {
+                ui.ctx().copy_text(app.crypto_selection_text(layer));
+            }
+            if ui.small_button(crate::i18n::tr("Désélectionner")).on_hover_text(crate::i18n::tr("Vide la sélection")).clicked() {
+                app.crypto_clear(layer);
+            }
+        });
+    });
 }

@@ -1,6 +1,7 @@
 //! Cryptomatte outliner: state of the window listing the object / material names of the manifest.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// Cryptomatte outliner window (names of the manifest, filter).
 #[derive(Default)]
@@ -14,12 +15,42 @@ pub struct Outliner {
     followed: Option<String>,
     /// sorted names of the listed layer: (clip uid, layer) → (ID bits, name)
     sorted: Option<((u64, String), Arc<Vec<(u32, String)>>)>,
+    /// selected IDs (float bits) per Cryptomatte layer name: the same objects are selected in A and B
+    pub selected: HashMap<String, BTreeSet<u32>>,
+    /// how the selection is shown
+    pub mode: crate::cryptomatte::LookMode,
+}
+
+/// How a click changes the selection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pick {
+    /// the clicked IDs become the selection (nothing clicked: clears it)
+    Replace,
+    /// the clicked ID is added, or removed if it was selected
+    Toggle,
+}
+
+/// Applies a pick of `id` (None: background) to a selection.
+pub fn apply_pick(sel: &mut BTreeSet<u32>, id: Option<u32>, how: Pick) {
+    match (how, id) {
+        (Pick::Replace, id) => {
+            sel.clear();
+            sel.extend(id);
+        }
+        (Pick::Toggle, Some(id)) => {
+            if !sel.remove(&id) {
+                sel.insert(id);
+            }
+        }
+        (Pick::Toggle, None) => {}
+    }
 }
 
 /// One entry of the outliner list.
 pub struct OutlinerRow {
     pub id: f32,
     pub name: String,
+    pub selected: bool,
     /// coverage under the color picker (None: not under it)
     pub picked: Option<f32>,
 }
@@ -78,12 +109,14 @@ impl App {
             }
         };
         let picked = self.outliner_picked(which, layer);
+        let sel = self.outliner.selected.get(layer);
         let rows = sorted
             .iter()
             .filter(|(_, n)| outliner_match(n, &self.outliner.filter))
             .map(|(b, n)| OutlinerRow {
                 id: f32::from_bits(*b),
                 name: n.clone(),
+                selected: sel.is_some_and(|s| s.contains(b)),
                 picked: picked.iter().find(|(id, _)| id.to_bits() == *b).map(|(_, c)| *c),
             })
             .collect();
@@ -111,9 +144,104 @@ impl App {
     }
 }
 
+impl App {
+    /// Selection of a Cryptomatte layer changed by a pick.
+    pub fn crypto_pick(&mut self, layer: &str, id: Option<u32>, how: Pick) {
+        let sel = self.outliner.selected.entry(layer.to_string()).or_default();
+        apply_pick(sel, id, how);
+        self.sync_crypto_looks();
+    }
+
+    pub fn crypto_clear(&mut self, layer: &str) {
+        self.outliner.selected.remove(layer);
+        self.sync_crypto_looks();
+    }
+
+    pub fn set_crypto_mode(&mut self, mode: crate::cryptomatte::LookMode) {
+        self.outliner.mode = mode;
+        self.sync_crypto_looks();
+    }
+
+    /// Click in the viewer with the color picker: picks the ID covering the most of the pixel, on the first
+    /// pointed slot showing a Cryptomatte view (IDs re-read for the picker; nothing while they're loading).
+    pub fn crypto_click(&mut self, pts: &[(f32, f32, usize)], how: Pick) {
+        for &(x, y, which) in pts {
+            let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { continue };
+            let Some(name) = c.layer.as_deref().and_then(crate::cryptomatte::layer_name).map(String::from) else {
+                continue;
+            };
+            let frame = self.play.frame + if which == 1 { self.b_offset() } else { 0 };
+            let Some(Some(m)) = self.probe.crypto.get(&(c.shared.uid, name.clone(), frame)) else { return };
+            if m.w == 0 {
+                return;
+            }
+            let id =
+                if x < 0.0 || y < 0.0 { None } else { m.at(x as u32, y as u32).first().map(|(id, _)| id.to_bits()) };
+            self.crypto_pick(&name, id, how);
+            return;
+        }
+    }
+
+    /// Puts the selection of each slot's Cryptomatte view into its cache variant (only when it changed:
+    /// a new look re-decodes the frames in the background, the previous image stays shown meanwhile).
+    pub fn sync_crypto_looks(&mut self) {
+        let mode = self.outliner.mode;
+        let mut changed = false;
+        for which in 0..2 {
+            let sel = &self.outliner.selected;
+            let c = if which == 0 { self.a.as_mut() } else { self.b.as_mut() };
+            let Some(c) = c else { continue };
+            let look = c
+                .layer
+                .as_deref()
+                .and_then(crate::cryptomatte::layer_name)
+                .and_then(|n| sel.get(n))
+                .filter(|s| !s.is_empty())
+                .map(|s| crate::cryptomatte::Look::new(mode, s.iter().copied()));
+            if c.crypto_look.as_deref() != look.as_ref() {
+                c.crypto_look = look.map(Arc::new);
+                changed = true;
+            }
+        }
+        // new variant: current frame first, then the range (like a color change)
+        if changed {
+            self.after_color();
+        }
+    }
+
+    /// Names of the selection of a layer (manifest order: sorted), for the clipboard: the Nuke Cryptomatte
+    /// matte list format, `name1, name2`; unknown IDs as `<hex>`.
+    pub fn crypto_selection_text(&self, layer: &str) -> String {
+        let which = self.outliner_slot();
+        let c = if which == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let names = c.and_then(|c| c.crypto.iter().find(|i| i.name == layer)).map(|i| &i.names);
+        let Some(sel) = self.outliner.selected.get(layer) else { return String::new() };
+        let mut v: Vec<String> =
+            sel.iter().map(|b| names.and_then(|n| n.get(b)).cloned().unwrap_or_else(|| format!("<{b:08x}>"))).collect();
+        v.sort_by_key(|n| n.to_lowercase());
+        v.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::outliner_match;
+    use super::{apply_pick, outliner_match, Pick};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn picks() {
+        let mut s = BTreeSet::new();
+        apply_pick(&mut s, Some(1), Pick::Replace);
+        apply_pick(&mut s, Some(2), Pick::Toggle);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [1, 2]);
+        apply_pick(&mut s, Some(1), Pick::Toggle);
+        apply_pick(&mut s, None, Pick::Toggle);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [2]);
+        apply_pick(&mut s, Some(3), Pick::Replace);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), [3]);
+        apply_pick(&mut s, None, Pick::Replace);
+        assert!(s.is_empty());
+    }
 
     #[test]
     fn filter_words() {

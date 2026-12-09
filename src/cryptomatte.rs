@@ -233,19 +233,79 @@ fn read_planes(bytes: &[u8], name: &str, threads: bool) -> ReadResult<Planes> {
     })
 }
 
+/// How a selection of IDs is shown in the Cryptomatte view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum LookMode {
+    /// selected IDs in their colors, the others dimmed
+    #[default]
+    Highlight,
+    /// selected IDs only, the rest black and transparent
+    Isolate,
+    /// matte of the selection: white, alpha = coverage (usable as a roto matte in overlay compare)
+    Matte,
+}
+
+impl LookMode {
+    pub const ALL: [LookMode; 3] = [LookMode::Highlight, LookMode::Isolate, LookMode::Matte];
+    /// French UI label (translated through `tr`).
+    pub fn label(self) -> &'static str {
+        match self {
+            LookMode::Highlight => "Surligner",
+            LookMode::Isolate => "Isoler",
+            LookMode::Matte => "Matte",
+        }
+    }
+}
+
+/// Selection shown in a Cryptomatte view: decoded into the frame, so it goes with the cache, A / B and exports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub mode: LookMode,
+    /// selected IDs (float bits), sorted
+    pub ids: Vec<u32>,
+}
+
+impl Look {
+    pub fn new(mode: LookMode, ids: impl IntoIterator<Item = u32>) -> Look {
+        let mut ids: Vec<u32> = ids.into_iter().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Look { mode, ids }
+    }
+
+    /// Stable key of the look (part of the cache key).
+    pub fn key(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (self.mode as u64 + 1);
+        for id in &self.ids {
+            h = (h ^ *id as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        h.rotate_left(29)
+    }
+
+    #[inline]
+    fn has(&self, bits: u32) -> bool {
+        self.ids.binary_search(&bits).is_ok()
+    }
+}
+
+/// Weight of the colors of unselected IDs in highlight mode.
+const DIM: f32 = 0.18;
+
 /// Decodes the false-color view of the Cryptomatte layer `name`: 8-bit RGBA at the display window size,
-/// colors mixed linearly by coverage, alpha = total coverage.
-pub fn decode(bytes: &[u8], name: &str, threads: bool) -> ReadResult<Frame> {
+/// colors mixed linearly by coverage, alpha = total coverage. With a `look`, the selection is shown on top
+/// (see `LookMode`).
+pub fn decode(bytes: &[u8], name: &str, look: Option<&Look>, threads: bool) -> ReadResult<Frame> {
     let p = read_planes(bytes, name, threads)?;
     let w = p.w;
+    let mode = look.map(|l| l.mode);
     let mut out = vec![0u8; w * p.h * 4];
     out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
-        // last ID and its color: neighbours mostly share IDs
-        let mut memo = (f32::NAN.to_bits(), [0f32; 3]);
+        // last ID, its color and whether it's selected: neighbours mostly share IDs
+        let mut memo = (f32::NAN.to_bits(), [0f32; 3], false);
         for x in 0..w {
             let Some(i) = p.index(x, y) else { continue };
             let mut acc = [0f32; 3];
-            let mut cov = 0f32;
+            let (mut cov, mut sel) = (0f32, 0f32);
             for (ids, covs) in &p.pairs {
                 let c = covs[i];
                 if c == 0.0 || !c.is_finite() {
@@ -253,21 +313,43 @@ pub fn decode(bytes: &[u8], name: &str, threads: bool) -> ReadResult<Frame> {
                 }
                 let id = ids[i];
                 if id.to_bits() != memo.0 {
-                    memo = (id.to_bits(), id_color(id).map(srgb_to_linear));
+                    let picked = look.is_some_and(|l| l.has(id.to_bits()));
+                    memo = (id.to_bits(), id_color(id).map(srgb_to_linear), picked);
                 }
-                for k in 0..3 {
-                    acc[k] += memo.1[k] * c;
+                let k = match (mode, memo.2) {
+                    (None, _) | (Some(_), true) => 1.0,
+                    (Some(LookMode::Highlight), false) => DIM,
+                    (Some(_), false) => 0.0,
+                };
+                for j in 0..3 {
+                    acc[j] += memo.1[j] * c * k;
                 }
                 cov += c;
+                if memo.2 {
+                    sel += c;
+                }
             }
+            let (rgb, a) = match mode {
+                Some(LookMode::Matte) => ([sel; 3], sel),
+                Some(LookMode::Isolate) => (acc, sel),
+                _ => (acc, cov),
+            };
             let o = x * 4;
             for k in 0..3 {
-                row[o + k] = (linear_to_srgb(acc[k]) * 255.0 + 0.5) as u8;
+                row[o + k] = (linear_to_srgb(rgb[k]) * 255.0 + 0.5) as u8;
             }
-            row[o + 3] = (cov.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            row[o + 3] = (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
     });
-    Ok(Frame { w: w as u32, h: p.h as u32, pixels: Pixels::U8(out), alpha_varies: false, baked: true })
+    // a selection's matte is a real alpha: the overlay compare uses it like a roto
+    let alpha_varies = matches!(mode, Some(LookMode::Matte | LookMode::Isolate));
+    Ok(Frame { w: w as u32, h: p.h as u32, pixels: Pixels::U8(out), alpha_varies, baked: true })
+}
+
+/// Reads a frame of the Cryptomatte view `name` with a selection (cache).
+pub fn read_view(path: &Path, name: &str, look: Option<&Look>, threads: bool) -> ReadResult<Frame> {
+    let bytes = crate::readers::read_file(path)?;
+    decode(&bytes, name, look, threads)
 }
 
 /// IDs kept per pixel in an `IdMap` (the highest coverages).
@@ -356,7 +438,7 @@ pub fn read_id_map(path: &Path, name: &str) -> ReadResult<IdMap> {
 
 /// Same view as f32 RGBA (color picker).
 pub fn decode_f32(bytes: &[u8], name: &str) -> ReadResult<(u32, u32, Vec<f32>)> {
-    let f = decode(bytes, name, true)?;
+    let f = decode(bytes, name, None, true)?;
     let Pixels::U8(px) = f.pixels else { unreachable!() };
     Ok((f.w, f.h, px.iter().map(|v| *v as f32 / 255.0).collect()))
 }
@@ -430,7 +512,7 @@ mod tests {
             let headers = rusty_exr::read_headers(&bytes).unwrap();
             let layers: Vec<String> = infos(&headers, None).iter().map(Info::layer).collect();
             assert_eq!(layers, vec!["#Crypto:CryptoObject".to_string()]);
-            let f = decode(&bytes, "CryptoObject", false).unwrap();
+            let f = decode(&bytes, "CryptoObject", None, false).unwrap();
             assert!(f.baked);
             let Pixels::U8(px) = f.pixels else { panic!() };
             // background: black, transparent
@@ -455,7 +537,7 @@ mod tests {
     #[test]
     fn missing_layer_is_an_error() {
         let bytes = sample_exr(["R", "G", "B", "A"]);
-        assert!(decode(&bytes, "CryptoMaterial", false).is_err());
+        assert!(decode(&bytes, "CryptoMaterial", None, false).is_err());
     }
 
     #[test]
@@ -514,5 +596,41 @@ mod tests {
         assert_eq!(m.name(name_id("table")), "table");
         assert_eq!(m.name(1.0), "3f800000");
         assert!(m.at(9, 9).is_empty());
+    }
+
+    #[test]
+    fn looks_show_the_selection() {
+        let bytes = sample_exr(["R", "G", "B", "A"]);
+        let px = |look: Option<&Look>| {
+            let f = decode(&bytes, "CryptoObject", look, false).unwrap();
+            let av = f.alpha_varies;
+            let Pixels::U8(p) = f.pixels else { panic!() };
+            (p, av)
+        };
+        let chair = name_id("chair").to_bits();
+        let (plain, av) = px(None);
+        assert!(!av);
+        // highlight: chair as is, table dimmed, coverage alpha
+        let (hi, av) = px(Some(&Look::new(LookMode::Highlight, [chair])));
+        assert!(!av);
+        assert_eq!(&hi[4..8], &plain[4..8]);
+        assert!(hi[8..11].iter().zip(&plain[8..11]).all(|(a, b)| a < b || *b == 0));
+        assert_eq!(hi[11], 255);
+        // isolate: table black and transparent
+        let (iso, av) = px(Some(&Look::new(LookMode::Isolate, [chair])));
+        assert!(av);
+        assert_eq!(&iso[8..12], &[0, 0, 0, 0]);
+        assert_eq!(&iso[4..8], &plain[4..8]);
+        // matte: white where chair, half on the chair / table edge
+        let (m, av) = px(Some(&Look::new(LookMode::Matte, [chair])));
+        assert!(av);
+        assert_eq!(&m[4..8], &[255; 4]);
+        assert_eq!(&m[8..12], &[0; 4]);
+        assert!((m[15] as i32 - 128).abs() <= 1);
+        // keys differ by mode and selection, not by order
+        let k = |m, ids: &[u32]| Look::new(m, ids.iter().copied()).key();
+        assert_eq!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[2, 1, 2]));
+        assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Isolate, &[1, 2]));
+        assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[1]));
     }
 }

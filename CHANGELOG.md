@@ -21,6 +21,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Cryptomatte outliner**: a new toolbar button (below the scopes) opens a window listing the object / material
   names of the file's Cryptomatte manifest, with their false-color swatch and a filter. It follows A (B in B mode)
   and the Cryptomatte view shown; with the color picker on, the objects under the pointer are highlighted.
+- **Cryptomatte selection**: with the color picker on a Cryptomatte view, a click selects the object under the
+  pointer, Ctrl / Shift + click adds or removes one, a click on the background deselects all; rows of the outliner
+  select the same way. The selection is shown **highlighted** (the rest dimmed), **isolated** (the rest transparent
+  black) or as a **matte** (white, alpha = coverage), on every frame and in A and B alike (same objects); the matte
+  and isolated views work as the roto matte of the A / B overlay. **Copy** puts the selected names on the clipboard,
+  comma-separated like Nuke's matte list.
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config
   (OpenColorIO's ACES studio config, ACES 2.0, still the default), the config named by the **OCIO environment
   variable** or a chosen **.ocio file** (OpenColorIO's built-in configs work too, e.g. `ocio://cg-config-latest`).

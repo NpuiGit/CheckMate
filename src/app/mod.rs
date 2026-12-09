@@ -72,6 +72,8 @@ pub struct ClipState {
     pub layers: Vec<String>,
     /// Cryptomatte layers (names, manifests of the first frame)
     pub crypto: Arc<Vec<crate::cryptomatte::Info>>,
+    /// selection shown in the Cryptomatte view (set by `App::sync_crypto_looks`)
+    pub crypto_look: Option<Arc<crate::cryptomatte::Look>>,
     pub colorspace: String,
     pub colorspace_auto: String,
     pub reason: String,
@@ -121,7 +123,12 @@ impl ClipState {
         }
     }
     pub fn var(&self) -> Variant {
-        Variant { layer: self.layer.clone(), bake: self.bake.clone() }
+        // the selection only applies to the Cryptomatte view it was made in
+        let crypto = self
+            .crypto_look
+            .clone()
+            .filter(|_| self.layer.as_deref().is_some_and(|l| l.starts_with(crate::cryptomatte::PREFIX)));
+        Variant { layer: self.layer.clone(), bake: self.bake.clone(), crypto }
     }
 }
 

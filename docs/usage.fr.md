@@ -41,6 +41,14 @@ démonstration.
   suit A (B en mode B) et la vue Cryptomatte affichée dans le viewer ; son menu liste un autre calque. Avec la
   pipette sur la vue, les objets sous le pointeur sont surlignés avec leur couverture. Les noms viennent du manifeste
   de la première frame.
+- Sélection Cryptomatte : avec la pipette sur une vue Cryptomatte, clic sur un objet pour le sélectionner, Ctrl / Maj
+  + clic pour en ajouter ou en retirer un, clic sur le fond pour tout désélectionner ; les lignes de l'outliner
+  sélectionnent de la même façon. La barre de l'outliner donne le nombre et l'affichage : **Surligner** (le reste
+  assombri), **Isoler** (le reste en noir transparent) ou **Matte** (blanc, alpha = couverture). La sélection est
+  décodée dans chaque frame (en arrière-plan, l'image précédente reste affichée en attendant), s'applique à A et B
+  quand ils montrent le même calque, et en Isoler ou Matte la vue sert de matte roto pour la superposition A / B.
+  **Copier** copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke) ;
+  **Désélectionner** vide la sélection.
 - Zébras (bouton sous les scopes) : montrent où l'image a perdu de l'information par rapport à son colorspace d'entrée, c'est-à-dire les composantes écrêtées à ses bornes (valeurs du fichier, avant conversion) : 0 et 1 pour un espace vidéo (sRGB, Rec.709…) et pour tout fichier 8 bits ou vidéo ; du noir (code du linéaire 0) à 1 pour un log caméra ; de 0,0729 à 1,468 pour l'ACEScct ; de 0 au maximum du flottant half (65504) pour un EXR linéaire (ACEScg, ACES2065-1…). Hautes lumières en bandes blanches, noirs en bandes cyan inclinées dans l'autre sens. La correction couleur ne les change pas. Clic droit sur le bouton : cases « Hautes lumières écrêtées » et « Noirs écrêtés » (cochées par défaut), et aplats fuchsia (hautes lumières) et cyan (noirs) à la place des bandes. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 

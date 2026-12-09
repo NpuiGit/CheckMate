@@ -38,6 +38,13 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
   The filter keeps the names containing all the typed words (case-insensitive). The window follows A (B in B mode)
   and the Cryptomatte view shown in the viewer; its menu lists another layer. With the color picker on the view,
   the objects under the pointer are highlighted with their coverage. Names come from the first frame's manifest.
+- Cryptomatte selection: with the color picker on a Cryptomatte view, click an object to select it, Ctrl / Shift +
+  click to add or remove one, click the background to deselect all; outliner rows select the same way. The
+  outliner's bar shows the count and the display: **Highlight** (the rest dimmed), **Isolate** (the rest
+  transparent black) or **Matte** (white, alpha = coverage). The selection is decoded into every frame (in the
+  background, the previous image stays shown meanwhile), applies to A and B when they show the same layer, and in
+  Isolate or Matte the view serves as the roto matte of the A / B overlay. **Copy** copies the selected names
+  (comma-separated, like Nuke's matte list); **Deselect** clears the selection.
 - Zebras (button below the scopes): show where the image has lost information relative to its input color space, i.e. components clipped at its bounds (file values, before conversion): 0 and 1 for a video space (sRGB, Rec.709…) and for any 8-bit or video file; black (the code of linear 0) to 1 for a camera log; 0.0729 to 1.468 for ACEScct; 0 to the half-float maximum (65504) for a linear EXR (ACEScg, ACES2065-1…). Highlights get white stripes, blacks cyan stripes slanted the other way. The color correction doesn't change them. Right-click the button: "Clipped highlights" and "Clipped blacks" boxes (both on by default), and solid fuchsia (highlights) and cyan (blacks) instead of stripes. No effect in difference mode.
 - Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
 

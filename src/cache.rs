@@ -108,10 +108,14 @@ type Key = (u64, LayerKey, i64);
 pub struct Variant {
     pub layer: Option<String>,
     pub bake: Option<Arc<Baker>>,
+    /// Cryptomatte view: selection decoded into the frame
+    pub crypto: Option<Arc<crate::cryptomatte::Look>>,
 }
 impl Variant {
     pub fn key(&self) -> LayerKey {
-        layer_key(self.layer.as_deref()) ^ self.bake.as_ref().map(|b| b.id.rotate_left(17)).unwrap_or(0)
+        layer_key(self.layer.as_deref())
+            ^ self.bake.as_ref().map(|b| b.id.rotate_left(17)).unwrap_or(0)
+            ^ self.crypto.as_ref().map(|l| l.key()).unwrap_or(0)
     }
 }
 
@@ -626,7 +630,14 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
             // a corrupted file must not stop the reader: catch a possible decoder panic
             let layer = job.var.layer.clone();
             let bake = job.var.bake.clone();
+            let look = job.var.crypto.clone();
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // Cryptomatte view with a selection: decoded with it (already display-referred, never baked)
+                if let (Some(name), Some(look)) =
+                    (layer.as_deref().and_then(crate::cryptomatte::layer_name), look.as_deref())
+                {
+                    return crate::cryptomatte::read_view(&p, name, Some(look), threads);
+                }
                 readers::read_image(&p, layer.as_deref(), threads).map(|f| match (&bake, &f.pixels) {
                     // 8-bit cache: color conversion done here, once and for all
                     (Some(b), Pixels::F16(v)) => Frame {

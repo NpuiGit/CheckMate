@@ -213,9 +213,10 @@ fn cache(r: &mut Runner, fx: &Fixtures) {
     let (_, seq) = crate::app::media_from_path(first, "").expect("media");
     assert_eq!(seq.frames.len() as i64, SEQ_FRAMES);
     let (lo, hi) = (FIRST_FRAME, FIRST_FRAME + SEQ_FRAMES - 1);
-    for (name, var) in
-        [("cache/fill", Variant::default()), ("cache/fill-8bit", Variant { layer: None, bake: Some(aces_baker()) })]
-    {
+    for (name, var) in [
+        ("cache/fill", Variant::default()),
+        ("cache/fill-8bit", Variant { layer: None, bake: Some(aces_baker()), crypto: None }),
+    ] {
         r.measure(
             find(name),
             LONG,
