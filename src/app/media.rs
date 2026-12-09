@@ -96,7 +96,8 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
             (s.kind == SeqKind::Images && s.frames.values().any(|p| same(p)))
                 || (s.kind == SeqKind::Movie && same(&s.movie_path))
         })
-        .cloned()?;
+        .cloned()
+        .or_else(|| single_image(path, &dir))?;
     v.name = seq.label();
     // Media-specific path (like the browser's single files): two media dropped from the
     // same folder don't share annotations or note.
@@ -107,6 +108,21 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
     };
     v.loose = true;
     Some((v, seq))
+}
+
+/// A lone image without a frame number before its extension ("canary_wharf_2k.exr"): the folder
+/// scan only groups numbered frames, so it becomes a one-frame sequence, as in the browser.
+fn single_image(path: &Path, dir: &Path) -> Option<Arc<Sequence>> {
+    let ext = path.extension()?.to_string_lossy().to_string();
+    if !scanner::is_image_ext(&ext) || !path.is_file() {
+        return None;
+    }
+    let stem = path.file_stem()?.to_string_lossy().to_string();
+    let mut s = Sequence::images(dir.to_path_buf(), stem, format!(".{ext}"), 0);
+    s.frames.insert(1, path.to_path_buf());
+    s.sizes.insert(1, std::fs::metadata(path).map(|m| m.len()).unwrap_or(0));
+    s.finalize();
+    Some(Arc::new(s))
 }
 
 /// Open action put on hold while the background task reads the server.
@@ -491,5 +507,33 @@ impl App {
                 None => self.warn(crate::tf!("Rien de lisible dans :\n{}", "Nothing readable in:\n{}", p.display())),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_image_without_frame_number_opens() {
+        let dir = std::env::temp_dir().join(format!("checkmate_drop_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lone = dir.join("canary_wharf_2k.png");
+        let numbered = dir.join("plate_v004.png");
+        let img = image::RgbImage::new(4, 2);
+        img.save(&lone).unwrap();
+        img.save(&numbered).unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+
+        let (v, seq) = media_from_path(&lone, "EXR").expect("lone image");
+        assert_eq!(seq.frames.len(), 1);
+        assert_eq!(seq.frames.values().next().unwrap(), &lone);
+        assert_eq!(v.path, lone);
+
+        let (_, seq) = media_from_path(&numbered, "EXR").expect("numbered image");
+        assert_eq!(seq.frames.values().next().unwrap(), &numbered);
+
+        assert!(media_from_path(&dir.join("notes.txt"), "EXR").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -11,6 +11,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- Drag and drop: a single image whose name doesn't end with a frame number (`canary_wharf_2k.exr`) now
+  opens, as it does from the browser, instead of "Nothing readable in".
+
 ## [0.5.6]
 
 - **Copy**: Ctrl+C now copies the viewport as it is on screen, zoom and pan included. Ctrl+Shift+C copies the
