@@ -3,6 +3,7 @@
 
 mod annotations;
 mod app;
+mod attachments;
 mod audio;
 mod cache;
 mod color;

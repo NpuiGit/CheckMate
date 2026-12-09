@@ -29,6 +29,7 @@ mod drag_out;
 mod hotkeys;
 mod media;
 mod meta;
+mod note_images;
 mod playback;
 mod probe;
 mod review;
@@ -46,6 +47,7 @@ pub use drag_out::*;
 pub use hotkeys::*;
 pub use media::*;
 pub use meta::*;
+pub use note_images::*;
 pub use playback::*;
 pub use probe::*;
 pub use review::*;
@@ -434,6 +436,7 @@ impl App {
                 reveal: false,
                 focus_text: false,
                 notes_dirty: false,
+                images: NoteImages::default(),
             },
             meta: MediaInfo {
                 open: false,

@@ -66,6 +66,9 @@ pub struct Note {
     pub text: String,
     #[serde(default)]
     pub shapes: Vec<Shape>,
+    /// reference images (names in `attachments::dir()`)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     #[serde(default)]
     pub author: String,
     #[serde(default)]
@@ -86,6 +89,7 @@ impl Note {
             frame_out: frame,
             text: String::new(),
             shapes: vec![],
+            images: vec![],
             author: user_name(),
             created: now.clone(),
             modified: now,
@@ -96,7 +100,7 @@ impl Note {
         self.frame_in <= frame && frame <= self.frame_out
     }
     fn is_empty(&self) -> bool {
-        self.shapes.is_empty() && self.text.trim().is_empty()
+        self.shapes.is_empty() && self.text.trim().is_empty() && self.images.is_empty()
     }
     /// One line: "1029 : text" (or "1029–1036 : …"), the drawn texts or the shape count when it has no text.
     pub fn summary(&self) -> String {
@@ -162,6 +166,7 @@ impl FileData {
                 frame_out: f,
                 text: String::new(),
                 shapes,
+                images: vec![],
                 author: String::new(),
                 created: self.saved.clone(),
                 modified: self.saved.clone(),
@@ -279,6 +284,24 @@ impl VersionNotes {
             }
         }
         self.sort();
+    }
+    /// Attaches a reference image to a note (once).
+    pub fn add_image(&mut self, id: &str, name: &str) {
+        if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+            if !n.images.iter().any(|x| x == name) {
+                n.images.push(name.to_string());
+                n.touch();
+                self.save();
+            }
+        }
+    }
+    /// Removes a reference image from a note (the file stays: another note may use it).
+    pub fn remove_image(&mut self, id: &str, name: &str) {
+        if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+            n.images.retain(|x| x != name);
+            n.touch();
+            self.save();
+        }
     }
     /// Deletes a note.
     pub fn remove(&mut self, id: &str) {

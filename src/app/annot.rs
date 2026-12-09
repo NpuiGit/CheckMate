@@ -30,6 +30,8 @@ pub struct NotesState {
     pub focus_text: bool,
     /// a note's text was typed and is not saved yet (saved with the general note)
     pub notes_dirty: bool,
+    /// reference images: textures, imports, enlarged view
+    pub images: NoteImages,
 }
 
 impl App {

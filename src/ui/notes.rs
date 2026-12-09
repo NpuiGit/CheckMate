@@ -37,15 +37,25 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
-    let notes: Vec<(String, i64, i64, String)> =
-        app.store.notes(&path).notes.iter().map(|n| (n.id.clone(), n.frame_in, n.frame_out, n.text.clone())).collect();
+    let notes: Vec<(String, i64, i64, String, Vec<String>)> = app
+        .store
+        .notes(&path)
+        .notes
+        .iter()
+        .map(|n| (n.id.clone(), n.frame_in, n.frame_out, n.text.clone(), n.images.clone()))
+        .collect();
+    app.notes.images.card_rects.clear();
+    let mut view: Option<String> = None;
+    let mut unlink: Option<(String, String)> = None;
+    let mut paste: Option<String> = None;
+    let mut pick: Option<String> = None;
     let list_h = (ui.available_height() - 36.0).max(60.0);
     let mut go: Option<(String, i64)> = None;
     let mut toggle: Option<(String, i64)> = None;
     let mut delete: Option<String> = None;
     let mut typed: Option<(String, String)> = None;
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
-        for (id, a, b, mut text) in notes {
+        for (id, a, b, mut text, images) in notes {
             let sel = app.notes.selected.as_deref() == Some(id.as_str());
             let frame = egui::Frame::group(ui.style())
                 .inner_margin(6)
@@ -86,7 +96,45 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                 if te.lost_focus() {
                     app.notes.dirty = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
                 }
+                // reference images: thumbnails (click: enlarge, right-click: remove), add buttons
+                ui.horizontal_wrapped(|ui| {
+                    for name in &images {
+                        let r = match app.note_texture(name) {
+                            Some(t) => {
+                                let s = t.resolution_vec2();
+                                let size = vec2(s.x * THUMB_H / s.y.max(1.0), THUMB_H);
+                                ui.add(egui::Image::new((t.id(), size)).sense(Sense::click()))
+                            }
+                            None => ui.add(egui::Spinner::new().size(THUMB_H * 0.6)),
+                        };
+                        let r = r.on_hover_text(crate::i18n::tr("Clic : agrandir — clic droit : retirer l'image"));
+                        if r.clicked() {
+                            view = Some(name.clone());
+                        }
+                        if r.secondary_clicked() {
+                            unlink = Some((id.clone(), name.clone()));
+                        }
+                    }
+                    if cfg!(windows)
+                        && ui
+                            .small_button(crate::i18n::tr("Image…"))
+                            .on_hover_text(crate::i18n::tr(
+                                "Joindre une image de référence (ou la glisser-déposer sur la note)",
+                            ))
+                            .clicked()
+                    {
+                        pick = Some(id.clone());
+                    }
+                    if ui
+                        .small_button(crate::i18n::tr("Coller"))
+                        .on_hover_text(crate::i18n::tr("Joindre l'image du presse-papiers"))
+                        .clicked()
+                    {
+                        paste = Some(id.clone());
+                    }
+                });
             });
+            app.notes.images.card_rects.push((id.clone(), card.response.rect));
             if sel && app.notes.reveal {
                 card.response.scroll_to_me(None);
                 app.notes.reveal = false;
@@ -106,7 +154,63 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     if let Some(id) = delete {
         app.delete_note(&id);
     }
+    if let Some(n) = view {
+        app.notes.images.viewing = Some(n);
+    }
+    if let Some((id, n)) = unlink {
+        app.remove_note_image(&id, &n);
+    }
+    if let Some(id) = paste {
+        app.paste_note_image(&id);
+    }
+    if let Some(id) = pick {
+        pick_note_images(app, &id);
+    }
+    image_window(app, ui.ctx());
     if ui.button(crate::i18n::tr("Exporter la review (PNG + notes)…")).clicked() {
         pick_export(app);
+    }
+}
+
+/// Height of the reference image thumbnails in a note card.
+const THUMB_H: f32 = 48.0;
+
+/// File picker for reference images (Windows).
+fn pick_note_images(app: &mut App, id: &str) {
+    #[cfg(windows)]
+    {
+        if let Some(files) = rfd::FileDialog::new()
+            .set_title(crate::i18n::tr("Images de référence"))
+            .add_filter("Images", &["jpg", "jpeg", "png", "tif", "tiff", "bmp", "webp"])
+            .pick_files()
+        {
+            app.import_note_images(id, files);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, id);
+}
+
+/// Reference image shown enlarged.
+fn image_window(app: &mut App, ctx: &egui::Context) {
+    let Some(name) = app.notes.images.viewing.clone() else { return };
+    let tex = app.note_texture(&name);
+    let mut open = true;
+    egui::Window::new(crate::i18n::tr("Image de référence"))
+        .id(egui::Id::unique("note_image_view"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_size(vec2(820.0, 520.0))
+        .show(ctx, |ui| match tex {
+            Some(t) => {
+                ui.add(egui::Image::new(&t).shrink_to_fit());
+            }
+            None => {
+                ui.spinner();
+            }
+        });
+    if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.notes.images.viewing = None;
     }
 }
