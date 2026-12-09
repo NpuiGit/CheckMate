@@ -1,6 +1,8 @@
 //! Scopes (DaVinci Resolve-style): RGB parade, waveform, vectorscope, histogram.
-//! Computed on the CPU from the displayed image (display values 0..1, after color conversion and
-//! correction), sampled (512 columns × 720 rows at most). Recomputed only when the image or the color changes.
+//! Computed from the displayed image (display values 0..1, after color conversion and correction), sampled
+//! (512 columns × 720 rows at most, about one pixel in 22 on a 4K image). Recomputed only when the image or
+//! the color changes. Computed on the GPU (`scopes_gpu.rs`, `scopes.wgsl`) when it has compute shaders, so
+//! playback isn't slowed down; the CPU version below is the fallback and the reference of the GPU maths.
 
 use crate::app::{App, Mode};
 use crate::color::config;
@@ -39,7 +41,7 @@ impl Kind {
 }
 
 /// Sampled display values of the displayed image.
-struct Samples {
+pub(crate) struct Samples {
     w: usize,
     h: usize,
     px: Vec<[f32; 3]>,
@@ -55,6 +57,8 @@ pub struct ScopesWin {
     tex: [Option<egui::TextureHandle>; 4],
     tex_key: [String; 4],
     hist: Option<[Vec<f32>; 3]>,
+    /// GPU scopes: columns of the analysed image's sample grid (None: no image, or CPU scopes)
+    gpu_cols: Option<u32>,
 }
 
 impl ScopesWin {
@@ -72,6 +76,7 @@ impl ScopesWin {
             tex: [None, None, None, None],
             tex_key: Default::default(),
             hist: None,
+            gpu_cols: None,
         }
     }
 }
@@ -85,31 +90,57 @@ fn source_slot(app: &App) -> usize {
     }
 }
 
-fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
+/// Sample grid of an image: columns, rows.
+fn grid(fr: &crate::readers::Frame) -> [u32; 2] {
+    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
+    [fr.w.clamp(1, SAMPLE_W), fr.h.clamp(1, 720)]
+}
+
+/// Image analysed, with what changes its scopes: frame, color transform, correction.
+fn source(
+    app: &App,
+    which: usize,
+) -> Option<(
+    String,
+    std::sync::Arc<crate::readers::Frame>,
+    std::sync::Arc<crate::color::ColorTransform>,
+    Option<crate::color::Grade>,
+)> {
     let fr = app.view.shown[which].clone()?;
     let clip = if which == 0 { app.a.as_ref()? } else { app.b.as_ref()? };
     let t = clip.transform.clone();
     let grade = app.grade_for(which);
     let key = format!("{:p}|{:p}|{:?}|{which}", std::sync::Arc::as_ptr(&fr), std::sync::Arc::as_ptr(&t), grade);
-    let w = fr.w.clamp(1, SAMPLE_W);
-    // more points vertically than the width (dense traces like in Resolve), 720 rows at most
-    let h = fr.h.clamp(1, 720);
-    let cfg = config();
+    Some((key, fr, t, grade))
+}
+
+/// Display values of the sample grid of `fr`, converted by `conv`.
+pub(crate) fn cpu_samples(
+    fr: &crate::readers::Frame,
+    grid: [u32; 2],
+    conv: impl Fn([f32; 3]) -> [f32; 3] + Sync,
+) -> Samples {
+    let [w, h] = grid;
     let px: Vec<[f32; 3]> = (0..h)
         .into_par_iter()
         .flat_map_iter(|y| {
             let sy = ((y as f32 + 0.5) * fr.h as f32 / h as f32) as u32;
-            let (fr, t, cfg) = (&fr, &t, &cfg);
+            let conv = &conv;
             (0..w).map(move |x| {
                 let sx = ((x as f32 + 0.5) * fr.w as f32 / w as f32) as u32;
                 let p = fr.pixel(sx, sy);
-                let d =
-                    if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply_graded(t, [p[0], p[1], p[2]], grade.as_ref()) };
-                d.map(|v| v.clamp(0.0, 1.0))
+                conv([p[0], p[1], p[2]]).map(|v| v.clamp(0.0, 1.0))
             })
         })
         .collect();
-    Some((key, Samples { w: w as usize, h: h as usize, px }))
+    Samples { w: w as usize, h: h as usize, px }
+}
+
+fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
+    let (key, fr, t, grade) = source(app, which)?;
+    let cfg = config();
+    let s = cpu_samples(&fr, grid(&fr), |p| if fr.baked { p } else { cfg.apply_graded(&t, p, grade.as_ref()) });
+    Some((key, s))
 }
 
 fn level(v: f32) -> usize {
@@ -129,7 +160,7 @@ const WF_LEVELS: usize = 512;
 /// R, G and B overlap, the trace is white. In parade, R, G and B are side by side, each on a third
 /// of the width. A bin's brightness grows with the number of pixels landing in it, then saturates, so that
 /// sparse areas stay readable (like the brightness setting of Resolve's scopes).
-fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
+pub(crate) fn waveform_image(s: &Samples, parade: bool) -> egui::ColorImage {
     let w = s.w;
     let lv = WF_LEVELS;
     let lvl = |v: f32| ((v * (lv - 1) as f32).round() as usize).min(lv - 1);
@@ -204,7 +235,7 @@ fn cbcr(p: [f32; 3]) -> (f32, f32) {
     ((p[2] - y) / 1.8556, (p[0] - y) / 1.5748)
 }
 
-fn vector_image(s: &Samples) -> egui::ColorImage {
+pub(crate) fn vector_image(s: &Samples) -> egui::ColorImage {
     let n = LEVELS;
     let mut counts = vec![0u32; n * n];
     let mut col = vec![[0f32; 3]; n * n];
@@ -393,7 +424,7 @@ impl ScopesWin {
         if area.width() < 20.0 || area.height() < 20.0 {
             return;
         }
-        if self.samples.is_none() {
+        if self.samples.is_none() && self.gpu_cols.is_none() {
             p.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -406,7 +437,11 @@ impl ScopesWin {
         match k {
             Kind::Parade | Kind::Waveform => {
                 draw_levels_axis(&p, area);
-                if let Some(t) = self.texture(ui.ctx(), k) {
+                if let (Some(g), Some(cols)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    let id = if k == Kind::Parade { g.parade } else { g.waveform };
+                    let u = cols as f32 / crate::scopes_gpu::WF_W as f32;
+                    p.image(id, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(u, 1.0)), Color32::WHITE);
+                } else if let Some(t) = self.texture(ui.ctx(), k) {
                     p.image(t.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 if k == Kind::Parade {
@@ -419,14 +454,16 @@ impl ScopesWin {
             Kind::Vector => {
                 let rad = area.width().min(area.height()) / 2.0 - 4.0;
                 let c = area.center();
-                if let Some(t) = self.texture(ui.ctx(), k) {
-                    let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
-                    p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                let r = Rect::from_center_size(c, vec2(rad * 2.0, rad * 2.0));
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                if let (Some(g), Some(_)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    p.image(g.vector, r, uv, Color32::WHITE);
+                } else if let Some(t) = self.texture(ui.ctx(), k) {
+                    p.image(t.id(), r, uv, Color32::WHITE);
                 }
                 draw_vector_graticule(&p, c, rad);
             }
             Kind::Histogram => {
-                let Some(h) = self.hist.as_ref() else { return };
                 for i in 0..=8 {
                     let x = area.left() + area.width() * i as f32 / 8.0;
                     p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(0.6)));
@@ -439,6 +476,11 @@ impl ScopesWin {
                         LABEL,
                     );
                 }
+                if let (Some(g), Some(_)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
+                    p.image(g.histogram, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    return;
+                }
+                let Some(h) = self.hist.as_ref() else { return };
                 let band = area.height() / 3.0;
                 for (k, col) in
                     [Color32::from_rgb(200, 70, 70), Color32::from_rgb(70, 190, 70), Color32::from_rgb(70, 110, 220)]
@@ -475,6 +517,45 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.scopes_win.take() else { return };
     // samples of the displayed image, recomputed if it changed
     let which = source_slot(app);
+    // GPU: analysis recorded by a paint callback, drawn from the textures it fills
+    let mut gpu_cb = None;
+    if crate::scopes_gpu::textures().is_some() {
+        w.samples = None;
+        w.hist = None;
+        w.gpu_cols = None;
+        if let Some((key, fr, t, grade)) = source(app, which) {
+            let g = grid(&fr);
+            w.gpu_cols = Some(g[0]);
+            // 8-bit cache: image already converted, like in the viewer
+            let color = if fr.baked { std::sync::Arc::new(crate::color::ColorTransform::passthrough()) } else { t };
+            let slot = crate::gpu::SlotDraw { frame: Some(fr), missing: false, color, rect: [0.0; 4], grade };
+            gpu_cb = Some(crate::scopes_gpu::ScopesCallback { which, slot, grid: g, key });
+        }
+    } else {
+        cpu_update(app, &mut w, which);
+    }
+    let mut open = true;
+    let title = crate::ui::win_title(crate::i18n::tr("Scopes"));
+    let resp = egui::Window::new(title)
+        .id(egui::Id::unique("scopes_win"))
+        .open(&mut open)
+        .default_size(vec2(780.0, 540.0))
+        .min_size(vec2(280.0, 200.0))
+        .resizable(true)
+        .show(ctx, |ui| {
+            if let Some(cb) = gpu_cb.take() {
+                ui.painter().add(eframe::egui_wgpu::Callback::new_paint_callback(ui.max_rect(), cb));
+            }
+            body(app, &mut w, which, ui);
+        });
+    let _ = resp;
+    if open {
+        app.scopes_win = Some(w);
+    }
+}
+
+/// CPU scopes: samples of the displayed image, recomputed if it changed.
+fn cpu_update(app: &App, w: &mut ScopesWin, which: usize) {
     match sample(app, which) {
         Some((key, s)) if key != w.key => {
             w.hist = Some(histogram(&s));
@@ -488,58 +569,46 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             w.key.clear();
         }
     }
-    let mut open = true;
-    let title = crate::ui::win_title(crate::i18n::tr("Scopes"));
-    let resp = egui::Window::new(title)
-        .id(egui::Id::unique("scopes_win"))
-        .open(&mut open)
-        .default_size(vec2(780.0, 540.0))
-        .min_size(vec2(280.0, 200.0))
-        .resizable(true)
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let src = if which == 1 { "B" } else { "A" };
-                ui.label(
-                    egui::RichText::new(crate::tf!(
-                        "Image analysée : {src} (valeurs affichées, 0-1023)",
-                        "Analysed image: {src} (displayed values, 0-1023)"
-                    ))
-                    .color(Color32::from_gray(160)),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    for n in [4usize, 2, 1] {
-                        let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
-                        if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
-                            w.layout = n;
-                            app.settings.set("scopes/layout", n as i64);
-                        }
-                    }
-                });
-            });
-            let avail = ui.available_size();
-            let gap = 6.0;
-            let (cols, rows) = match w.layout {
-                1 => (1, 1),
-                2 => (2, 1),
-                _ => (2, 2),
-            };
-            let cell = vec2(
-                (avail.x - gap * (cols - 1) as f32) / cols as f32,
-                (avail.y - gap * (rows - 1) as f32) / rows as f32,
-            );
-            let mut idx = 0;
-            ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for _ in 0..rows {
-                ui.horizontal(|ui| {
-                    for _ in 0..cols {
-                        w.panel(ui, idx, cell, &mut app.settings);
-                        idx += 1;
-                    }
-                });
+}
+
+/// Window content: source, layout buttons and the panels.
+fn body(app: &mut App, w: &mut ScopesWin, which: usize, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        let src = if which == 1 { "B" } else { "A" };
+        ui.label(
+            egui::RichText::new(crate::tf!(
+                "Image analysée : {src} (valeurs affichées, 0-1023)",
+                "Analysed image: {src} (displayed values, 0-1023)"
+            ))
+            .color(Color32::from_gray(160)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for n in [4usize, 2, 1] {
+                let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
+                if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
+                    w.layout = n;
+                    app.settings.set("scopes/layout", n as i64);
+                }
             }
         });
-    let _ = resp;
-    if open {
-        app.scopes_win = Some(w);
+    });
+    let avail = ui.available_size();
+    let gap = 6.0;
+    let (cols, rows) = match w.layout {
+        1 => (1, 1),
+        2 => (2, 1),
+        _ => (2, 2),
+    };
+    let cell =
+        vec2((avail.x - gap * (cols - 1) as f32) / cols as f32, (avail.y - gap * (rows - 1) as f32) / rows as f32);
+    let mut idx = 0;
+    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    for _ in 0..rows {
+        ui.horizontal(|ui| {
+            for _ in 0..cols {
+                w.panel(ui, idx, cell, &mut app.settings);
+                idx += 1;
+            }
+        });
     }
 }
