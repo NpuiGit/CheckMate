@@ -305,11 +305,12 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         }
     }
     // AOV
+    let show_raw = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
     let (layers, cur_layer, is_exr) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         let mut layers = c.layers.clone();
         // the layers making up a Cryptomatte are hidden behind its computed view (Settings > General)
-        if !c.crypto.is_empty() && !app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false) {
+        if !c.crypto.is_empty() && !show_raw {
             let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
             let cur = c.layer.as_deref();
             layers = layers
@@ -329,9 +330,9 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                 .selected_text(crate::readers::layer_label(cur_layer.as_deref().unwrap_or("")))
                 .width(70.0)
                 .show_ui(ui, |ui| {
-                    let cs = Some(crate::readers::CONTACT.to_string());
+                    let cs = Some(crate::readers::contact_id(show_raw).to_string());
                     if ui
-                        .selectable_label(cur_layer == cs, "ContactSheet")
+                        .selectable_label(cur_layer.as_deref().is_some_and(crate::readers::is_contact), "ContactSheet")
                         .on_hover_text(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom"))
                         .clicked()
                     {

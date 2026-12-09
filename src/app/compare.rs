@@ -155,7 +155,7 @@ impl App {
         }
         // data AOV (embedded matte) on one side only: that's the matte
         let is_aov = |c: &ClipState| {
-            c.layer.as_deref().is_some_and(|l| l != readers::CONTACT && crate::cryptomatte::layer_name(l).is_none())
+            c.layer.as_deref().is_some_and(|l| !readers::is_contact(l) && crate::cryptomatte::layer_name(l).is_none())
         };
         let la = self.a.as_ref().map(is_aov).unwrap_or(false);
         let lb = self.b.as_ref().map(is_aov).unwrap_or(false);
