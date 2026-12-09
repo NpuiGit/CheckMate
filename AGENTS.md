@@ -24,6 +24,8 @@ never add `perf` or `perf-ok` yourself.
 - Own branch `<type>/<short-topic>` in English (`feat/ fix/ perf/ refactor/ docs/ ci/ chore/`), from `origin/main`.
   If your tool imposes a generated name (`claude/…`, `codex/…`), create a proper one instead (allowed by this file);
   add `-2` if it already exists on `origin`.
+- Don't split an issue or task into many branches/PRs: one PR, two at most, is usually enough. A task's own
+  steps (refactor, feature, tests, docs) go in the same PR.
 - No force-push or history rewrite on branches you didn't create; on yours, only if its PR isn't under review.
   To catch up: `git merge origin/main`, not rebase.
 - Don't touch repo settings (branch protection, secrets, webhooks).
