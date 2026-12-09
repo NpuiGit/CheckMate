@@ -48,6 +48,10 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
                 meta = readers::meta_from_headers(&h);
                 meta.tc_at = f0;
                 layers = readers::layers_from_headers(&h);
+                // Cryptomatte views right after the main layer
+                for (i, c) in crate::cryptomatte::layers(&h).into_iter().enumerate() {
+                    layers.insert((1 + i).min(layers.len()), c);
+                }
                 exr_half = h.iter().all(|hd| hd.channels().iter().all(|c| c.sample_type == rusty_exr::SampleType::F16));
                 if let Some(dw) = h.first().and_then(|h0| h0.display_window().or_else(|| h0.data_window())) {
                     size = Some(((dw.x_max - dw.x_min + 1).max(1) as u32, (dw.y_max - dw.y_min + 1).max(1) as u32));

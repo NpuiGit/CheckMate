@@ -328,10 +328,13 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                     ui.separator();
                     for (i, l) in layers.iter().enumerate() {
                         let val = if i == 0 { None } else { Some(l.clone()) };
-                        if ui
-                            .selectable_label(val == cur_layer, if l.is_empty() { "RGBA" } else { l.as_str() })
-                            .clicked()
-                        {
+                        let mut r = ui.selectable_label(val == cur_layer, crate::readers::layer_label(l));
+                        if crate::cryptomatte::layer_name(l).is_some() {
+                            r = r.on_hover_text(crate::i18n::tr(
+                                "Cryptomatte : un ID par couleur, mélangées selon leur couverture",
+                            ));
+                        }
+                        if r.clicked() {
                             nl = Some(val);
                         }
                     }

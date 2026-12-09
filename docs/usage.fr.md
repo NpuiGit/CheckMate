@@ -27,6 +27,9 @@ démonstration.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
+  dans le menu AOV après RGBA et affichent les ID en fausses couleurs (une couleur par ID, mélangées selon leur
+  couverture), sans conversion de couleur.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image. Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.

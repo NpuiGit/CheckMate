@@ -7,6 +7,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Séquence lue (ex. EXR ou JPG pour le compositing)", "Sequence played (e.g. EXR or JPG for compositing)"),
     ("AOV / calque de l'EXR à afficher", "EXR AOV / layer to show"),
     ("Un seul calque dans cet EXR", "Only one layer in this EXR"),
+    ("Cryptomatte : un ID par couleur, mélangées selon leur couverture", "Cryptomatte: one color per ID, mixed by coverage"),
     ("Entrée :", "Input:"),
     ("View :", "View:"),
     ("AOV :", "AOV:"),

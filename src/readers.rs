@@ -598,6 +598,8 @@ pub const CONTACT: &str = "#ContactSheet";
 pub fn layer_label(l: &str) -> &str {
     if l == CONTACT {
         "ContactSheet"
+    } else if let Some(name) = crate::cryptomatte::layer_name(l) {
+        name
     } else if l.is_empty() {
         "RGBA"
     } else {
@@ -752,6 +754,9 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
 }
 
 pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
+    if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
+        return crate::cryptomatte::decode(bytes, name, threads);
+    }
     if layer == Some(CONTACT) {
         let (w, h, f) = contact_f32(bytes, threads)?;
         let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
@@ -899,6 +904,9 @@ pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, V
     let bytes = read_file(path)?;
     if layer == Some(CONTACT) {
         return contact_f32(&bytes, true);
+    }
+    if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
+        return crate::cryptomatte::decode_f32(&bytes, name);
     }
     let (w, h, p32, _p16, sel, sizes, geo) = decode_planes(&bytes, layer, true, true)?;
     let get = |c: usize, i: usize| -> f32 { p32[c][i] };

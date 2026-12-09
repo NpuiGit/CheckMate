@@ -61,6 +61,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
+| `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection from the EXR metadata, false-color ID view decoded as a `baked` 8-bit frame |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
@@ -77,7 +78,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `perf/` | headless benchmarks `checkmate --perf`: synthetic media, scenarios, comparison of two builds (see [performance.md](performance.md)) |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
-Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
+Data modules (`scanner`, `pipeline`, `readers`, `cryptomatte`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
 neither egui nor `App`: they get what they need as parameters (e.g. a `Snap` for `render`, a wake-up function for
 the cache). Keep them that way: it lets them be tested alone and, later, moved into a library.
 

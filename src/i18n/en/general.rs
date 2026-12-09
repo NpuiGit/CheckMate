@@ -87,6 +87,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("calque « {layer} » absent", "layer “{layer}” missing"),
     ("aucun canal lisible", "no readable channel"),
     ("EXR sans dataWindow", "EXR without dataWindow"),
+    ("Cryptomatte sous-échantillonné non géré", "Subsampled Cryptomatte not supported"),
     ("image illisible : {e}", "unreadable image: {e}"),
     ("TIFF illisible : {e}", "unreadable TIFF: {e}"),
     ("TIFF : type de couleur non géré ({other:?})", "TIFF: unsupported colour type ({other:?})"),

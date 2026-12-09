@@ -466,7 +466,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
 /// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).
 pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
-    let n = c.layers.len();
+    // the mosaic holds the file's layers, not the Cryptomatte views
+    let layers: Vec<&String> = c.layers.iter().filter(|l| crate::cryptomatte::layer_name(l).is_none()).collect();
+    let n = layers.len();
     if n == 0 {
         return;
     }
@@ -474,7 +476,7 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     let r = app.slot_rect(which);
     let (fw, fh) = app.view.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
     let (tw, th) = ((fw / cols as f32).floor().max(1.0) * r[2] / fw, (fh / rows as f32).floor().max(1.0) * r[3] / fh);
-    for (k, l) in c.layers.iter().enumerate() {
+    for (k, l) in layers.into_iter().enumerate() {
         let (x, y) = (r[0] + (k % cols) as f32 * tw, r[1] + (k / cols) as f32 * th);
         let a = map([x, y]);
         let b = map([x + tw, y + th]);
