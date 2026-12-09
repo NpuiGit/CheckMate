@@ -92,7 +92,9 @@ only: compare builds on one machine, never figures between machines.
 
 ## In CI: the Perf job
 
-`.github/workflows/perf.yml`, on every PR that changes code (and on `main`):
+`.github/workflows/perf.yml`, on PRs (and pushes to `main`) that change code that can affect speed: `src/`
+(except translations), `assets/`, `build.rs`, `Cargo.toml`/`Cargo.lock` or the workflow itself. Docs,
+translation, packaging or other CI changes don't start it; run it by hand from *Actions > Perf* if needed.
 
 1. builds the PR and its base with the `ci` profile (release without LTO), sharing the dependencies;
 2. runs `--perf run --quick` 3 times for each, alternating base and head on the same runner;
@@ -102,7 +104,8 @@ only: compare builds on one machine, never figures between machines.
 On `main`, it measures `main` alone and keeps the results 90 days (`perf-<commit>` artifact): the history of
 CheckMate's speed.
 
-The job takes about 10 minutes and isn't a required check: CI runners are shared machines, so a lone red line
+The job takes about 10 minutes, most of it the two builds (the benchmarks take about 3 minutes). It runs
+alongside CI and isn't a required check, so it never holds up a merge: CI runners are shared machines, so a lone red line
 close to its margin can be noise. **Re-run the job** to confirm before looking for the cause.
 
 **Accepted cost**: a feature that has to do more work can make a scenario slower on purpose. A person then adds

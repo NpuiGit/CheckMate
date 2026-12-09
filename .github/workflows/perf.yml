@@ -7,12 +7,14 @@
 # Wall-clock time on a shared runner: a lone red line close to its margin can be noise; re-run the job to confirm.
 name: Perf
 
+# Only code that can change speed starts it: not docs, translations, packaging or other workflows. It isn't a
+# required check, so a PR it skips isn't left waiting. Run it by hand (Actions > Perf > Run workflow) otherwise.
 on:
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/*.md"]
+    paths: ["src/**", "!src/i18n/**", "assets/**", "build.rs", "Cargo.toml", "Cargo.lock", ".github/workflows/perf.yml"]
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/*.md"]
+    paths: ["src/**", "!src/i18n/**", "assets/**", "build.rs", "Cargo.toml", "Cargo.lock", ".github/workflows/perf.yml"]
   workflow_dispatch:
 
 permissions:
