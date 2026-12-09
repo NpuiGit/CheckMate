@@ -424,7 +424,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         // AOV names on the ContactSheet mosaic
         let is_cs = |w: usize| {
             let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
-            c.map(|c| c.layer.as_deref() == Some(crate::readers::CONTACT)).unwrap_or(false)
+            c.and_then(|c| c.layer.as_deref()).is_some_and(crate::readers::is_contact)
         };
         let label_slot = match app.cmp.mode {
             Mode::Side => Some(i).filter(|&w| is_cs(w)),
@@ -473,8 +473,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
 /// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).
 pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
-    // the mosaic holds the file's layers, not the Cryptomatte views
-    let layers: Vec<&String> = c.layers.iter().filter(|l| crate::cryptomatte::layer_name(l).is_none()).collect();
+    // the mosaic holds the file's layers, not the Cryptomatte views; nor, unless asked, the raw layers making them
+    // up (same list as `readers::contact_layers`)
+    let with_raw = c.layer.as_deref() == Some(crate::readers::CONTACT_RAW);
+    let names: Vec<&str> = if with_raw { vec![] } else { c.crypto.iter().map(|i| i.name.as_str()).collect() };
+    let layers: Vec<&String> = c
+        .layers
+        .iter()
+        .filter(|l| crate::cryptomatte::layer_name(l).is_none())
+        .enumerate()
+        .filter(|(i, l)| *i == 0 || !crate::cryptomatte::is_raw_layer(l, &names))
+        .map(|(_, l)| l)
+        .collect();
     let n = layers.len();
     if n == 0 {
         return;

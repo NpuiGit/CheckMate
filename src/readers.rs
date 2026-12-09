@@ -591,12 +591,47 @@ fn interleave<T: Copy + Send + Sync>(
     out
 }
 
-/// Internal identifier of the "ContactSheet" AOV (mosaic of all layers).
+/// Internal identifier of the "ContactSheet" AOV (mosaic of all layers), without the raw layers making up a
+/// Cryptomatte (`CryptoObject00`…; Settings > General > Cryptomatte).
 pub const CONTACT: &str = "#ContactSheet";
+/// Same mosaic with the raw Cryptomatte layers (a distinct id: the cache keeps the two apart).
+pub const CONTACT_RAW: &str = "#ContactSheet+raw";
+
+/// ContactSheet identifier for the "show the raw Cryptomatte layers" setting.
+pub fn contact_id(show_raw: bool) -> &'static str {
+    if show_raw {
+        CONTACT_RAW
+    } else {
+        CONTACT
+    }
+}
+
+/// Either ContactSheet identifier.
+pub fn is_contact(l: &str) -> bool {
+    l == CONTACT || l == CONTACT_RAW
+}
+
+/// Layers of the ContactSheet mosaic, in order: `layers_from_headers`, without the raw Cryptomatte layers
+/// unless `show_raw`.
+pub fn contact_layers(headers: &[Header], show_raw: bool) -> Vec<String> {
+    let layers = layers_from_headers(headers);
+    let crypto = if show_raw { vec![] } else { crate::cryptomatte::names(headers) };
+    if crypto.is_empty() {
+        return layers;
+    }
+    let names: Vec<&str> = crypto.iter().map(String::as_str).collect();
+    // the main layer always stays (first tile)
+    layers
+        .into_iter()
+        .enumerate()
+        .filter(|(i, l)| *i == 0 || !crate::cryptomatte::is_raw_layer(l, &names))
+        .map(|(_, l)| l)
+        .collect()
+}
 
 /// Display name of a layer.
 pub fn layer_label(l: &str) -> &str {
-    if l == CONTACT {
+    if is_contact(l) {
         "ContactSheet"
     } else if let Some(name) = crate::cryptomatte::layer_name(l) {
         name
@@ -615,15 +650,15 @@ pub fn contact_grid(n: usize) -> (usize, usize) {
 }
 
 /// Mosaic of all layers at the image size (like Nuke's LayerContactSheet),
-/// in `layers_from_headers` order, left to right then top to bottom.
+/// in `contact_layers` order, left to right then top to bottom.
 /// Channels are decoded in batches to limit memory.
-fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
+fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
     use rayon::prelude::*;
     let dec = Decoder::new(bytes)
         .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?
         .threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
-    let layers = layers_from_headers(&headers);
+    let layers = contact_layers(&headers, show_raw);
     let sels: Vec<Selection> = layers.iter().filter_map(|l| select(&headers, Some(l)).ok()).collect();
     let h0 = headers.first().ok_or(crate::i18n::tr("aucun canal lisible"))?;
     let dw0 = h0.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
@@ -757,8 +792,8 @@ pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResul
     if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
         return crate::cryptomatte::decode(bytes, name, None, threads);
     }
-    if layer == Some(CONTACT) {
-        let (w, h, f) = contact_f32(bytes, threads)?;
+    if let Some(l) = layer.filter(|l| is_contact(l)) {
+        let (w, h, f) = contact_f32(bytes, threads, l == CONTACT_RAW)?;
         let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
         return Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies: false, baked: false });
     }
@@ -902,8 +937,8 @@ fn interleave_f16_direct(
 /// Source values as f32 (color picker).
 pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>)> {
     let bytes = read_file(path)?;
-    if layer == Some(CONTACT) {
-        return contact_f32(&bytes, true);
+    if let Some(l) = layer.filter(|l| is_contact(l)) {
+        return contact_f32(&bytes, true, l == CONTACT_RAW);
     }
     if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
         return crate::cryptomatte::decode_f32(&bytes, name);

@@ -160,7 +160,7 @@ impl App {
                 use crate::cryptomatte::LookMode;
                 match crate::cryptomatte::layer_name(l) {
                     Some(_) => c.var().crypto.is_some_and(|k| matches!(k.mode, LookMode::Matte | LookMode::Isolate)),
-                    None => l != readers::CONTACT,
+                    None => !readers::is_contact(l),
                 }
             })
         };

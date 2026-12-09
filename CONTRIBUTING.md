@@ -48,7 +48,9 @@ GitHub Issues is the single place for the backlog: wanted features, todos, bugs,
 exists" suggestions. Pick a template (Feature / wanted, Idea / better tool, Bug) and check for an existing issue
 first. Labels: type (`enhancement`, `idea`, `bug`, `tech-debt`), area (`color`, `formats`, `audio`, `ui`,
 `export`, `windows`), status (`good first issue`, `blocked`); `.github/labels.sh` creates them. A PR links its
-issue with `Closes #N`. Agents file an out-of-scope finding as an issue (when asked) instead of adding it to a PR.
+issue with `Closes #N`; agents also keep the issue's status, assignee and branch up to date (see
+[AGENTS.md](AGENTS.md#issues-keep-status-in-sync)). Agents file an out-of-scope finding as an issue (when
+asked) instead of adding it to a PR.
 
 ## Not in a PR
 

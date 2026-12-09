@@ -67,6 +67,23 @@ pub fn infos(headers: &[Header], dir: Option<&Path>) -> Vec<Info> {
     out
 }
 
+/// Names of the Cryptomatte layers of an EXR (like `infos`, without reading the manifests).
+pub fn names(headers: &[Header]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for h in headers {
+        for a in &h.attributes {
+            if !a.name.starts_with("cryptomatte/") || !a.name.ends_with("/name") {
+                continue;
+            }
+            let Some(name) = a.value.as_text().map(|s| s.trim_end_matches('\0').to_string()) else { continue };
+            if !name.is_empty() && !out.contains(&name) && headers.iter().any(|h| !ranks(h, &name).is_empty()) {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
 /// Manifest `{"name": "3f84f1d2", …}`: ID bits (hexadecimal) → name. Unreadable entries are skipped.
 pub fn parse_manifest(json: &str) -> HashMap<u32, String> {
     let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(json) else {
@@ -632,5 +649,16 @@ mod tests {
         assert_eq!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[2, 1, 2]));
         assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Isolate, &[1, 2]));
         assert_ne!(k(LookMode::Matte, &[1, 2]), k(LookMode::Matte, &[1]));
+    }
+
+    #[test]
+    fn contact_sheet_hides_raw_layers() {
+        let bytes = sample_exr(["R", "G", "B", "A"]);
+        let headers = rusty_exr::read_headers(&bytes).unwrap();
+        assert_eq!(names(&headers), vec!["CryptoObject".to_string()]);
+        assert_eq!(crate::readers::contact_layers(&headers, true), vec!["".to_string(), "CryptoObject00".to_string()]);
+        assert_eq!(crate::readers::contact_layers(&headers, false), vec!["".to_string()]);
+        assert!(crate::readers::is_contact(crate::readers::contact_id(true)));
+        assert_ne!(crate::readers::contact_id(true), crate::readers::contact_id(false));
     }
 }
