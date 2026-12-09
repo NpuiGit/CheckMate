@@ -11,27 +11,21 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
-- **Annotations become notes** (first step of #73): drawings now belong to review notes, each with its own id,
-  author and dates, ready for notes spanning several frames. Existing annotation files are converted when opened
-  (one note per annotated frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake /
-  Pending) is removed from the notes panel, the browser and the review export; the general note per version stays.
-  The review export writes one image per note.
-- **Notes in the timeline** (#73): each note is a yellow bar one frame wide (or as wide as its frames), instead
-  of a dot; overlapping notes stack on several thin lanes. Hovering a bar shows the note; clicking it goes to the
-  note and selects it in the notes panel. `[` / `]` also select the note they jump to.
-- **A comment per note** (#73): the notes panel shows one card per note (frame or range, timecode, text field,
-  delete button). After drawing a new note, its text field takes the keyboard; **+ Note** adds a note without
-  drawing on the current frame. The text shows in the timeline tooltip and in the review export.
-- **Notes over several frames** (#73): drag the left or right edge of a note's bar in the timeline to change its
-  range; the image follows the dragged edge. The note's drawings show on every frame of its range. A note is
-  deselected when the current frame leaves its range.
-- **Reference images on notes** (#73): attach images to a note (Image…, drop on its card, or Paste from the
-  clipboard); thumbnails on the card, click to enlarge. Copied into the user folder, shrunk to 2048 px.
-- **PDF review export** (#73): Export review now writes a PDF: a cover page, then one page per note with the
-  capture of its first frame and its drawings, frames, timecode, comment and reference images. Settings > General >
-  Review export: JPEG (default, with quality) or PNG images, and the images next to the PDF if wanted. The
-  `notes.txt` file is no longer written.
-- Annotation cursor: a white crosshair with a dark outline, visible on dark images.
+- **Review notes, Frame.io style** (#73): drawings now belong to notes, each with a comment, a frame range,
+  reference images, author and dates. Existing annotation files are converted when opened (one note per annotated
+  frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake / Pending) is removed;
+  the general note per version stays.
+  - Timeline: each note is a thin yellow bar over its frames (overlapping notes stack); hover shows it, click goes
+    to it and selects it. Drag a bar's left or right edge to make the note last several frames; its drawings show
+    on every frame of the range. A note is deselected when the current frame leaves its range.
+  - Notes panel: one card per note (frames, timecode, comment, delete). Drawing a new note puts the keyboard in its
+    comment; **+ Note** adds a comment without drawing.
+  - Reference images: Image…, drop on the note's card, or Paste from the clipboard; thumbnails on the card, click
+    to enlarge. Copied into the user folder, shrunk to 2048 px.
+  - **PDF review export**: a cover page, then one page per note with the capture of its first frame and its
+    drawings, frames, timecode, comment and reference images. Settings > General > Review export: JPEG (default,
+    with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no longer written.
+  - Drawing cursor: a white crosshair with a dark outline, visible on dark images.
 - **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
   French and English otherwise (it used to always start in French). The choice is saved and can still be changed
   in Settings. Existing installs keep their language.
