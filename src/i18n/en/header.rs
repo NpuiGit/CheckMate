@@ -4,7 +4,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Activer / désactiver l'image B de comparaison", "Enable / disable comparison image B"),
     ("(aucune)", "(none)"),
     ("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.", "Version played in A (same shot). Double-click in the browser to change shot."),
-    ("Version B de comparaison (version précédente, plate…). ↑/↓ pour changer.", "Comparison version B (previous version, plate…). ↑/↓ to change."),
     ("Séquence lue (ex. EXR ou JPG pour le compositing)", "Sequence played (e.g. EXR or JPG for compositing)"),
     ("AOV / calque de l'EXR à afficher", "EXR AOV / layer to show"),
     ("Un seul calque dans cet EXR", "Only one layer in this EXR"),
@@ -24,7 +23,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Copier A dans B", "Copy A into B"),
     ("Déposer sur B pour copier A dans B", "Drop on B to copy A into B"),
     ("Mosaïque de tous les AOV de l'EXR, avec leur nom", "Mosaic of all the EXR's AOVs, with their names"),
-    ("Viewer en plein écran (Ctrl+F)", "Full-screen viewer (Ctrl+F)"),
     ("département {} : matte = données ({dept_input})", "department {}: matte = data ({dept_input})"),
     ("département {} : entrée par défaut", "department {}: default input"),
     ("métadonnée « {mk} = {mvv} »", "metadata “{mk} = {mvv}”"),
@@ -35,4 +33,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Damier", "Checker"),
     ("Damier pour visualiser A", "Use checkerboard to visualize A"),
     ("Canaux affichés sur A et B. Un seul canal : en niveaux de gris.\nDamier : l'image RVB sur un damier pour voir la transparence (alpha).\nTouche A : RVB → A → damier.", "Channels shown on A and B. A single channel: as greyscale.\nChecker: the RGB image over a checkerboard to see transparency (alpha).\nA key: RGB → A → checker."),
+    ("Viewer en plein écran", "Full-screen viewer"),
 ];

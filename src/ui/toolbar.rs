@@ -120,16 +120,22 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
     let s = vec2(34.0, 30.0);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        if icons::button(ui, "hand", s, app.annot.tool.is_none(), crate::i18n::tr("Naviguer (Échap)")).clicked() {
+        let tip = app.hotkeys.tip(crate::i18n::tr("Naviguer"), &HK_LEAVE);
+        if icons::button(ui, "hand", s, app.annot.tool.is_none(), &tip).clicked() {
             app.annot.tool = None;
         }
-        for (k, tip) in [("free", crate::i18n::tr("Main levée (D)")), ("shape", "")] {
+        // tool button tip: label and shortcut, both from the tool's action
+        let tool_tip = |t: &str| tool_hotkey(t).map(|a| app.hotkeys.tip(crate::i18n::tr(a.label), a)).unwrap_or_default();
+        let free_tip = tool_tip("free");
+        for (k, tip) in [("free", free_tip.as_str()), ("shape", "")] {
             if k == "shape" {
                 // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
                 let sk = app.annot.shape_kind;
-                let items = [("rect", crate::i18n::tr("Rectangle (R)")), ("ellipse", crate::i18n::tr("Ellipse (E)")), ("arrow", crate::i18n::tr("Flèche (W)")), ("text", crate::i18n::tr("Texte (T)"))];
+                let tips = ["rect", "ellipse", "arrow", "text"].map(|t| (t, tool_tip(t)));
+                let items = tips.each_ref().map(|(t, tip)| (*t, tip.as_str()));
                 let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
-                let tip = crate::tf!("{} — maintenir le clic (ou clic droit) pour choisir Rectangle (R), Ellipse (E), Flèche (W) ou Texte (T)", "{} — hold the click (or right-click) to choose Rectangle (R), Ellipse (E), Arrow (W) or Text (T)", items[cur].1);
+                let all = items.map(|it| it.1).join(", ");
+                let tip = crate::tf!("{} — maintenir le clic (ou clic droit) pour choisir {}", "{} — hold the click (or right-click) to choose {}", items[cur].1, all);
                 let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
                 let r = icons::button(ui, sk, s, app.annot.tool == Some(sk), if busy { "" } else { &tip });
                 menu_mark(ui, r.rect);
@@ -157,7 +163,8 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if icons::button(ui, "eye", s, app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
             app.annot.show = !app.annot.show;
         }
-        if icons::button(ui, "undo", s, false, crate::i18n::tr("Annuler la dernière annotation (Ctrl+Z)")).clicked() {
+        let tip = app.hotkeys.tip(crate::i18n::tr(HK_UNDO.label), &HK_UNDO);
+        if icons::button(ui, "undo", s, false, &tip).clicked() {
             app.undo_shape();
         }
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
@@ -207,9 +214,9 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         if app.cc.on {
             cc_overlay(app, ui.ctx(), r.rect);
         }
-        if icons::button(ui, "probe", s, app.probe.on, crate::i18n::tr("Pipette : valeurs du pixel sous la souris (P)")).clicked() {
-            app.probe.on = !app.probe.on;
-            app.probe.text.clear();
+        let tip = app.hotkeys.tip(crate::i18n::tr("Pipette : valeurs du pixel sous la souris"), &HK_PROBE);
+        if icons::button(ui, "probe", s, app.probe.on, &tip).clicked() {
+            app.toggle_probe();
         }
         let open = app.scopes_win.is_some();
         let tip = crate::i18n::tr("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée");
@@ -291,19 +298,21 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         bar_sep(ui);
-        // copy: viewport as displayed (Ctrl+C) or image at 100 % (Ctrl+Shift+C); hold / right-click to choose
-        let items = [
-            ("copy", crate::i18n::tr("Copier le viewport (Ctrl+C)")),
-            ("copy_full", crate::i18n::tr("Copier l'image à 100 % (Ctrl+Shift+C)")),
+        // copy: viewport as displayed or image at 100 %; hold / right-click to choose
+        let (k_view, k_full) = (app.hotkeys.text(&HK_COPY_VIEWPORT), app.hotkeys.text(&HK_COPY_FULL));
+        let labels = [
+            app.hotkeys.tip(crate::i18n::tr("Copier le viewport"), &HK_COPY_VIEWPORT),
+            app.hotkeys.tip(crate::i18n::tr("Copier l'image à 100 %"), &HK_COPY_FULL),
         ];
+        let items = [("copy", labels[0].as_str()), ("copy_full", labels[1].as_str())];
         let cur = app.view.copy_full as usize;
         let tip = if app.view.copy_full {
-            crate::i18n::tr("Copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) — Ctrl+Shift+C. Maintenir le clic (ou clic droit) pour copier le viewport")
+            crate::tf!("Copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) — {}. Maintenir le clic (ou clic droit) pour copier le viewport", "Copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) — {}. Hold the click (or right-click) to copy the viewport", k_full)
         } else {
-            crate::i18n::tr("Copier le viewport tel qu'affiché, zoom compris — Ctrl+C. Maintenir le clic (ou clic droit) pour copier l'image à 100 %")
+            crate::tf!("Copier le viewport tel qu'affiché, zoom compris — {}. Maintenir le clic (ou clic droit) pour copier l'image à 100 %", "Copy the viewport as displayed, zoom included — {}. Hold the click (or right-click) to copy the image at 100 %", k_view)
         };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("copy_menu", "open")))).unwrap_or(false);
-        let r = icons::button(ui, items[cur].0, s, false, if busy { "" } else { tip });
+        let r = icons::button(ui, items[cur].0, s, false, if busy { "" } else { &tip });
         menu_mark(ui, r.rect);
         let (clicked, open) = hold_menu(ui, &r, "copy_menu");
         let mut run = clicked.then_some(app.view.copy_full);

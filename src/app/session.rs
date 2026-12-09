@@ -143,3 +143,48 @@ impl App {
         self.browser.scroll_to_selected = true;
     }
 }
+
+impl App {
+    /// Full-screen viewer on / off (window full screen, panels and bars hidden).
+    pub fn set_viewer_full(&mut self, ctx: &egui::Context, on: bool) {
+        if self.layout.viewer_full == on {
+            return;
+        }
+        self.layout.viewer_full = on;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+    }
+
+    /// Esc: first leave the annotation tool, then full screen.
+    pub fn leave(&mut self, ctx: &egui::Context) {
+        if self.annot.tool.is_none() && self.annot.draft.is_none() {
+            self.set_viewer_full(ctx, false);
+        }
+        self.annot.tool = None;
+        self.annot.draft = None;
+    }
+}
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+pub const HK_FULL_VIEWER: Action =
+    Action::new("view.full_viewer", Group::View, "Viewer en plein écran", &[ctrl(Key::F)], |app, ctx| {
+        let on = !app.layout.viewer_full;
+        app.set_viewer_full(ctx, on)
+    });
+pub const HK_LEAVE: Action = Action::new(
+    "general.leave",
+    Group::General,
+    "Quitter l'outil d'annotation, puis le plein écran",
+    &[plain(Key::Escape)],
+    |app, ctx| app.leave(ctx),
+);
+pub const HK_SETTINGS: Action =
+    Action::new("general.settings", Group::General, "Réglages…", &[ctrl(Key::Comma)], |app, _| {
+        if app.settings_win.is_none() {
+            app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
+        }
+    })
+    .always();
+
+pub(super) const ACTIONS: &[Action] = &[HK_FULL_VIEWER, HK_LEAVE, HK_SETTINGS];

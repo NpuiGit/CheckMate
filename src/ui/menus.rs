@@ -17,7 +17,7 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
                 pick_export(app);
             }
             ui.separator();
-            if ui.button(crate::i18n::tr("Réglages…  (Ctrl+,)")).clicked() {
+            if ui.button(app.hotkeys.tip(crate::i18n::tr("Réglages…"), &HK_SETTINGS)).clicked() {
                 app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
             }
             if ui.button(crate::i18n::tr("Pipeline du projet…")).on_hover_text(crate::i18n::tr("Arborescence, départements, nomenclature des versions")).clicked() {
@@ -56,7 +56,8 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             if ui.checkbox(&mut app.layout.show_annot_bar, crate::i18n::tr("Outils d'annotation")).changed() {
                 app.settings.set("view/annot_bar", app.layout.show_annot_bar);
             }
-            if ui.checkbox(&mut app.view.hud, crate::i18n::tr("Infos à l'écran (H)")).changed() && app.view.hud {
+            let tip = app.hotkeys.tip(crate::i18n::tr("Infos à l'écran"), &HK_HUD);
+            if ui.checkbox(&mut app.view.hud, tip).changed() && app.view.hud {
                 app.view.hud_info = true;
             }
         });

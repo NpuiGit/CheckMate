@@ -32,6 +32,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   display the 75 % reference white is marked; the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100
   displays; the share of the image outside the display range (HDR without tone mapping, out-of-gamut colors),
   clipped in the plots, is shown above the scopes.
+- **Keyboard shortcuts** window: every shortcut is listed on its own line, grouped (Playback, View, Comparison,
+  Annotations, General, Mouse). Shortcuts themselves are unchanged. In French, Shift is now written "Maj" in
+  tooltips (e.g. Ctrl+Maj+C).
 
 ## [0.5.7]
 

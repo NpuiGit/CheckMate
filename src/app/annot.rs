@@ -95,3 +95,69 @@ impl App {
         self.notes.dirty = None;
     }
 }
+
+impl App {
+    /// Selects an annotation tool (`free`, `rect`, `ellipse`, `arrow`, `text`); a shape also becomes the
+    /// shape of the shape button.
+    pub fn select_tool(&mut self, t: &'static str) {
+        self.annot.tool = Some(t);
+        if t != "free" {
+            self.annot.shape_kind = t;
+        }
+    }
+}
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+pub const HK_TOOL_FREE: Action =
+    Action::new("annot.free", Group::Annotations, "Main levée", &[plain(Key::D)], |app, _| app.select_tool("free"));
+pub const HK_TOOL_RECT: Action =
+    Action::new("annot.rect", Group::Annotations, "Rectangle", &[plain(Key::R)], |app, _| app.select_tool("rect"));
+pub const HK_TOOL_ELLIPSE: Action =
+    Action::new("annot.ellipse", Group::Annotations, "Ellipse", &[plain(Key::E)], |app, _| app.select_tool("ellipse"));
+pub const HK_TOOL_ARROW: Action =
+    Action::new("annot.arrow", Group::Annotations, "Flèche", &[plain(Key::W)], |app, _| app.select_tool("arrow"));
+pub const HK_TOOL_TEXT: Action =
+    Action::new("annot.text", Group::Annotations, "Texte", &[plain(Key::T)], |app, _| app.select_tool("text"));
+pub const HK_UNDO: Action =
+    Action::new("annot.undo", Group::Annotations, "Annuler la dernière annotation", &[ctrl(Key::Z)], |app, _| {
+        app.undo_shape()
+    });
+pub const HK_PREV_ANNOTATED: Action = Action::new(
+    "annot.prev_frame",
+    Group::Annotations,
+    "Frame annotée précédente",
+    &[plain(Key::OpenBracket)],
+    |app, _| app.jump_annot(-1),
+);
+pub const HK_NEXT_ANNOTATED: Action = Action::new(
+    "annot.next_frame",
+    Group::Annotations,
+    "Frame annotée suivante",
+    &[plain(Key::CloseBracket)],
+    |app, _| app.jump_annot(1),
+);
+
+/// Shortcut of an annotation tool, by its name.
+pub fn tool_hotkey(t: &str) -> Option<&'static Action> {
+    match t {
+        "free" => Some(&HK_TOOL_FREE),
+        "rect" => Some(&HK_TOOL_RECT),
+        "ellipse" => Some(&HK_TOOL_ELLIPSE),
+        "arrow" => Some(&HK_TOOL_ARROW),
+        "text" => Some(&HK_TOOL_TEXT),
+        _ => None,
+    }
+}
+
+pub(super) const ACTIONS: &[Action] = &[
+    HK_TOOL_FREE,
+    HK_TOOL_RECT,
+    HK_TOOL_ELLIPSE,
+    HK_TOOL_ARROW,
+    HK_TOOL_TEXT,
+    HK_UNDO,
+    HK_PREV_ANNOTATED,
+    HK_NEXT_ANNOTATED,
+];
