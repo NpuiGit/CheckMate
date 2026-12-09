@@ -7,6 +7,7 @@ mod dev_builds;
 mod export;
 mod general;
 mod header;
+mod hotkeys;
 mod playback;
 mod settings;
 mod toolbar;
@@ -25,6 +26,7 @@ pub const TABLES: &[&[(&str, &str)]] = &[
     export::PAIRS,
     updater::PAIRS,
     dev_builds::PAIRS,
+    hotkeys::PAIRS,
 ];
 
 #[cfg(test)]

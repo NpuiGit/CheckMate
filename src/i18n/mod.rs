@@ -40,6 +40,12 @@ pub fn tr(s: &'static str) -> &'static str {
     table().get(s).copied().unwrap_or(s)
 }
 
+/// The French text has an English translation (for tests of strings passed to `tr` through a variable).
+#[cfg(test)]
+pub fn has_translation(s: &str) -> bool {
+    table().contains_key(s)
+}
+
 /// `tf!("French template {}", "English template {}", args…)`
 #[macro_export]
 macro_rules! tf {

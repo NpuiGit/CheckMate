@@ -4,16 +4,18 @@
 //! is in its submodule.
 
 use crate::annotations::{color_hex, parse_color, Shape};
-use crate::app::{App, Mode, Selection, APP_NAME, MODES, OVERLAY_STYLES};
+use crate::app::{
+    tool_hotkey, App, Group, Mode, Selection, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL, HK_COPY_VIEWPORT,
+    HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_B, HK_PREV_B, HK_PROBE, HK_SETTINGS, HK_SET_IN, HK_SET_OUT,
+    HK_UNDO, MODES, OVERLAY_STYLES,
+};
 use crate::color::config;
 use crate::gpu::{DrawParams, SlotDraw, ViewerCallback};
 use crate::icons;
 use crate::pipeline;
 use crate::scanner::{self, SeqKind, Sequence, Status, Version};
 use eframe::egui_wgpu;
-use egui::{
-    pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke, Vec2,
-};
+use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::sync::Arc;
 
 mod browser;
@@ -198,15 +200,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 }
 
 // ====================================================================== full screen
-/// Enters or exits the full-screen viewer (window full screen, panels and bars hidden).
-pub fn set_viewer_full(app: &mut App, ctx: &egui::Context, on: bool) {
-    if app.layout.viewer_full == on {
-        return;
-    }
-    app.layout.viewer_full = on;
-    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
-}
-
 /// In full screen: exit button at the top right, visible when the mouse nears the top of the screen.
 fn full_exit_button(app: &mut App, ctx: &egui::Context) {
     let r = ctx.content_rect();
@@ -218,16 +211,10 @@ fn full_exit_button(app: &mut App, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(r.right() - 48.0, r.top() + 10.0))
         .show(ctx, |ui| {
-            if icons::button(
-                ui,
-                "full_exit",
-                vec2(36.0, 28.0),
-                false,
-                crate::i18n::tr("Quitter le plein écran (Ctrl+F, Échap)"),
-            )
-            .clicked()
-            {
-                set_viewer_full(app, ctx, false);
+            let keys = [app.hotkeys.text(&HK_FULL_VIEWER), app.hotkeys.text(&HK_LEAVE)];
+            let tip = crate::tf!("Quitter le plein écran ({}, {})", "Exit full screen ({}, {})", keys[0], keys[1]);
+            if icons::button(ui, "full_exit", vec2(36.0, 28.0), false, &tip).clicked() {
+                app.set_viewer_full(ctx, false);
             }
         });
 }

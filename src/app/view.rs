@@ -102,3 +102,57 @@ impl App {
             .map(|x| x as f32);
     }
 }
+
+impl App {
+    /// Zoom `z` around the view's center: the center of the displayed image stays in the center.
+    pub fn zoom_center(&mut self, z: f32) {
+        let k = z / self.view.zoom.max(1e-6);
+        self.view.pan *= k;
+        self.view.zoom = z;
+        self.view.fit_auto = false;
+    }
+
+    /// On-screen info: all -> frame number only -> nothing -> all.
+    pub fn cycle_hud(&mut self) {
+        if self.view.hud && self.view.hud_info {
+            self.view.hud_info = false;
+        } else if self.view.hud {
+            self.view.hud = false;
+        } else {
+            self.view.hud = true;
+            self.view.hud_info = true;
+        }
+    }
+
+    /// Channels shown: RGB -> A -> checkerboard -> RGB.
+    pub fn cycle_alpha_view(&mut self) {
+        self.view.chan = match self.view.chan {
+            8 => 16,
+            16 => 0,
+            _ => 8,
+        };
+    }
+}
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+pub const HK_FIT: Action =
+    Action::new("view.fit", Group::View, "Adapter à la fenêtre", &[plain(Key::F)], |app, _| app.view.need_fit = true);
+pub const HK_ZOOM_100: Action =
+    Action::new("view.zoom_100", Group::View, "Zoom 100 %", &[plain(Key::Num1)], |app, _| app.zoom_center(1.0));
+pub const HK_ZOOM_200: Action =
+    Action::new("view.zoom_200", Group::View, "Zoom 200 %", &[plain(Key::Num2)], |app, _| app.zoom_center(2.0));
+pub const HK_HUD: Action = Action::new(
+    "view.hud",
+    Group::View,
+    "Infos à l'écran : tout → n° de frame → rien",
+    &[plain(Key::H)],
+    |app, _| app.cycle_hud(),
+);
+pub const HK_ALPHA: Action =
+    Action::new("view.alpha", Group::View, "Alterner RVB → A → damier", &[plain(Key::A)], |app, _| {
+        app.cycle_alpha_view()
+    });
+
+pub(super) const ACTIONS: &[Action] = &[HK_FIT, HK_ZOOM_100, HK_ZOOM_200, HK_HUD, HK_ALPHA];

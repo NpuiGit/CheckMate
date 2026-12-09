@@ -241,3 +241,31 @@ impl App {
         self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
     }
 }
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+pub const HK_COPY_VIEWPORT: Action = Action::new(
+    "review.copy_viewport",
+    Group::General,
+    "Copier le viewport tel qu'affiché (zoom compris)",
+    &[ctrl(Key::C)],
+    |app, ctx| {
+        if app.a.is_some() {
+            app.copy_viewport(ctx)
+        }
+    },
+);
+pub const HK_COPY_FULL: Action = Action::new(
+    "review.copy_full",
+    Group::General,
+    "Copier l'image affichée à 100 % (sans le zoom)",
+    &[ctrl_shift(Key::C)],
+    |app, ctx| {
+        if app.a.is_some() {
+            app.copy_view(ctx)
+        }
+    },
+);
+
+pub(super) const ACTIONS: &[Action] = &[HK_COPY_VIEWPORT, HK_COPY_FULL];

@@ -15,7 +15,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Dernière frame (Fin)", "Last frame (End)"),
     ("Numéro de frame", "Frame number"),
     ("Boucle", "Loop"),
-    ("Points d'entrée / sortie (I / O, Alt+X pour effacer)", "In / out points (I / O, Alt+X to clear)"),
     ("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB"),
     ("  (attente)", "  (waiting)"),
     ("⚠ {} manquante(s)", "⚠ {} missing"),
@@ -24,5 +23,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("HORS PLAGE\n{f}", "OUT OF RANGE\n{f}"),
     ("fichier vide / tronqué", "empty / truncated file"),
     ("FRAME MANQUANTE\n{f}{}", "MISSING FRAME\n{f}{}"),
-    ("Effacer in / out (Alt+X)", "Clear in / out (Alt+X)"),
+    ("Effacer in / out", "Clear in / out"),
 ];

@@ -157,36 +157,36 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             .min_size(vec2(320.0, 200.0));
         show_win(&ctx, win, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // keyboard: generated from the actions declared to the hotkey manager, by group
+            let row = |ui: &mut egui::Ui, k: &str, t: &str| {
+                ui.label(RichText::new(k).strong());
+                ui.add(egui::Label::new(t).wrap());
+                ui.end_row();
+            };
+            let head = |ui: &mut egui::Ui, t: &str| {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t).heading().size(15.0));
+                ui.end_row();
+            };
             egui::Grid::new("help").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                for g in Group::ALL {
+                    head(ui, crate::i18n::tr(g.title()));
+                    for a in app.hotkeys.actions().iter().filter(|a| a.group == g) {
+                        row(ui, &app.hotkeys.text(a), crate::i18n::tr(a.label));
+                    }
+                }
+                head(ui, crate::i18n::tr("Souris"));
                 for (k, t) in [
-                    (crate::i18n::tr("Espace"), crate::i18n::tr("lecture / pause")),
-                    (crate::i18n::tr("← →  (Maj : ×10)"), crate::i18n::tr("frame précédente / suivante")),
-                    (crate::i18n::tr("Début / Fin"), crate::i18n::tr("première / dernière frame")),
-                    ("I / O,  Alt+X", crate::i18n::tr("point d'entrée / sortie de la boucle, effacer")),
                     (crate::i18n::tr("Molette"), crate::i18n::tr("zoom sous le curseur")),
                     (crate::i18n::tr("Clic milieu / Alt+clic"), crate::i18n::tr("déplacer l'image")),
-                    (crate::i18n::tr("F, double-clic"), crate::i18n::tr("adapter à la fenêtre")),
+                    (crate::i18n::tr("Double-clic"), crate::i18n::tr("adapter à la fenêtre")),
                     (crate::i18n::tr("Double-clic / Ctrl+double-clic"), crate::i18n::tr("charger la version en A / en B (navigateur)")),
                     (crate::i18n::tr("Maj+double-clic"), crate::i18n::tr("remplacer A en gardant B (navigateur)")),
-                    ("1 / 2", "zoom 100 % / 200 %"),
-                    ("Ctrl+1…6", crate::i18n::tr("A, B, côte à côte, split, différence, superposition")),
-                    ("↑ / ↓", crate::i18n::tr("version B suivante / précédente")),
                     ("Split", crate::i18n::tr("glisser la ligne pour la déplacer, la poignée jaune pour la tourner (Maj : pas de 15°)")),
-                    ("E R W D T", crate::i18n::tr("ellipse, rectangle, flèche, main levée, texte — Échap : naviguer")),
-                    ("A", crate::i18n::tr("alterner RVB → A → damier pour visualiser A")),
-                    ("Ctrl+Z", crate::i18n::tr("annuler la dernière annotation")),
-                    ("Ctrl+C", crate::i18n::tr("copier le viewport tel qu'affiché (zoom compris) dans le presse-papiers")),
-                    ("Ctrl+Shift+C", crate::i18n::tr("copier l'image affichée à 100 % (sans le zoom) dans le presse-papiers")),
-                    ("[ / ]", crate::i18n::tr("frame annotée précédente / suivante")),
-                    ("P", crate::i18n::tr("pipette (valeurs du pixel)")),
-                    ("H", crate::i18n::tr("masquer les infos à l'écran")),
-                    ("Ctrl+F", crate::i18n::tr("viewer en plein écran (Échap : en sortir)")),
                     (crate::i18n::tr("Clic long"), crate::i18n::tr("(ou clic droit) sur une icône avec une encoche en haut à droite : ouvre un menu avec des options supplémentaires")),
                     (crate::i18n::tr("Glisser-déposer"), crate::i18n::tr("depuis l'Explorateur : sur le viewer remplace tout, sur le cadre A remplace A, sur le cadre B charge en B")),
                 ] {
-                    ui.label(RichText::new(k).strong());
-                    ui.add(egui::Label::new(t).wrap());
-                    ui.end_row();
+                    row(ui, k, t);
                 }
             });
             });

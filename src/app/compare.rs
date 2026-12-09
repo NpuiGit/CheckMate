@@ -275,3 +275,29 @@ impl App {
         self.request();
     }
 }
+
+// ====================================================================== hotkeys
+use egui::Key;
+
+/// Comparison modes, in `MODES` order (Ctrl+1…6); label: that of `MODES`.
+pub const HK_MODES: [Action; 6] = [
+    Action::new("compare.mode_a", Group::Compare, MODES[0].2, &[ctrl(Key::Num1)], |app, _| app.set_mode(MODES[0].0)),
+    Action::new("compare.mode_b", Group::Compare, MODES[1].2, &[ctrl(Key::Num2)], |app, _| app.set_mode(MODES[1].0)),
+    Action::new("compare.mode_side", Group::Compare, MODES[2].2, &[ctrl(Key::Num3)], |app, _| app.set_mode(MODES[2].0)),
+    Action::new("compare.mode_wipe", Group::Compare, MODES[3].2, &[ctrl(Key::Num4)], |app, _| app.set_mode(MODES[3].0)),
+    Action::new("compare.mode_diff", Group::Compare, MODES[4].2, &[ctrl(Key::Num5)], |app, _| app.set_mode(MODES[4].0)),
+    Action::new("compare.mode_overlay", Group::Compare, MODES[5].2, &[ctrl(Key::Num6)], |app, _| {
+        app.set_mode(MODES[5].0)
+    }),
+];
+pub const HK_NEXT_B: Action =
+    Action::new("compare.next_b", Group::Compare, "Version B suivante", &[plain(Key::ArrowUp)], |app, _| {
+        app.cycle_b(1)
+    });
+pub const HK_PREV_B: Action =
+    Action::new("compare.prev_b", Group::Compare, "Version B précédente", &[plain(Key::ArrowDown)], |app, _| {
+        app.cycle_b(-1)
+    });
+
+pub(super) const ACTIONS: &[Action] =
+    &[HK_MODES[0], HK_MODES[1], HK_MODES[2], HK_MODES[3], HK_MODES[4], HK_MODES[5], HK_NEXT_B, HK_PREV_B];
