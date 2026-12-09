@@ -28,7 +28,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
-- Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image on the graphics card (playback isn't slowed down).
+- Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image on the graphics card (playback isn't slowed down). On a PQ display the scale is in nits, on an HLG display the 75 % reference white is marked, and the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100 displays. The share of the image outside the display range (HDR without tone mapping, out-of-gamut colors), clipped in the plots, is shown above them.
 - Zebras (button below the scopes): show where the image has lost information relative to its input color space, i.e. components clipped at its bounds (file values, before conversion): 0 and 1 for a video space (sRGB, Rec.709…) and for any 8-bit or video file; black (the code of linear 0) to 1 for a camera log; 0.0729 to 1.468 for ACEScct; 0 to the half-float maximum (65504) for a linear EXR (ACEScg, ACES2065-1…). Highlights get white stripes, blacks cyan stripes slanted the other way. The color correction doesn't change them. Right-click the button: "Clipped highlights" and "Clipped blacks" boxes (both on by default), and solid fuchsia (highlights) and cyan (blacks) instead of stripes. No effect in difference mode.
 - Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
 
@@ -46,6 +46,35 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 - Session: the last shot / version / mode / frame are reopened at launch.
 - Cache > Speed diagnostic: measures network / decoding to find the bottleneck.
 - Updates: see below.
+- Color config: see below.
+
+## Color config
+
+**Settings > General > Color config** chooses where Inputs, Displays and Views come from:
+
+- **Built-in** (default): ACES studio config (ACES 2.0) shipped with OpenColorIO (`ocio://studio-config-latest`),
+  plus the "ACES 1.0 - SDR Video" view (from OCIO's ACES 1.3 config, like Nuke) and the direct "sRGB" view.
+- **OCIO environment variable**: the file named by `OCIO` (value shown next to it).
+- **.ocio file**: path of a `config.ocio` (Browse… button on Windows), or a config built into OpenColorIO such as
+  `ocio://studio-config-latest` or `ocio://cg-config-latest`.
+
+The choice applies **at the next launch**. The "In use" line shows the config in use; if the chosen config doesn't
+load (missing file, error in the config, variable not set), CheckMate keeps the built-in config and shows the error
+in red.
+
+OpenColorIO reads the config at launch (about 0.3 s for the ACES config), then each conversion is sampled: OCIO
+doesn't run during playback, which stays as smooth. "Matrix + curve" views (Un-tone-mapped, Video…) are computed
+exactly; the others (ACES renders, LUTs) go through a 65×65×65 3D LUT, prepared in the background at launch (about
+1 s). Inputs that don't reduce to "curve then matrix" (camera 3D LUTs, ADX, ACEScc, HLG…) have their own LUT,
+computed when first shown (about 50 ms); for them, color correction works on the input's neutral response
+(approximate value).
+
+### Input color space of a file
+
+In order: the file's metadata (EXR: `colorSpace`, `oiio:ColorSpace`…), the **config's file rules** (`file_rules`:
+name pattern, extension), ACES container, EXR primaries, a video's transfer and primaries (PQ, HLG, sRGB, BT.709,
+linear; Rec.2020 or P3 when the config has the variant), then the file type's default. A lone "Default" rule
+doesn't count. The reason for the choice is shown next to the input.
 
 ## Updates
 

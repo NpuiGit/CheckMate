@@ -22,7 +22,6 @@ half = "2"
 rayon = "1"
 crossbeam-channel = "0.5"
 parking_lot = "0.13"
-miniz_oxide = "0.9"
 tiny-skia = "0.12"
 ab_glyph = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -51,8 +50,14 @@ needless_range_loop = "allow"
 too_many_arguments = "allow"
 type_complexity = "allow"
 
+[dev-dependencies]
+# test de la disposition des paramètres du shader (gpu.rs <-> viewer.wgsl) ; déjà utilisé par wgpu
+naga = { version = "30", features = ["wgsl-in"] }
+
 [build-dependencies]
 winresource = "0.1"
+# interface C d'OpenColorIO (native/ocio_shim.cpp)
+cc = "1"
 
 [profile.release]
 opt-level = 3

@@ -99,4 +99,14 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Exporter le profil pipeline", "Export the pipeline profile"),
     ("Importer un profil (.json)", "Import a profile (.json)"),
     ("Exporter le profil (.json)", "Export the profile (.json)"),
+    // OCIO color config
+    ("Config couleur", "Color config"),
+    ("Intégrée à OpenColorIO : ACES studio (ACES 2.0)", "Built into OpenColorIO: ACES studio (ACES 2.0)"),
+    ("Variable d'environnement OCIO", "OCIO environment variable"),
+    ("(non définie)", "(not set)"),
+    ("Fichier .ocio", ".ocio file"),
+    ("chemin du fichier config.ocio, ou ocio://studio-config-latest", "path to config.ocio, or ocio://studio-config-latest"),
+    ("Pris en compte au prochain lancement de CheckMate.", "Applied the next time CheckMate starts."),
+    ("Parcourir…", "Browse…"),
+    ("Config OCIO", "OCIO config"),
 ];

@@ -65,6 +65,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucune image", "No image"),
     ("Scopes", "Scopes"),
     ("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée", "Scopes: RGB parade, waveform, vectorscope, histogram of the displayed image"),
+    ("Part de l'image dont une composante sort de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut) : ramenée à 0 ou au maximum dans les scopes.", "Share of the image with a component outside the display range (HDR without tone mapping, out-of-gamut colors): clipped to 0 or the maximum in the scopes."),
     ("Zones marquées", "Marked areas"),
     ("Hautes lumières écrêtées", "Clipped highlights"),
     ("Noirs écrêtés", "Clipped blacks"),

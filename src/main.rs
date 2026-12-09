@@ -14,6 +14,8 @@ mod gpu;
 mod i18n;
 mod icons;
 mod movie;
+mod ocio;
+mod perf;
 mod pipeline;
 mod readers;
 mod render;
@@ -33,11 +35,16 @@ use std::sync::Arc;
 
 struct CheckMate {
     app: app::App,
+    /// process start, until the first frame is drawn (logged startup time)
+    started: Option<std::time::Instant>,
 }
 
 impl eframe::App for CheckMate {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         ui::draw(&mut self.app, ui);
+        if let Some(t) = self.started.take() {
+            log::info!("startup: first frame at {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+        }
     }
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // after a system drag and drop, the button release doesn't reach egui
@@ -111,6 +118,10 @@ fn setup_style(ctx: &egui::Context) {
 }
 
 fn main() -> eframe::Result<()> {
+    let started = std::time::Instant::now();
+    if std::env::args().nth(1).as_deref() == Some("--perf") {
+        std::process::exit(perf::main(std::env::args().skip(2).collect()));
+    }
     setup_logging();
     let root_arg = std::env::args().nth(1);
     if root_arg.as_deref() == Some("--bench") {
@@ -144,6 +155,9 @@ fn main() -> eframe::Result<()> {
     // remembered layout: size, position, full screen
     {
         let st = settings::Settings::load();
+        // color config chosen in the settings, loaded before the first frame
+        i18n::set_lang(&st.get_str("lang", "fr"));
+        color::init(color::Source::from_settings(&st));
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
         if w >= 900.0 && h >= 560.0 {
             viewport = viewport.with_inner_size([w, h]);
@@ -171,10 +185,11 @@ fn main() -> eframe::Result<()> {
                 gpu::GpuResources::install(rs);
             }
             let app = app::App::new(cc.egui_ctx.clone(), root_arg);
+            log::info!("startup: window and app ready at {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             if app.cache.budget_mb() > 0 {
                 cc.egui_ctx.request_repaint();
             }
-            Ok(Box::new(CheckMate { app }))
+            Ok(Box::new(CheckMate { app, started: Some(started) }))
         }),
     )
 }

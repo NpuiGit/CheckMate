@@ -4,7 +4,8 @@
 //! fallback for cards without compute shaders.
 
 use eframe::egui_wgpu::{self, wgpu};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Waveform texture width (largest sample grid width) and levels.
 pub const WF_W: u32 = 512;
@@ -28,6 +29,25 @@ static TEXTURES: OnceLock<Textures> = OnceLock::new();
 /// The scope textures, None if the scopes are computed on the CPU.
 pub fn textures() -> Option<Textures> {
     TEXTURES.get().copied()
+}
+
+/// Last values read back from the GPU: key of the analysed image, fractions of the samples above and below
+/// the display range.
+static OUT_OF_RANGE: Mutex<Option<(String, f32, f32)>> = Mutex::new(None);
+
+/// Fractions of the samples out of the display range, with the key of their image (they arrive a frame or
+/// two after the scopes).
+pub fn out_of_range() -> Option<(String, f32, f32)> {
+    OUT_OF_RANGE.lock().ok()?.clone()
+}
+
+/// Reading back the out-of-range counts (8 bytes), without ever waiting for the GPU.
+enum Readback {
+    Idle,
+    /// copy recorded for this image key and sample count; mapped once submitted (next frame)
+    Copied(String, u32),
+    /// mapping asked: 0 pending, 1 done, 2 failed
+    Mapping(String, u32, Arc<AtomicU8>),
 }
 
 /// Bind group layout of the viewer (`viewer.wgsl` group 0), for the given stages.
@@ -83,6 +103,8 @@ pub struct Source<'a> {
     pub dummy_lut: &'a wgpu::TextureView,
     /// sample grid (columns ≤ WF_W, rows)
     pub grid: [u32; 2],
+    /// display with Rec.2020 primaries: BT.2020 Y'CbCr in the vectorscope
+    pub wide: bool,
 }
 
 struct Out {
@@ -108,6 +130,11 @@ pub struct ScopesGpu {
     out: [Out; 4],
     /// key of the last analysed image (see scopes.rs)
     key: String,
+    /// out-of-range counts: staging buffer, state, key of the image last copied
+    staging: wgpu::Buffer,
+    readback: Readback,
+    counted_key: String,
+    samples: u32,
 }
 
 fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -190,11 +217,13 @@ impl ScopesGpu {
         };
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let params = buffer("scopes_params", 16, uniform);
+        let params = buffer("scopes_params", 32, uniform);
         let viewer_params = buffer("scopes_viewer_params", crate::gpu::PARAMS_SIZE as u64, uniform);
         let wf = buffer("scopes_wf", 3 * WF_LEVELS as u64 * WF_W as u64 * 4, storage);
         let vc = buffer("scopes_vc", (VEC_N * VEC_N) as u64 * 16, storage);
-        let hist = buffer("scopes_hist", 3 * HIST_N as u64 * 4, storage);
+        // + 2 counters: samples above / below the display range
+        let hist = buffer("scopes_hist", 3 * HIST_N as u64 * 4 + 8, storage | wgpu::BufferUsages::COPY_SRC);
+        let staging = buffer("scopes_staging", 8, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
         let hnorm = buffer("scopes_hnorm", 3 * HIST_N as u64 * 4, wgpu::BufferUsages::STORAGE);
         let bufs_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scopes_bufs"),
@@ -244,6 +273,10 @@ impl ScopesGpu {
             hist,
             out,
             key: String::new(),
+            staging,
+            readback: Readback::Idle,
+            counted_key: String::new(),
+            samples: 0,
         })
     }
 
@@ -269,16 +302,62 @@ impl ScopesGpu {
         src: &Source,
         key: &str,
     ) {
-        if self.key == key {
-            return;
+        self.poll_readback(device);
+        if self.key != key {
+            self.key = key.to_string();
+            self.analyse(device, queue, enc, src);
         }
-        self.key = key.to_string();
+        // out-of-range counts of the image shown: copied when the staging buffer is free
+        if matches!(self.readback, Readback::Idle) && self.counted_key != self.key {
+            enc.copy_buffer_to_buffer(&self.hist, 3 * HIST_N as u64 * 4, &self.staging, 0, 8);
+            self.counted_key = self.key.clone();
+            self.readback = Readback::Copied(self.key.clone(), self.samples);
+        }
+    }
+
+    /// Advances the read back of the counts: asks for the mapping once the copy was submitted, reads it
+    /// once mapped. Never blocks.
+    fn poll_readback(&mut self, device: &wgpu::Device) {
+        match std::mem::replace(&mut self.readback, Readback::Idle) {
+            Readback::Idle => {}
+            Readback::Copied(key, n) => {
+                let state = Arc::new(AtomicU8::new(0));
+                let s2 = state.clone();
+                self.staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                    s2.store(if r.is_ok() { 1 } else { 2 }, Ordering::Release);
+                });
+                self.readback = Readback::Mapping(key, n, state);
+            }
+            Readback::Mapping(key, n, state) => {
+                let _ = device.poll(wgpu::PollType::Poll);
+                match state.load(Ordering::Acquire) {
+                    0 => self.readback = Readback::Mapping(key, n, state),
+                    1 => {
+                        let v: [u32; 2] = match self.staging.slice(..).get_mapped_range() {
+                            Ok(m) => bytemuck::pod_read_unaligned(&m[..8]),
+                            Err(_) => [0, 0],
+                        };
+                        self.staging.unmap();
+                        let n = n.max(1) as f32;
+                        if let Ok(mut o) = OUT_OF_RANGE.lock() {
+                            *o = Some((key, v[0] as f32 / n, v[1] as f32 / n));
+                        }
+                    }
+                    // failed: counted again with the next image
+                    _ => self.counted_key.clear(),
+                }
+            }
+        }
+    }
+
+    fn analyse(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, src: &Source) {
         let grid = [src.grid[0].clamp(1, WF_W), src.grid[1].max(1)];
-        let mut p = Vec::with_capacity(16);
+        self.samples = grid[0] * grid[1];
+        let mut p = Vec::with_capacity(32);
         for v in [src.image_size[0] as f32, src.image_size[1] as f32] {
             p.extend_from_slice(&v.to_le_bytes());
         }
-        for v in grid {
+        for v in [grid[0], grid[1], src.wide as u32, 0, 0, 0] {
             p.extend_from_slice(&v.to_le_bytes());
         }
         queue.write_buffer(&self.params, 0, &p);
@@ -334,6 +413,7 @@ pub struct ScopesCallback {
     pub which: usize,
     pub slot: crate::gpu::SlotDraw,
     pub grid: [u32; 2],
+    pub wide: bool,
     pub key: String,
 }
 
@@ -347,7 +427,7 @@ impl egui_wgpu::CallbackTrait for ScopesCallback {
         res: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         if let Some(r) = res.get_mut::<crate::gpu::GpuResources>() {
-            r.run_scopes(device, queue, enc, self.which, &self.slot, self.grid, &self.key);
+            r.run_scopes(device, queue, enc, self.which, &self.slot, (self.grid, self.wide), &self.key);
         }
         vec![]
     }
@@ -493,6 +573,7 @@ mod tests {
             lut: &lut_view,
             dummy_lut: &lut_view,
             grid,
+            wide: false,
         };
         let mut enc = d.create_command_encoder(&Default::default());
         s.reset();
@@ -506,7 +587,7 @@ mod tests {
             alpha_varies: false,
             baked: false,
         };
-        let samples = crate::scopes::cpu_samples(&frame, grid, |p| p);
+        let samples = crate::scopes::cpu_samples(&frame, grid, false, |p| p);
         let check = |name: &str, gpu: &[u8], cpu: egui::ColorImage, tex_w: usize, tol: i32| {
             let [cw, ch] = cpu.resolution();
             let mut worst = 0;
@@ -531,6 +612,30 @@ mod tests {
         check("parade", &pa, crate::scopes::waveform_image(&samples, true), WF_W as usize, 3);
         let ve = read(&d, &q, &s.out[2].tex);
         check("vectorscope", &ve, crate::scopes::vector_image(&samples), VEC_N as usize, 3);
+        // out-of-range counts, read back without blocking: a few frames
+        let mut got = None;
+        for _ in 0..10 {
+            let mut enc = d.create_command_encoder(&Default::default());
+            s.run(&d, &q, &mut enc, &src, "a");
+            q.submit([enc.finish()]);
+            d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            got = out_of_range().filter(|o| o.0 == "a");
+            if got.is_some() {
+                break;
+            }
+        }
+        let (_, over, under) = got.expect("comptes hors plage relus");
+        eprintln!("hors plage : GPU {over} / {under}, CPU {} / {}", samples.over, samples.under);
+        assert!(samples.over > 0.01 && samples.under > 0.01);
+        assert!((over - samples.over).abs() < 1e-3 && (under - samples.under).abs() < 1e-3);
+        // Rec.2020 / Rec.2100 display: BT.2020 coefficients in the vectorscope
+        let wide_src = Source { wide: true, ..src };
+        let mut enc = d.create_command_encoder(&Default::default());
+        s.run(&d, &q, &mut enc, &wide_src, "wide");
+        q.submit([enc.finish()]);
+        let wide = crate::scopes::cpu_samples(&frame, grid, true, |p| p);
+        let ve = read(&d, &q, &s.out[2].tex);
+        check("vectorscope BT.2020", &ve, crate::scopes::vector_image(&wide), VEC_N as usize, 3);
         // histogram: drawn differently (texture), check that each band has its curve
         let hi = read(&d, &q, &s.out[3].tex);
         for k in 0..3 {

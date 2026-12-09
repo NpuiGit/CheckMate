@@ -10,6 +10,7 @@
 struct ScopeParams {
     src: vec2<f32>,  // image size (pixels)
     n: vec2<u32>,    // sample grid (columns, rows)
+    wide: u32,       // 1: BT.2020 Y'CbCr in the vectorscope (Rec.2020 / Rec.2100 display)
 };
 
 const WF_W: u32 = 512u;       // waveform columns (texture width; n.x ≤ WF_W)
@@ -23,24 +24,30 @@ const COL_SCALE: f32 = 4096.0; // fixed point of the colour sums of the vectorsc
 @group(1) @binding(1) var<storage, read_write> wf: array<atomic<u32>>;
 // [bin] count, then sums of R, G, B (fixed point)
 @group(1) @binding(2) var<storage, read_write> vc: array<atomic<u32>>;
-// counts [channel][level]
+// counts [channel][level], then the samples above and below the display range
 @group(1) @binding(3) var<storage, read_write> hist: array<atomic<u32>>;
 // normalised histogram [channel][level]
 @group(1) @binding(4) var<storage, read_write> hnorm: array<f32>;
 @group(2) @binding(0) var out_tex: texture_storage_2d<rgba8unorm, write>;
 
-fn is_nan(x: f32) -> bool {
-    return (bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u;
+fn is_finite(x: f32) -> bool {
+    return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000u;
 }
 
 fn lvl(v: f32, n: u32) -> u32 {
     return min(u32(max(floor(v * f32(n - 1u) + 0.5), 0.0)), n - 1u);
 }
 
-// Cb, Cr (Rec.709) in -0.5..0.5
+// Cb, Cr in -0.5..0.5: Rec.709 coefficients, or BT.2020 ones
 fn cbcr(p: vec3<f32>) -> vec2<f32> {
-    let y = 0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b;
-    return vec2<f32>((p.b - y) / 1.8556, (p.r - y) / 1.5748);
+    var kr = 0.2126;
+    var kb = 0.0722;
+    if (S.wide == 1u) {
+        kr = 0.2627;
+        kb = 0.0593;
+    }
+    let y = kr * p.r + (1.0 - kr - kb) * p.g + kb * p.b;
+    return vec2<f32>((p.b - y) / (2.0 * (1.0 - kb)), (p.r - y) / (2.0 * (1.0 - kr)));
 }
 
 @compute @workgroup_size(16, 16)
@@ -52,9 +59,17 @@ fn cs_accum(@builtin(global_invocation_id) id: vec3<u32>) {
     let sx = min(u32((f32(id.x) + 0.5) * S.src.x / f32(S.n.x)), size.x - 1u);
     let sy = min(u32((f32(id.y) + 0.5) * S.src.y / f32(S.n.y)), size.y - 1u);
     let raw = textureLoad(tex_a, vec2<i32>(i32(sx), i32(sy)), 0).rgb;
-    var d = clamp(convert(P.slot_a, 0u, raw), vec3<f32>(0.0), vec3<f32>(1.0));
+    let v = convert(P.slot_a, 0u, raw);
+    // out of the display range (HDR overs, negative wide gamut values): counted, then clipped
+    if (any(v > vec3<f32>(1.001))) {
+        atomicAdd(&hist[3u * HIST_N], 1u);
+    }
+    if (any(v < vec3<f32>(-0.001))) {
+        atomicAdd(&hist[3u * HIST_N + 1u], 1u);
+    }
+    var d = vec3<f32>(0.0);
     for (var k = 0; k < 3; k = k + 1) {
-        if (is_nan(d[k])) { d[k] = 0.0; }
+        if (is_finite(v[k])) { d[k] = clamp(v[k], 0.0, 1.0); }
     }
     for (var k = 0u; k < 3u; k = k + 1u) {
         let row = WF_LEVELS - 1u - lvl(d[k], WF_LEVELS);

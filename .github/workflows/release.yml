@@ -54,8 +54,10 @@ jobs:
       - name: Windows build tools
         run: |
           sudo apt-get update -q
-          # only the x86_64 toolchain (gcc + binutils, including windres), like CI: see docs/ci-cd.md
-          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+          # only the x86_64 toolchain (gcc, g++ for OpenColorIO, binutils including windres), like CI: see
+          # docs/ci-cd.md
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64 nsis
           rustup target add x86_64-pc-windows-gnu
 
       - uses: actions/cache@v6

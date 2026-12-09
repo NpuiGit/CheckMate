@@ -13,6 +13,11 @@ Target is **Windows**; also builds on Linux (dev, CI).
 Windows build: `WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu`; if
 Windows-only code changed (`#[cfg(windows)]`, `dragout.rs`, `audio.rs`…) and the target is missing, say so in the PR.
 
+Change on a hot path (decoding, cache, color, scanning, per-frame interface code): compare `checkmate --perf` before
+and after ([docs/performance.md](docs/performance.md)) and put the table in the PR; a new cost of its own gets its
+scenario. If the PR could affect speed, end its body with "Suggest label `perf`" (opt-in CI benchmark vs `main`);
+never add `perf` or `perf-ok` yourself.
+
 ## Branches
 
 - Never push to `main`; everything lands via squash-merged PR.
@@ -54,7 +59,8 @@ webhook-triggered, agent-spawned).
 - Nothing blocking on the UI thread (server access, ffprobe, decoding): use the background tasks (`scanner.rs`,
   `cache.rs`). Don't keep images deeper than the source (4K is heavy).
 - User data (`%APPDATA%\CheckMate\`): don't break annotations, settings or pipeline-profile formats; migrate old files.
-- `assets/ocio_bake.bin` is generated: don't edit by hand.
+- OpenColorIO is built by `build.rs` (version and patches in `mod ocio`): bump `REV` when build options or
+  patches change.
 - New dependency: mention it in the PR and commit `Cargo.lock`.
 - Never commit binaries (`*.exe`, `*.dll`, `*.zip`, `ffmpeg/`), project media or secrets.
 
@@ -64,6 +70,7 @@ webhook-triggered, agent-spawned).
 - Shortcut, menu, behavior → `docs/usage.md` **and** `docs/usage.fr.md`.
 - `README.md` ↔ `README.fr.md`: change both in the same PR.
 - Build, module, architecture → `docs/development.md`.
+- Benchmark scenario, Perf job → `docs/performance.md`.
 - Workflow, packaging → `docs/ci-cd.md`, `docs/releasing.md`.
 - Contribution/branch rules → `CONTRIBUTING.md`, `docs/branches.md`, this file.
 
