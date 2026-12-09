@@ -56,6 +56,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     app.view.size = rect.size();
+    app.view.rect = rect;
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
         painter.text(
@@ -290,8 +291,13 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         rect: app.slot_rect(which),
         grade: app.grade_for(which),
     };
-    let zebra = if app.view.zebra_on { app.view.zebra_style as u32 } else { 0 };
-    if zebra == 1 {
+    // style (1 animated, 2 solid) + bit 4 highlights, bit 8 blacks
+    let zebra = if app.view.zebra_on && (app.view.zebra_high || app.view.zebra_low) {
+        app.view.zebra_style as u32 | if app.view.zebra_high { 4 } else { 0 } | if app.view.zebra_low { 8 } else { 0 }
+    } else {
+        0
+    };
+    if zebra & 3 == 1 {
         // animated zebras: about 30 frames/s
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }

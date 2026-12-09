@@ -393,6 +393,27 @@ impl ColorConfig {
         self.identity.iter().any(|t| t[0] == cs && t[1] == display && t[2] == view)
     }
 
+    /// Range of an input color space in encoded values, for the zebras.
+    /// Linear spaces: 0 to the half-float ceiling. Encoded spaces (video, log): from the code of linear 0
+    /// (black) to 1; ACEScc / ACEScct go up to 1.468, the code of the half-float ceiling.
+    fn zebra_bounds(&self, csi: &CsInfo) -> (f32, f32) {
+        if csi.raw || csi.curve < 0 {
+            return (0.0, HALF_MAX);
+        }
+        let c = &self.curves[csi.curve as usize];
+        let n = c.data.len().max(2);
+        // first code whose linear value reaches 0 (black)
+        let black = c
+            .data
+            .iter()
+            .position(|v| *v >= 0.0)
+            .map(|i| c.lo + (c.hi - c.lo) * i as f32 / (n - 1) as f32)
+            .unwrap_or(0.0)
+            .max(0.0);
+        let hi = if csi.name.to_lowercase().contains("acescc") { acescct_max() } else { 1.0 };
+        (black, hi)
+    }
+
     /// Conversion parameters from an input color space to a display / view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
         let csi = self.cs(cs);
@@ -400,6 +421,7 @@ impl ColorConfig {
         let vi = disp.views.iter().find(|v| v.name == view).or_else(|| disp.views.first()).unwrap();
         let mut t = ColorTransform::passthrough();
         let Some(csi) = csi else { return Arc::new(t) };
+        (t.zebra_lo, t.zebra_hi) = self.zebra_bounds(csi);
         if csi.raw || vi.raw || self.is_identity(&csi.name, &disp.name, &vi.name) {
             return Arc::new(t);
         }
@@ -564,6 +586,18 @@ pub struct ColorTransform {
     pub m1: [[f32; 3]; 3],
     pub m2: [[f32; 3]; 3],
     pub lut: Option<usize>,
+    /// zebras: range of the input color space, in the file's encoded values. A component at or below
+    /// `zebra_lo` is clipped in the blacks, at or above `zebra_hi` clipped in the highlights.
+    pub zebra_lo: f32,
+    pub zebra_hi: f32,
+}
+
+/// Largest half float: the ceiling of a linear (scene-referred) EXR.
+pub const HALF_MAX: f32 = 65504.0;
+
+/// ACEScc / ACEScct code of the half-float ceiling (about 1.468).
+fn acescct_max() -> f32 {
+    (HALF_MAX.log2() + 9.72) / 17.52
 }
 
 impl ColorTransform {
@@ -578,6 +612,8 @@ impl ColorTransform {
             m1: IDENT,
             m2: IDENT,
             lut: None,
+            zebra_lo: 0.0,
+            zebra_hi: HALF_MAX,
         }
     }
 }
@@ -965,6 +1001,22 @@ mod grade_tests {
 #[cfg(test)]
 mod view_tests {
     use super::*;
+    /// Zebra range per input color space (encoded values).
+    #[test]
+    fn zebra_bounds() {
+        let c = config();
+        let v = "ACES 2.0 - SDR 100 nits (Rec.709)";
+        let t = c.transform("ACEScg", "sRGB - Display", v);
+        assert_eq!((t.zebra_lo, t.zebra_hi), (0.0, HALF_MAX));
+        let t = c.transform("sRGB Encoded Rec.709 (sRGB)", "sRGB - Display", v);
+        assert!(t.zebra_lo.abs() < 1e-3 && t.zebra_hi == 1.0, "{:?}", (t.zebra_lo, t.zebra_hi));
+        let t = c.transform("ACEScct", "sRGB - Display", v);
+        assert!(
+            (t.zebra_lo - 0.0729).abs() < 2e-3 && (t.zebra_hi - 1.468).abs() < 1e-3,
+            "{:?}",
+            (t.zebra_lo, t.zebra_hi)
+        );
+    }
     /// ACES 1.0 - SDR Video: reference values from OCIO 2.6, ACES 1.3 studio-config (Nuke's).
     #[test]
     fn aces1_matches_ocio() {

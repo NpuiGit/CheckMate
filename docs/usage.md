@@ -29,7 +29,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
 - Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image.
-- Zebras (button below the scopes): animated stripes on areas where a value is above 1 (linear value, after color correction); right-click the button to switch to solid fuchsia. No effect in difference mode.
+- Zebras (button below the scopes): show where the image has lost information relative to its input color space, i.e. components clipped at its bounds (file values, before conversion): 0 and 1 for a video space (sRGB, Rec.709…) and for any 8-bit or video file; black (the code of linear 0) to 1 for a camera log; 0.0729 to 1.468 for ACEScct; 0 to the half-float maximum (65504) for a linear EXR (ACEScg, ACES2065-1…). Highlights get white stripes, blacks cyan stripes slanted the other way. The color correction doesn't change them. Right-click the button: "Clipped highlights" and "Clipped blacks" boxes (both on by default), and solid fuchsia (highlights) and cyan (blacks) instead of stripes. No effect in difference mode.
 - Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
 
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
@@ -107,7 +107,8 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | E R W D T | ellipse, rectangle, arrow, freehand, text (Esc: navigate) |
 | A | channels: RGB → A → checkerboard to view A → RGB |
 | Ctrl+Z | undo the last annotation |
-| Ctrl+C | copy the displayed image to the clipboard (not in a text field) |
+| Ctrl+C | copy the viewport as displayed, zoom and pan included, to the clipboard (not in a text field) |
+| Ctrl+Shift+C | copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) |
 | [ / ] | previous / next annotated frame |
 | P | color picker |
 | H | on-screen info: without plate info → all hidden → all shown |
