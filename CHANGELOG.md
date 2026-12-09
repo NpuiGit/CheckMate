@@ -28,14 +28,47 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   (or ST2084-P3-D65 for P3), HLG → Rec.2100-HLG, sRGB P3 → sRGB Encoded P3-D65, linear Rec.2020 / P3… ffprobe's
   transfer names ("bt2020-10", lower case) weren't recognized. Primaries the config has no match for (Rec.2020
   SDR) are reported in the reason. Videos are still decoded in 8 bits: a 10-bit PQ file may show banding.
-- **Zebras in HDR / wide gamut**: they now measure the **reference** linear value (ACEScg in the ACES config),
-  after color correction, whatever the input: a PQ or HLG video is linearized (100 nits = 1), and so is an image
-  shown as is (sRGB to the sRGB display…). Values are read in the reference primaries: a very saturated color of
-  a Rec.2020 file may exceed 1 on one channel there.
 - **Scopes in HDR / wide gamut**: on a PQ display the level scale is in nits (100, 203, 1000… nits), on an HLG
   display the 75 % reference white is marked; the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100
   displays; the share of the image outside the display range (HDR without tone mapping, out-of-gamut colors),
   clipped in the plots, is shown above the scopes.
+
+## [0.5.7]
+
+- **Zebras**: touching the color correction no longer puts zebras on most of the image. The correction
+  overwrote the highlight threshold of the zebras; they now look only at the file's values, whatever the
+  correction.
+- **Color correction**: infinite or NaN values (often the background of depth or position AOVs) are left
+  untouched, and very large values no longer turn into NaN: such backgrounds no longer change colour as soon
+  as a slider moves. Offset still lifts a black background, as in Nuke.
+- **Copy** (Ctrl+C, Ctrl+Shift+C): the clipboard image is an opaque 8-bit PNG of at most 5 MB, so it can be
+  pasted into Discord. A larger one (noisy 4K EXR...) is shrunk until it fits; the message gives the size.
+  Settings > General > Clipboard copy: maximum weight (0.5 to 100 MB, or no limit) and maximum size (longest
+  side: original, 3840, 2560, 1920, 1280 or 1024 px).
+- **Annotations side by side**: shapes drawn on the B half land where they are drawn, and each half keeps its
+  own annotations (no mirroring), in the viewer, the copy and the exports. A stroke stays in the half where it
+  started. The B-half annotations are shown only in side by side; the other modes show the A ones.
+- **Full-screen scrubbing**: in full screen, hold Ctrl and drag left or right to move through the shot. It
+  stops at the first and last frames (no loop) and stops playback. A mini timeline with a vertical line at the
+  current frame fades in at the bottom centre; it fades out after 1 s without moving or when playback resumes
+  (Space). Dragging across the mini timeline's width goes through the whole shot.
+- Drag and drop: a single image whose name doesn't end with a frame number (`canary_wharf_2k.exr`) now
+  opens, as it does from the browser, instead of "Nothing readable in".
+
+## [0.5.6]
+
+- **Copy**: Ctrl+C now copies the viewport as it is on screen, zoom and pan included. Ctrl+Shift+C copies the
+  displayed image at 100 %, whole, whatever the zoom (what Ctrl+C did before). The Copy button does either one:
+  hold it (or right-click) to choose; the "1:1" icon is the image at 100 %.
+- **Zebras** follow the input color space instead of linear 1.0: they mark the components clipped at its bounds
+  (0 and 1 for sRGB / Rec.709 and 8-bit or video files, black to 1 for camera logs, up to 1.468 for ACEScct,
+  0 to 65504 for linear EXRs), i.e. where information is lost. Clipped blacks now get their own cyan zebras,
+  shown together with the highlight ones; two boxes in the button's right-click menu turn each kind on or off.
+  Solid mode: fuchsia highlights, cyan blacks. The color correction no longer changes what the zebras mark.
+- Toolbar: the previous / next annotated frame half-buttons are centered like the other buttons.
+- New colour-picker and color-correction icons in the right toolbar (drawn by the maintainer).
+- File > Open: the file dialog now lists Radiance `.hdr` images (they could already be opened from the browser
+  and by drag and drop).
 
 ## [0.5.5]
 

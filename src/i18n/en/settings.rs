@@ -3,6 +3,10 @@
 pub const PAIRS: &[(&str, &str)] = &[
     ("Attendre le cache", "Wait for cache"),
     ("Lecture", "Playback"),
+    ("Copie presse-papiers", "Clipboard copy"),
+    ("Poids maximum", "Maximum weight"),
+    ("Taille maximum", "Maximum size"),
+    ("Originale", "Original"),
     ("Profil par défaut : modifiable. En cas de mauvaise manipulation, on peut revenir à la configuration d'origine.", "Default profile: editable. If something goes wrong, you can go back to the original configuration."),
     ("Restaurer la configuration par défaut", "Restore default configuration"),
     ("Remet le profil par défaut tel qu'il est livré avec CheckMate (cliquez ensuite Appliquer)", "Resets the default profile as shipped with CheckMate (then click Apply)"),

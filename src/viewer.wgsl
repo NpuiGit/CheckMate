@@ -11,13 +11,13 @@ struct Slot {
     disp_xmax: f32,
     alpha_varies: u32,
     m1: mat3x3<f32>,
-    m_ref: mat3x3<f32>, // linear input -> config's scene_linear reference (zebras)
+    m_ref: mat3x3<f32>, // linear input -> config's scene_linear reference (not read: zebras use the file values)
     size: vec2<f32>,   // texture size (pixels)
     lut_n: f32,
-    _pad: f32,
+    z_lo: f32,         // zebras: input color space range (encoded values), clipped at or below z_lo
     rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
     cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
-    cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), -
+    cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), zebras: clipped at or above this value
 };
 
 struct Params {
@@ -41,7 +41,7 @@ struct Params {
     opacity: f32,
     tint: vec4<f32>,
     bg: vec4<f32>,
-    zebra: u32,             // 0 none, 1 animated zebras, 2 solid fuchsia: values above 1
+    zebra: u32,             // 0 none; bits 0-1: 1 animated zebras, 2 solid colours; bit 2 highlights, bit 3 blacks
     time: f32,              // seconds (zebra animation)
 };
 
@@ -134,9 +134,18 @@ fn disp_curve(s: Slot, v: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
+// infinite or NaN (exponent bits all set): tested on the bits, compilers may fold x != x away
+fn non_finite(x: f32) -> bool {
+    return (bitcast<u32>(x) & 0x7f800000u) == 0x7f800000u;
+}
+
 // color correction (same math as Grade::apply in color.rs) on the linear input values
 fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     if (s.cc1.z < 0.5) {
+        return rgb;
+    }
+    // infinite / NaN values (AOV backgrounds) are left as they are
+    if (non_finite(rgb.r) || non_finite(rgb.g) || non_finite(rgb.b)) {
         return rgb;
     }
     let pivot = 0.18;
@@ -148,26 +157,15 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
         }
     }
     let t = s.cc1.y;
-    v = v * vec3<f32>(exp2(t * 0.25), exp2(-t * 0.5), exp2(t * 0.25));
+    // bounded (GRADE_LIMIT) so that the saturation never computes inf - inf
+    v = clamp(v * vec3<f32>(exp2(t * 0.25), exp2(-t * 0.5), exp2(t * 0.25)), vec3<f32>(-1e18), vec3<f32>(1e18));
     let l = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }
 
-// linear value in the config's reference space (after correction): measured by the zebras
-var<private> g_lin: vec3<f32>;
-
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
-        // direct read: the input curve is only used by the zebras
-        let v = grade(s, rgb);
-        var l = v;
-        if (s.in_curve >= 0) {
-            l = vec3<f32>(curve_eval(s.in_curve, s.in_lo, s.in_hi, v.r),
-                          curve_eval(s.in_curve, s.in_lo, s.in_hi, v.g),
-                          curve_eval(s.in_curve, s.in_lo, s.in_hi, v.b));
-        }
-        g_lin = s.m_ref * l;
-        return v;
+        return grade(s, rgb);
     }
     var lin = rgb;
     if (s.in_curve >= 0) {
@@ -176,7 +174,6 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
                         curve_eval(s.in_curve, s.in_lo, s.in_hi, rgb.b));
     }
     lin = grade(s, lin);
-    g_lin = s.m_ref * lin;
     if (s.mode == 1u) {
         return disp_curve(s, s.m1 * lin);
     }
@@ -206,23 +203,35 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
         if (which == 0u) { raw = textureSampleLevel(tex_a, samp, uv, 0.0); } else { raw = textureSampleLevel(tex_b, samp, uv, 0.0); }
     }
     let c = clamp(convert(s, which, raw.rgb), vec3<f32>(0.0), vec3<f32>(1.0));
-    return zebra(view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
+    // zebras: a component on a bound of the input color space (the file's values, before any conversion)
+    let eps = 1e-5;
+    let high = any(raw.rgb >= vec3<f32>(s.cc1.w - eps)) || any(raw.rgb != raw.rgb);
+    let low = any(raw.rgb <= vec3<f32>(s.z_lo + eps));
+    return zebra(high, low, view_channels(vec4<f32>(c, clamp(raw.a, 0.0, 1.0))));
 }
 
-// zebras: areas where a component exceeds 1, as a scene-linear value in the config's reference space (after
-// color correction): same threshold for A and B whatever their primaries; an HDR file (PQ, HLG) is brought
-// there by the config, 1 = SDR white (100 nits)
-fn zebra(c: vec4<f32>) -> vec4<f32> {
-    if (P.zebra == 0u || P.mode == 3u || max(max(g_lin.r, g_lin.g), g_lin.b) <= 1.0) {
+// Zebras on clipped values: highlights (a component at the top of the input color space) and blacks
+// (a component at its bottom), both at once.
+fn zebra(high_in: bool, low_in: bool, c: vec4<f32>) -> vec4<f32> {
+    if (P.zebra == 0u || P.mode == 3u) {
         return c;
     }
-    if (P.zebra == 2u) {
-        return vec4<f32>(1.0, 0.0, 1.0, c.a);
+    let high = high_in && (P.zebra & 4u) != 0u;
+    let low = low_in && (P.zebra & 8u) != 0u;
+    if (!high && !low) {
+        return c;
     }
-    // scrolling 6-screen-px diagonal stripes (3 black, 3 white)
-    let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
-    let v = select(0.0, 1.0, k < 0.5);
-    return vec4<f32>(vec3<f32>(v), c.a);
+    if ((P.zebra & 3u) == 2u) {
+        // solid: fuchsia highlights, cyan shadows
+        return select(vec4<f32>(0.0, 0.85, 1.0, c.a), vec4<f32>(1.0, 0.0, 1.0, c.a), high);
+    }
+    // scrolling 6-screen-px diagonal stripes: black / white on highlights, black / cyan the other way on shadows
+    if (high) {
+        let k = fract((g_screen.x + g_screen.y + P.time * 24.0) / 12.0);
+        return vec4<f32>(vec3<f32>(select(0.0, 1.0, k < 0.5)), c.a);
+    }
+    let k = fract((g_screen.x - g_screen.y + P.time * 24.0) / 12.0);
+    return vec4<f32>(select(vec3<f32>(0.0), vec3<f32>(0.0, 0.85, 1.0), k < 0.5), c.a);
 }
 
 // R G B A buttons: a single channel ticked = that channel in greyscale; several = the others at zero

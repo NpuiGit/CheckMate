@@ -50,15 +50,22 @@ pub(super) fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     if pressed(Key::Z, Modifiers::COMMAND) {
         app.undo_shape();
     }
-    // Ctrl+C: copy the displayed image (egui passes Ctrl+C as a "Copy" event, not as a key).
-    // Ignored when a text field has focus (return above): the selected text is copied normally.
+    // Ctrl+C: copy the viewport as displayed (zoom kept); Ctrl+Shift+C: the image at 100 %.
+    // egui passes Ctrl+C as a "Copy" event, not as a key. Ignored when a text field has focus (return above):
+    // the selected text is copied normally.
+    let shift = ctx.input(|i| i.modifiers.shift);
+    let full = pressed(Key::C, Modifiers::COMMAND | Modifiers::SHIFT);
     let copy = ctx.input_mut(|i| {
         let n = i.events.len();
         i.events.retain(|e| !matches!(e, egui::Event::Copy));
         i.events.len() != n
     }) || pressed(Key::C, Modifiers::COMMAND);
-    if copy && app.a.is_some() {
-        app.copy_view(&ctx);
+    if app.a.is_some() {
+        if full || (copy && shift) {
+            app.copy_view(&ctx);
+        } else if copy {
+            app.copy_viewport(&ctx);
+        }
     }
     for (i, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
         if pressed(k, Modifiers::COMMAND) {

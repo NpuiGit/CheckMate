@@ -2,7 +2,7 @@
 //! The rendering itself is in `crate::render`; here, the current view is described and the images fetched.
 
 use super::*;
-use crate::render::{draw_annotations, draw_frame_info, draw_shapes, font_pub};
+use crate::render::{draw_annotations, draw_frame_info, font_pub};
 
 impl App {
     /// Frame of a clip: from the cache, otherwise read from disk (or decoded from the QuickTime).
@@ -75,7 +75,46 @@ impl App {
         snap.render(fa.as_deref(), fb.as_deref(), w, h)
     }
 
-    /// Copies the displayed view (comparison mode, annotations, frame number) to the clipboard.
+    /// Copies the viewer as it is on screen (zoom, pan, overlays): asks egui for a screenshot of the window,
+    /// cropped to the viewer when it arrives (`take_viewport_shot`).
+    pub fn copy_viewport(&mut self, ctx: &egui::Context) {
+        if self.a.is_none() || self.view.rect.is_negative() {
+            return;
+        }
+        let cell = Arc::new(std::sync::Mutex::new(None));
+        self.view.shot = Some((self.view.rect, cell.clone()));
+        let repaint = ctx.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+            if let Ok(mut c) = cell.lock() {
+                *c = Some(img);
+            }
+            repaint.request_repaint();
+        })));
+    }
+
+    /// Receives the window screenshot asked by `copy_viewport` and puts the viewer area in the clipboard.
+    pub fn take_viewport_shot(&mut self, ctx: &egui::Context) {
+        let Some((r, cell)) = &self.view.shot else { return };
+        let r = *r;
+        let Some(img) = cell.lock().ok().and_then(|mut c| c.take()) else { return };
+        self.view.shot = None;
+        let ppp = ctx.pixels_per_point();
+        let [iw, ih] = img.resolution();
+        let full = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(iw as f32, ih as f32) / ppp);
+        let r = r.intersect(full);
+        if r.is_negative() {
+            return;
+        }
+        let img = img.region(&r, Some(ppp));
+        let [w, h] = img.resolution();
+        if w == 0 || h == 0 {
+            return;
+        }
+        self.put_in_clipboard(ctx, img, false);
+    }
+
+    /// Copies the displayed image at 100 % (whole image whatever the zoom; comparison mode, annotations,
+    /// frame number) to the clipboard.
     pub fn copy_view(&mut self, ctx: &egui::Context) {
         let Some(_) = &self.a else { return };
         let f = self.play.frame;
@@ -93,7 +132,7 @@ impl App {
         if self.annot.show {
             if let Some(path) = self.notes_path() {
                 let shapes = self.store.notes(&path).shapes(f).to_vec();
-                draw_annotations(&mut pix, &shapes, snap.shape_map(w, h), fnt);
+                draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
             }
         }
         if let Some(fo) = fnt {
@@ -101,9 +140,34 @@ impl App {
             draw_frame_info(&mut pix, fo, &big, &small);
         }
         let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], pix.data());
+        self.put_in_clipboard(ctx, img, true);
+    }
+
+    /// Puts an image in the clipboard as an 8-bit PNG within the limits of Settings > General (5 MB by
+    /// default, so that it can be pasted into Discord & co; shrunk if needed) and says so.
+    fn put_in_clipboard(&mut self, ctx: &egui::Context, img: egui::ColorImage, full: bool) {
+        let [w0, h0] = img.resolution();
+        let lim = super::clipboard::Limits::from_settings(&self.settings);
+        let (img, shrunk) = super::clipboard::fit(img, lim);
+        let why = match lim.max_bytes {
+            Some(b) => crate::tf!("pour rester sous {} Mo", "to stay under {} MB", mb_text(b)),
+            None => crate::i18n::tr("taille maximale des réglages").to_string(),
+        };
+        let [w, h] = img.resolution();
         ctx.copy_image(img);
-        self.toast =
-            Some((crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"), std::time::Instant::now()));
+        let msg = match (full, shrunk) {
+            (false, false) => crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"),
+            (true, false) => crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"),
+            (false, true) => crate::tf!(
+                "Viewport copié en {w} × {h} (réduit de {w0} × {h0} : {why})",
+                "Viewport copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
+            ),
+            (true, true) => crate::tf!(
+                "Image copiée en {w} × {h} (réduite de {w0} × {h0} : {why})",
+                "Image copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
+            ),
+        };
+        self.toast = Some((msg, std::time::Instant::now()));
     }
 
     /// Review export: one PNG per annotated frame (current view + annotations) and notes.txt.
@@ -134,7 +198,10 @@ impl App {
             let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
                 continue;
             };
-            draw_shapes(&mut pix, shapes, (w as f32 / 1600.0).max(1.0), font);
+            // same place as in the viewer: B alone is reframed, side by side draws on both halves
+            let maps = self.snap(self.cmp.mode).shape_maps(w, h);
+            let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
+            draw_annotations(&mut pix, shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font);
             let p = out.join(format!("{}.{:04}.png", v.name, f));
             let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec()).unwrap();
             match image::DynamicImage::ImageRgba8(img).to_rgb8().save(&p) {
@@ -198,5 +265,15 @@ impl App {
             msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", errors.join("\n"));
         }
         self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
+    }
+}
+
+/// "5", "2.5" (MB, at most one decimal).
+fn mb_text(bytes: usize) -> String {
+    let mb = bytes as f64 / 1e6;
+    if (mb - mb.round()).abs() < 0.05 {
+        format!("{}", mb.round())
+    } else {
+        format!("{mb:.1}")
     }
 }

@@ -56,6 +56,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     app.view.size = rect.size();
+    app.view.rect = rect;
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
         painter.text(
@@ -125,8 +126,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         ctx.input(|i| (i.pointer.interact_pos(), i.modifiers, i.pointer.middle_down(), i.pointer.primary_pressed()));
     if resp.drag_started() {
         let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
-        let (_, vp) = vp_at(pos);
-        if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
+        let (vi, vp) = vp_at(pos);
+        if app.layout.viewer_full && mods.command && !middle_down && resp.dragged_by(egui::PointerButton::Primary) {
+            // full screen: Ctrl + drag scrubs through the shot
+            app.view.drag = Some("scrub");
+            app.scrub_start();
+        } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
@@ -138,7 +143,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     width: app.annot.pen_width,
                     text: None,
                     size: None,
+                    side: if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 },
                 });
+                app.annot.draft_vp = vi;
                 app.view.drag = Some("draw");
             }
         } else if app.cmp.mode == Mode::Wipe {
@@ -168,6 +175,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     app.view.fit_auto = false;
                 }
                 Some("draw") => {
+                    // side by side: the stroke stays in the half where it started, even past the separator
+                    let vp = vps.get(app.annot.draft_vp).copied().unwrap_or(vp);
                     let ip = to_image(app, vp, c, pos);
                     if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
@@ -176,6 +185,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                             *l = ip;
                         }
                     }
+                }
+                Some("scrub") => {
+                    let k = super::scrub::frames_per_point(app, ctx.content_rect());
+                    app.scrub_by(delta.x as f64 * k);
                 }
                 Some("wipe_move") => app.cmp.wipe_pos = Some(to_image(app, vp, c, pos)),
                 Some("wipe_rot") => {
@@ -205,11 +218,15 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
+        if app.view.drag == Some("scrub") {
+            app.scrub_end();
+        }
         app.view.drag = None;
     }
-    if resp.clicked() && app.annot.tool == Some("text") {
+    if resp.clicked() && app.annot.tool == Some("text") && !(app.layout.viewer_full && mods.command) {
         if let Some(pos) = pointer {
-            let (_, vp) = vp_at(pos);
+            let (vi, vp) = vp_at(pos);
+            app.annot.draft_vp = if app.cmp.mode == Mode::Side { vi.min(1) } else { 0 };
             app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
         }
     }
@@ -290,8 +307,13 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         rect: app.slot_rect(which),
         grade: app.grade_for(which),
     };
-    let zebra = if app.view.zebra_on { app.view.zebra_style as u32 } else { 0 };
-    if zebra == 1 {
+    // style (1 animated, 2 solid) + bit 4 highlights, bit 8 blacks
+    let zebra = if app.view.zebra_on && (app.view.zebra_high || app.view.zebra_low) {
+        app.view.zebra_style as u32 | if app.view.zebra_high { 4 } else { 0 } | if app.view.zebra_low { 8 } else { 0 }
+    } else {
+        0
+    };
+    if zebra & 3 == 1 {
         // animated zebras: about 30 frames/s
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
@@ -406,9 +428,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
         }
-        if i == 0 || app.cmp.mode != Mode::Side {
-            draw_shapes(&p, &shapes, |q| to_screen(app, *vp, c, q), 1.0);
-        }
+        // side by side: each half shows the shapes drawn on it; the other modes show the A ones
+        let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
+        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
         if app.cmp.mode == Mode::Side {
             let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
             p.rect_filled(r, 0.0, Color32::from_black_alpha(160));

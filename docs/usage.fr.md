@@ -30,13 +30,13 @@ démonstration.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image. Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
-- Zébras (bouton sous les scopes) : bandes animées sur les zones dont une valeur dépasse 1 (valeur linéaire de l'espace de référence de la config, ACEScg pour la config ACES, après correction couleur) ; clic droit sur le bouton pour passer en aplat fuchsia. Sans effet en mode différence. Une vidéo HDR est linéarisée : 1 = 100 nits (le blanc HLG de référence, 75 %, vaut environ 2).
+- Zébras (bouton sous les scopes) : montrent où l'image a perdu de l'information par rapport à son colorspace d'entrée, c'est-à-dire les composantes écrêtées à ses bornes (valeurs du fichier, avant conversion) : 0 et 1 pour un espace vidéo (sRGB, Rec.709…) et pour tout fichier 8 bits ou vidéo ; du noir (code du linéaire 0) à 1 pour un log caméra ; de 0,0729 à 1,468 pour l'ACEScct ; de 0 au maximum du flottant half (65504) pour un EXR linéaire (ACEScg, ACES2065-1…). Hautes lumières en bandes blanches, noirs en bandes cyan inclinées dans l'autre sens. La correction couleur ne les change pas. Clic droit sur le bouton : cases « Hautes lumières écrêtées » et « Noirs écrêtés » (cochées par défaut), et aplats fuchsia (hautes lumières) et cyan (noirs) à la place des bandes. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre.
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
   ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
 
@@ -68,7 +68,7 @@ OpenColorIO lit la config au lancement (environ 0,3 s pour la config ACES) puis 
 (Un-tone-mapped, Video…) sont calculées exactement ; les autres (rendus ACES, LUT) passent par une LUT 3D
 65×65×65, préparée en fond au lancement (environ 1 s). Les entrées qui ne se ramènent pas à « courbe puis
 matrice » (LUT 3D caméra, ADX, ACEScc, HLG…) ont leur propre LUT, calculée au premier affichage (environ 50 ms) ;
-pour elles, la correction couleur et les zébras portent sur la réponse neutre de l'entrée (valeur approchée).
+pour elles, la correction couleur porte sur la réponse neutre de l'entrée (valeur approchée).
 
 ### Entrée couleur d'un fichier
 
@@ -136,12 +136,16 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | E R W D T | ellipse, rectangle, flèche, main levée, texte (Échap : naviguer) |
 | A | canaux : RVB → A → damier pour visualiser A → RVB |
 | Ctrl+Z | annuler la dernière annotation |
-| Ctrl+C | copier l'image affichée dans le presse-papiers (pas dans un champ texte) |
+| Ctrl+C | copier le viewport tel qu'affiché, zoom et cadrage compris, dans le presse-papiers (pas dans un champ texte) |
+| Ctrl+Shift+C | copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) |
 | [ / ] | frame annotée précédente / suivante |
 | P | pipette |
 | H | infos à l'écran : sans infos des plates → tout masqué → tout affiché |
 | Ctrl+F | viewer en plein écran : seule l'image reste, raccourcis actifs ; Ctrl+F, Échap ou le bouton en haut à droite pour en sortir |
+| Ctrl+glisser (plein écran) | se balader dans le plan vers la gauche / la droite, en butée sur la première et la dernière frame (pas de boucle) ; une timeline simplifiée apparaît en fondu en bas au centre et disparaît après 1 s sans bouger ou à la reprise de la lecture |
 | Ctrl+, | réglages |
+
+Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Général > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
 
 ## Données enregistrées sur le poste
 

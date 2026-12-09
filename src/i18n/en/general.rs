@@ -1,6 +1,7 @@
 //! English translations — Strings shared by several areas, menus, shortcuts, dialogs, opening media.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("taille maximale des réglages", "maximum size of the settings"),
     ("Cadence", "Frame rate"),
     ("Taille", "Size"),
     ("Son", "Sound"),
@@ -67,6 +68,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("pipette (valeurs du pixel)", "colour picker (pixel values)"),
     ("masquer les infos à l'écran", "hide on-screen info"),
     ("viewer en plein écran (Échap : en sortir)", "full-screen viewer (Esc: exit)"),
+    ("Ctrl+glisser", "Ctrl+drag"),
+    ("en plein écran : se balader dans le plan, en butée au début et à la fin", "in full screen: scrub through the shot, stopping at the start and end"),
     ("Quitter le plein écran (Ctrl+F, Échap)", "Exit full screen (Ctrl+F, Esc)"),
     ("Supprimer", "Delete"),
     ("Nom", "Name"),
@@ -113,7 +116,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("taille vidéo inconnue", "unknown video size"),
     ("ffmpeg introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe", "ffmpeg not found ({e}): the ffmpeg folder must be next to CheckMate.exe"),
     ("CheckMate a rencontré une erreur et va se fermer.\n\n{msg}\n{loc}\n\nDétail enregistré dans :\n{}", "CheckMate hit an error and will close.\n\n{msg}\n{loc}\n\nDetails saved in:\n{}"),
-    ("copier l'image affichée dans le presse-papiers", "copy the displayed image to the clipboard"),
+    ("copier le viewport tel qu'affiché (zoom compris) dans le presse-papiers", "copy the viewport as displayed (zoom included) to the clipboard"),
+    ("copier l'image affichée à 100 % (sans le zoom) dans le presse-papiers", "copy the displayed image at 100 % (without the zoom) to the clipboard"),
     ("Déposer ici → B", "Drop here → B"),
     ("Déposer ici → A", "Drop here → A"),
     ("V", "G"),

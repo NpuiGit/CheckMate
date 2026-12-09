@@ -16,8 +16,7 @@ no release branch: a version is a `vX.Y.Z` **tag** on a `main` commit.
 
 - Always buildable and shippable: CI must be green there.
 - **No direct push**, not even by the maintainer: everything goes through a PR.
-- **1 approval** required, by someone other than the author: Paul approves Npui's PRs (and agents' PRs, opened
-  with Npui's account), Npui approves Paul's.
+- No required approval: Npui or Paul can merge any PR without waiting for the other; review is recommended.
 - Green CI and a branch up to date with `main` before merging.
 - No force-push, no deletion.
 - Linear history: PRs are **squash**-merged (one commit per PR, PR title as message).
@@ -42,7 +41,7 @@ Rules:
 
 - **Same names for humans and AI agents.** No generated names (`claude/eloquent-davinci-9dp9s5`, `codex/…`): the
   name says what the branch does. If the name is taken, add a suffix (`-2`).
-- **One topic per branch** and per PR. An off-topic finding becomes another branch, or an issue.
+- **One topic per branch** and per PR. An off-topic finding becomes another branch, or an [issue](../CONTRIBUTING.md#issues-todo-and-ideas).
 - Short-lived branches: a few days. If `main` moves on, merge it in (`git merge origin/main`) rather than
   rewriting a branch that's already pushed and shared.
 - No force-push on a branch whose PR is under review, unless the reviewer agrees.
@@ -62,8 +61,8 @@ Rules:
 - `vX.Y.Z`, identical to `version` in `Cargo.toml`, only on `main`.
 - Set **only by the maintainer or a collaborator in charge of releases** (Paul), or by an agent one of them drives
   live and explicitly asks to (never in a PR nor by an autonomous agent): they trigger the Release.
-- Protected by a ruleset: only the maintainer (admin) and the Release workflow can create a `v*` tag, so a
-  collaborator goes through **Actions > Release > Run workflow**. Nobody moves or deletes a published tag.
+- Protected by a ruleset: nobody but the maintainer (admin) can move or delete a published `v*` tag; anyone
+  with write access (and the Release workflow) can create one.
 - Urgent fix: `fix/…` branch → PR to `main` → version `X.Y.Z+1`. No maintenance branch for old versions.
 
 See [releasing.md](releasing.md).

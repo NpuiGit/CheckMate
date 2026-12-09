@@ -182,22 +182,22 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             confirm_clear_all(app, ui.ctx(), r.rect);
         }
         ui.add_space(6.0);
-        // previous / next on one row: two half-buttons within the others' width
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let half = vec2((s.x - 2.0) / 2.0, s.y);
-            for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
-                // button without icon, triangle drawn at the other icons' size (not shrunk to half width)
-                let r = icons::button(ui, "", half, false, tip);
-                let c = r.rect.center();
-                let (w, h) = (-6.5 * d as f32, 9.5);
-                let pts = vec![pos2(c.x - w / 2.0, c.y), pos2(c.x + w / 2.0, c.y - h / 2.0), pos2(c.x + w / 2.0, c.y + h / 2.0)];
-                ui.painter().add(egui::Shape::convex_polygon(pts, icons::FG, Stroke::NONE));
-                if r.clicked() {
-                    app.jump_annot(d);
-                }
+        // previous / next on one row: two half-buttons within the others' width, the pair centered like them
+        let (row, _) = ui.allocate_exact_size(s, Sense::hover());
+        let hw = (s.x - 2.0) / 2.0;
+        for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
+            let x0 = if d < 0 { row.left() } else { row.right() - hw };
+            let half = Rect::from_min_size(pos2(x0, row.top()), vec2(hw, s.y));
+            // button without icon, triangle drawn at the other icons' size (not shrunk to half width)
+            let r = ui.put(half, |ui: &mut egui::Ui| icons::button(ui, "", half.size(), false, tip));
+            let c = r.rect.center();
+            let (w, h) = (-6.5 * d as f32, 9.5);
+            let pts = vec![pos2(c.x - w / 2.0, c.y), pos2(c.x + w / 2.0, c.y - h / 2.0), pos2(c.x + w / 2.0, c.y + h / 2.0)];
+            ui.painter().add(egui::Shape::convex_polygon(pts, icons::FG, Stroke::NONE));
+            if r.clicked() {
+                app.jump_annot(d);
             }
-        });
+        }
         bar_sep(ui);
         let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
         let r = icons::button(ui, "grade", s, app.cc.on, tip);
@@ -217,9 +217,9 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
         }
         let tip = if app.view.zebra_style == 1 {
-            crate::i18n::tr("Zébras : bandes animées sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
+            crate::i18n::tr("Zébras : bandes animées là où l'image est écrêtée aux bornes de son colorspace d'entrée, blanches sur les hautes lumières, cyan sur les noirs — clic droit pour choisir zébras ou aplats de couleur")
         } else {
-            crate::i18n::tr("Zébras : aplat fuchsia sur les zones dont la valeur dépasse 1 — clic droit pour choisir zébras ou aplat de couleur")
+            crate::i18n::tr("Zébras : aplat fuchsia là où les hautes lumières sont écrêtées aux bornes du colorspace d'entrée, cyan sur les noirs écrêtés — clic droit pour choisir zébras ou aplats de couleur")
         };
         let r = icons::button(ui, "zebra", s, app.view.zebra_on, tip);
         if r.clicked() {
@@ -230,12 +230,21 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(crate::i18n::tr("Type de zébras")).color(Color32::from_gray(170)));
             let mut z = app.view.zebra_style;
             ui.radio_value(&mut z, 1, crate::i18n::tr("Zébras animés"));
-            ui.radio_value(&mut z, 2, crate::i18n::tr("Aplat de couleur (fuchsia)"));
+            ui.radio_value(&mut z, 2, crate::i18n::tr("Aplats de couleur (fuchsia / cyan)"));
             if z != app.view.zebra_style {
                 app.view.zebra_style = z;
                 app.view.zebra_on = true;
                 app.settings.set("view/zebra_style", z as i64);
-                ui.close();
+            }
+            ui.separator();
+            ui.label(RichText::new(crate::i18n::tr("Zones marquées")).color(Color32::from_gray(170)));
+            if ui.checkbox(&mut app.view.zebra_high, crate::i18n::tr("Hautes lumières écrêtées")).changed() {
+                app.view.zebra_on = true;
+                app.settings.set("view/zebra_high", app.view.zebra_high);
+            }
+            if ui.checkbox(&mut app.view.zebra_low, crate::i18n::tr("Noirs écrêtés")).changed() {
+                app.view.zebra_on = true;
+                app.settings.set("view/zebra_low", app.view.zebra_low);
             }
         });
         let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
@@ -282,9 +291,33 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         bar_sep(ui);
-        let tip = crate::i18n::tr("Copier l'image affichée dans le presse-papiers (avec annotations et n° de frame, en tenant compte du mode de comparaison) — Ctrl+C");
-        if icons::button(ui, "copy", s, false, tip).clicked() {
-            app.copy_view(&ui.ctx().clone());
+        // copy: viewport as displayed (Ctrl+C) or image at 100 % (Ctrl+Shift+C); hold / right-click to choose
+        let items = [
+            ("copy", crate::i18n::tr("Copier le viewport (Ctrl+C)")),
+            ("copy_full", crate::i18n::tr("Copier l'image à 100 % (Ctrl+Shift+C)")),
+        ];
+        let cur = app.view.copy_full as usize;
+        let tip = if app.view.copy_full {
+            crate::i18n::tr("Copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) — Ctrl+Shift+C. Maintenir le clic (ou clic droit) pour copier le viewport")
+        } else {
+            crate::i18n::tr("Copier le viewport tel qu'affiché, zoom compris — Ctrl+C. Maintenir le clic (ou clic droit) pour copier l'image à 100 %")
+        };
+        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("copy_menu", "open")))).unwrap_or(false);
+        let r = icons::button(ui, items[cur].0, s, false, if busy { "" } else { tip });
+        menu_mark(ui, r.rect);
+        let (clicked, open) = hold_menu(ui, &r, "copy_menu");
+        let mut run = clicked.then_some(app.view.copy_full);
+        if open {
+            if let Some(i) = popup_menu(ui, "copy_menu", r.rect, &items, cur) {
+                app.view.copy_full = i == 1;
+                app.settings.set("view/copy_full", app.view.copy_full);
+                run = Some(app.view.copy_full);
+            }
+        }
+        match run {
+            Some(true) => app.copy_view(&ui.ctx().clone()),
+            Some(false) => app.copy_viewport(&ui.ctx().clone()),
+            None => {}
         }
         let open = app.export_win.is_some();
         let tip = crate::i18n::tr("Exporter une vidéo (MP4 / ProRes) : source, taille, cadence, plage, son…");

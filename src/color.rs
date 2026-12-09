@@ -446,7 +446,11 @@ impl ColorConfig {
 
     /// Conversion parameters from an input color space to a display / view.
     pub fn transform(&self, cs: &str, display: &str, view: &str) -> Arc<ColorTransform> {
-        Arc::new(self.ocio.transform(self, cs, display, view))
+        let mut t = self.ocio.transform(self, cs, display, view);
+        if let Some(&ci) = self.lookup.get(&cs.to_lowercase()) {
+            (t.zebra_lo, t.zebra_hi) = self.ocio.zebra_bounds(self, ci);
+        }
+        Arc::new(t)
     }
 
     #[inline]
@@ -584,6 +588,18 @@ pub struct ColorTransform {
     /// zebras and scopes, whatever the file's primaries and encoding (video, HDR)
     pub m_ref: [[f32; 3]; 3],
     pub lut: Option<usize>,
+    /// zebras: range of the input color space, in the file's encoded values. A component at or below
+    /// `zebra_lo` is clipped in the blacks, at or above `zebra_hi` clipped in the highlights.
+    pub zebra_lo: f32,
+    pub zebra_hi: f32,
+}
+
+/// Largest half float: the ceiling of a linear (scene-referred) EXR.
+pub const HALF_MAX: f32 = 65504.0;
+
+/// ACEScc / ACEScct code of the half-float ceiling (about 1.468).
+pub(crate) fn acescct_max() -> f32 {
+    (HALF_MAX.log2() + 9.72) / 17.52
 }
 
 impl ColorTransform {
@@ -598,6 +614,8 @@ impl ColorTransform {
             m1: IDENT,
             m_ref: IDENT,
             lut: None,
+            zebra_lo: 0.0,
+            zebra_hi: HALF_MAX,
         }
     }
 }
@@ -938,18 +956,26 @@ impl Default for Grade {
 
 /// Contrast pivot: mid gray in linear.
 pub const GRADE_PIVOT: f32 = 0.18;
+/// Bound of the corrected values before the saturation (same value in viewer.wgsl).
+pub const GRADE_LIMIT: f32 = 1e18;
 
 impl Grade {
     pub fn is_identity(&self) -> bool {
         *self == Grade::default()
     }
 
-    /// Values passed to the shader: [gain, offset, gamma, saturation], [contrast, tint, 0, 0].
-    pub fn gpu(&self) -> [f32; 8] {
-        [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint, 0.0, 0.0]
+    /// Values passed to the shader: cc0 = [gain, offset, gamma, saturation], cc1.xy = [contrast, tint].
+    /// cc1.z (on / off) and cc1.w (zebra threshold) are written apart: they must not be overwritten here.
+    pub fn gpu(&self) -> [f32; 6] {
+        [self.gain, self.offset, self.gamma.max(0.01), self.saturation, self.contrast, self.tint]
     }
 
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        // infinite / NaN values (depth or position AOV backgrounds...) are left as they are: the maths below
+        // would turn them into NaN, i.e. a background whose colour changes as soon as a slider moves
+        if rgb.iter().any(|x| !x.is_finite()) {
+            return rgb;
+        }
         let tint = [(self.tint * 0.25).exp2(), (-self.tint * 0.5).exp2(), (self.tint * 0.25).exp2()];
         let inv_g = 1.0 / self.gamma.max(0.01);
         let mut v = [0f32; 3];
@@ -959,7 +985,8 @@ impl Grade {
                 x = GRADE_PIVOT * (x / GRADE_PIVOT).powf(self.contrast);
                 x = x.powf(inv_g);
             }
-            v[k] = x * tint[k];
+            // bounded so that the saturation never computes inf - inf (huge AOV values, low gamma)
+            v[k] = (x * tint[k]).clamp(-GRADE_LIMIT, GRADE_LIMIT);
         }
         let l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
         v.map(|x| l + (x - l) * self.saturation)
@@ -987,11 +1014,71 @@ mod grade_tests {
         let o = g.apply([1.0, 0.0, 0.0]);
         assert!((o[0] - o[1]).abs() < 1e-6 && (o[1] - o[2]).abs() < 1e-6);
     }
+
+    /// Every slider over its whole range (the UI ranges), on AOV-like values: black backgrounds stay
+    /// black (only the offset lifts them, by design), infinite / NaN backgrounds stay as they are, and no
+    /// finite value turns into NaN / inf.
+    #[test]
+    fn every_param_on_aov_backgrounds() {
+        let d = Grade::default();
+        let steps = |lo: f32, hi: f32| (0..=8).map(move |i| lo + (hi - lo) * i as f32 / 8.0);
+        let mut grades: Vec<(&str, Grade)> = vec![];
+        grades.extend(steps(0.0, 3.0).map(|v| ("saturation", Grade { saturation: v, ..d })));
+        grades.extend(steps(0.25, 3.0).map(|v| ("contrast", Grade { contrast: v, ..d })));
+        grades.extend(steps(0.2, 4.0).map(|v| ("gamma", Grade { gamma: v, ..d })));
+        grades.extend(steps(0.0, 8.0).map(|v| ("gain", Grade { gain: v, ..d })));
+        grades.extend(steps(-0.5, 0.5).map(|v| ("offset", Grade { offset: v, ..d })));
+        grades.extend(steps(-1.0, 1.0).map(|v| ("tint", Grade { tint: v, ..d })));
+        // the extremes all together
+        grades.push(("all", Grade { saturation: 3.0, contrast: 3.0, gamma: 0.2, gain: 8.0, offset: 0.5, tint: 1.0 }));
+        let finite: [[f32; 3]; 7] = [
+            [0.0; 3],
+            [-0.0; 3],
+            [1e-6, 0.0, 0.0],
+            [-1.0, 0.0, 1.0],
+            [65504.0; 3],
+            [1e10, 1e10, 1e10],
+            [3e38, -3e38, 0.5],
+        ];
+        let odd = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3], [f32::NAN; 3], [f32::INFINITY, 0.0, f32::NAN]];
+        for (name, g) in &grades {
+            for p in finite {
+                let o = g.apply(p);
+                assert!(o.iter().all(|x| x.is_finite()), "{name} {g:?} {p:?} -> {o:?}");
+            }
+            let o = g.apply([0.0; 3]);
+            if *name != "offset" && *name != "all" {
+                assert!(o.iter().all(|x| x.abs() < 1e-6), "{name} {g:?}: black background -> {o:?}");
+            }
+            for p in odd {
+                let o = g.apply(p);
+                for k in 0..3 {
+                    assert!(o[k] == p[k] || (o[k].is_nan() && p[k].is_nan()), "{name} {g:?} {p:?} -> {o:?}");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod view_tests {
     use super::*;
+    /// Zebra range per input color space (encoded values).
+    #[test]
+    fn zebra_bounds() {
+        let c = config();
+        let v = "ACES 2.0 - SDR 100 nits (Rec.709)";
+        let t = c.transform("ACEScg", "sRGB - Display", v);
+        assert_eq!((t.zebra_lo, t.zebra_hi), (0.0, HALF_MAX));
+        let t = c.transform("sRGB Encoded Rec.709 (sRGB)", "sRGB - Display", v);
+        assert!(t.zebra_lo.abs() < 1e-3 && t.zebra_hi == 1.0, "{:?}", (t.zebra_lo, t.zebra_hi));
+        let t = c.transform("ACEScct", "sRGB - Display", v);
+        assert!(
+            (t.zebra_lo - 0.0729).abs() < 2e-3 && (t.zebra_hi - 1.468).abs() < 1e-3,
+            "{:?}",
+            (t.zebra_lo, t.zebra_hi)
+        );
+    }
     /// ACES 1.0 - SDR Video: reference values from OCIO 2.6, ACES 1.3 studio-config (Nuke's).
     #[test]
     fn aces1_matches_ocio() {

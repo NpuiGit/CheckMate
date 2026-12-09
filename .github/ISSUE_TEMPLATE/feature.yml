@@ -1,0 +1,26 @@
+name: Feature / wanted
+description: A feature to implement, a todo, or an improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What is missing or painful today, from the reviewer's point of view?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should CheckMate do? Sketches, shortcuts, references welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Player, Compare (A/B), Color (OCIO/ACES), Formats (EXR/QuickTime), Audio, Export, Annotations, Browser/scan, Settings, Installer/updates, Other]
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Constraints (Windows only, performance, user data format), related issues.

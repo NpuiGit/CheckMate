@@ -21,6 +21,7 @@ use std::time::Instant;
 
 mod annot;
 mod browser;
+pub mod clipboard;
 mod colors;
 mod compare;
 mod diagnostic;
@@ -30,6 +31,7 @@ mod meta;
 mod playback;
 mod probe;
 mod review;
+mod scrub;
 mod session;
 mod sound;
 mod view;
@@ -240,7 +242,10 @@ impl App {
         let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
+        let l_copy_full = settings.get_bool("view/copy_full", false);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
+        let l_zebra_high = settings.get_bool("view/zebra_high", true);
+        let l_zebra_low = settings.get_bool("view/zebra_low", true);
         let l_cc = crate::color::Grade {
             saturation: settings.get_f64("cc/saturation", 1.0) as f32,
             contrast: settings.get_f64("cc/contrast", 1.0) as f32,
@@ -358,6 +363,7 @@ impl App {
                 dir: 1,
                 wait_cache: l_wait_cache,
                 tc_zero: l_tc_zero,
+                scrub: Default::default(),
             },
             cmp: Compare {
                 b_enabled: false,
@@ -387,8 +393,13 @@ impl App {
                 show_tc: l_show_tc,
                 zebra_on: false,
                 zebra_style: l_zebra_style,
+                zebra_high: l_zebra_high,
+                zebra_low: l_zebra_low,
                 drag: None,
                 shown: [None, None],
+                rect: egui::Rect::NOTHING,
+                shot: None,
+                copy_full: l_copy_full,
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
             probe: Probe {
@@ -408,6 +419,7 @@ impl App {
                 shape_kind: l_shape_kind,
                 text_prompt: None,
                 draft: None,
+                draft_vp: 0,
                 confirm_clear_all: false,
             },
             notes: NotesState { text: String::new(), dirty: None },

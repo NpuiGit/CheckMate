@@ -72,7 +72,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `dragout.rs` | dragging a media file to Windows Explorer |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | PR dev builds: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
-| `icons.rs` | vector icons |
+| `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
 Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
@@ -212,8 +212,8 @@ doesn't link, so CI checks the Windows code without MinGW.
 OCIO doesn't run while displaying: `color_ocio.rs` reduces each input to "1D curve then matrix" to the
 `scene_linear` role (otherwise a full 3D LUT per view), each view to "matrix then display curve" (shader mode 1,
 exact) or to a 65³ 3D LUT indexed in ACEScct (mode 3). A non-separable input (HLG, ACEScc, ADX, 3D LUT) has a full
-LUT per view, shaped by its neutral response. Each slot's `m_ref` matrix gives the linear reference value measured
-by the zebras and the scopes. View LUTs are built in the background at startup (`warm_up`), the others on first
+LUT per view, shaped by its neutral response. Each slot's `m_ref` matrix gives the linear reference value; the zebras
+don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`), the others on first
 use; OCIO's processor cache is cleared afterwards.
 
 The built-in config adds two views, as Nuke users expect: "ACES 1.0 - SDR Video" on SDR displays, taken from

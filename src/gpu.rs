@@ -396,16 +396,29 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     put_f32(b, o + 128, w);
     put_f32(b, o + 132, h);
     put_f32(b, o + 136, lut_n);
+    // zebras: range of the input color space; an integer file (8-bit, video) can't go past 0..1
+    let int_file = s.frame.as_ref().is_some_and(|f| f.baked || matches!(f.pixels, Pixels::U8(_) | Pixels::Yuv(_)));
+    let (z_lo, z_hi) = if s.frame.as_ref().is_some_and(|f| f.baked) {
+        (0.0, 1.0)
+    } else if int_file {
+        (t.zebra_lo.max(0.0), t.zebra_hi.min(1.0))
+    } else {
+        (t.zebra_lo, t.zebra_hi)
+    };
     for k in 0..4 {
         put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
     if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
-        let v = g.gpu();
-        for (k, x) in v.iter().enumerate() {
+        // cc0 (160..176) and cc1.xy (176..184), then cc1.z = on
+        for (k, x) in g.gpu().iter().enumerate() {
             put_f32(b, o + 160 + k * 4, *x);
         }
         put_f32(b, o + 184, 1.0);
     }
+    // zebra bounds written last: the colour correction must never change them (the zebras look at the
+    // file's values, before any correction)
+    put_f32(b, o + 140, z_lo);
+    put_f32(b, o + 188, z_hi);
 }
 
 impl egui_wgpu::CallbackTrait for ViewerCallback {
@@ -540,6 +553,7 @@ mod layout_tests {
             ("m_ref", 80),
             ("size", 128),
             ("lut_n", 136),
+            ("z_lo", 140),
             ("rect", 144),
             ("cc0", 160),
             ("cc1", 176),
@@ -576,5 +590,49 @@ mod layout_tests {
             assert!(params.contains(&(n.to_string(), o)), "Params.{n} : {params:?}");
         }
         assert!(params_span as usize <= PARAMS_SIZE, "{params_span}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::color::{ColorTransform, Grade};
+
+    fn slot(grade: Option<Grade>) -> Vec<u8> {
+        let mut t = ColorTransform::passthrough();
+        t.zebra_lo = -0.25;
+        t.zebra_hi = 1234.0;
+        let s = SlotDraw { frame: None, missing: false, color: Arc::new(t), rect: [0.0; 4], grade };
+        let mut b = vec![0u8; SLOT_SIZE];
+        write_slot(&mut b, 0, &s, 2.0);
+        b
+    }
+    fn f32_at(b: &[u8], o: usize) -> f32 {
+        f32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    }
+
+    /// The colour correction must not touch the zebra bounds (it used to write 0 over the highlight
+    /// threshold, putting zebras on the whole image as soon as a slider moved).
+    #[test]
+    fn grade_keeps_zebra_bounds() {
+        let none = slot(None);
+        let d = Grade::default();
+        for g in [
+            Grade { saturation: 0.3, ..d },
+            Grade { contrast: 2.0, ..d },
+            Grade { gamma: 0.5, ..d },
+            Grade { gain: 3.0, ..d },
+            Grade { offset: 0.2, ..d },
+            Grade { tint: -0.7, ..d },
+        ] {
+            let b = slot(Some(g));
+            assert_eq!(f32_at(&b, 140), -0.25, "{g:?}");
+            assert_eq!(f32_at(&b, 188), 1234.0, "{g:?}");
+            assert_eq!(f32_at(&b, 184), 1.0, "{g:?}");
+            // everything but the correction block is the same as without correction
+            assert_eq!(b[..160], none[..160], "{g:?}");
+        }
+        assert_eq!(f32_at(&none, 188), 1234.0);
+        assert_eq!(f32_at(&none, 184), 0.0);
     }
 }

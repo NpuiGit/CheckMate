@@ -29,14 +29,22 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
 
 ## Review and merge
 
-- **1 required approval** from someone with write access who isn't the PR's author (Npui or Paul); a new commit
-  dismisses it. Review is requested automatically (`.github/CODEOWNERS`).
+- No required approval: Npui or Paul can merge any PR once CI is green. Review is requested automatically
+  (`.github/CODEOWNERS`): ask for it when the PR deserves it.
 - The branch must be up to date with `main` before merging ("Update branch" button).
 - CI must be green: format, Linux and Windows clippy, tests, in about a minute (see
   [docs/ci-cd.md](docs/ci-cd.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
 - **Squash** merge: the PR title becomes the commit message, so make it a good one.
 - Merging is done by the maintainer, or by an agent they drive live and explicitly ask to
   (see [AGENTS.md](AGENTS.md#merge-and-release-only-under-direct-control)).
+
+## Issues, todo and ideas
+
+GitHub Issues is the single place for the backlog: wanted features, todos, bugs, ideas and "a better tool
+exists" suggestions. Pick a template (Feature / wanted, Idea / better tool, Bug) and check for an existing issue
+first. Labels: type (`enhancement`, `idea`, `bug`, `tech-debt`), area (`color`, `formats`, `audio`, `ui`,
+`export`, `windows`), status (`good first issue`, `blocked`); `.github/labels.sh` creates them. A PR links its
+issue with `Closes #N`. Agents file an out-of-scope finding as an issue (when asked) instead of adding it to a PR.
 
 ## Not in a PR
 

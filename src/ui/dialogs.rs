@@ -91,6 +91,7 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     width: app.annot.pen_width,
                     text: Some(text.clone()),
                     size: Some(22.0),
+                    side: app.annot.draft_vp.min(1) as u8,
                 });
             }
         } else if keep {
@@ -175,11 +176,13 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     ("E R W D T", crate::i18n::tr("ellipse, rectangle, flèche, main levée, texte — Échap : naviguer")),
                     ("A", crate::i18n::tr("alterner RVB → A → damier pour visualiser A")),
                     ("Ctrl+Z", crate::i18n::tr("annuler la dernière annotation")),
-                    ("Ctrl+C", crate::i18n::tr("copier l'image affichée dans le presse-papiers")),
+                    ("Ctrl+C", crate::i18n::tr("copier le viewport tel qu'affiché (zoom compris) dans le presse-papiers")),
+                    ("Ctrl+Shift+C", crate::i18n::tr("copier l'image affichée à 100 % (sans le zoom) dans le presse-papiers")),
                     ("[ / ]", crate::i18n::tr("frame annotée précédente / suivante")),
                     ("P", crate::i18n::tr("pipette (valeurs du pixel)")),
                     ("H", crate::i18n::tr("masquer les infos à l'écran")),
                     ("Ctrl+F", crate::i18n::tr("viewer en plein écran (Échap : en sortir)")),
+                    (crate::i18n::tr("Ctrl+glisser"), crate::i18n::tr("en plein écran : se balader dans le plan, en butée au début et à la fin")),
                     (crate::i18n::tr("Clic long"), crate::i18n::tr("(ou clic droit) sur une icône avec une encoche en haut à droite : ouvre un menu avec des options supplémentaires")),
                     (crate::i18n::tr("Glisser-déposer"), crate::i18n::tr("depuis l'Explorateur : sur le viewer remplace tout, sur le cadre A remplace A, sur le cadre B charge en B")),
                 ] {

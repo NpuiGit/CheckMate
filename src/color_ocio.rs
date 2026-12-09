@@ -540,6 +540,30 @@ impl Backend {
         t
     }
 
+    /// Range of input color space n° `ci` in encoded values, for the zebras.
+    /// Linear spaces: 0 to the half-float ceiling. Encoded spaces (video, log, HDR): from the code of linear 0
+    /// (black) to 1; ACEScc / ACEScct go up to 1.468, the code of the half-float ceiling.
+    pub fn zebra_bounds(&self, c: &ColorConfig, ci: usize) -> (f32, f32) {
+        let top = if c.colorspaces[ci].name.to_lowercase().contains("acescc") { acescct_max() } else { 1.0 };
+        // first code whose linear value reaches 0 (black), on a curve sampled over [lo, hi]
+        let black = |curve: i32, lo: f32, hi: f32| {
+            let data = &c.curves[curve as usize].data;
+            let n = data.len().max(2);
+            data.iter()
+                .position(|v| *v >= 0.0)
+                .map(|i| lo + (hi - lo) * i as f32 / (n - 1) as f32)
+                .unwrap_or(0.0)
+                .max(0.0)
+        };
+        match &self.inputs[ci] {
+            Input::Raw | Input::Linear(_) | Input::Full { shaper: -1, .. } => (0.0, HALF_MAX),
+            Input::Curve { curve, .. } => (black(*curve, CURVE_LO, CURVE_HI), top),
+            // no neutral response known: the generic shaper says nothing about the black code
+            Input::Full { shaper: SHAPER, .. } => (0.0, top),
+            Input::Full { shaper, lo, hi, .. } => (black(*shaper, *lo, *hi), top),
+        }
+    }
+
     /// Color space from the config's file rules for this path (except the default rule).
     pub fn file_rule(&self, path: &str) -> Option<String> {
         self.cfg.file_rule(path)

@@ -27,6 +27,7 @@ mod loupe;
 mod menus;
 mod notes;
 mod overlays;
+mod scrub;
 mod shortcuts;
 mod toolbar;
 mod transport;
@@ -77,6 +78,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.restore_session();
     }
     app.tick();
+    app.take_viewport_shot(ui.ctx());
     drag_out(app, &ui.ctx().clone());
     drag_choice(app, &ui.ctx().clone());
     let errs: Vec<String> = std::mem::take(&mut *app.dragout.copy_errors.lock());
@@ -182,6 +184,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if full {
         full_exit_button(app, ui.ctx());
     }
+    scrub::mini_timeline(app, ui.ctx());
     dialogs(app, ui);
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
