@@ -59,13 +59,17 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
 
 - **Per-user** install, no admin rights: `%LOCALAPPDATA%\Programs\CheckMate` by default, listed in "Installed
   apps" (key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CheckMate`).
-- Components: **Start menu** shortcut (ticked by default) and **Desktop** (unticked). On update, existing
-  shortcuts are kept, and unticked ones are removed.
+- Components: **Start menu** shortcut (ticked by default), **Desktop** (unticked) and **Open with CheckMate** in
+  Explorer's right-click menu (ticked). On update, existing shortcuts are kept, and unticked ones are removed;
+  the right-click menu choice is remembered (`HKCU\Software\CheckMate\ShellMenu`).
+- Right-click menu: per-user verbs `HKCU\Software\Classes\<type>\shell\CheckMate` for `Directory`,
+  `Directory\Background` and `SystemFileAssociations\.<ext>` (media extensions, list in the script); they don't
+  change the files' default program. Uninstall removes only these keys.
 - Update over an existing install: the installer waits for CheckMate to close, empties `ffmpeg\`, `docs\` and
   `examples\`, then copies everything again.
 - Uninstall: removes the installed files and shortcuts; never `%APPDATA%\CheckMate` (user data).
 - Language: French if Windows is in French, English otherwise.
-- Command line: `/S` (silent), `/DESKTOP`, `/NOSTARTMENU`, `/RELAUNCH` (restarts CheckMate at the end),
+- Command line: `/S` (silent), `/DESKTOP`, `/NOSTARTMENU`, `/NOCONTEXTMENU`, `/RELAUNCH` (restarts CheckMate at the end),
   `/D=path` (last). In silent mode, it waits up to 30 s for CheckMate to close. Updating from the app runs it
   with `/S /RELAUNCH /D=<exe folder>`.
 - Unsigned: SmartScreen warns on first run (see the README).

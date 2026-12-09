@@ -19,7 +19,7 @@ impl Headless {
         let ctx = egui::Context::default();
         crate::setup_fonts(&ctx);
         crate::setup_style(&ctx);
-        let app = App::new(ctx.clone(), root);
+        let app = App::new(ctx.clone(), root, vec![]);
         Headless { ctx, app, t0: Instant::now() }
     }
 

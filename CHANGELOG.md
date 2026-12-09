@@ -11,6 +11,13 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Open with CheckMate** in Explorer's right-click menu, on media files (EXR, HDR, JPG, PNG, TIF, MOV, MP4…) and
+  folders: opens them as if dropped on the window (media or folder of images in A, project folder in the
+  browser), in a new window. Optional installer component, ticked by default (`/NOCONTEXTMENU` to skip it in a
+  silent install). On Windows 11 it is under **Show more options**.
+- Command line: `CheckMate.exe <path> [<second path>]` opens a media file, a sequence frame or a folder like a
+  drop (two paths: A and B). A project folder still opens in the browser.
+
 ## [0.6.0]
 
 - **External OCIO color config**: Settings > General > **Color config** offers, next to the built-in config

@@ -27,6 +27,7 @@ mod compare;
 mod diagnostic;
 mod drag_out;
 mod hotkeys;
+mod launch;
 mod media;
 mod meta;
 mod playback;
@@ -44,6 +45,7 @@ pub use colors::*;
 pub use compare::*;
 pub use drag_out::*;
 pub use hotkeys::*;
+pub use launch::launch_paths;
 pub use media::*;
 pub use meta::*;
 pub use playback::*;
@@ -228,7 +230,9 @@ fn role(dept: &str) -> Role {
 }
 
 impl App {
-    pub fn new(ctx: egui::Context, root_arg: Option<String>) -> Self {
+    /// `root`: project folder replacing the remembered one (perf benchmark).
+    /// `launch`: paths of the command line (see `launch.rs`), opened instead of restoring the session.
+    pub fn new(ctx: egui::Context, root: Option<String>, launch: Vec<PathBuf>) -> Self {
         let settings = Settings::load();
         crate::i18n::set_lang(&settings.get_str("lang", "fr"));
         let cache_8bit = settings.get_bool("cache/8bit", false);
@@ -261,7 +265,7 @@ impl App {
         };
         let l_cc_slots = [settings.get_bool("cc/a", true), settings.get_bool("cc/b", true)];
         let l_view_chan = 0u8;
-        let root = root_arg.unwrap_or_else(|| settings.get_str("root", ""));
+        let root = root.unwrap_or_else(|| settings.get_str("root", ""));
         let l_show_browser = settings.get_bool("layout/browser", true);
         let l_show_notes = settings.get_bool("layout/notes", true);
         let l_browser_w = settings.get_f64("layout/browser_w", 380.0) as f32;
@@ -460,8 +464,9 @@ impl App {
         crate::updater_ui::check_at_startup(&app, &app.ctx);
         if !root.is_empty() {
             app.scan_root();
-            app.restore_pending = true;
+            app.restore_pending = launch.is_empty();
         }
+        app.open_launch_paths(launch);
         app
     }
 

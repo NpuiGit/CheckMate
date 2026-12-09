@@ -25,18 +25,19 @@ English and French.
 1. Download `CheckMate_vX.Y.Z_Setup.exe` from the
    [latest Release](https://github.com/NpuiGit/CheckMate/releases/latest).
 2. Run it: it installs for you only, **without admin rights**, in `%LOCALAPPDATA%\Programs\CheckMate`.
-   Tick the shortcuts you want (Start menu, Desktop).
+   Tick the shortcuts you want (Start menu, Desktop) and **Open with CheckMate** in Explorer's right-click menu.
 3. Start CheckMate from the Start menu, the Desktop or the installer's last page.
 
 The installer is not signed: Windows SmartScreen may show "Windows protected your PC"; click **More info**, then
 **Run anyway**.
 
-- **Update**: run the new version's installer over the old one (close CheckMate first; the shortcuts chosen last
-  time are kept).
+- **Update**: run the new version's installer over the old one (close CheckMate first; the shortcuts and right-click
+  menu chosen last time are kept).
 - **Uninstall**: Settings > Apps > Installed apps > CheckMate.
 - Settings, annotations and profiles (`%APPDATA%\CheckMate\`) are kept in both cases.
 - **Deploying to several machines**: `CheckMate_vX.Y.Z_Setup.exe /S` installs silently (add `/DESKTOP` for a
-  Desktop shortcut, `/NOSTARTMENU` to skip the Start menu, `/D=C:\path` last for another folder);
+  Desktop shortcut, `/NOSTARTMENU` to skip the Start menu, `/NOCONTEXTMENU` to skip the right-click menu,
+  `/D=C:\path` last for another folder);
   `Uninstall.exe /S` in the install folder uninstalls.
 
 The `ffmpeg\` folder installed next to `CheckMate.exe` is used to read QuickTime / MP4 and for video export.
