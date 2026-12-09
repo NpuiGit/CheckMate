@@ -508,7 +508,7 @@ pub fn apply_look(frame: &mut Frame, bytes: &[u8], look: &Look, threads: bool) -
     }
     if let Pixels::Rgb16(rgb) = &frame.pixels {
         let one = half::f16::ONE.to_bits();
-        let rgba = rgb.chunks_exact(3).flat_map(|q| [q[0], q[1], q[2], one]).collect();
+        let rgba = rgb.as_chunks::<3>().0.iter().flat_map(|q| [q[0], q[1], q[2], one]).collect();
         frame.pixels = Pixels::F16(rgba);
     }
     let Pixels::F16(px) = &mut frame.pixels else { return Ok(()) };
