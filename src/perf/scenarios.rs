@@ -10,7 +10,7 @@ use super::{timed, Runner};
 use crate::cache::{ClipShared, FrameCache, Request, Variant};
 use crate::color::{config, Baker};
 use crate::readers::{self, Pixels, Yuv};
-use crate::scanner;
+use crate::{cryptomatte, scanner};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,6 +39,8 @@ pub const TABLE: &[Scenario] = &[
     s("decode/exr-zip-rgb", 0.15, "EXR HD half RGB (no alpha), ZIP, one core"),
     s("decode/exr-zip-f32", 0.15, "EXR HD float RGBA, ZIP, one core"),
     s("decode/exr-zip-aov", 0.15, "AOV 'diffuse' of a 13-channel EXR, ZIP, one core"),
+    s("decode/exr-crypto", 0.15, "Cryptomatte view (false colors) of an HD EXR with 4 ranks, ZIP, one core"),
+    s("decode/exr-crypto-select", 0.15, "same, 3 objects selected (highlight: the rest dimmed)"),
     s("decode/exr-zip-mt", 0.20, "EXR HD half RGBA, ZIP, all cores (displayed frame)"),
     s("decode/png8", 0.15, "PNG HD 8-bit RGB"),
     s("decode/png16", 0.15, "PNG HD 16-bit RGB"),
@@ -107,6 +109,24 @@ fn decode(r: &mut Runner, fx: &Fixtures) {
             );
         }
     }
+    let crypto = Some("#Crypto:CryptoObject");
+    let check = readers::decode_image(&files.crypto, Path::new("f.exr"), crypto, false).expect("decode");
+    assert!(check.baked && (check.w, check.h) == (W, H));
+    r.measure(
+        find("decode/exr-crypto"),
+        SHORT,
+        || timed(|| drop(readers::decode_image(&files.crypto, Path::new("f.exr"), crypto, false))),
+        megapixels_per_s,
+    );
+    let ids = [3u32, 40, 77].map(|k| 0x3F80_0000 | (k.wrapping_mul(0x9E37_79B1) >> 9));
+    let look = cryptomatte::Look::new(cryptomatte::LookMode::Highlight, ids);
+    cryptomatte::decode(&files.crypto, "CryptoObject", Some(&look), false).expect("decode");
+    r.measure(
+        find("decode/exr-crypto-select"),
+        SHORT,
+        || timed(|| drop(cryptomatte::decode(&files.crypto, "CryptoObject", Some(&look), false))),
+        megapixels_per_s,
+    );
     for (variant, ext, bytes) in &files.ldr {
         let path = format!("f.{ext}");
         readers::decode_image(bytes, Path::new(&path), None, false).expect("decode");
