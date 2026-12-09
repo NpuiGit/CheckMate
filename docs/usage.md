@@ -35,7 +35,7 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one.
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
 
   ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
 
@@ -115,6 +115,8 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit |
 | Ctrl+drag (full screen) | scrub through the shot left / right, stopping at the first and last frames (no loop); a mini timeline fades in at the bottom centre and fades out after 1 s without moving or when playback resumes |
 | Ctrl+, | settings |
+
+Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > General > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
 
 ## Data stored on the machine
 

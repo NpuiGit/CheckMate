@@ -11,6 +11,19 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Zebras**: touching the color correction no longer puts zebras on most of the image. The correction
+  overwrote the highlight threshold of the zebras; they now look only at the file's values, whatever the
+  correction.
+- **Color correction**: infinite or NaN values (often the background of depth or position AOVs) are left
+  untouched, and very large values no longer turn into NaN: such backgrounds no longer change colour as soon
+  as a slider moves. Offset still lifts a black background, as in Nuke.
+- **Copy** (Ctrl+C, Ctrl+Shift+C): the clipboard image is an opaque 8-bit PNG of at most 5 MB, so it can be
+  pasted into Discord. A larger one (noisy 4K EXR...) is shrunk until it fits; the message gives the size.
+  Settings > General > Clipboard copy: maximum weight (0.5 to 100 MB, or no limit) and maximum size (longest
+  side: original, 3840, 2560, 1920, 1280 or 1024 px).
+- **Annotations side by side**: shapes drawn on the B half land where they are drawn, and each half keeps its
+  own annotations (no mirroring), in the viewer, the copy and the exports. A stroke stays in the half where it
+  started. The B-half annotations are shown only in side by side; the other modes show the A ones.
 - **Full-screen scrubbing**: in full screen, hold Ctrl and drag left or right to move through the shot. It
   stops at the first and last frames (no loop) and stops playback. A mini timeline with a vertical line at the
   current frame fades in at the bottom centre; it fades out after 1 s without moving or when playback resumes
