@@ -143,7 +143,7 @@ impl App {
         self.put_in_clipboard(ctx, img, true);
     }
 
-    /// Puts an image in the clipboard as an 8-bit PNG within the limits of Settings > General (5 MB by
+    /// Puts an image in the clipboard as an 8-bit PNG within the limits of Settings > Annotation (5 MB by
     /// default, so that it can be pasted into Discord & co; shrunk if needed) and says so.
     fn put_in_clipboard(&mut self, ctx: &egui::Context, img: egui::ColorImage, full: bool) {
         let [w0, h0] = img.resolution();
@@ -670,7 +670,7 @@ pub const HK_COPY_FULL: Action = Action::new(
 
 pub(super) const ACTIONS: &[Action] = &[HK_COPY_VIEWPORT, HK_COPY_FULL];
 
-/// Review export options (Settings > General).
+/// Review export options (Settings > Annotation).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReviewExport {
     /// images in PNG (lossless) instead of JPEG

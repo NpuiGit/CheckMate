@@ -1,4 +1,5 @@
-//! Settings window: Cache (size, 8-bit) and Pipeline (folder tree / naming profiles).
+//! Settings window: General, Cache (size, 8-bit), Pipeline (folder tree / naming profiles) and Annotation
+//! (clipboard copies, review export).
 
 use crate::app::App;
 use crate::color::config;
@@ -116,6 +117,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
+            ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
         });
         ui.separator();
         // the content always fills the window: switching tabs doesn't resize it
@@ -130,6 +132,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .show(ui, |ui| cache_tab(app, &mut w, ui));
                 }
                 1 => pipeline_tab(app, &mut w, ui),
+                3 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("annot_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| annotation_tab(app, ui));
+                }
                 _ => {
                     egui::ScrollArea::vertical()
                         .id_salt("gen_scroll")
@@ -214,13 +222,19 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        crate::updater_ui::settings_section(app, ui);
+    });
+}
+
+/// Annotation tab: clipboard copies and review export.
+fn annotation_tab(app: &mut App, ui: &mut egui::Ui) {
+    egui::Grid::new("annotation_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
         clipboard_section(app, ui);
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Export de la review"));
         review_export_section(app, ui);
         ui.end_row();
-        crate::updater_ui::settings_section(app, ui);
     });
 }
 

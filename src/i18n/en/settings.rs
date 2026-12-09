@@ -112,6 +112,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Export de la review", "Review export"),
     ("Format des images", "Image format"),
     ("Fond des pages", "Page background"),
+    ("Annotation", "Annotation"),
     ("Clair", "Light"),
     ("Sombre", "Dark"),
     ("qualité", "quality"),
