@@ -429,6 +429,95 @@ impl AnnotationStore {
     }
 }
 
+/// Smooths a freehand stroke: a centripetal Catmull-Rom curve through its points (no overshoot, no loops),
+/// sampled finely, then simplified (Ramer-Douglas-Peucker) so it keeps at most `MAX_STROKE_PTS` points.
+/// `px` = one screen pixel in image units at the zoom the stroke was drawn at.
+pub fn smooth_stroke(pts: &[[f32; 2]], px: f32) -> Vec<[f32; 2]> {
+    let d = |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    // drop points closer than half a pixel: repeated pointer events, mouse jitter
+    let mut p: Vec<[f32; 2]> = Vec::with_capacity(pts.len());
+    for &q in pts {
+        if p.last().is_none_or(|&l| d(l, q) >= px * 0.5) {
+            p.push(q);
+        }
+    }
+    if let (Some(&last), Some(&kept)) = (pts.last(), p.last()) {
+        if kept != last {
+            p.push(last);
+        }
+    }
+    if p.len() < 3 {
+        return p;
+    }
+    let mut out = vec![p[0]];
+    let n = p.len();
+    for i in 0..n - 1 {
+        let (p0, p1, p2, p3) = (p[i.saturating_sub(1)], p[i], p[i + 1], p[(i + 2).min(n - 1)]);
+        // centripetal parametrisation: knot spacing = sqrt(distance)
+        let k = |a: [f32; 2], b: [f32; 2]| d(a, b).sqrt().max(1e-4);
+        let (t1, t2, t3) = (k(p0, p1), k(p0, p1) + k(p1, p2), k(p0, p1) + k(p1, p2) + k(p2, p3));
+        let steps = (d(p1, p2) / (px * 1.5)).ceil().clamp(1.0, 64.0) as usize;
+        for s in 1..=steps {
+            let t = t1 + (t2 - t1) * s as f32 / steps as f32;
+            let lerp = |a: [f32; 2], b: [f32; 2], ta: f32, tb: f32| {
+                let w = if tb - ta > 1e-6 { (t - ta) / (tb - ta) } else { 0.0 };
+                [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]
+            };
+            let a1 = lerp(p0, p1, 0.0, t1);
+            let a2 = lerp(p1, p2, t1, t2);
+            let a3 = lerp(p2, p3, t2, t3);
+            let b1 = lerp(a1, a2, 0.0, t2);
+            let b2 = lerp(a2, a3, t1, t3);
+            out.push(lerp(b1, b2, t1, t2));
+        }
+    }
+    // keep only what the curve needs: a quarter pixel of tolerance, more if the stroke is very long
+    let mut tol = px * 0.25;
+    let mut s = simplify(&out, tol);
+    while s.len() > MAX_STROKE_PTS {
+        tol *= 2.0;
+        s = simplify(&out, tol);
+    }
+    s
+}
+
+/// Most points kept in a smoothed freehand stroke (annotation files stay small).
+pub const MAX_STROKE_PTS: usize = 1500;
+
+/// Ramer-Douglas-Peucker: drops the points closer than `tol` to the line through their neighbours.
+fn simplify(p: &[[f32; 2]], tol: f32) -> Vec<[f32; 2]> {
+    if p.len() < 3 {
+        return p.to_vec();
+    }
+    let mut keep = vec![false; p.len()];
+    keep[0] = true;
+    keep[p.len() - 1] = true;
+    let mut stack = vec![(0usize, p.len() - 1)];
+    while let Some((a, b)) = stack.pop() {
+        let (ax, ay, bx, by) = (p[a][0], p[a][1], p[b][0], p[b][1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let len = (dx * dx + dy * dy).sqrt();
+        let (mut far, mut idx) = (0.0f32, 0);
+        for (i, q) in p.iter().enumerate().take(b).skip(a + 1) {
+            let dist = if len < 1e-6 {
+                ((q[0] - ax).powi(2) + (q[1] - ay).powi(2)).sqrt()
+            } else {
+                ((q[0] - ax) * dy - (q[1] - ay) * dx).abs() / len
+            };
+            if dist > far {
+                far = dist;
+                idx = i;
+            }
+        }
+        if far > tol {
+            keep[idx] = true;
+            stack.push((a, idx));
+            stack.push((idx, b));
+        }
+    }
+    p.iter().zip(keep).filter(|(_, k)| *k).map(|(q, _)| *q).collect()
+}
+
 #[cfg(test)]
 mod side_tests {
     use super::Shape;
@@ -533,5 +622,42 @@ mod notes_tests {
         assert!(back.notes.iter().all(|x| x.id != empty));
         n.remove(&id);
         assert_eq!(VersionNotes::load("X:/v", f).notes.len(), 0);
+    }
+}
+
+#[cfg(test)]
+mod smooth_tests {
+    use super::{smooth_stroke, MAX_STROKE_PTS};
+
+    #[test]
+    fn smooth_stroke_rounds_a_coarse_circle() {
+        // 12 points on a circle of radius 100, as a fast mouse move gives them
+        let pts: Vec<[f32; 2]> = (0..=12)
+            .map(|i| {
+                let a = i as f32 / 12.0 * std::f32::consts::TAU;
+                [200.0 + 100.0 * a.cos(), 200.0 + 100.0 * a.sin()]
+            })
+            .collect();
+        let s = smooth_stroke(&pts, 1.0);
+        assert_eq!(s[0], pts[0]);
+        assert_eq!(*s.last().unwrap(), *pts.last().unwrap());
+        assert!(s.len() > 30 && s.len() <= MAX_STROKE_PTS, "{}", s.len());
+        // stays close to the circle (the polygon's edges are 3.4 px inside it at mid-edge; the open ends are a bit flatter)
+        for q in &s {
+            let r = ((q[0] - 200.0).powi(2) + (q[1] - 200.0).powi(2)).sqrt();
+            assert!((r - 100.0).abs() < 2.0, "{r}");
+        }
+        // no sharp corners left: consecutive segments turn by less than 15°
+        for w in s.windows(3) {
+            let (u, v) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [w[2][0] - w[1][0], w[2][1] - w[1][1]]);
+            let c = (u[0] * v[0] + u[1] * v[1]) / (u[0].hypot(u[1]) * v[0].hypot(v[1])).max(1e-6);
+            assert!(c > 15f32.to_radians().cos(), "{c}");
+        }
+    }
+
+    #[test]
+    fn smooth_stroke_caps_long_strokes() {
+        let pts: Vec<[f32; 2]> = (0..20_000).map(|i| [i as f32 * 0.7, (i as f32 * 0.05).sin() * 300.0]).collect();
+        assert!(smooth_stroke(&pts, 1.0).len() <= MAX_STROKE_PTS);
     }
 }

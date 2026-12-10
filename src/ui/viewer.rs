@@ -203,16 +203,6 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                             *l = *ip;
                         }
                     }
-                    // the image reaches the screen a few display frames after the pointer moved, while the
-                    // system cursor is already there: extend the tip along the pointer's velocity to hide it
-                    let v = ctx.input(|i| i.pointer.velocity());
-                    let lead = v * TIP_LEAD_S;
-                    let lead = if lead.length() > TIP_MAX { lead.normalized() * TIP_MAX } else { lead };
-                    app.annot.draft_tip = if v.length() > 40.0 { Some(to_image(app, vp, c, pos + lead)) } else { None };
-                    if app.annot.draft_tip.is_some() {
-                        // let the tip settle back on the pointer when it stops
-                        ctx.request_repaint();
-                    }
                 }
                 Some("scrub") => {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
@@ -234,14 +224,14 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     if resp.drag_stopped() {
         if app.view.drag == Some("draw") {
-            app.annot.draft_tip = None;
             if let Some(mut d) = app.annot.draft.take() {
                 let (p0, p1) = (d.pts[0], *d.pts.last().unwrap());
                 let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.view.zoom.max(1e-3);
                 if big || (d.kind == "free" && d.pts.len() > 3) {
-                    if d.kind == "free" && d.pts.len() > 400 {
-                        let step = d.pts.len() / 400;
-                        d.pts = d.pts.iter().step_by(step.max(1)).copied().collect();
+                    if d.kind == "free" {
+                        // a smooth curve through the recorded points (they are far apart on fast moves),
+                        // then only the points the curve needs; tolerances in screen pixels at this zoom
+                        d.pts = crate::annotations::smooth_stroke(&d.pts, 1.0 / app.view.zoom.max(1e-3));
                     }
                     app.add_shape(d);
                 }
@@ -411,15 +401,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let shapes: Vec<Shape> = if app.annot.show {
         let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f)).unwrap_or_default();
         if let Some(d) = &app.annot.draft {
-            let mut d = d.clone();
-            if let Some(tip) = app.annot.draft_tip {
-                if d.kind == "free" {
-                    d.pts.push(tip);
-                } else if let Some(l) = d.pts.last_mut() {
-                    *l = tip;
-                }
-            }
-            v.push(d);
+            v.push(d.clone());
         }
         v
     } else {
@@ -625,12 +607,6 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
 }
 
 /// Annotation cursor: a crosshair drawn twice (dark then light) and a dot of the pen color in the middle.
-/// How far ahead of the pointer the stroke in progress is drawn (seconds of movement): about the frames the
-/// image takes to reach the screen with vsync. Display only.
-const TIP_LEAD_S: f32 = 0.03;
-/// Longest predicted extension, in points (a sharp turn must not overshoot much).
-const TIP_MAX: f32 = 30.0;
-
 fn draw_annot_cursor(ctx: &egui::Context, clip: Rect, p: Pos2, pen: Color32) {
     let painter = ctx
         .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("annot_cursor")))

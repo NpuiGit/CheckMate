@@ -444,7 +444,6 @@ impl App {
                 text_prompt: None,
                 draft: None,
                 draft_vp: 0,
-                draft_tip: None,
                 confirm_clear_all: false,
             },
             notes: NotesState {

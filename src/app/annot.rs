@@ -14,9 +14,6 @@ pub struct AnnotTools {
     pub draft: Option<Shape>,
     /// side by side: half (0 A, 1 B) where the shape in progress (or the text being typed) started
     pub draft_vp: usize,
-    /// predicted tip of the shape being drawn (image coordinates), shown ahead of the last real point so the
-    /// stroke keeps up with the system cursor; display only, never saved
-    pub draft_tip: Option<[f32; 2]>,
     /// "delete all annotations" confirmation request (trash menu)
     pub confirm_clear_all: bool,
 }
