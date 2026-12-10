@@ -77,8 +77,10 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
             let card = frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     // first and last frames: typed (click) or dragged
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    ui.spacing_mut().interact_size.x = 24.0;
+                    // compact: the fields, the timecode and the two icons fit a narrow panel
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().interact_size.x = 16.0;
+                    ui.spacing_mut().button_padding = vec2(3.0, 1.0);
                     let (mut na, mut nb) = (a, b);
                     let r_in = ui
                         .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
@@ -103,7 +105,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         toggle = Some((id.clone(), a));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::button(ui, "trash", vec2(20.0, 18.0), false, crate::i18n::tr("Supprimer la note"))
+                        if icons::button(ui, "trash", vec2(26.0, 22.0), false, crate::i18n::tr("Supprimer la note"))
                             .clicked()
                         {
                             delete = Some(id.clone());
@@ -113,7 +115,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                             && icons::button(
                                 ui,
                                 "add_image",
-                                vec2(20.0, 18.0),
+                                vec2(26.0, 22.0),
                                 false,
                                 crate::i18n::tr("Joindre une image de référence (ou la glisser-déposer sur la note)"),
                             )
