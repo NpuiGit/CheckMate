@@ -4,6 +4,9 @@
 use egui::{pos2, vec2, Color32, FontId, Rect, Sense, Stroke};
 use std::collections::HashSet;
 
+/// Color of a note's bar above the timeline (also marks the selected note card).
+pub const NOTE_BAR: Color32 = Color32::from_rgb(255, 190, 0);
+
 #[derive(Default)]
 pub struct Timeline {
     pub first: i64,
@@ -186,7 +189,7 @@ impl Timeline {
             } else if hot {
                 Color32::from_rgb(255, 215, 60)
             } else {
-                Color32::from_rgb(255, 190, 0)
+                NOTE_BAR
             };
             p.rect_filled(*r, 1.0, col);
             if sel {

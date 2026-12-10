@@ -240,32 +240,36 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.line_segment([map(r, 43.0, 21.0), map(r, 21.0, 43.0)], cut);
         }
         "add_image" => {
-            // a paperclip, tilted 45°: attach a reference image
+            // a paperclip, tilted 45°: attach a reference image. Wide loops so the stroke stays open
+            // at small sizes; dense arcs and round ends for smooth curves.
             let mut pts: Vec<(f32, f32)> = Vec::new();
             let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32| {
-                for i in 0..=12 {
-                    let t = (a0 + (a1 - a0) * i as f32 / 12.0).to_radians();
+                let n = ((a1 - a0).abs() / 6.0).ceil().max(12.0) as usize;
+                for i in 0..=n {
+                    let t = (a0 + (a1 - a0) * i as f32 / n as f32).to_radians();
                     pts.push((cx + rad * t.cos(), cy + rad * t.sin()));
                 }
             };
-            pts.push((44.0, 22.0));
-            pts.push((44.0, 46.0));
-            arc(&mut pts, 33.0, 46.0, 11.0, 0.0, 180.0);
-            pts.push((22.0, 16.0));
-            arc(&mut pts, 29.0, 16.0, 7.0, 180.0, 360.0);
-            pts.push((36.0, 42.0));
-            arc(&mut pts, 32.0, 42.0, 4.0, 0.0, 180.0);
-            pts.push((28.0, 24.0));
-            // tilt around the centre
-            let (sn, cs) = (45.0f32).to_radians().sin_cos();
-            let pts: Vec<(f32, f32)> = pts
-                .iter()
-                .map(|&(x, y)| {
-                    let (dx, dy) = (x - 32.0, y - 32.0);
-                    (32.0 + dx * cs - dy * sn, 32.0 + dx * sn + dy * cs)
-                })
-                .collect();
-            line(&pts, 4.5);
+            pts.push((47.0, 20.0));
+            arc(&mut pts, 32.0, 44.0, 15.0, 0.0, 180.0);
+            arc(&mut pts, 27.0, 14.0, 10.0, 180.0, 360.0);
+            arc(&mut pts, 32.0, 40.0, 5.0, 0.0, 180.0);
+            pts.push((27.0, 22.0));
+            // tilt, then fit the clip's diagonal into the 64 grid (4..60)
+            let (sn, cs) = 45f32.to_radians().sin_cos();
+            let pts: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (x * cs - y * sn, x * sn + y * cs)).collect();
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for &(x, y) in &pts {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+            let k = 56.0 / (x1 - x0).max(y1 - y0);
+            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let pts: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (32.0 + (x - cx) * k, 32.0 + (y - cy) * k)).collect();
+            let w = 6.5;
+            line(&pts, w);
+            for &(x, y) in [pts[0], pts[pts.len() - 1]].iter() {
+                p.circle_filled(map(r, x, y), w * s / 2.0, fg);
+            }
         }
         "trash_all" => {
             // two offset trash cans: delete all
@@ -499,6 +503,26 @@ pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, t
         );
         let pad = (rect.height() * 0.18).max(3.0);
         draw(ui.painter(), rect.shrink(pad), kind, if ui.is_enabled() { FG } else { Color32::from_gray(110) });
+    }
+    resp
+}
+
+/// Icon button without a background (flat): only a faint highlight under the pointer.
+pub fn flat_button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 4.0, Color32::from_white_alpha(16));
+        }
+        let fg = if !ui.is_enabled() {
+            Color32::from_gray(110)
+        } else if resp.hovered() {
+            Color32::WHITE
+        } else {
+            FG
+        };
+        draw(ui.painter(), rect.shrink(2.0), kind, fg);
     }
     resp
 }

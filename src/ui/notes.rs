@@ -69,11 +69,13 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
         for (id, a, b, mut text, images) in notes {
             let sel = app.notes.selected.as_deref() == Some(id.as_str());
-            let frame = egui::Frame::group(ui.style())
-                .inner_margin(6)
-                .fill(if sel { Color32::from_rgb(52, 52, 40) } else { Color32::from_gray(32) })
-                .stroke(Stroke::new(1.0, if sel { Color32::from_rgb(255, 190, 0) } else { Color32::from_gray(55) }));
+            // flat card: one uniform background, no outline; the selected one is tinted, with an amber bar
+            // on the left (the color of the notes' bars on the timeline)
+            let frame = egui::Frame::NONE
+                .inner_margin(egui::Margin { left: 9, right: 6, top: 5, bottom: 6 })
+                .fill(if sel { CARD_SEL } else { CARD });
             let card = frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     // first and last frames: typed (click) or dragged
                     // compact: the fields, the timecode and the two icons fit a narrow panel
@@ -99,18 +101,17 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         range = Some((id.clone(), na, nb));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::button(ui, "close_box", vec2(26.0, 22.0), false, crate::i18n::tr("Supprimer la note"))
+                        if icons::flat_button(ui, "close_box", vec2(22.0, 22.0), crate::i18n::tr("Supprimer la note"))
                             .clicked()
                         {
                             delete = Some(id.clone());
                         }
                         // file picker (Windows); files can also be dropped on the card
                         if cfg!(windows)
-                            && icons::button(
+                            && icons::flat_button(
                                 ui,
                                 "add_image",
-                                vec2(26.0, 22.0),
-                                false,
+                                vec2(22.0, 22.0),
                                 crate::i18n::tr("Joindre une image de référence (ou la glisser-déposer sur la note)"),
                             )
                             .clicked()
@@ -119,8 +120,11 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 });
+                // the comment is part of the card: no field of its own, same background
                 let te = ui.add(
                     egui::TextEdit::multiline(&mut text)
+                        .frame(egui::Frame::NONE)
+                        .background_color(Color32::TRANSPARENT)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .hint_text(crate::i18n::tr("Commentaire…")),
@@ -161,12 +165,20 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                     });
                 }
             });
+            if sel {
+                let r = card.response.rect;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_max(r.min, egui::pos2(r.min.x + 3.0, r.max.y)),
+                    0.0,
+                    crate::timeline::NOTE_BAR,
+                );
+            }
             app.notes.images.card_rects.push((id.clone(), card.response.rect));
             if sel && app.notes.reveal {
                 card.response.scroll_to_me(None);
                 app.notes.reveal = false;
             }
-            ui.add_space(4.0);
+            ui.add_space(10.0);
         }
     });
     if let Some((id, t)) = typed {
@@ -198,6 +210,10 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
 const THUMB_H: f32 = 48.0;
 
 /// File picker for reference images (Windows).
+/// Note card background, and the selected card's (tinted toward the amber of the timeline bars).
+const CARD: Color32 = Color32::from_rgb(42, 43, 49);
+const CARD_SEL: Color32 = Color32::from_rgb(52, 49, 38);
+
 fn pick_note_images(app: &mut App, id: &str) {
     #[cfg(windows)]
     {
