@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.0]
+
 - **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline
   (export a profile, give it your folder tree, import the result).
 - **Review notes, Frame.io style** (#73): drawings now belong to notes, each with a comment, a frame range,
