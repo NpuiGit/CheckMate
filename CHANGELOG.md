@@ -26,7 +26,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     list of notes and their thumbnails, then the notes, two per page in general, with the capture of its first frame and its
     drawings, frames, timecode, comment and reference images. Settings > Annotation > Review export: light or
     dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
-    longer written. **Preview/Export PDF** (on the Notes line) shows the pages before the export.
+    longer written. **Preview/Export PDF** (next to + Note) shows the pages before the export.
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag.
   - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
