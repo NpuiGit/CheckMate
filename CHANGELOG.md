@@ -30,10 +30,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag. The freehand stroke takes every mouse move between two frames and
     its tip is drawn slightly ahead along the mouse's speed while drawing, so it keeps up with the cursor.
+  - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
 - **Vertical sync setting**: Settings > General > Display > Vertical sync (on by default). Off, the interface and
   freehand strokes respond faster, but the image may tear during playback; applied at the next launch. It sits
   under the Display choice; Playback (Wait for cache) moves to the Cache tab.
-  - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
 
 ## [0.6.1]
 
