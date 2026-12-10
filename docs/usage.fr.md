@@ -150,6 +150,7 @@ Un profil décrit comment lire un projet :
 ![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/pipeline-profile.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
+L'**Astuce** en haut de l'onglet propose le départ le plus rapide : exporter un profil, le donner à une IA avec l'arborescence de votre projet (quelques chemins réels de versions, des captures d'écran de vos dossiers ou l'accès aux dossiers), puis importer le profil qu'elle écrit et l'ajuster au besoin.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
 Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 

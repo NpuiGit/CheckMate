@@ -11,6 +11,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline
+  (export a profile, give it your folder tree, import the result).
+
 ## [0.6.2]
 
 - **Cryptomatte**: multipart EXRs that store each Cryptomatte layer in its own part (V-Ray: parts
