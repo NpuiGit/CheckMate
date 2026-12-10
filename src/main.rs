@@ -6,6 +6,7 @@ mod app;
 mod audio;
 mod cache;
 mod color;
+mod cryptomatte;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;

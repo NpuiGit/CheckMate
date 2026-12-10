@@ -61,6 +61,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
+| `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata, false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
@@ -78,7 +79,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `perf/` | headless benchmarks `checkmate --perf`: synthetic media, scenarios, comparison of two builds (see [performance.md](performance.md)) |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
-Data modules (`scanner`, `pipeline`, `readers`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
+Data modules (`scanner`, `pipeline`, `readers`, `cryptomatte`, `movie`, `cache`, `color`, `annotations`, `render`) depend on
 neither egui nor `App`: they get what they need as parameters (e.g. a `Snap` for `render`, a wake-up function for
 the cache). Keep them that way: it lets them be tested alone and, later, moved into a library.
 
@@ -101,6 +102,7 @@ defined alongside the `App` methods that handle it:
 | `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
+| `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner and selection: listed layer, filter, sorted manifest names, IDs under the picker, selected IDs per layer and display mode, synced into each clip's cache variant (`ClipState::crypto_look`) |
 | `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
@@ -164,6 +166,7 @@ own file:
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
 | `notes.rs` | notes panel |
+| `outliner.rs` | Cryptomatte outliner window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 
 Each submodule starts with `use super::*;` and so sees the imports and constants of `ui/mod.rs`; its functions

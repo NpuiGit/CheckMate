@@ -31,9 +31,38 @@ ce choix restent en français.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
+  dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
+  mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
+  calques bruts qui les composent (`CryptoObject00`…) sont masqués, dans le menu et la ContactSheet ;
+  Réglages > Général > Cryptomatte les affiche de nouveau. Sur ces vues, la pipette (`P`) donne le nom des objets
+  sous le pointeur et leur couverture.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image par la carte graphique (la lecture n'est pas ralentie). Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
+- Outliner Cryptomatte (bouton sous le bouton infos (i), actif quand A ou B a des calques Cryptomatte) : fenêtre listant les
+  noms d'objets / matériaux du manifeste du fichier en hiérarchie repliable (chemins coupés sur `/` et `|`), avec la
+  couleur de chacun dans la vue en fausses couleurs, triés par nom. Clic sur la flèche d'un groupe (ou double-clic)
+  pour le replier, Maj + clic sur la flèche pour replier ou déplier aussi tous ses sous-groupes ; au-delà de 300 noms, les groupes démarrent repliés. **F**
+  avec le pointeur sur la fenêtre déplie les groupes qui contiennent les objets sélectionnés et fait défiler la liste
+  jusqu'au premier (ailleurs, F adapte toujours l'image au viewer). Un clic sur
+  un groupe sélectionne tout ce qu'il contient. Le filtre garde les noms qui contiennent tous les mots tapés (sans
+  tenir compte de la casse) et les groupes qui y mènent. La fenêtre liste A (B en mode B) par défaut ; son menu **Image** choisit A, B ou A + B (les deux manifestes, la
+  sélection s'applique aux deux images). Quand le viewer montre une
+  vue Cryptomatte, le menu de calque de la fenêtre et le menu AOV sont liés (changer l'un change l'autre) ; sinon le
+  menu de la fenêtre choisit le calque dont la sélection s'affiche sur le calque montré. Survoler une ligne surligne
+  ses objets dans le viewer. Avec la pipette, les lignes sous le pointeur sont entourées, avec leur couverture. Les
+  noms viennent du manifeste de la première frame.
+- Sélection Cryptomatte : avec la pipette, clic sur un objet pour le sélectionner, Ctrl / Maj + clic pour en ajouter
+  ou en retirer un, clic sur le fond pour tout désélectionner. Dans l'outliner, clic sur une ligne pour la
+  sélectionner, Ctrl + clic pour l'ajouter ou la retirer, Maj + clic pour sélectionner jusqu'à la dernière ligne
+  cliquée (Ctrl + Maj : ajouter la plage). La barre de l'outliner donne le nombre et l'affichage : **Surligner** (le
+  reste assombri), **Isoler** (le reste en noir transparent) ou **Matte** (blanc, alpha = couverture). La sélection
+  s'affiche sur la vue Cryptomatte ou, tant que l'outliner est ouvert, sur le calque montré (la beauty ou un autre
+  AOV du même fichier) ; la pipette y nomme alors aussi les objets. Elle est décodée dans chaque frame (en arrière-plan, l'image précédente reste affichée en attendant), s'applique à A et B
+  quand ils montrent le même calque, et en Isoler ou Matte la vue sert de matte roto pour la superposition A / B.
+  **Copier** copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke) ;
+  **Désélectionner** vide la sélection.
 - Zébras (bouton sous les scopes) : montrent où l'image a perdu de l'information par rapport à son colorspace d'entrée, c'est-à-dire les composantes écrêtées à ses bornes (valeurs du fichier, avant conversion) : 0 et 1 pour un espace vidéo (sRGB, Rec.709…) et pour tout fichier 8 bits ou vidéo ; du noir (code du linéaire 0) à 1 pour un log caméra ; de 0,0729 à 1,468 pour l'ACEScct ; de 0 au maximum du flottant half (65504) pour un EXR linéaire (ACEScg, ACES2065-1…). Hautes lumières en bandes blanches, noirs en bandes cyan inclinées dans l'autre sens. La correction couleur ne les change pas. Clic droit sur le bouton : cases « Hautes lumières écrêtées » et « Noirs écrêtés » (cochées par défaut), et aplats fuchsia (hautes lumières) et cyan (noirs) à la place des bandes. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 

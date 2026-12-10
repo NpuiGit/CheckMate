@@ -300,6 +300,17 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             );
             line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
         }
+        "outliner" => {
+            // Cryptomatte: a frame with two objects, one picked out as a solid matte, the other outlined
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 10.0), map(r, 56.0, 54.0)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            p.circle_filled(map(r, 26.0, 36.0), 12.0 * s, fg);
+            p.circle_stroke(map(r, 42.0, 26.0), 9.0 * s, Stroke::new(3.5 * s, fg));
+        }
         "zebra" => {
             // frame and diagonal stripes (camera zebras)
             let (a, b) = (10.0f32, 54.0f32);

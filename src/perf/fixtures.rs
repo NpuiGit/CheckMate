@@ -35,6 +35,8 @@ pub struct Fixtures {
 pub struct Files {
     pub exr: Vec<(&'static str, Vec<u8>)>,
     pub ldr: Vec<(&'static str, &'static str, Vec<u8>)>,
+    /// HD beauty + `CryptoObject` (4 ranks in 2 float layers, 144 objects, manifest), ZIP
+    pub crypto: Vec<u8>,
 }
 
 impl Fixtures {
@@ -102,7 +104,7 @@ impl Fixtures {
                 ("jpeg", "jpg", enc_ldr(&img8, image::ImageFormat::Jpeg)),
                 ("tiff16", "tif", enc_ldr(&img16, image::ImageFormat::Tiff)),
             ];
-            Files { exr, ldr }
+            Files { exr, ldr, crypto: enc(&crypto_img(&p), Compression::Zip) }
         })
     }
 
@@ -165,6 +167,51 @@ fn display(v: f32) -> f32 {
 }
 
 /// Deterministic pseudo-random value in [-1, 1].
+/// Half RGBA beauty + a Cryptomatte `CryptoObject` with 4 ranks (`CryptoObject00`, `01`): a 16 × 9 grid of
+/// objects, each pixel fully covered by its own except 2 px wide antialiased vertical edges (two IDs at 50 %).
+fn crypto_img(p: &Planes) -> Image {
+    const CELL: u32 = 120;
+    let cols = W.div_ceil(CELL);
+    let id = |k: u32| f32::from_bits(0x3F80_0000 | (k.wrapping_mul(0x9E37_79B1) >> 9));
+    let n = (W * H) as usize;
+    let mut ch = [vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]];
+    for y in 0..H {
+        for x in 0..W {
+            let i = (y * W + x) as usize;
+            let own = (y / CELL) * cols + x / CELL;
+            if x % CELL < 2 && x >= CELL {
+                (ch[0][i], ch[1][i], ch[2][i], ch[3][i]) = (id(own), 0.5, id(own - 1), 0.5);
+            } else {
+                (ch[0][i], ch[1][i]) = (id(own), 1.0);
+            }
+        }
+    }
+    let half = |v: &[f32]| Samples::F16(v.iter().map(|&x| half::f16::from_f32(x).to_bits()).collect());
+    let mut img = Image::new(W, H);
+    for (name, plane) in ["R", "G", "B", "A"].iter().zip(p.rgba.iter()) {
+        img = img.with_channel(*name, half(plane));
+    }
+    let [i0, c0, i1, c1] = ch;
+    let zeros = || Samples::F32(vec![0f32; n]);
+    img = img
+        .with_channel("CryptoObject00.R", Samples::F32(i0))
+        .with_channel("CryptoObject00.G", Samples::F32(c0))
+        .with_channel("CryptoObject00.B", Samples::F32(i1))
+        .with_channel("CryptoObject00.A", Samples::F32(c1));
+    for c in ["R", "G", "B", "A"] {
+        img = img.with_channel(format!("CryptoObject01.{c}"), zeros());
+    }
+    let objects = H.div_ceil(CELL) * cols;
+    let manifest: Vec<String> =
+        (0..objects).map(|k| format!(r#""/root/geo/obj_{k:03}":"{:08x}""#, id(k).to_bits())).collect();
+    let text = |s: &str| rusty_exr::AttributeValue::Text(s.as_bytes().to_vec());
+    img.header.set("cryptomatte/f834d0a/name", text("CryptoObject"));
+    img.header.set("cryptomatte/f834d0a/hash", text("MurmurHash3_32"));
+    img.header.set("cryptomatte/f834d0a/conversion", text("uint32_to_float32"));
+    img.header.set("cryptomatte/f834d0a/manifest", text(&format!("{{{}}}", manifest.join(","))));
+    img
+}
+
 fn hash(x: u32, y: u32, k: u32) -> f32 {
     let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77) ^ k.wrapping_mul(0xC2B2_AE3D);
     h ^= h >> 15;

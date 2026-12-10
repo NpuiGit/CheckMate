@@ -591,17 +591,52 @@ fn interleave<T: Copy + Send + Sync>(
     out
 }
 
-/// Internal identifier of the "ContactSheet" AOV (mosaic of all layers).
+/// Internal identifier of the "ContactSheet" AOV (mosaic of all layers), without the raw layers making up a
+/// Cryptomatte (`CryptoObject00`…; Settings > General > Cryptomatte).
 pub const CONTACT: &str = "#ContactSheet";
+/// Same mosaic with the raw Cryptomatte layers (a distinct id: the cache keeps the two apart).
+pub const CONTACT_RAW: &str = "#ContactSheet+raw";
 
-/// Display name of a layer.
-pub fn layer_label(l: &str) -> &str {
-    if l == CONTACT {
-        "ContactSheet"
-    } else if l.is_empty() {
-        "RGBA"
+/// ContactSheet identifier for the "show the raw Cryptomatte layers" setting.
+pub fn contact_id(show_raw: bool) -> &'static str {
+    if show_raw {
+        CONTACT_RAW
     } else {
-        l
+        CONTACT
+    }
+}
+
+/// Either ContactSheet identifier.
+pub fn is_contact(l: &str) -> bool {
+    l == CONTACT || l == CONTACT_RAW
+}
+
+/// Layers of the ContactSheet mosaic, in order (that of the AOV menu): the main layer, the Cryptomatte views,
+/// then the other layers of `layers_from_headers`, without the raw Cryptomatte layers unless `show_raw`.
+pub fn contact_layers(headers: &[Header], show_raw: bool) -> Vec<String> {
+    let layers = layers_from_headers(headers);
+    let crypto = crate::cryptomatte::names(headers);
+    if crypto.is_empty() {
+        return layers;
+    }
+    let names: Vec<&str> = if show_raw { vec![] } else { crypto.iter().map(String::as_str).collect() };
+    let mut out: Vec<String> = layers.first().cloned().into_iter().collect();
+    out.extend(crypto.iter().map(|n| crate::cryptomatte::layer_id(n)));
+    out.extend(layers.into_iter().skip(1).filter(|l| !crate::cryptomatte::is_raw_layer(l, &names)));
+    out
+}
+
+/// Display name of a layer. A Cryptomatte view is marked (`◆ CryptoObject`), so it isn't mistaken for the raw
+/// layer of the same name (the preview some renderers write).
+pub fn layer_label(l: &str) -> String {
+    if is_contact(l) {
+        "ContactSheet".into()
+    } else if let Some(name) = crate::cryptomatte::layer_name(l) {
+        format!("◆ {name}")
+    } else if l.is_empty() {
+        "RGBA".into()
+    } else {
+        l.into()
     }
 }
 
@@ -613,16 +648,20 @@ pub fn contact_grid(n: usize) -> (usize, usize) {
 }
 
 /// Mosaic of all layers at the image size (like Nuke's LayerContactSheet),
-/// in `layers_from_headers` order, left to right then top to bottom.
+/// in `contact_layers` order, left to right then top to bottom.
 /// Channels are decoded in batches to limit memory.
-fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
+fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, u32, Vec<f32>)> {
     use rayon::prelude::*;
     let dec = Decoder::new(bytes)
         .map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))?
         .threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
-    let layers = layers_from_headers(&headers);
-    let sels: Vec<Selection> = layers.iter().filter_map(|l| select(&headers, Some(l)).ok()).collect();
+    let layers = contact_layers(&headers, show_raw);
+    // one tile per layer; the Cryptomatte views are decoded apart (no selection of channels)
+    let sels: Vec<Option<Selection>> = layers
+        .iter()
+        .map(|l| if crate::cryptomatte::layer_name(l).is_some() { None } else { select(&headers, Some(l)).ok() })
+        .collect();
     let h0 = headers.first().ok_or(crate::i18n::tr("aucun canal lisible"))?;
     let dw0 = h0.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
     let sw0 = h0.display_window().unwrap_or(dw0);
@@ -638,7 +677,7 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
         px[3] = 1.0;
     }
     for part in 0..headers.len() {
-        let idx: Vec<usize> = (0..sels.len()).filter(|&k| sels[k].part == part).collect();
+        let idx: Vec<usize> = (0..sels.len()).filter(|&k| sels[k].as_ref().is_some_and(|s| s.part == part)).collect();
         if idx.is_empty() {
             continue;
         }
@@ -662,7 +701,8 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
         let mut cur: Vec<usize> = vec![];
         let mut nch = 0;
         for &k in &idx {
-            let c: Vec<usize> = sels[k].src.iter().flatten().copied().collect();
+            let Some(s) = &sels[k] else { continue };
+            let c: Vec<usize> = s.src.iter().flatten().copied().collect();
             if nch + c.len() > 8 && !cur.is_empty() {
                 batches.push(std::mem::take(&mut cur));
                 nch = 0;
@@ -672,7 +712,8 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
         }
         batches.push(cur);
         for batch in batches {
-            let mut need: Vec<usize> = batch.iter().flat_map(|&k| sels[k].src.iter().flatten().copied()).collect();
+            let mut need: Vec<usize> =
+                batch.iter().filter_map(|&k| sels[k].as_ref()).flat_map(|s| s.src.iter().flatten().copied()).collect();
             need.sort_unstable();
             need.dedup();
             let mut p32: Vec<Vec<f32>> = vec![vec![]; chans.len()];
@@ -707,7 +748,7 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
                 }
             };
             for &k in &batch {
-                let sel = &sels[k];
+                let Some(sel) = &sels[k] else { continue };
                 let (col, row) = (k % cols, k / cols);
                 let (ox, oy) = (col * tw, row * th);
                 out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
@@ -748,12 +789,39 @@ fn contact_f32(bytes: &[u8], threads: bool) -> ReadResult<(u32, u32, Vec<f32>)> 
             }
         }
     }
+    // Cryptomatte views: their false colors, back to linear (the mosaic goes through the view transform)
+    for (k, l) in layers.iter().enumerate() {
+        let Some(name) = crate::cryptomatte::layer_name(l) else { continue };
+        let Ok(f) = crate::cryptomatte::decode(bytes, name, None, threads) else { continue };
+        let Pixels::U8(px) = &f.pixels else { continue };
+        let (fw, fh) = (f.w as usize, f.h as usize);
+        let lut: Vec<f32> = (0..256).map(|v| crate::cryptomatte::srgb_to_linear(v as f32 / 255.0)).collect();
+        let (col, row) = (k % cols, k / cols);
+        let (ox, oy) = (col * tw, row * th);
+        out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
+            let sy = (((y - oy) as f64 + 0.5) * fh as f64 / th as f64) as usize;
+            for tx in 0..tw.min(w - ox) {
+                let sx = ((tx as f64 + 0.5) * fw as f64 / tw as f64) as usize;
+                let i = (sy.min(fh - 1) * fw + sx.min(fw - 1)) * 4;
+                let o = (ox + tx) * 4;
+                line[o..o + 3].copy_from_slice(&[
+                    lut[px[i] as usize],
+                    lut[px[i + 1] as usize],
+                    lut[px[i + 2] as usize],
+                ]);
+                line[o + 3] = 1.0;
+            }
+        });
+    }
     Ok((w as u32, h as u32, out))
 }
 
 pub fn decode_exr(bytes: &[u8], layer: Option<&str>, threads: bool) -> ReadResult<Frame> {
-    if layer == Some(CONTACT) {
-        let (w, h, f) = contact_f32(bytes, threads)?;
+    if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
+        return crate::cryptomatte::decode(bytes, name, None, threads);
+    }
+    if let Some(l) = layer.filter(|l| is_contact(l)) {
+        let (w, h, f) = contact_f32(bytes, threads, l == CONTACT_RAW)?;
         let px: Vec<u16> = f.iter().map(|v| f16::from_f32(*v).to_bits()).collect();
         return Ok(Frame { w, h, pixels: Pixels::F16(px), alpha_varies: false, baked: false });
     }
@@ -897,8 +965,11 @@ fn interleave_f16_direct(
 /// Source values as f32 (color picker).
 pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, Vec<f32>)> {
     let bytes = read_file(path)?;
-    if layer == Some(CONTACT) {
-        return contact_f32(&bytes, true);
+    if let Some(l) = layer.filter(|l| is_contact(l)) {
+        return contact_f32(&bytes, true, l == CONTACT_RAW);
+    }
+    if let Some(name) = layer.and_then(crate::cryptomatte::layer_name) {
+        return crate::cryptomatte::decode_f32(&bytes, name);
     }
     let (w, h, p32, _p16, sel, sizes, geo) = decode_planes(&bytes, layer, true, true)?;
     let get = |c: usize, i: usize| -> f32 { p32[c][i] };
