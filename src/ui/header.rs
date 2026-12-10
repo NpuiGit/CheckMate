@@ -305,21 +305,34 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         }
     }
     // AOV
+    let show_raw = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
     let (layers, cur_layer, is_exr) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        (c.layers.clone(), c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
+        let mut layers = c.layers.clone();
+        // the layers making up a Cryptomatte are hidden behind its computed view (Settings > General)
+        if !c.crypto.is_empty() && !show_raw {
+            let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
+            let cur = c.layer.as_deref();
+            layers = layers
+                .into_iter()
+                .enumerate()
+                .filter(|(i, l)| *i == 0 || cur == Some(l) || !crate::cryptomatte::is_raw_layer(l, &names))
+                .map(|(_, l)| l)
+                .collect();
+        }
+        (layers, c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
     };
     if is_exr {
         let mut nl: Option<Option<String>> = None;
         ui.add_enabled_ui(layers.len() > 1, |ui| {
             ui.label(crate::i18n::tr("AOV :"));
             egui::ComboBox::from_id_salt(("aov", which))
-                .selected_text(crate::readers::layer_label(cur_layer.as_deref().unwrap_or("")))
+                .selected_text(layer_text(cur_layer.as_deref().unwrap_or("")))
                 .width(70.0)
                 .show_ui(ui, |ui| {
-                    let cs = Some(crate::readers::CONTACT.to_string());
+                    let cs = Some(crate::readers::contact_id(show_raw).to_string());
                     if ui
-                        .selectable_label(cur_layer == cs, "ContactSheet")
+                        .selectable_label(cur_layer.as_deref().is_some_and(crate::readers::is_contact), "ContactSheet")
                         .on_hover_text(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom"))
                         .clicked()
                     {
@@ -328,10 +341,13 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                     ui.separator();
                     for (i, l) in layers.iter().enumerate() {
                         let val = if i == 0 { None } else { Some(l.clone()) };
-                        if ui
-                            .selectable_label(val == cur_layer, if l.is_empty() { "RGBA" } else { l.as_str() })
-                            .clicked()
-                        {
+                        let mut r = ui.selectable_label(val == cur_layer, layer_text(l));
+                        if crate::cryptomatte::layer_name(l).is_some() {
+                            r = r.on_hover_text(crate::i18n::tr(
+                                "Cryptomatte : un ID par couleur, mélangées selon leur couverture",
+                            ));
+                        }
+                        if r.clicked() {
                             nl = Some(val);
                         }
                     }
@@ -412,4 +428,14 @@ pub(super) fn narrow<R>(ui: &mut egui::Ui, w: f32, add: impl FnOnce(&mut egui::U
         add(ui)
     })
     .inner
+}
+
+/// Name of a layer in the AOV menu: the Cryptomatte views marked and tinted, apart from the raw layers.
+fn layer_text(l: &str) -> RichText {
+    let t = RichText::new(crate::readers::layer_label(l));
+    if crate::cryptomatte::layer_name(l).is_some() {
+        t.color(Color32::from_rgb(190, 165, 255))
+    } else {
+        t
+    }
 }

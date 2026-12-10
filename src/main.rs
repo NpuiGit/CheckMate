@@ -7,6 +7,7 @@ mod attachments;
 mod audio;
 mod cache;
 mod color;
+mod cryptomatte;
 mod cursor;
 mod dev_builds;
 mod dev_builds_ui;

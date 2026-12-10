@@ -1,6 +1,8 @@
 //! English translations — Settings window.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("Afficher les calques bruts dans le menu AOV", "Show the raw layers in the AOV menu"),
+    ("Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.", "Unchecked (default): only the computed views (CryptoObject, CryptoMaterial…) are offered; the layers making them up (CryptoObject00, CryptoObject01…) are hidden, in the AOV menu and in the ContactSheet."),
     ("Attendre le cache", "Wait for cache"),
     ("Lecture", "Playback"),
     ("Copie presse-papiers", "Clipboard copy"),

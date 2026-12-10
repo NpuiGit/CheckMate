@@ -30,6 +30,35 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag.
   - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
+
+## [0.6.1]
+
+- **Dev builds**: the latest `main` is always available in **Help > Dev builds…**, first in the list: every merge
+  that changes the code publishes its Windows build (`main` row, no PR number), to try what's merged before the
+  next release.
+- **Cryptomatte view**: EXRs holding Cryptomatte layers (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) list
+  them in the **AOV** menu, right after RGBA. Choosing one shows the IDs in false colors (one stable color per
+  object or material, mixed by coverage on edges) instead of the raw data; the view bypasses the color
+  conversion, works in A / B compare and is decoded in the background like any frame. These views are marked
+  `◆ CryptoObject` (tinted in the menu) and get their own tiles in the ContactSheet; the layers making them up
+  (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu and the ContactSheet, Settings > General >
+  Cryptomatte shows them again. On a Cryptomatte view, the **color picker** names the objects under the pointer
+  with their coverage, from the file's manifest.
+- **Cryptomatte outliner**: a new toolbar button (below the info button) opens a window listing the object / material
+  names of the file's Cryptomatte manifest as a collapsible hierarchy (paths split on `/` and `|`), with their
+  false-color swatch and a filter. A click on a group selects everything under it; Shift + click on a group's arrow
+  folds or unfolds all its sub-groups; groups start folded above 300 names; **F** with the pointer over the window
+  unfolds the groups holding the selection and scrolls to it. It lists A, B or both (A + B: the two
+  manifests, one selection for both images). Its layer menu is linked with the viewer's when the viewer shows a Cryptomatte view. Hovering a row
+  highlights its objects in the viewer; with the color picker on, the rows under the pointer are outlined.
+- **Cryptomatte selection**: with the color picker on, a click selects the object under the pointer, Ctrl / Shift
+  + click adds or removes one, a click on the background deselects all. In the outliner, a click selects a row,
+  Ctrl + click adds or removes it, Shift + click selects the range from the last clicked row. The selection is shown
+  **highlighted** (the rest dimmed), **isolated** (the rest transparent black) or as a **matte** (white, alpha =
+  coverage), on every frame and in A and B alike (same objects). It applies to the Cryptomatte view shown, or,
+  while the outliner is open, to the layer shown (the beauty…); the matte and isolated views work as the roto matte
+  of the A / B overlay. **Copy** puts the selected names on the clipboard,
+  comma-separated like Nuke's matte list.
 - **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
   French and English otherwise (it used to always start in French). The choice is saved and can still be changed
   in Settings. Existing installs keep their language.

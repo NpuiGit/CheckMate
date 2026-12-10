@@ -23,7 +23,7 @@ cargo build --release
 It runs the real code without a window or GPU (`src/perf/`):
 
 - **media are generated** on the fly in a temporary folder, the same bytes for every build: HD EXRs (ZIP, PIZ,
-  DWAA, uncompressed, RGB, float, 13-channel with AOVs), PNG 8/16-bit, JPEG, TIFF 16-bit, a 48-frame EXR
+  DWAA, uncompressed, RGB, float, 13-channel with AOVs, Cryptomatte with 4 ranks and a 144-object manifest), PNG 8/16-bit, JPEG, TIFF 16-bit, a 48-frame EXR
   sequence, and a project tree of 24 shots × 3 departments × 3 versions × 100 frames (21,600 files);
 - the measured `App` is the real one (`App::new`, `ui::draw`) fed by a headless egui context and tessellated,
   as eframe does each frame;
@@ -40,7 +40,7 @@ values (images/s, megapixels/s).
 |---|---|
 | `startup/` | a process started like CheckMate (fonts, style, `App::new`, first frame), alone and with a project root until the shot list is read |
 | `scan/` | shot list, scan of every shot (departments, versions), a 2000-file folder grouped into sequences, media opening (headers) |
-| `decode/` | one HD frame per format, **one core** (what each cache reader does); `exr-zip-mt` uses all cores (frame displayed on demand) |
+| `decode/` | one HD frame per format, **one core** (what each cache reader does); `exr-zip-mt` uses all cores (frame displayed on demand); `exr-crypto` / `exr-crypto-select` decode a Cryptomatte view, without and with a selection |
 | `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA |
 | `cache/` | the real `FrameCache` and its readers: 48 EXR frames from disk (float and 8-bit cache), one frame on demand (scrubbing) |
 | `ui/` | interface frame (empty, browser with 8 shots expanded, clip shown, next frame, playing), opening a sequence until its first frame is ready |

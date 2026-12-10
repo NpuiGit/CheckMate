@@ -28,6 +28,7 @@ mod hud;
 mod loupe;
 mod menus;
 mod notes;
+mod outliner;
 mod overlays;
 mod review_preview;
 mod scrub;
@@ -195,6 +196,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
     crate::scopes::window(app, &ui.ctx().clone());
+    outliner::outliner_window(app, &ui.ctx().clone());
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());

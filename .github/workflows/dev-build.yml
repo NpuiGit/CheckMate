@@ -1,11 +1,12 @@
-# PR dev build: Windows exe built on every push of a PR that carries the "dev-build" label.
-# CheckMate lists it in Help > Dev builds… and runs it next to the installed version (see docs/ci-cd.md).
-# The build is published as file "checkmate-dev-pr<N>.zip" (checkmate.exe and dev-build.json) of the
-# "dev-builds" pre-release, readable without a token since the repo is public; the file's label gives the branch
-# and commit ("feat/x @ <sha>"). The file is replaced on every push and deleted when the PR closes.
-# A push to main that changes Cargo.lock (or this file) runs the same build without publishing anything: it only
-# writes the Rust cache that every PR then reads (a PR can't read another PR's cache), so a dev build never starts
-# from scratch.
+# Dev builds: Windows exe of main (every push that changes the code) and of every PR that carries the
+# "dev-build" label (every push). CheckMate lists them in Help > Dev builds… and runs them next to the installed
+# version (see docs/ci-cd.md).
+# Each build is published as file "checkmate-dev-main.zip" or "checkmate-dev-pr<N>.zip" (checkmate.exe and
+# dev-build.json) of the "dev-builds" pre-release, readable without a token since the repo is public; the file's
+# label gives the branch and commit ("feat/x @ <sha>"). The file is replaced on every push; a PR's is deleted when
+# the PR closes.
+# The main build also writes the Rust cache that every PR then reads (a PR can't read another PR's cache), so a PR
+# dev build never starts from scratch.
 name: Dev build
 
 on:
@@ -13,7 +14,9 @@ on:
     types: [opened, synchronize, reopened, labeled, closed]
   push:
     branches: [main]
-    paths: [Cargo.lock, .github/workflows/dev-build.yml]
+    # what goes into the exe (docs-only merges keep the previous main build)
+    paths: [src/**, assets/**, native/**, build.rs, Cargo.toml, Cargo.lock, .github/workflows/dev-build.yml]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,17 +25,24 @@ env:
   # pinned, same as ci.yml (bump both by hand): the Rust cache key contains the compiler version, so a floating
   # "stable" would invalidate the cache written by main every time the runner image moves
   RUST_VERSION: "1.100.1"
+  # build name: file checkmate-dev-<DEV_ID>.zip of the release
+  DEV_ID: ${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || 'main' }}
 
-# a new push cancels the running build of the same PR
+# a new push cancels the running build of the same PR (or of main: the newest commit wins); closing the PR cancels
+# it too, so it can't publish after the cleanup. A run for another label (e.g. "perf" added just after "dev-build")
+# builds nothing: it gets a group of its own, otherwise it would cancel the real build.
 concurrency:
-  group: dev-build-${{ github.event.pull_request.number || github.run_id }}
+  group: >-
+    ${{ github.event.action == 'labeled' && github.event.label.name != 'dev-build'
+        && format('dev-build-other-label-{0}', github.run_id)
+        || format('dev-build-{0}', github.event.pull_request.number || github.ref_name) }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Windows exe (dev)
     if: >-
-      github.event_name == 'push'
+      github.event_name != 'pull_request'
       || (github.event.action != 'closed'
           && contains(github.event.pull_request.labels.*.name, 'dev-build')
           && (github.event.action != 'labeled' || github.event.label.name == 'dev-build'))
@@ -69,39 +79,43 @@ jobs:
         env:
           WINDRES: x86_64-w64-mingw32-windres
           # read at compile time (option_env!): CheckMate knows it's a dev build and shows it
-          CHECKMATE_DEV_BRANCH: ${{ github.event.pull_request.head.ref }}
-          CHECKMATE_DEV_SHA: ${{ github.event.pull_request.head.sha }}
+          # main build: branch "main", no PR
+          CHECKMATE_DEV_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CHECKMATE_DEV_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CHECKMATE_DEV_PR: ${{ github.event.pull_request.number }}
         run: cargo build --locked --profile ci --target x86_64-pc-windows-gnu
       - name: Build description
-        if: github.event_name == 'pull_request'
         env:
-          BRANCH: ${{ github.event.pull_request.head.ref }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           mkdir dev
           cp target/x86_64-pc-windows-gnu/ci/checkmate.exe dev/
-          jq -n --arg branch "$BRANCH" --arg sha "$SHA" --argjson pr "$PR" --arg title "$TITLE" \
+          # main: title = first line of the commit message, no PR number
+          [ -n "$TITLE" ] || TITLE=$(git log -1 --format=%s)
+          jq -n --arg branch "$BRANCH" --arg sha "$SHA" --argjson pr "${PR:-null}" --arg title "$TITLE" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{branch: $branch, sha: $sha, pr: $pr, title: $title, date: $date}' > dev/dev-build.json
           cat dev/dev-build.json
       # hand-off artifact for the publish job
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: checkmate-dev-pr${{ github.event.pull_request.number }}
+          name: checkmate-dev-${{ env.DEV_ID }}
           path: dev/
           retention-days: 1
           overwrite: true
 
   # Publishing to the dev-builds pre-release: a separate job, the only one that can write to the repo, and it
-  # runs no PR code. A PR from a fork doesn't have that right: no dev build for it.
+  # runs no PR code. A PR from a fork doesn't have that right: no dev build for it. On main: only from main itself
+  # (a manual run on another branch builds, for the cache, but publishes nothing).
   publish:
     name: Publish the dev build
     needs: build
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch)
+      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,20 +124,19 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          LABEL: "${{ github.event.pull_request.head.ref }} @ ${{ github.event.pull_request.head.sha }}"
+          LABEL: "${{ github.event.pull_request.head.ref || github.ref_name }} @ ${{ github.event.pull_request.head.sha || github.sha }}"
           MAIN: ${{ github.event.repository.default_branch }}
         run: |
-          gh run download "$GITHUB_RUN_ID" -n "checkmate-dev-pr$PR" -D dev
-          (cd dev && zip -q -r "../checkmate-dev-pr$PR.zip" .)
+          gh run download "$GITHUB_RUN_ID" -n "checkmate-dev-$DEV_ID" -D dev
+          (cd dev && zip -q -r "../checkmate-dev-$DEV_ID.zip" .)
           # the pre-release is created on the first build; two PRs may try to create it at the same time
           if ! gh release view dev-builds >/dev/null 2>&1; then
             gh release create dev-builds --prerelease --latest=false --target "$MAIN" --title "Dev builds" \
-              --notes "Windows builds of PRs that carry the dev-build label, for Help > Dev builds… in CheckMate. These are not releases: don't install them." \
+              --notes "Windows builds of main and of PRs that carry the dev-build label, for Help > Dev builds… in CheckMate. These are not releases: don't install them." \
               || gh release view dev-builds >/dev/null
           fi
-          # --clobber: the PR's previous build is replaced
-          gh release upload dev-builds "checkmate-dev-pr$PR.zip#$LABEL" --clobber
+          # --clobber: the previous build of the PR (or of main) is replaced
+          gh release upload dev-builds "checkmate-dev-$DEV_ID.zip#$LABEL" --clobber
 
   # PR closed or merged: its dev build leaves the list
   cleanup:

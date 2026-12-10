@@ -68,6 +68,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
+    // Cryptomatte selection into the cache variants (after an AOV change, a click…)
+    app.sync_crypto_looks();
+    // outliner row under the pointer: its objects highlighted over the image
+    let hover = app.outliner_hover_overlays(ui.ctx());
     // current frame images
     let f = app.play.frame;
     let (ia, ma) = app.image_for(0, f);
@@ -280,6 +284,11 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_file(which).into_iter().collect()
             };
             app.probe.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
+            // click on a Cryptomatte view: selects the object (Shift / Ctrl: adds or removes it)
+            if resp.clicked() && app.annot.tool.is_none() {
+                let how = if mods.shift || mods.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
+                app.crypto_click(&pts, how);
+            }
             if pts.is_empty() {
                 app.probe.text.clear();
             } else {
@@ -423,7 +432,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         // AOV names on the ContactSheet mosaic
         let is_cs = |w: usize| {
             let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
-            c.map(|c| c.layer.as_deref() == Some(crate::readers::CONTACT)).unwrap_or(false)
+            c.and_then(|c| c.layer.as_deref()).is_some_and(crate::readers::is_contact)
         };
         let label_slot = match app.cmp.mode {
             Mode::Side => Some(i).filter(|&w| is_cs(w)),
@@ -433,6 +442,24 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         };
         if let Some(w) = label_slot {
             contact_labels(app, &p, w, |q| to_screen(app, *vp, c, q));
+        }
+        for (w, tex) in &hover {
+            // each slot's overlay where that slot is shown: its half side by side, B in B mode; in the modes that
+            // mix A and B (same place), A's, or B's when only B is listed
+            let shown = match app.cmp.mode {
+                Mode::Side => i == *w,
+                Mode::B => *w == 1,
+                Mode::A => *w == 0,
+                _ => *w == 0 || hover.iter().all(|(x, _)| *x == 1),
+            };
+            if shown {
+                let r = app.slot_rect(*w);
+                let rr = Rect::from_min_max(
+                    to_screen(app, *vp, c, [r[0], r[1]]),
+                    to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
+                );
+                p.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
         }
         // side by side: each half shows the shapes drawn on it; the other modes show the A ones
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
@@ -472,7 +499,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
 /// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).
 pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: impl Fn([f32; 2]) -> Pos2) {
     let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
-    let n = c.layers.len();
+    // the mosaic holds the layers of the AOV menu: the Cryptomatte views, not the raw layers making them up unless
+    // asked (same list as `readers::contact_layers`)
+    let with_raw = c.layer.as_deref() == Some(crate::readers::CONTACT_RAW);
+    let names: Vec<&str> = if with_raw { vec![] } else { c.crypto.iter().map(|i| i.name.as_str()).collect() };
+    let layers: Vec<&String> = c
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i == 0 || !crate::cryptomatte::is_raw_layer(l, &names))
+        .map(|(_, l)| l)
+        .collect();
+    let n = layers.len();
     if n == 0 {
         return;
     }
@@ -480,7 +518,7 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     let r = app.slot_rect(which);
     let (fw, fh) = app.view.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
     let (tw, th) = ((fw / cols as f32).floor().max(1.0) * r[2] / fw, (fh / rows as f32).floor().max(1.0) * r[3] / fh);
-    for (k, l) in c.layers.iter().enumerate() {
+    for (k, l) in layers.into_iter().enumerate() {
         let (x, y) = (r[0] + (k % cols) as f32 * tw, r[1] + (k / cols) as f32 * th);
         let a = map([x, y]);
         let b = map([x + tw, y + th]);
