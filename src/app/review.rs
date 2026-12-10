@@ -274,7 +274,7 @@ impl App {
         let mut info = vec![
             (crate::i18n::tr("Chemin").to_string(), v.path.display().to_string()),
             ("Date".into(), date.clone()),
-            (crate::i18n::tr("Séquence").to_string(), a.seq.summary()),
+            (crate::i18n::tr("Séquence").to_string(), source_line(a)),
             (crate::i18n::tr("Notes").to_string(), notes.len().to_string()),
         ];
         let bad = a.shared.bad_frames();
@@ -309,6 +309,60 @@ impl App {
         built.anchors = anchors;
         Some(built)
     }
+}
+
+/// The sequence line of the summary: format and frames, then bit depth, resolution and input colour space
+/// ("EXR  1001-1060  (60 files)  ·  16-bit float (half)  ·  1920 × 1080  ·  ACEScg").
+fn source_line(c: &ClipState) -> String {
+    let mut parts = vec![c.seq.summary()];
+    if let Some(d) = source_depth(c) {
+        parts.push(d);
+    }
+    let size = (*c.shared.size.lock()).or(c.shared.movie.as_ref().map(|m| (m.width, m.height)));
+    if let Some((w, h)) = size {
+        parts.push(format!("{w} × {h}"));
+    }
+    if !c.colorspace.is_empty() {
+        parts.push(c.colorspace.clone());
+    }
+    parts.join("  ·  ")
+}
+
+/// Bit depth of the source files (not of the cache): from the EXR header (R G B A channels), the video's pixel
+/// format, or the first image's header.
+fn source_depth(c: &ClipState) -> Option<String> {
+    use rusty_exr::SampleType;
+    if let Some(m) = c.shared.movie.as_ref() {
+        return (!m.pix_fmt.is_empty()).then(|| m.pix_fmt.clone());
+    }
+    let (_, path) = c.seq.frames.iter().find(|(f, _)| c.seq.sizes.get(f).copied().unwrap_or(1) > 0)?;
+    if c.kind == FileKind::Exr {
+        let h = crate::readers::exr_headers(path).ok()?;
+        let chans: Vec<_> = h.iter().flat_map(|hd| hd.channels().iter().cloned()).collect();
+        // the main image's channels; any channel if it has none (a single layer, e.g. a Cryptomatte part)
+        let main: Vec<_> = chans.iter().filter(|c| matches!(c.name.as_str(), "R" | "G" | "B" | "A" | "Y")).collect();
+        let pick = if main.is_empty() { chans.iter().collect() } else { main };
+        let name = |t: SampleType| match t {
+            SampleType::F16 => crate::tf!("16 bits flottant (half)", "16-bit float (half)"),
+            SampleType::F32 => crate::tf!("32 bits flottant", "32-bit float"),
+            SampleType::U32 => crate::tf!("32 bits entier", "32-bit integer"),
+        };
+        let first = pick.first()?.sample_type;
+        return Some(if pick.iter().all(|c| c.sample_type == first) {
+            name(first)
+        } else {
+            crate::tf!("profondeurs mixtes", "mixed bit depths")
+        });
+    }
+    let dec = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    use image::ImageDecoder;
+    let ct = dec.original_color_type();
+    let bits = ct.bits_per_pixel() as u32 / ct.channel_count().max(1) as u32;
+    Some(if matches!(ct, image::ExtendedColorType::Rgb32F | image::ExtendedColorType::Rgba32F) {
+        crate::tf!("32 bits flottant", "32-bit float")
+    } else {
+        crate::tf!("{bits} bits", "{bits}-bit")
+    })
 }
 
 /// A review PDF built in memory (see `App::build_review`).
@@ -473,7 +527,7 @@ impl<'a> Flow<'a> {
 
 fn footer(p: &mut crate::pdf::Page, doc: &Doc, page: &str) {
     use crate::pdf::{text_width, PAGE_H, PAGE_W};
-    p.text(MARGIN, PAGE_H - 30.0, 8.0, false, doc.theme.grey, &format!("CheckMate · {} · {}", doc.title, doc.date));
+    p.text(MARGIN, PAGE_H - 30.0, 8.0, false, doc.theme.grey, &format!("{} · {}", doc.title, doc.date));
     p.text(PAGE_W - MARGIN - text_width(page, 8.0), PAGE_H - 30.0, 8.0, false, doc.theme.grey, page);
 }
 
@@ -573,7 +627,7 @@ fn summary(
 /// left, the comment on its right (then under it if long), the reference images under them.
 /// Returns where each note starts.
 fn note_pages(f: &mut Flow, notes: &[crate::annotations::Note], shots: &[NoteShot]) -> Vec<crate::pdf::Anchor> {
-    use crate::pdf::{fit, text_width, PAGE_W};
+    use crate::pdf::{fit, text_width};
     let t = f.doc.theme;
     let mut anchors = Vec::with_capacity(notes.len());
     let n = notes.len();
@@ -596,10 +650,10 @@ fn note_pages(f: &mut Flow, notes: &[crate::annotations::Note], shots: &[NoteSho
         }
         let note_top = f.y;
         anchors.push(crate::pdf::Anchor { page: f.pages.len() - 1, y: note_top });
+        // the note's number first, then its frames and timecode
         let tag = crate::tf!("Note {} / {n}", "Note {} / {n}", i + 1);
         let p = f.page();
-        p.text(MARGIN, note_top, 13.0, true, t.ink, &format!("{}   ·   {}", range_text(nt), shot.tc));
-        p.text(PAGE_W - MARGIN - text_width(&tag, 8.0), note_top + 3.0, 8.0, false, t.grey, &tag);
+        p.text(MARGIN, note_top, 13.0, true, t.ink, &format!("{tag}   ·   {}   ·   {}", range_text(nt), shot.tc));
         let top = note_top + 22.0;
         match shot.cap {
             Some(img) => p.image(img, MARGIN, top, cap_size.0, cap_size.1),
