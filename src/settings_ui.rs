@@ -215,26 +215,6 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         grid_label(ui, crate::i18n::tr("Config couleur"));
         ui.vertical(|ui| color_config(app, ui));
         ui.end_row();
-        grid_label(ui, crate::i18n::tr("Lecture"));
-        ui.vertical(|ui| {
-            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.play.wait_cache);
-                app.settings.save();
-            }
-            let txt = if crate::i18n::en() {
-                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
-                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
-                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
-                 useful to check timing and sound, but some frames are not seen during the first pass."
-            } else {
-                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
-                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
-                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
-                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
-            };
-            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
-        });
-        ui.end_row();
         grid_label(ui, "Cryptomatte");
         ui.vertical(|ui| {
             let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
@@ -487,6 +467,26 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                  8 bits : les EXR sont gardés déjà convertis pour l'écran : environ deux fois plus d'images dans la même mémoire,\n\
                  mais changer d'Entrée, de View ou d'Écran recharge les images, et le chargement demande plus de calcul.\n\
                  La pipette lit toujours la valeur source dans le fichier."
+            };
+            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+        });
+        ui.end_row();
+        grid_label(ui, crate::i18n::tr("Lecture"));
+        ui.vertical(|ui| {
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
+                app.settings.save();
+            }
+            let txt = if crate::i18n::en() {
+                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
+                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
+                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
+                 useful to check timing and sound, but some frames are not seen during the first pass."
+            } else {
+                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
+                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
+                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
+                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
             };
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
