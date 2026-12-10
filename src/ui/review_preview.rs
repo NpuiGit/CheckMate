@@ -66,9 +66,9 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
                     {
                         pv.zoom = zoom_step(pv.zoom, -1);
                     }
-                    let pct = RichText::new(format!("{:.0} %", pv.zoom * 100.0)).monospace();
+                    let pct = RichText::new(format!("{:.0} %", pv.zoom * 100.0));
                     if ui
-                        .add_sized([62.0, 20.0], egui::Button::new(pct).frame(false))
+                        .add_sized([56.0, 20.0], egui::Button::new(pct).frame(false))
                         .on_hover_text(crate::i18n::tr("Clic : 100 % (largeur de la fenêtre)"))
                         .clicked()
                     {

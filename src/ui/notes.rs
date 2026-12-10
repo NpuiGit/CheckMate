@@ -76,7 +76,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                 .fill(if sel { CARD_SEL } else { CARD });
             let card = frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                let head = ui.horizontal(|ui| {
                     // first and last frames: typed (click) or dragged
                     // compact: the fields, the timecode and the two icons fit a narrow panel
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -87,8 +87,13 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
                         .on_hover_text(crate::i18n::tr("Première frame de la note (clic : taper)"));
                     ui.label("–");
-                    ui.add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
+                    let r_out = ui
+                        .add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
                         .on_hover_text(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
+                    // typing or dragging a frame field of another note selects it
+                    if !sel && [&r_in, &r_out].iter().any(|r| r.gained_focus() || r.drag_started()) {
+                        go = Some((id.clone(), a));
+                    }
                     if (na, nb) != (a, b) {
                         // the edited end pushes the other one
                         if na > nb {
@@ -120,6 +125,10 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 });
+                // a click anywhere on the card's title line (fields and icons included) selects the note
+                if !sel && ui.rect_contains_pointer(head.response.rect) && ui.input(|i| i.pointer.primary_clicked()) {
+                    go = Some((id.clone(), a));
+                }
                 // the comment is part of the card: no field of its own, same background
                 let te = ui.add(
                     egui::TextEdit::multiline(&mut text)
@@ -178,7 +187,8 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                 card.response.scroll_to_me(None);
                 app.notes.reveal = false;
             }
-            ui.add_space(10.0);
+            // same gap as the panel margin on the sides (8 px)
+            ui.add_space(8.0 - ui.spacing().item_spacing.y);
         }
     });
     if let Some((id, t)) = typed {
