@@ -22,7 +22,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Cryptomatte outliner**: a new toolbar button (below the info button) opens a window listing the object / material
   names of the file's Cryptomatte manifest as a collapsible hierarchy (paths split on `/` and `|`), with their
   false-color swatch and a filter. A click on a group selects everything under it; Shift + click on a group's arrow
-  folds or unfolds all its sub-groups; groups start folded above 300 names. It lists A, B or both (A + B: the two
+  folds or unfolds all its sub-groups; groups start folded above 300 names; **F** with the pointer over the window
+  unfolds the groups holding the selection and scrolls to it. It lists A, B or both (A + B: the two
   manifests, one selection for both images). Its layer menu is linked with the viewer's when the viewer shows a Cryptomatte view. Hovering a row
   highlights its objects in the viewer; with the color picker on, the rows under the pointer are outlined.
 - **Cryptomatte selection**: with the color picker on, a click selects the object under the pointer, Ctrl / Shift

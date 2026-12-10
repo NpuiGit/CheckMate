@@ -43,7 +43,9 @@ ce choix restent en français.
 - Outliner Cryptomatte (bouton sous le bouton infos (i), actif quand A ou B a des calques Cryptomatte) : fenêtre listant les
   noms d'objets / matériaux du manifeste du fichier en hiérarchie repliable (chemins coupés sur `/` et `|`), avec la
   couleur de chacun dans la vue en fausses couleurs, triés par nom. Clic sur la flèche d'un groupe (ou double-clic)
-  pour le replier, Maj + clic sur la flèche pour replier ou déplier aussi tous ses sous-groupes ; au-delà de 300 noms, les groupes démarrent repliés. Un clic sur
+  pour le replier, Maj + clic sur la flèche pour replier ou déplier aussi tous ses sous-groupes ; au-delà de 300 noms, les groupes démarrent repliés. **F**
+  avec le pointeur sur la fenêtre déplie les groupes qui contiennent les objets sélectionnés et fait défiler la liste
+  jusqu'au premier (ailleurs, F adapte toujours l'image au viewer). Un clic sur
   un groupe sélectionne tout ce qu'il contient. Le filtre garde les noms qui contiennent tous les mots tapés (sans
   tenir compte de la casse) et les groupes qui y mènent. La fenêtre liste A (B en mode B) par défaut ; son menu **Image** choisit A, B ou A + B (les deux manifestes, la
   sélection s'applique aux deux images). Quand le viewer montre une

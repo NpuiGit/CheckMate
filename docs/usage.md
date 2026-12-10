@@ -40,7 +40,9 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Cryptomatte outliner (button below the info button (i), active when A or B has Cryptomatte layers): window listing the
   object / material names of the file's manifest as a collapsible hierarchy (paths split on `/` and `|`), with the
   color of each in the false-color view, sorted by name. Click a group's arrow (or double-click it) to fold it,
-  Shift + click on the arrow to fold or unfold all its sub-groups too; above 300 names, groups start folded. Clicking a group selects everything under
+  Shift + click on the arrow to fold or unfold all its sub-groups too; above 300 names, groups start folded. **F**
+  with the pointer over the window unfolds the groups holding the selected objects and scrolls to the first one
+  (elsewhere, F still fits the image to the viewer). Clicking a group selects everything under
   it. The filter keeps the names containing all the typed words (case-insensitive) and the groups leading to them.
   The window lists A (B in B mode) by default; its **Image** menu picks A, B or A + B (both manifests, the
   selection applies to both images). When the viewer shows a Cryptomatte view, the window's layer menu and the AOV

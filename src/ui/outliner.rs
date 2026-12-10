@@ -12,7 +12,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
     let mut open = true;
     let (layers, cur) = app.outliner_layers();
     let source = app.outliner_source();
-    egui::Window::new(win_title("Cryptomatte"))
+    let shown = egui::Window::new(win_title("Cryptomatte"))
         .id(egui::Id::unique("crypto_outliner"))
         .open(&mut open)
         .default_size(vec2(400.0, 480.0))
@@ -80,6 +80,11 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                     .hint_text(crate::i18n::tr("Filtrer les noms…"))
                     .desired_width(f32::INFINITY),
             );
+            // F over the window: the selected objects unfolded, the list scrolled to the first one
+            let find = std::mem::take(&mut app.outliner.find);
+            if find {
+                app.outliner_unfold_selected(&cur);
+            }
             let (rows, total, n_match) = app.outliner_rows(&cur);
             ui.horizontal(|ui| {
                 let count = if app.outliner.filter.trim().is_empty() {
@@ -92,7 +97,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 let n = app.outliner.selected.get(&cur).map(|s| s.len()).unwrap_or(0);
                 ui.label(RichText::new("·").color(grey));
                 ui.label(RichText::new(crate::tf!("Sélection : {n}", "Selection: {n}")).color(grey)).on_hover_text(
-                    crate::i18n::tr("Avec la pipette sur la vue Cryptomatte, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner"),
+                    crate::i18n::tr("Avec la pipette, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner · F (pointeur sur cette fenêtre) : retrouver la sélection dans la liste"),
                 );
             });
             if total == 0 {
@@ -110,7 +115,17 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
             let mut pick: Option<(usize, bool, bool)> = None;
             let mut fold: Option<(String, bool)> = None;
             let mut hover: Option<String> = None;
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
+            let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+            if find {
+                let first = rows.iter().position(|r| r.id.is_some() && r.selected == RowSel::All);
+                if let Some(i) = first.or_else(|| rows.iter().position(|r| r.selected != RowSel::None)) {
+                    // centered in the list
+                    let step = row_h + ui.spacing().item_spacing.y;
+                    let y = i as f32 * step - (ui.available_height() - step) / 2.0;
+                    area = area.vertical_scroll_offset(y.max(0.0));
+                }
+            }
+            area.show_rows(ui, row_h, rows.len(), |ui, range| {
                 for (i, r) in rows.iter().enumerate().skip(range.start).take(range.len()) {
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                     let p = ui.painter();
@@ -191,6 +206,7 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 app.outliner_click(&cur, &rows, i, shift, ctrl);
             }
         });
+    app.outliner.rect = shown.map(|r| r.response.rect);
     if !open {
         app.outliner.open = false;
     }

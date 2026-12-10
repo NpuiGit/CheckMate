@@ -31,6 +31,10 @@ pub struct Outliner {
     pub mode: crate::cryptomatte::LookMode,
     /// images listed: A, B or both (None: A, or B in B mode, like the scopes)
     pub source: Option<OutlinerSource>,
+    /// window rectangle (last frame): F there finds the selection instead of fitting the image
+    pub rect: Option<egui::Rect>,
+    /// F pressed over the window: unfold to the selection and scroll to it (done by the window)
+    pub find: bool,
     /// row last clicked without Shift: start of a Shift + click range
     anchor: Option<String>,
     /// row under the pointer (set by the window each frame): highlighted in the viewer
@@ -572,6 +576,17 @@ impl App {
             })
             .collect();
         (rows, tree.leaf_ids.len(), n_match)
+    }
+
+    /// Unfolds the groups holding selected objects (F in the outliner), so that they are all listed.
+    pub fn outliner_unfold_selected(&mut self, layer: &str) {
+        let Some(sel) = self.outliner.selected.get(layer).filter(|s| !s.is_empty()).cloned() else { return };
+        let Some((t, _)) = self.outliner_tree(layer) else { return };
+        for n in t.nodes.iter().enumerate().filter(|(_, n)| !n.children.is_empty()).map(|(i, _)| i) {
+            if sel.iter().any(|b| t.holds(n, *b)) {
+                self.outliner.folded.remove(&format!("{layer}\n{}", t.nodes[n].path));
+            }
+        }
     }
 
     /// Folds or unfolds a group of the outliner; `all`: its sub-groups too, to the same state.

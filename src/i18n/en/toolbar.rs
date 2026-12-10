@@ -15,7 +15,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Désélectionner", "Deselect"),
     ("Vide la sélection", "Clears the selection"),
     ("Clic : sélectionner · Ctrl + clic : ajouter ou retirer · Maj + clic : sélectionner jusqu'ici", "Click: select · Ctrl + click: add or remove · Shift + click: select up to here"),
-    ("Avec la pipette sur la vue Cryptomatte, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner", "With the color picker on the Cryptomatte view, click: select the object · Ctrl / Shift + click: add or remove · click on the background: deselect all"),
+    ("Avec la pipette, clic : sélectionner l'objet · Ctrl / Maj + clic : ajouter ou retirer · clic sur le fond : tout désélectionner · F (pointeur sur cette fenêtre) : retrouver la sélection dans la liste", "With the color picker, click: select the object · Ctrl / Shift + click: add or remove · click on the background: deselect all · F (pointer over this window): find the selection in the list"),
     ("Sélection dans ses couleurs, le reste assombri", "Selection in its colors, the rest dimmed"),
     ("Sélection seule, le reste en noir transparent", "Selection only, the rest transparent black"),
     ("Matte blanc de la sélection, alpha = couverture : utilisable comme roto en superposition A / B", "White matte of the selection, alpha = coverage: usable as a roto in A / B overlay"),
