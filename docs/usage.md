@@ -124,8 +124,8 @@ Settings > General > Updates: check at launch (on by default) and **Also offer p
 
 ### Dev builds
 
-**Help > Dev builds…** lists open PRs that have a Windows build (`dev-build` label on GitHub): branch, PR number,
-commit, date. **Download and launch** runs that build **next to** the installed version, which is left
+**Help > Dev builds…** lists the Windows build of **main** (the latest merged code, not released yet; always
+first) and the open PRs that have one (`dev-build` label on GitHub): branch, PR number, commit, date. **Download and launch** runs that build **next to** the installed version, which is left
 untouched; the copy stays on the machine (`%LOCALAPPDATA%\CheckMate\dev\`) for later launches. If the PR got a
 newer build, **Update and launch** replaces it. **Delete** removes the copy. A dev build shows its branch and
 commit in the window title and in About. It shares settings and annotations with the installed version: it can

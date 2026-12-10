@@ -114,7 +114,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Réglages des mises à jour…", "Update settings…"),
     ("Builds de dev…", "Dev builds…"),
     ("Essayer la version d'une PR en cours, à côté de la version installée", "Try the version of an open PR, next to the installed version"),
-    ("Chaque PR qui porte l'étiquette « dev-build » a son exe Windows. Il est lancé à côté de cette version, qui reste installée. Les deux partagent les réglages et les annotations : un build de dev peut les modifier.", "Each PR with the “dev-build” label has its own Windows exe. It runs next to this version, which stays installed. Both share settings and annotations: a dev build may change them."),
+    ("« main » est le dernier état de la branche principale, pas encore publié ; chaque PR qui porte l'étiquette « dev-build » a aussi son exe Windows. Il est lancé à côté de cette version, qui reste installée. Les deux partagent les réglages et les annotations : un build de dev peut les modifier.", "“main” is the latest state of the main branch, not released yet; each PR with the “dev-build” label also has its own Windows exe. It runs next to this version, which stays installed. Both share settings and annotations: a dev build may change them."),
     ("erreur de lecture", "read error"),
     ("Réglages…", "Settings…"),
     ("Infos à l'écran", "On-screen info"),

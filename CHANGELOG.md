@@ -11,6 +11,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Dev builds**: the latest `main` is always available in **Help > Dev builds…**, first in the list: every merge
+  that changes the code publishes its Windows build (`main` row, no PR number), to try what's merged before the
+  next release.
 - **Cryptomatte view**: EXRs holding Cryptomatte layers (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) list
   them in the **AOV** menu, right after RGBA. Choosing one shows the IDs in false colors (one stable color per
   object or material, mixed by coverage on edges) instead of the raw data; the view bypasses the color

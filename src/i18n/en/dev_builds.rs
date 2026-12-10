@@ -13,7 +13,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Pas d'exe dans l'archive du build de dev.", "No exe in the dev build archive."),
     ("Sur ce poste seulement (PR fermée ou build expiré)", "On this computer only (PR closed or build expired)"),
     ("Télécharger et lancer", "Download and launch"),
-    ("Un build plus récent existe pour cette PR", "A newer build exists for this PR"),
+    ("Un build plus récent existe sur GitHub", "A newer build exists on GitHub"),
+    ("Historique de main", "History of main"),
     (
         "Aucun build de dev pour le moment (étiquette « dev-build » sur une PR pour en créer un).",
         "No dev build yet (add the “dev-build” label to a PR to create one).",
