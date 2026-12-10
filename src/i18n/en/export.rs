@@ -7,7 +7,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Séquence : {}", "Sequence: {}"),
     ("Frames manquantes / vides : {}", "Missing / empty frames: {}"),
     ("Comparée à : {} (mode {})", "Compared with: {} (mode {})"),
-    ("Notes :", "Notes:"),
     ("{saved} image(s) + notes.txt exportées dans\n{}", "{saved} image(s) + notes.txt exported to\n{}"),
     ("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}"),
     ("4:2:0 (compatible partout)", "4:2:0 (plays everywhere)"),
