@@ -27,7 +27,7 @@ pub fn import_file(p: &Path) -> Result<String, String> {
 }
 
 /// Imports RGBA pixels (clipboard); returns the attachment's name. Opaque images are kept as JPEG, others PNG.
-pub fn import_rgba(img: image::RgbaImage) -> Result<String, String> {
+fn import_rgba(img: image::RgbaImage) -> Result<String, String> {
     let img = shrink(img, MAX_SIDE);
     let opaque = img.pixels().all(|p| p.0[3] == 255);
     let mut h = sha1_smol::Sha1::new();
@@ -69,13 +69,6 @@ pub fn shrink(img: image::RgbaImage, max: u32) -> image::RgbaImage {
 pub fn load(name: &str, max: u32) -> Option<image::RgbaImage> {
     let img = image::open(path(name)).ok()?.to_rgba8();
     Some(shrink(img, max))
-}
-
-/// Image in the clipboard, if any (RGBA).
-pub fn clipboard_image() -> Option<image::RgbaImage> {
-    let mut cb = arboard::Clipboard::new().ok()?;
-    let d = cb.get_image().ok()?;
-    image::RgbaImage::from_raw(d.width as u32, d.height as u32, d.bytes.into_owned())
 }
 
 #[cfg(test)]

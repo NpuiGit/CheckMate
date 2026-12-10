@@ -484,7 +484,6 @@ name = "checkmate"
 version = "0.6.0"
 dependencies = [
  "ab_glyph",
- "arboard",
  "bytemuck",
  "cc",
  "chrono",

@@ -20,7 +20,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     on every frame of the range. A note is deselected when the current frame leaves its range.
   - Notes panel: one card per note (first / last frames, typed or dragged; timecode, comment, delete). Drawing a new note puts the keyboard in its
     comment; **+ Note** adds a comment without drawing.
-  - Reference images: Image…, drop on the note's card, or Paste from the clipboard; thumbnails on the card, click
+  - Reference images: image icon on the note's title line, or drop on the note's card; thumbnails on the card, click
     to enlarge. Copied into the user folder, shrunk to 2048 px.
   - **PDF review export** (A4 portrait, titled with the version name as in the browser): a summary page with the
     list of notes and their thumbnails, then the notes, two per page in general, with the capture of its first frame and its

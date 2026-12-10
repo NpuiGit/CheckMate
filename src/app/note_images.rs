@@ -45,17 +45,6 @@ impl App {
             });
         }
     }
-    /// Pastes the clipboard's image into a note (in the background).
-    pub fn paste_note_image(&mut self, id: &str) {
-        let (tx, id) = (self.notes.images.tx.clone(), id.to_string());
-        std::thread::spawn(move || {
-            let r = match crate::attachments::clipboard_image() {
-                Some(img) => crate::attachments::import_rgba(img),
-                None => Err(crate::i18n::tr("Pas d'image dans le presse-papiers.").to_string()),
-            };
-            let _ = tx.send(Msg::Imported(id, r));
-        });
-    }
     pub fn remove_note_image(&mut self, id: &str, name: &str) {
         let Some(p) = self.notes_path() else { return };
         self.store.notes(&p).remove_image(id, name);

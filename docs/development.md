@@ -58,7 +58,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
-| `attachments.rs` | reference images of the notes: import (file, clipboard), shrink, store by hash in `annotations\attachments\` |
+| `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
 | `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
 | `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |

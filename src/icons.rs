@@ -232,6 +232,20 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(28.0, 26.0), (28.0, 46.0)], 5.5);
             line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
         }
+        "add_image" => {
+            // a photo (hills) over a second one, and a "+" in a circle: attach a reference image
+            line(&[(18.0, 15.0), (19.0, 8.0), (48.0, 5.0), (52.0, 36.0), (43.0, 38.0)], 4.5);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 16.0), map(r, 42.0, 50.0)),
+                5.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            line(&[(9.0, 45.0), (20.0, 33.0), (28.0, 41.0), (34.0, 35.0), (41.0, 42.0)], 4.0);
+            p.circle_stroke(map(r, 51.0, 52.0), 10.0 * s, Stroke::new(4.0 * s, fg));
+            line(&[(51.0, 46.0), (51.0, 58.0)], 4.0);
+            line(&[(45.0, 52.0), (57.0, 52.0)], 4.0);
+        }
         "trash_all" => {
             // two offset trash cans: delete all
             line(&[(4.0, 18.0), (36.0, 18.0)], 4.5);
