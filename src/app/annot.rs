@@ -32,6 +32,8 @@ pub struct NotesState {
     pub notes_dirty: bool,
     /// reference images: textures, imports, enlarged view
     pub images: NoteImages,
+    /// review PDF shown before its export
+    pub preview: Option<ReviewPreview>,
 }
 
 impl App {

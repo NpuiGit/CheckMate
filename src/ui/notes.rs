@@ -25,6 +25,24 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         app.save_note();
     }
     ui.add_space(4.0);
+    // above the list: always visible, however long the list
+    ui.horizontal(|ui| {
+        if ui
+            .button(crate::i18n::tr("Visualiser PDF"))
+            .on_hover_text(crate::i18n::tr("Voir le PDF de la review avant de l'exporter"))
+            .clicked()
+        {
+            app.preview_review();
+        }
+        if ui
+            .button(crate::i18n::tr("Export"))
+            .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
+            .clicked()
+        {
+            pick_export(app);
+        }
+    });
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(crate::i18n::tr("Notes :"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -49,7 +67,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     let mut unlink: Option<(String, String)> = None;
     let mut paste: Option<String> = None;
     let mut pick: Option<String> = None;
-    let list_h = (ui.available_height() - 36.0).max(60.0);
+    let list_h = ui.available_height().max(60.0);
     let mut go: Option<(String, i64)> = None;
     let mut toggle: Option<(String, i64)> = None;
     let mut delete: Option<String> = None;
@@ -171,9 +189,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         pick_note_images(app, &id);
     }
     image_window(app, ui.ctx());
-    if ui.button(crate::i18n::tr("Exporter la review (PDF)…")).clicked() {
-        pick_export(app);
-    }
+    review_preview_window(app, ui.ctx());
 }
 
 /// Height of the reference image thumbnails in a note card.

@@ -33,6 +33,7 @@ mod note_images;
 mod playback;
 mod probe;
 mod review;
+mod review_preview;
 mod scrub;
 mod session;
 mod sound;
@@ -51,6 +52,7 @@ pub use note_images::*;
 pub use playback::*;
 pub use probe::*;
 pub use review::*;
+pub use review_preview::*;
 pub use session::*;
 pub use sound::*;
 pub use view::*;
@@ -437,6 +439,7 @@ impl App {
                 focus_text: false,
                 notes_dirty: false,
                 images: NoteImages::default(),
+                preview: None,
             },
             meta: MediaInfo {
                 open: false,

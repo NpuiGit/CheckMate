@@ -170,33 +170,60 @@ impl App {
         self.toast = Some((msg, std::time::Instant::now()));
     }
 
-    /// Review export: an A4 portrait PDF (summary page, then at least one page per note: capture of its first frame with its drawings,
-    /// frames, timecode, comment, reference images), plus the captures as image files if chosen in the settings.
+    /// Review export: an A4 portrait PDF (summary page, then at least one page per note: capture of its first
+    /// frame with its drawings, frames, timecode, comment, reference images), plus the captures as image files if
+    /// chosen in the settings.
     pub fn export_review(&mut self, dir: &Path) {
         let Some(a) = &self.a else {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));
             return;
         };
-        let v = a.version.clone();
-        let path = v.path.clone();
+        let name = a.version.name.clone();
         let opt = ReviewExport::from_settings(&self.settings);
-        let out = dir.join(format!("review_{}", v.name));
+        let out = dir.join(format!("review_{name}"));
         if let Err(e) = std::fs::create_dir_all(&out) {
             self.warn(crate::tf!("Impossible de créer\n{}\n{e}", "Cannot create\n{}\n{e}", out.display()));
             return;
         }
+        let Some(r) = self.build_review(opt.images.then_some(out.as_path()), false) else { return };
+        let pdf_path = out.join(format!("{name}_review.pdf"));
+        let mut msg = match std::fs::write(&pdf_path, &r.pdf) {
+            Ok(_) => crate::tf!("Review exportée :\n{}", "Review exported:\n{}", pdf_path.display()),
+            Err(e) => crate::tf!("Impossible d'écrire\n{}\n{e}", "Cannot write\n{}\n{e}", pdf_path.display()),
+        };
+        if opt.images {
+            msg += &crate::tf!("\n+ {} image(s)", "\n+ {} image(s)", r.saved);
+        }
+        if !r.errors.is_empty() {
+            msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", r.errors.join("\n"));
+        }
+        self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
+    }
+
+    /// The review PDF of the version in A, in memory. `files`: folder where the captures are also written as image
+    /// files. `preview`: keep what the pages draw, with small copies of their images, to show them on screen.
+    pub(crate) fn build_review(&mut self, files: Option<&Path>, preview: bool) -> Option<BuiltReview> {
+        let a = self.a.as_ref()?;
+        let v = a.version.clone();
+        let path = v.path.clone();
+        let opt = ReviewExport::from_settings(&self.settings);
         let (notes, note) = {
             let n = self.store.notes(&path);
             (n.notes.clone(), n.note.clone())
         };
         let font = font_pub();
-        let mut errors = vec![];
+        let mut built = BuiltReview::default();
         let mut names = std::collections::HashSet::new();
         let mut pdf = crate::pdf::Pdf::new();
         let mut shots: Vec<NoteShot> = vec![];
         let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
         let ext = if opt.png { "png" } else { "jpg" };
-        let mut saved = 0;
+        let keep = |img: crate::pdf::Img, rgb: &image::RgbImage, built: &mut BuiltReview| {
+            if preview {
+                built.images.entry(img.id()).or_insert_with(|| shrink_rgb(rgb.clone(), PREVIEW_SIDE));
+            }
+            img
+        };
         for nt in &notes {
             let f = nt.frame_in;
             // capture: the frame as shown (current view), with the note's drawings
@@ -210,9 +237,9 @@ impl App {
                 Some(image::DynamicImage::ImageRgba8(img).to_rgb8())
             });
             if capture.is_none() {
-                errors.push(crate::tf!("{f} : image illisible", "{f}: unreadable image"));
+                built.errors.push(crate::tf!("{f} : image illisible", "{f}: unreadable image"));
             }
-            if let (true, Some(rgb)) = (opt.images, &capture) {
+            if let (Some(out), Some(rgb)) = (files, &capture) {
                 // one image per note, on its first frame; a second note on the same frame gets a suffix
                 let mut name = format!("{}.{:04}.{ext}", v.name, f);
                 let mut k = 2;
@@ -221,21 +248,29 @@ impl App {
                     k += 1;
                 }
                 match write_image(&out.join(name), rgb, opt) {
-                    Ok(_) => saved += 1,
-                    Err(e) => errors.push(format!("{f} : {e}")),
+                    Ok(_) => built.saved += 1,
+                    Err(e) => built.errors.push(format!("{f} : {e}")),
                 }
             }
-            let cap = capture.map(|rgb| pdf_image(&mut pdf, shrink_rgb(rgb, PDF_CAPTURE_SIDE), opt));
+            let cap = capture.map(|rgb| {
+                let rgb = shrink_rgb(rgb, PDF_CAPTURE_SIDE);
+                let img = pdf_image(&mut pdf, &rgb, opt);
+                keep(img, &rgb, &mut built)
+            });
             let refs: Vec<crate::pdf::Img> = nt
                 .images
                 .iter()
                 .filter_map(|n| crate::attachments::load(n, PDF_REF_SIDE))
-                .map(|img| pdf_image(&mut pdf, flatten(img), ReviewExport { png: false, jpeg_quality: 85, ..opt }))
+                .map(|img| {
+                    let rgb = flatten(img);
+                    let img = pdf_image(&mut pdf, &rgb, ReviewExport { png: false, jpeg_quality: 85, ..opt });
+                    keep(img, &rgb, &mut built)
+                })
                 .collect();
             shots.push(NoteShot { tc: self.timecode(f), cap, refs });
         }
         // summary page
-        let a = self.a.as_ref().unwrap();
+        let a = self.a.as_ref()?;
         let mut info = vec![
             (crate::i18n::tr("Chemin").to_string(), v.path.display().to_string()),
             ("Date".into(), date.clone()),
@@ -264,22 +299,30 @@ impl App {
         let total = pages.len();
         for (k, mut p) in pages.into_iter().enumerate() {
             footer(&mut p, &doc, &format!("{} / {total}", k + 1));
+            if preview {
+                built.pages.push(std::mem::take(&mut p.items));
+            }
             pdf.add_page(p);
         }
-        let pdf_path = out.join(format!("{}_review.pdf", v.name));
-        let mut msg = match std::fs::write(&pdf_path, pdf.finish()) {
-            Ok(_) => crate::tf!("Review exportée :\n{}", "Review exported:\n{}", pdf_path.display()),
-            Err(e) => crate::tf!("Impossible d'écrire\n{}\n{e}", "Cannot write\n{}\n{e}", pdf_path.display()),
-        };
-        if opt.images {
-            msg += &crate::tf!("\n+ {saved} image(s)", "\n+ {saved} image(s)");
-        }
-        if !errors.is_empty() {
-            msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", errors.join("\n"));
-        }
-        self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
+        built.pdf = pdf.finish();
+        Some(built)
     }
 }
+
+/// A review PDF built in memory (see `App::build_review`).
+#[derive(Default)]
+pub struct BuiltReview {
+    pub pdf: Vec<u8>,
+    /// for the preview: what each page draws, and its images by `Img::id`
+    pub pages: Vec<Vec<crate::pdf::Item>>,
+    pub images: std::collections::HashMap<usize, image::RgbImage>,
+    /// captures written as image files
+    pub saved: usize,
+    pub errors: Vec<String>,
+}
+
+/// Longest side of the images kept for the on-screen preview.
+const PREVIEW_SIDE: u32 = 1400;
 
 /// Longest side of the captures and of the reference images put in the PDF.
 const PDF_CAPTURE_SIDE: u32 = 2048;
@@ -316,13 +359,13 @@ fn flatten(img: image::RgbaImage) -> image::RgbImage {
 }
 
 /// Image stored in the PDF: JPEG at the chosen quality, or lossless.
-fn pdf_image(pdf: &mut crate::pdf::Pdf, rgb: image::RgbImage, opt: ReviewExport) -> crate::pdf::Img {
+fn pdf_image(pdf: &mut crate::pdf::Pdf, rgb: &image::RgbImage, opt: ReviewExport) -> crate::pdf::Img {
     let (w, h) = rgb.dimensions();
     if opt.png {
         return pdf.add_rgb(w, h, rgb.as_raw());
     }
     let mut jpg = vec![];
-    match image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, opt.jpeg_quality).encode_image(&rgb) {
+    match image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, opt.jpeg_quality).encode_image(rgb) {
         Ok(_) => pdf.add_jpeg(w, h, false, &jpg),
         Err(_) => pdf.add_rgb(w, h, rgb.as_raw()),
     }

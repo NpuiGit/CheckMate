@@ -16,9 +16,47 @@ pub struct Img {
     pub h: u32,
 }
 
+impl Img {
+    /// Identifies the image in the document (the same for every page that shows it).
+    pub fn id(&self) -> usize {
+        self.obj
+    }
+}
+
 pub struct Page {
     ops: String,
     images: Vec<usize>,
+    /// what is drawn, for an on-screen preview
+    pub items: Vec<Item>,
+}
+
+/// One drawing of a page, coordinates from the top-left corner in points.
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// `y` is the top of the line
+    Text {
+        x: f32,
+        y: f32,
+        size: f32,
+        bold: bool,
+        rgb: [u8; 3],
+        s: String,
+    },
+    Rect {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        rgb: [u8; 3],
+    },
+    /// `id`: `Img::id`
+    Image {
+        id: usize,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 pub struct Pdf {
@@ -120,7 +158,7 @@ impl Default for Page {
 /// Page drawing, coordinates from the top-left corner in points.
 impl Page {
     pub fn new() -> Self {
-        Page { ops: String::new(), images: vec![] }
+        Page { ops: String::new(), images: vec![], items: vec![] }
     }
 
     /// Text on one line; `y` is the top of the line.
@@ -133,11 +171,13 @@ impl Page {
             PAGE_H - y - size * 0.8,
             escape(s)
         );
+        self.items.push(Item::Text { x, y, size, bold, rgb, s: s.to_string() });
     }
 
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, rgb: [u8; 3]) {
         let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
         let _ = writeln!(self.ops, "{r:.3} {g:.3} {b:.3} rg {x:.2} {:.2} {w:.2} {h:.2} re f", PAGE_H - y - h);
+        self.items.push(Item::Rect { x, y, w, h, rgb });
     }
 
     pub fn image(&mut self, img: Img, x: f32, y: f32, w: f32, h: f32) {
@@ -145,6 +185,7 @@ impl Page {
         if !self.images.contains(&img.obj) {
             self.images.push(img.obj);
         }
+        self.items.push(Item::Image { id: img.obj, x, y, w, h });
     }
 }
 
