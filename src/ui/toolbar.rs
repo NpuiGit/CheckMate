@@ -127,7 +127,8 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         // tool button tip: label and shortcut, both from the tool's action
         let tool_tip = |t: &str| tool_hotkey(t).map(|a| app.hotkeys.tip(crate::i18n::tr(a.label), a)).unwrap_or_default();
         let free_tip = tool_tip("free");
-        for (k, tip) in [("free", free_tip.as_str()), ("shape", "")] {
+        let erase_tip = tool_tip("erase");
+        for (k, tip) in [("free", free_tip.as_str()), ("shape", ""), ("erase", erase_tip.as_str())] {
             if k == "shape" {
                 // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
                 let sk = app.annot.shape_kind;

@@ -29,10 +29,12 @@ mod drag_out;
 mod hotkeys;
 mod media;
 mod meta;
+mod note_images;
 mod outliner;
 mod playback;
 mod probe;
 mod review;
+mod review_preview;
 mod scrub;
 mod session;
 mod sound;
@@ -47,10 +49,12 @@ pub use drag_out::*;
 pub use hotkeys::*;
 pub use media::*;
 pub use meta::*;
+pub use note_images::*;
 pub use outliner::*;
 pub use playback::*;
 pub use probe::*;
 pub use review::*;
+pub use review_preview::*;
 pub use session::*;
 pub use sound::*;
 pub use view::*;
@@ -441,8 +445,19 @@ impl App {
                 draft: None,
                 draft_vp: 0,
                 confirm_clear_all: false,
+                erase_undo: vec![],
             },
-            notes: NotesState { text: String::new(), dirty: None },
+            notes: NotesState {
+                text: String::new(),
+                dirty: None,
+                selected: None,
+                reveal: false,
+                focus_text: false,
+                notes_dirty: false,
+                images: NoteImages::default(),
+                preview: None,
+                last_frame: None,
+            },
             meta: MediaInfo {
                 open: false,
                 kind: l_info_kind,

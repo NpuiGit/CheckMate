@@ -259,6 +259,8 @@ impl App {
         if let Some(m) = &clip.shared.movie {
             self.play.fps_text = format!("{}", (m.fps * 1000.0).round() / 1000.0);
         }
+        // text typed in the notes of the previous version and not saved yet
+        self.save_note();
         let path = clip.version.path.clone();
         let title = clip.version.name.clone();
         self.a = Some(clip);

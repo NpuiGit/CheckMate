@@ -3,10 +3,12 @@
 
 mod annotations;
 mod app;
+mod attachments;
 mod audio;
 mod cache;
 mod color;
 mod cryptomatte;
+mod cursor;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
@@ -16,6 +18,7 @@ mod i18n;
 mod icons;
 mod movie;
 mod ocio;
+mod pdf;
 mod perf;
 mod pipeline;
 mod readers;
@@ -118,6 +121,9 @@ fn setup_style(ctx: &egui::Context) {
     });
 }
 
+/// Setting: vertical sync of the display (on by default), applied at launch.
+pub const VSYNC_KEY: &str = "display/vsync";
+
 fn main() -> eframe::Result<()> {
     let started = std::time::Instant::now();
     if std::env::args().nth(1).as_deref() == Some("--perf") {
@@ -170,6 +176,10 @@ fn main() -> eframe::Result<()> {
         if st.get_bool("layout/win_maximized", false) {
             viewport = viewport.with_maximized(true);
         }
+        // Settings > General > Display: vertical sync off reacts faster (drawing) but may tear while playing
+        if !st.get_bool(VSYNC_KEY, true) {
+            wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
+        }
     }
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
@@ -182,6 +192,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
+            cursor::install(cc);
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }

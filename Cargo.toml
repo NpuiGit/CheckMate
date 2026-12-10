@@ -18,6 +18,8 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1_smol = "1"
+# review export PDF: lossless images (already used by the zip crate)
+flate2 = "1"
 half = "2"
 rayon = "1"
 crossbeam-channel = "0.5"

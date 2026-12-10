@@ -137,6 +137,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.scrub_start();
         } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
+        } else if app.annot.tool == Some("erase") {
+            app.annot.draft_vp = vi;
+            app.view.drag = Some("erase");
+            app.erase_begin();
+            let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
                 let ip = to_image(app, vp, c, pos);
@@ -181,13 +187,55 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 Some("draw") => {
                     // side by side: the stroke stays in the half where it started, even past the separator
                     let vp = vps.get(app.annot.draft_vp).copied().unwrap_or(vp);
-                    let ip = to_image(app, vp, c, pos);
+                    // every pointer move since the last frame, not only the latest: fast curves stay round
+                    // even when a frame takes long
+                    let mut moves: Vec<Pos2> = ctx.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|e| match e {
+                                egui::Event::PointerMoved(p) => Some(*p),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                    if moves.last() != Some(&pos) {
+                        moves.push(pos);
+                    }
+                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_image(app, vp, c, *p)).collect();
                     if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
-                            d.pts.push(ip);
-                        } else if let Some(l) = d.pts.last_mut() {
-                            *l = ip;
+                            d.pts.extend(ips);
+                        } else if let (Some(l), Some(ip)) = (d.pts.last_mut(), ips.last()) {
+                            *l = *ip;
                         }
+                    }
+                }
+                Some("erase") => {
+                    let vi = app.annot.draft_vp;
+                    let vp = vps.get(vi).copied().unwrap_or(vp);
+                    let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+                    let r = ERASER_R / app.view.zoom.max(1e-3);
+                    // along the whole move, so a fast swipe doesn't jump over a thin line
+                    let mut moves: Vec<Pos2> = ctx.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|e| match e {
+                                egui::Event::PointerMoved(p) => Some(*p),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                    if moves.last() != Some(&pos) {
+                        moves.push(pos);
+                    }
+                    let mut last = pos - delta;
+                    for m in moves {
+                        let steps = ((m - last).length() / ERASER_R).ceil().max(1.0) as usize;
+                        for k in 1..=steps {
+                            let q = last + (m - last) * (k as f32 / steps as f32);
+                            app.erase_at(side, to_image(app, vp, c, q), r);
+                        }
+                        last = m;
                     }
                 }
                 Some("scrub") => {
@@ -214,9 +262,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 let (p0, p1) = (d.pts[0], *d.pts.last().unwrap());
                 let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.view.zoom.max(1e-3);
                 if big || (d.kind == "free" && d.pts.len() > 3) {
-                    if d.kind == "free" && d.pts.len() > 400 {
-                        let step = d.pts.len() / 400;
-                        d.pts = d.pts.iter().step_by(step.max(1)).copied().collect();
+                    if d.kind == "free" {
+                        // a smooth curve through the recorded points (they are far apart on fast moves),
+                        // then only the points the curve needs; tolerances in screen pixels at this zoom
+                        d.pts = crate::annotations::smooth_stroke(&d.pts, 1.0 / app.view.zoom.max(1e-3));
                     }
                     app.add_shape(d);
                 }
@@ -225,7 +274,19 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if app.view.drag == Some("scrub") {
             app.scrub_end();
         }
+        if app.view.drag == Some("erase") {
+            app.erase_end();
+        }
         app.view.drag = None;
+    }
+    if resp.clicked() && app.annot.tool == Some("erase") {
+        if let Some(pos) = pointer {
+            let (vi, vp) = vp_at(pos);
+            let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+            app.erase_begin();
+            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_end();
+        }
     }
     if resp.clicked() && app.annot.tool == Some("text") && !(app.layout.viewer_full && mods.command) {
         if let Some(pos) = pointer {
@@ -247,8 +308,28 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    if app.annot.tool.is_some() && resp.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+    // own crosshair, white over a dark outline: visible on black as on white images (the system crosshair
+    // disappears on dark frames). A system cursor on Windows (no lag), drawn here elsewhere.
+    let erasing = app.annot.tool == Some("erase");
+    let annot_hover = if app.annot.tool.is_some() && resp.hovered() { resp.hover_pos() } else { None };
+    if erasing {
+        // eraser: a ring of its size, white over a dark outline
+        if crate::cursor::native() {
+            crate::cursor::set(None, ctx.pixels_per_point());
+        }
+        if let Some(hp) = annot_hover {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+            let painter = ctx
+                .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("eraser_cursor")))
+                .with_clip_rect(resp.rect);
+            painter.circle_stroke(hp, ERASER_R, Stroke::new(3.0, Color32::from_black_alpha(200)));
+            painter.circle_stroke(hp, ERASER_R, Stroke::new(1.5, Color32::WHITE));
+        }
+    } else if crate::cursor::native() {
+        crate::cursor::set(annot_hover.map(|_| app.annot.color), ctx.pixels_per_point());
+    } else if let Some(hp) = annot_hover {
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+        draw_annot_cursor(&ctx, resp.rect, hp, app.annot.color);
     }
     // color picker
     if app.probe.on {
@@ -378,7 +459,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // ---------------------------------------------------------------- overlays
     let shapes: Vec<Shape> = if app.annot.show {
-        let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f).to_vec()).unwrap_or_default();
+        let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f)).unwrap_or_default();
         if let Some(d) = &app.annot.draft {
             v.push(d.clone());
         }
@@ -528,6 +609,9 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     }
 }
 
+/// Eraser radius, in screen points (whatever the zoom).
+const ERASER_R: f32 = 8.0;
+
 /// Draws the annotations; `map` converts image coordinates to screen; `k` = width scale.
 pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -> Pos2, k: f32) {
     for s in shapes {
@@ -583,4 +667,24 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
             _ => {}
         }
     }
+}
+
+/// Annotation cursor: a crosshair drawn twice (dark then light) and a dot of the pen color in the middle.
+fn draw_annot_cursor(ctx: &egui::Context, clip: Rect, p: Pos2, pen: Color32) {
+    let painter = ctx
+        .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("annot_cursor")))
+        .with_clip_rect(clip);
+    use crate::cursor::{ARM as arm, DOT_R, GAP as gap, LINE_W, OUTLINE_W};
+    let segs = [
+        [pos2(p.x - arm, p.y), pos2(p.x - gap, p.y)],
+        [pos2(p.x + gap, p.y), pos2(p.x + arm, p.y)],
+        [pos2(p.x, p.y - arm), pos2(p.x, p.y - gap)],
+        [pos2(p.x, p.y + gap), pos2(p.x, p.y + arm)],
+    ];
+    for (w, c) in [(OUTLINE_W, Color32::from_black_alpha(200)), (LINE_W, Color32::WHITE)] {
+        for s in segs {
+            painter.line_segment(s, Stroke::new(w, c));
+        }
+    }
+    painter.circle(p, DOT_R, pen, Stroke::new(1.0, Color32::from_black_alpha(200)));
 }

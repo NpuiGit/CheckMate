@@ -687,19 +687,9 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
     if !v.error.is_empty() {
         ui.colored_label(ERR_C, &v.error);
     }
-    let (st, n, has_note) = app.store.peek(&v.path);
-    if !st.is_empty() || n > 0 || has_note {
+    let (n, has_note) = app.store.peek(&v.path);
+    if n > 0 || has_note {
         ui.add_space(4.0);
-        ui.label(crate::tf!(
-            "Review : {} · {} frame(s) annotée(s)",
-            "Review: {} · {} annotated frame(s)",
-            status_label(&st),
-            n
-        ));
+        ui.label(crate::tf!("Review : {} note(s)", "Review: {} note(s)", n));
     }
-}
-
-pub(super) const STATUSES: [(&str, &str); 4] = [("", "—"), ("ok", "OK"), ("retake", "Retake"), ("wait", "En attente")];
-pub(super) fn status_label(s: &str) -> &'static str {
-    STATUSES.iter().find(|x| x.0 == s).map(|x| crate::i18n::tr(x.1)).unwrap_or("—")
 }
