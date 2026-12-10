@@ -272,8 +272,8 @@ impl App {
         // summary page
         let a = self.a.as_ref()?;
         let mut info = vec![
-            (crate::i18n::tr("Chemin").to_string(), v.path.display().to_string()),
             ("Date".into(), date.clone()),
+            (crate::i18n::tr("Chemin").to_string(), v.path.display().to_string()),
             (crate::i18n::tr("Séquence").to_string(), source_line(a)),
             (crate::i18n::tr("Notes").to_string(), notes.len().to_string()),
         ];
