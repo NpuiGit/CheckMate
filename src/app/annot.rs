@@ -16,6 +16,8 @@ pub struct AnnotTools {
     pub draft_vp: usize,
     /// "delete all annotations" confirmation request (trash menu)
     pub confirm_clear_all: bool,
+    /// eraser strokes to undo, newest last: the version and its touched notes as they were before
+    pub erase_undo: Vec<(PathBuf, Vec<crate::annotations::Note>)>,
 }
 
 /// Notes panel.
@@ -108,6 +110,8 @@ impl App {
 
     pub fn add_shape(&mut self, s: Shape) {
         let Some(p) = self.notes_path() else { return };
+        // a new drawing comes after the erasings: undo removes it first, the erasings stay
+        self.annot.erase_undo.clear();
         let f = self.play.frame;
         let (id, created) = self.store.notes(&p).add(f, s);
         self.select_note(&id, created);
@@ -166,8 +170,48 @@ impl App {
         self.store.notes(&p).remove(id);
         self.refresh_note_marks();
     }
+    /// Starts an eraser stroke (one undo step for the whole drag).
+    pub fn erase_begin(&mut self) {
+        if let Some(p) = self.notes_path() {
+            self.annot.erase_undo.push((p, vec![]));
+        }
+    }
+    /// Eraser at `ip` (image pixels), radius `r`: removes the touched drawings of the current frame.
+    pub fn erase_at(&mut self, side: u8, ip: [f32; 2], r: f32) {
+        let Some(p) = self.notes_path() else { return };
+        let f = self.play.frame;
+        let before = self.store.notes(&p).erase_at(f, side, ip, r);
+        if before.is_empty() {
+            return;
+        }
+        if !matches!(self.annot.erase_undo.last(), Some((q, _)) if *q == p) {
+            self.annot.erase_undo.push((p.clone(), vec![]));
+        }
+        if let Some((_, b)) = self.annot.erase_undo.last_mut() {
+            // keep each note's state from before the first erasing of this stroke
+            for n in before {
+                if !b.iter().any(|x| x.id == n.id) {
+                    b.push(n);
+                }
+            }
+        }
+        self.refresh_note_marks();
+    }
+    /// Ends an eraser stroke; a stroke that erased nothing leaves no undo step.
+    pub fn erase_end(&mut self) {
+        if matches!(self.annot.erase_undo.last(), Some((_, b)) if b.is_empty()) {
+            self.annot.erase_undo.pop();
+        }
+    }
     pub fn undo_shape(&mut self) {
         let Some(p) = self.notes_path() else { return };
+        // the last eraser stroke first: its drawings come back
+        if let Some(i) = self.annot.erase_undo.iter().rposition(|(q, b)| *q == p && !b.is_empty()) {
+            let (_, notes) = self.annot.erase_undo.remove(i);
+            self.store.notes(&p).restore(notes);
+            self.refresh_note_marks();
+            return;
+        }
         let f = self.play.frame;
         self.store.notes(&p).undo(f);
         self.refresh_note_marks();
@@ -222,7 +266,7 @@ impl App {
     /// shape of the shape button.
     pub fn select_tool(&mut self, t: &'static str) {
         self.annot.tool = Some(t);
-        if t != "free" {
+        if t != "free" && t != "erase" {
             self.annot.shape_kind = t;
         }
     }
@@ -241,6 +285,8 @@ pub const HK_TOOL_ARROW: Action =
     Action::new("annot.arrow", Group::Annotations, "Flèche", &[plain(Key::W)], |app, _| app.select_tool("arrow"));
 pub const HK_TOOL_TEXT: Action =
     Action::new("annot.text", Group::Annotations, "Texte", &[plain(Key::T)], |app, _| app.select_tool("text"));
+pub const HK_TOOL_ERASE: Action =
+    Action::new("annot.erase", Group::Annotations, "Gomme", &[plain(Key::X)], |app, _| app.select_tool("erase"));
 pub const HK_UNDO: Action =
     Action::new("annot.undo", Group::Annotations, "Annuler la dernière annotation", &[ctrl(Key::Z)], |app, _| {
         app.undo_shape()
@@ -268,6 +314,7 @@ pub fn tool_hotkey(t: &str) -> Option<&'static Action> {
         "ellipse" => Some(&HK_TOOL_ELLIPSE),
         "arrow" => Some(&HK_TOOL_ARROW),
         "text" => Some(&HK_TOOL_TEXT),
+        "erase" => Some(&HK_TOOL_ERASE),
         _ => None,
     }
 }
@@ -278,6 +325,7 @@ pub(super) const ACTIONS: &[Action] = &[
     HK_TOOL_ELLIPSE,
     HK_TOOL_ARROW,
     HK_TOOL_TEXT,
+    HK_TOOL_ERASE,
     HK_UNDO,
     HK_PREV_ANNOTATED,
     HK_NEXT_ANNOTATED,

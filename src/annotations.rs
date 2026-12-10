@@ -311,6 +311,38 @@ impl VersionNotes {
             self.save();
         }
     }
+    /// Eraser: removes every shape shown on `frame` (on half `side`) that passes within `r` of `p`
+    /// (image pixels). A note left without shapes, text nor images goes away. Returns the touched notes
+    /// as they were before, for [`Self::restore`].
+    pub fn erase_at(&mut self, frame: i64, side: u8, p: [f32; 2], r: f32) -> Vec<Note> {
+        let mut before = vec![];
+        for n in self.notes.iter_mut().filter(|n| n.covers(frame)) {
+            if n.shapes.iter().any(|s| s.side == side && shape_hit(s, p, r)) {
+                before.push(n.clone());
+                n.shapes.retain(|s| !(s.side == side && shape_hit(s, p, r)));
+                n.touch();
+            }
+        }
+        if !before.is_empty() {
+            self.notes.retain(|n| !n.is_empty());
+            self.save();
+        }
+        before
+    }
+    /// Puts notes back as they were (undo of the eraser): replaced by id, or added again if deleted.
+    pub fn restore(&mut self, notes: Vec<Note>) {
+        if notes.is_empty() {
+            return;
+        }
+        for n in notes {
+            match self.notes.iter_mut().find(|x| x.id == n.id) {
+                Some(x) => *x = n,
+                None => self.notes.push(n),
+            }
+        }
+        self.sort();
+        self.save();
+    }
     /// Removes the last shape of the note shown on `frame`; a note left without shapes nor text goes away.
     pub fn undo(&mut self, frame: i64) {
         let Some(i) = self.target(frame) else { return };
@@ -426,6 +458,57 @@ impl AnnotationStore {
     pub fn peek(&mut self, path: &Path) -> (usize, bool) {
         let n = self.notes(path);
         (n.notes.len(), !n.note.is_empty())
+    }
+}
+
+/// Distance from `p` to the segment `a`–`b`.
+fn seg_dist(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    let (x, y) = (a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+    (x * x + y * y).sqrt()
+}
+
+/// Distance from `p` to a polyline (a single point counts).
+fn poly_dist(p: [f32; 2], pts: &[[f32; 2]]) -> f32 {
+    match pts {
+        [] => f32::MAX,
+        [a] => seg_dist(p, *a, *a),
+        _ => pts.windows(2).map(|w| seg_dist(p, w[0], w[1])).fold(f32::MAX, f32::min),
+    }
+}
+
+/// Whether the eraser (disc of radius `r` at `p`, image pixels) touches the drawn line of a shape.
+pub fn shape_hit(s: &Shape, p: [f32; 2], r: f32) -> bool {
+    let reach = r + s.width / 2.0;
+    let pts = &s.pts;
+    match s.kind.as_str() {
+        "rect" if pts.len() >= 2 => {
+            let (a, b) = (pts[0], pts[pts.len() - 1]);
+            poly_dist(p, &[a, [b[0], a[1]], b, [a[0], b[1]], a]) <= reach
+        }
+        "ellipse" if pts.len() >= 2 => {
+            let (a, b) = (pts[0], pts[pts.len() - 1]);
+            let (cx, cy, rx, ry) =
+                ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
+            let e: Vec<[f32; 2]> = (0..=96)
+                .map(|i| {
+                    let t = i as f32 / 96.0 * std::f32::consts::TAU;
+                    [cx + rx * t.cos(), cy + ry * t.sin()]
+                })
+                .collect();
+            poly_dist(p, &e) <= reach
+        }
+        "arrow" if pts.len() >= 2 => seg_dist(p, pts[0], pts[pts.len() - 1]) <= reach.max(r + 6.0),
+        "text" if !pts.is_empty() => {
+            // anchored bottom-left; width estimated from the character count
+            let size = s.size.unwrap_or(22.0);
+            let w = s.text.as_deref().unwrap_or("").chars().count() as f32 * size * 0.6;
+            let [x, y] = pts[0];
+            p[0] >= x - r && p[0] <= x + w + r && p[1] >= y - size - r && p[1] <= y + r
+        }
+        _ => poly_dist(p, pts) <= reach,
     }
 }
 
@@ -659,5 +742,49 @@ mod smooth_tests {
     fn smooth_stroke_caps_long_strokes() {
         let pts: Vec<[f32; 2]> = (0..20_000).map(|i| [i as f32 * 0.7, (i as f32 * 0.05).sin() * 300.0]).collect();
         assert!(smooth_stroke(&pts, 1.0).len() <= MAX_STROKE_PTS);
+    }
+}
+
+#[cfg(test)]
+mod erase_tests {
+    use super::*;
+
+    fn shape(kind: &str, pts: Vec<[f32; 2]>) -> Shape {
+        Shape { kind: kind.into(), pts, color: default_color(), width: 2.0, text: None, size: None, side: 0 }
+    }
+
+    #[test]
+    fn hit_follows_the_drawn_line() {
+        let r = shape("rect", vec![[0.0, 0.0], [100.0, 50.0]]);
+        assert!(shape_hit(&r, [50.0, 2.0], 3.0));
+        assert!(!shape_hit(&r, [50.0, 25.0], 3.0), "inside a rectangle is not on its line");
+        let e = shape("ellipse", vec![[0.0, 0.0], [100.0, 100.0]]);
+        assert!(shape_hit(&e, [100.0, 50.0], 2.0));
+        assert!(!shape_hit(&e, [50.0, 50.0], 2.0));
+        let f = shape("free", vec![[0.0, 0.0], [10.0, 10.0], [20.0, 0.0]]);
+        assert!(shape_hit(&f, [15.0, 5.0], 1.0));
+        assert!(!shape_hit(&f, [10.0, 0.0], 1.0));
+    }
+
+    #[test]
+    fn erase_then_restore() {
+        let dir = std::env::temp_dir().join(format!("cm_erase_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut v = VersionNotes { path: "x".into(), file: dir.join("n.json"), notes: vec![], note: String::new() };
+        v.add(5, shape("free", vec![[0.0, 0.0], [10.0, 0.0]]));
+        v.add(5, shape("free", vec![[0.0, 50.0], [10.0, 50.0]]));
+        let before = v.erase_at(5, 0, [5.0, 0.0], 2.0);
+        assert_eq!(before.len(), 1);
+        assert_eq!(v.shapes(5).len(), 1);
+        // the last stroke goes too: the note, drawing-only, is deleted
+        let before2 = v.erase_at(5, 0, [5.0, 50.0], 2.0);
+        assert!(v.notes.is_empty());
+        v.restore(before2);
+        assert_eq!(v.shapes(5).len(), 1);
+        v.restore(before);
+        assert_eq!(v.shapes(5).len(), 2);
+        // nothing near: nothing erased
+        assert!(v.erase_at(5, 0, [500.0, 500.0], 2.0).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

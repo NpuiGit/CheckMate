@@ -29,6 +29,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     longer written. The notes follow the list on the first page; a click on a row of the list goes to its note,
     in the PDF too. **Preview/Export PDF** (next to + Note) shows the pages before the export, with a zoom
     (−, percentage, +) at the top.
+  - **Eraser** (X), below the shape button: drag over drawings (or click one) to erase each touched stroke
+    whole, as in the Windows Snipping Tool; Undo brings back what one drag erased.
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag. The freehand stroke takes every mouse move between two frames and
     is smoothed when the mouse is released (a curve through its points instead of straight segments).

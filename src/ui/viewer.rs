@@ -137,6 +137,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.scrub_start();
         } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
+        } else if app.annot.tool == Some("erase") {
+            app.annot.draft_vp = vi;
+            app.view.drag = Some("erase");
+            app.erase_begin();
+            let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
                 let ip = to_image(app, vp, c, pos);
@@ -204,6 +210,34 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                Some("erase") => {
+                    let vi = app.annot.draft_vp;
+                    let vp = vps.get(vi).copied().unwrap_or(vp);
+                    let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+                    let r = ERASER_R / app.view.zoom.max(1e-3);
+                    // along the whole move, so a fast swipe doesn't jump over a thin line
+                    let mut moves: Vec<Pos2> = ctx.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|e| match e {
+                                egui::Event::PointerMoved(p) => Some(*p),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                    if moves.last() != Some(&pos) {
+                        moves.push(pos);
+                    }
+                    let mut last = pos - delta;
+                    for m in moves {
+                        let steps = ((m - last).length() / ERASER_R).ceil().max(1.0) as usize;
+                        for k in 1..=steps {
+                            let q = last + (m - last) * (k as f32 / steps as f32);
+                            app.erase_at(side, to_image(app, vp, c, q), r);
+                        }
+                        last = m;
+                    }
+                }
                 Some("scrub") => {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
                     app.scrub_by(delta.x as f64 * k);
@@ -240,7 +274,19 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if app.view.drag == Some("scrub") {
             app.scrub_end();
         }
+        if app.view.drag == Some("erase") {
+            app.erase_end();
+        }
         app.view.drag = None;
+    }
+    if resp.clicked() && app.annot.tool == Some("erase") {
+        if let Some(pos) = pointer {
+            let (vi, vp) = vp_at(pos);
+            let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
+            app.erase_begin();
+            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_end();
+        }
     }
     if resp.clicked() && app.annot.tool == Some("text") && !(app.layout.viewer_full && mods.command) {
         if let Some(pos) = pointer {
@@ -264,8 +310,22 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // own crosshair, white over a dark outline: visible on black as on white images (the system crosshair
     // disappears on dark frames). A system cursor on Windows (no lag), drawn here elsewhere.
+    let erasing = app.annot.tool == Some("erase");
     let annot_hover = if app.annot.tool.is_some() && resp.hovered() { resp.hover_pos() } else { None };
-    if crate::cursor::native() {
+    if erasing {
+        // eraser: a ring of its size, white over a dark outline
+        if crate::cursor::native() {
+            crate::cursor::set(None, ctx.pixels_per_point());
+        }
+        if let Some(hp) = annot_hover {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+            let painter = ctx
+                .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("eraser_cursor")))
+                .with_clip_rect(resp.rect);
+            painter.circle_stroke(hp, ERASER_R, Stroke::new(3.0, Color32::from_black_alpha(200)));
+            painter.circle_stroke(hp, ERASER_R, Stroke::new(1.5, Color32::WHITE));
+        }
+    } else if crate::cursor::native() {
         crate::cursor::set(annot_hover.map(|_| app.annot.color), ctx.pixels_per_point());
     } else if let Some(hp) = annot_hover {
         ctx.set_cursor_icon(egui::CursorIcon::None);
@@ -548,6 +608,9 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
         tp.rect_stroke(tile, 0.0, Stroke::new(1.0, Color32::from_white_alpha(40)), egui::StrokeKind::Inside);
     }
 }
+
+/// Eraser radius, in screen points (whatever the zoom).
+const ERASER_R: f32 = 8.0;
 
 /// Draws the annotations; `map` converts image coordinates to screen; `k` = width scale.
 pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -> Pos2, k: f32) {

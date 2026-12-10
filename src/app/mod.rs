@@ -445,6 +445,7 @@ impl App {
                 draft: None,
                 draft_vp: 0,
                 confirm_clear_all: false,
+                erase_undo: vec![],
             },
             notes: NotesState {
                 text: String::new(),
