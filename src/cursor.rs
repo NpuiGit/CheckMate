@@ -142,7 +142,7 @@ mod win {
 
     fn create(size: u32, scale: f32, pen: Color32) -> Option<HCURSOR> {
         let mut bgra = image(size, scale, pen);
-        bgra.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
         let s = size as i32;
         unsafe {
             let dc = GetDC(None);
