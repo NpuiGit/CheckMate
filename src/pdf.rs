@@ -57,12 +57,29 @@ pub enum Item {
         w: f32,
         h: f32,
     },
+    /// clickable area leading to `target` (an anchor index, see `Page::anchor` and `Pdf::finish`)
+    Link {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        target: usize,
+    },
+}
+
+/// Where an anchor is: page index and top (points from the top of the page).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Anchor {
+    pub page: usize,
+    pub y: f32,
 }
 
 pub struct Pdf {
     /// object bodies (object n = index + 1); 1 = catalog, 2 = page tree, 3 / 4 = fonts
     objs: Vec<Vec<u8>>,
     pages: Vec<usize>,
+    /// per page: (content object, images, links), written in `finish` (links need every page's object)
+    page_parts: Vec<(usize, Vec<usize>, Vec<([f32; 4], usize)>)>,
 }
 
 impl Default for Pdf {
@@ -76,7 +93,7 @@ impl Pdf {
         let font = |name: &str| {
             format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding >>").into_bytes()
         };
-        Pdf { objs: vec![vec![], vec![], font("Helvetica"), font("Helvetica-Bold")], pages: vec![] }
+        Pdf { objs: vec![vec![], vec![], font("Helvetica"), font("Helvetica-Bold")], pages: vec![], page_parts: vec![] }
     }
 
     fn add_obj(&mut self, body: Vec<u8>) -> usize {
@@ -112,20 +129,48 @@ impl Pdf {
 
     pub fn add_page(&mut self, page: Page) {
         let content = self.add_stream("", page.ops.as_bytes());
-        let mut xo = String::new();
-        for o in &page.images {
-            let _ = write!(xo, "/Im{o} {o} 0 R ");
-        }
-        let body = format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] /Contents {content} 0 R \
-             /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {xo}>> >> >>"
-        );
-        let p = self.add_obj(body.into_bytes());
+        // the page object is written in `finish`
+        let p = self.add_obj(vec![]);
         self.pages.push(p);
+        let links = page
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Link { x, y, w, h, target } => Some(([*x, *y, *w, *h], *target)),
+                _ => None,
+            })
+            .collect();
+        self.page_parts.push((content, page.images, links));
     }
 
-    /// The whole file.
-    pub fn finish(mut self) -> Vec<u8> {
+    /// The whole file. `anchors[i]` is where a link to target `i` leads.
+    pub fn finish(mut self, anchors: &[Anchor]) -> Vec<u8> {
+        for (k, (content, images, links)) in std::mem::take(&mut self.page_parts).into_iter().enumerate() {
+            let mut xo = String::new();
+            for o in &images {
+                let _ = write!(xo, "/Im{o} {o} 0 R ");
+            }
+            let mut annots = String::new();
+            for ([x, y, w, h], target) in links {
+                let Some(a) = anchors.get(target) else { continue };
+                let Some(dest) = self.pages.get(a.page) else { continue };
+                let _ = write!(
+                    annots,
+                    "<< /Type /Annot /Subtype /Link /Rect [{x:.2} {:.2} {:.2} {:.2}] /Border [0 0 0] \
+                     /Dest [{dest} 0 R /XYZ 0 {:.2} null] >> ",
+                    PAGE_H - y - h,
+                    x + w,
+                    PAGE_H - y,
+                    PAGE_H - a.y + 8.0
+                );
+            }
+            let annots = if annots.is_empty() { String::new() } else { format!(" /Annots [{annots}]") };
+            self.objs[self.pages[k] - 1] = format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] /Contents {content} 0 R \
+                 /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {xo}>> >>{annots} >>"
+            )
+            .into_bytes();
+        }
         self.objs[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
         let kids: Vec<String> = self.pages.iter().map(|p| format!("{p} 0 R")).collect();
         self.objs[1] =
@@ -178,6 +223,11 @@ impl Page {
         let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
         let _ = writeln!(self.ops, "{r:.3} {g:.3} {b:.3} rg {x:.2} {:.2} {w:.2} {h:.2} re f", PAGE_H - y - h);
         self.items.push(Item::Rect { x, y, w, h, rgb });
+    }
+
+    /// Clickable area leading to anchor `target`.
+    pub fn link(&mut self, x: f32, y: f32, w: f32, h: f32, target: usize) {
+        self.items.push(Item::Link { x, y, w, h, target });
     }
 
     pub fn image(&mut self, img: Img, x: f32, y: f32, w: f32, h: f32) {
@@ -330,7 +380,7 @@ mod tests {
         p.text(36.0, 36.0, 12.0, true, [0, 0, 0], "Review é");
         p.image(img, 36.0, 60.0, 100.0, 50.0);
         pdf.add_page(p);
-        let out = pdf.finish();
+        let out = pdf.finish(&[]);
         // byte offsets: search the bytes (the file holds binary data, not UTF-8)
         let find = |pat: &[u8], from: usize| out[from..].windows(pat.len()).position(|w| w == pat).map(|i| i + from);
         let text = String::from_utf8_lossy(&out);

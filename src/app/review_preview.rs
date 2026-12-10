@@ -6,6 +6,10 @@ pub struct ReviewPreview {
     pub review: BuiltReview,
     /// images of the pages, by `Img::id`, uploaded when first shown
     pub textures: HashMap<usize, egui::TextureHandle>,
+    /// 1 = pages as wide as the window
+    pub zoom: f32,
+    /// a note to scroll to (clicked in the summary)
+    pub jump: Option<usize>,
 }
 
 impl App {
@@ -16,8 +20,10 @@ impl App {
             return;
         }
         self.save_note();
+        // a rebuild (background changed) keeps the zoom
+        let zoom = self.notes.preview.as_ref().map_or(1.0, |p| p.zoom);
         if let Some(review) = self.build_review(None, true) {
-            self.notes.preview = Some(ReviewPreview { review, textures: HashMap::new() });
+            self.notes.preview = Some(ReviewPreview { review, textures: HashMap::new(), zoom, jump: None });
         }
     }
 }

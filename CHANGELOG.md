@@ -26,7 +26,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     list of notes and their thumbnails, then the notes, two per page in general, with the capture of its first frame and its
     drawings, frames, timecode, comment and reference images. Settings > Annotation > Review export: light or
     dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
-    longer written. **Preview/Export PDF** (next to + Note) shows the pages before the export.
+    longer written. The notes follow the list on the first page; a click on a row of the list goes to its note,
+    in the PDF too. **Preview/Export PDF** (next to + Note) shows the pages before the export, with a zoom
+    (−, percentage, +) at the top.
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag. The freehand stroke takes every mouse move between two frames and
     is smoothed when the mouse is released (a curve through its points instead of straight segments).

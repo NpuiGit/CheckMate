@@ -292,17 +292,21 @@ impl App {
         let subtitle: Vec<&str> = [v.shot.as_str(), v.dept.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
         let theme = if opt.dark { &DARK } else { &LIGHT };
         let doc = Doc { title: &v.name, subtitle: &subtitle.join("  ·  "), date: &date, theme };
-        let mut pages = summary_pages(&doc, &info, &note, &notes, &shots);
-        pages.extend(note_pages(&doc, &notes, &shots));
+        // one flow: the notes follow the summary on its page
+        let mut flow = Flow::new(&doc);
+        summary(&mut flow, &info, &note, &notes, &shots);
+        let anchors = note_pages(&mut flow, &notes, &shots);
+        let pages = flow.pages;
         let total = pages.len();
         for (k, mut p) in pages.into_iter().enumerate() {
             footer(&mut p, &doc, &format!("{} / {total}", k + 1));
             if preview {
-                built.pages.push(std::mem::take(&mut p.items));
+                built.pages.push(p.items.clone());
             }
             pdf.add_page(p);
         }
-        built.pdf = pdf.finish();
+        built.pdf = pdf.finish(&anchors);
+        built.anchors = anchors;
         Some(built)
     }
 }
@@ -313,6 +317,8 @@ pub struct BuiltReview {
     pub pdf: Vec<u8>,
     /// for the preview: what each page draws, and its images by `Img::id`
     pub pages: Vec<Vec<crate::pdf::Item>>,
+    /// where each note starts (the summary's rows link there)
+    pub anchors: Vec<crate::pdf::Anchor>,
     pub images: std::collections::HashMap<usize, image::RgbImage>,
     /// captures written as image files
     pub saved: usize,
@@ -416,44 +422,35 @@ struct Doc<'a> {
 /// Pages filled from top to bottom: a new page starts when the next block doesn't fit.
 struct Flow<'a> {
     doc: &'a Doc<'a>,
-    /// right part of the page header ("Note 2 / 6")
-    tag: String,
     pages: Vec<crate::pdf::Page>,
     y: f32,
 }
 
+/// Top of the content on a page (under the accent bar; the version is named in the footer).
+const TOP: f32 = 34.0;
+
 impl<'a> Flow<'a> {
-    fn new(doc: &'a Doc<'a>, tag: String) -> Self {
-        let mut f = Flow { doc, tag, pages: vec![], y: 0.0 };
+    fn new(doc: &'a Doc<'a>) -> Self {
+        let mut f = Flow { doc, pages: vec![], y: 0.0 };
         f.new_page();
         f
     }
     fn new_page(&mut self) {
-        use crate::pdf::{text_width, Page, PAGE_W};
+        use crate::pdf::{Page, PAGE_W};
         let mut p = Page::new();
         if let Some(bg) = self.doc.theme.bg {
             p.rect(0.0, 0.0, PAGE_W, crate::pdf::PAGE_H, bg);
         }
         p.rect(0.0, 0.0, PAGE_W, 6.0, ACCENT);
-        let mut head = self.doc.title.to_string();
-        if !self.doc.subtitle.is_empty() {
-            head = format!("{}  ·  {head}", self.doc.subtitle);
-        }
-        p.text(MARGIN, 18.0, 8.0, false, self.doc.theme.grey, &head);
-        let mut tag = self.tag.clone();
-        if !self.pages.is_empty() && !tag.is_empty() {
-            tag += &crate::tf!(" (suite)", " (continued)");
-        }
-        p.text(PAGE_W - MARGIN - text_width(&tag, 8.0), 18.0, 8.0, false, self.doc.theme.grey, &tag);
         self.pages.push(p);
-        self.y = 40.0;
+        self.y = TOP;
     }
     fn page(&mut self) -> &mut crate::pdf::Page {
         self.pages.last_mut().unwrap()
     }
     /// Starts a new page if `h` points don't fit on this one.
     fn need(&mut self, h: f32) {
-        if self.y + h > BOTTOM && self.y > 40.0 {
+        if self.y + h > BOTTOM && self.y > TOP {
             self.new_page();
         }
     }
@@ -501,17 +498,18 @@ fn range_text(nt: &crate::annotations::Note) -> String {
     }
 }
 
-/// First page(s): the version, its information, the general note and the list of notes.
-fn summary_pages(
-    doc: &Doc,
+/// Start of the document: the version, its information, the general note and the list of notes (each row links
+/// to its note; anchor `i` = note `i`).
+fn summary(
+    f: &mut Flow,
     info: &[(String, String)],
     note: &str,
     notes: &[crate::annotations::Note],
     shots: &[NoteShot],
-) -> Vec<crate::pdf::Page> {
-    let mut f = Flow::new(doc, String::new());
-    f.page().text(MARGIN, 36.0, 20.0, true, doc.theme.ink, &clip_text(doc.title, COL_W, 20.0));
-    f.y = 60.0;
+) {
+    let doc = f.doc;
+    f.page().text(MARGIN, 30.0, 20.0, true, doc.theme.ink, &clip_text(doc.title, COL_W, 20.0));
+    f.y = 54.0;
     if !doc.subtitle.is_empty() {
         let y = f.y;
         f.page().text(MARGIN, y, 11.0, false, doc.theme.grey, doc.subtitle);
@@ -531,11 +529,10 @@ fn summary_pages(
         f.paragraph(MARGIN, COL_W, 11.0, doc.theme.ink, note.trim());
     }
     if notes.is_empty() {
-        return f.pages;
+        return;
     }
-    f.y += 20.0;
-    f.label(crate::i18n::tr("Notes"));
-    // one row per note: number, capture, frames, timecode, start of the comment
+    f.y += 18.0;
+    // one row per note: number, capture, frames, timecode, start of the comment; a line between rows
     let (thumb_w, thumb_h, row_h) = (80.0, 45.0, 53.0);
     let c_range = MARGIN + 24.0 + thumb_w + 12.0;
     let c_text = c_range + 110.0;
@@ -544,7 +541,10 @@ fn summary_pages(
         let y = f.y;
         let first = nt.text.lines().map(str::trim).find(|l| !l.is_empty());
         let p = f.page();
-        p.rect(MARGIN, y - 4.0, COL_W, 0.5, doc.theme.line);
+        if i > 0 {
+            p.rect(MARGIN, y - 4.0, COL_W, 0.5, doc.theme.line);
+        }
+        p.link(MARGIN, y - 4.0, COL_W, row_h, i);
         p.text(MARGIN, y + 2.0, 10.0, true, doc.theme.ink, &(i + 1).to_string());
         if let Some(img) = shot.cap {
             let (w, h) = crate::pdf::fit(img, thumb_w, thumb_h);
@@ -566,16 +566,16 @@ fn summary_pages(
         }
         f.y += row_h;
     }
-    f.pages
 }
 
 /// The notes one after the other, two on a page in general: a note starts on a new page only when its title and
 /// capture don't fit in the rest of the page. Per note: frames and timecode, the capture with its drawings on the
 /// left, the comment on its right (then under it if long), the reference images under them.
-fn note_pages(doc: &Doc, notes: &[crate::annotations::Note], shots: &[NoteShot]) -> Vec<crate::pdf::Page> {
+/// Returns where each note starts.
+fn note_pages(f: &mut Flow, notes: &[crate::annotations::Note], shots: &[NoteShot]) -> Vec<crate::pdf::Anchor> {
     use crate::pdf::{fit, text_width, PAGE_W};
-    let mut f = Flow::new(doc, String::new());
-    let t = doc.theme;
+    let t = f.doc.theme;
+    let mut anchors = Vec::with_capacity(notes.len());
     let n = notes.len();
     let (cap_w, cap_max_h) = (300.0, 200.0);
     let (bx, bw) = (MARGIN + cap_w + 14.0, COL_W - cap_w - 14.0);
@@ -585,16 +585,17 @@ fn note_pages(doc: &Doc, notes: &[crate::annotations::Note], shots: &[NoteShot])
             None => (cap_w, cap_w * 9.0 / 16.0),
         };
         // a line between two notes on the same page
-        if f.y > 40.0 {
+        if f.y > TOP {
             f.y += 10.0;
             f.need(24.0 + cap_size.1);
-            if f.y > 40.0 {
+            if f.y > TOP {
                 let y = f.y;
                 f.page().rect(MARGIN, y, COL_W, 0.5, t.line);
                 f.y += 12.0;
             }
         }
         let note_top = f.y;
+        anchors.push(crate::pdf::Anchor { page: f.pages.len() - 1, y: note_top });
         let tag = crate::tf!("Note {} / {n}", "Note {} / {n}", i + 1);
         let p = f.page();
         p.text(MARGIN, note_top, 13.0, true, t.ink, &format!("{}   ·   {}", range_text(nt), shot.tc));
@@ -622,13 +623,13 @@ fn note_pages(doc: &Doc, notes: &[crate::annotations::Note], shots: &[NoteShot])
             p.text(x, top + 1.0, 7.5, false, t.grey, &who);
         }
         f.y = top + 15.0;
-        flow_text(&mut f, text, 9.5, t.ink, cap_bottom, bx, bw);
+        flow_text(f, text, 9.5, t.ink, cap_bottom, bx, bw);
         f.y = f.y.max(cap_bottom);
         if !shot.refs.is_empty() {
             f.y += 10.0;
             // shrunk to fit: in the note's half page if possible, else in the rest of the page, else on the next one
             let title = 13.0;
-            let half = (BOTTOM - 40.0) / 2.0;
+            let half = (BOTTOM - TOP) / 2.0;
             let in_half = (note_top + half - f.y - title).max(0.0);
             let mut grid = ref_grid(&shot.refs, in_half.min(BOTTOM - f.y - title), 2);
             if grid.cell_h < MIN_REF_H {
@@ -654,7 +655,7 @@ fn note_pages(doc: &Doc, notes: &[crate::annotations::Note], shots: &[NoteShot])
             f.y += grid.rows as f32 * (grid.cell_h + REF_GAP) - REF_GAP;
         }
     }
-    f.pages
+    anchors
 }
 
 /// Text in the column `bx`, `bw` while above `beside_until` (next to the capture), then across the page; new pages

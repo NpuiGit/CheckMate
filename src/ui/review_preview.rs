@@ -27,7 +27,7 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
         .min_size([360.0, 300.0]);
     crate::ui::show_win(ctx, win, |ui| {
         let Some(pv) = app.notes.preview.as_mut() else { return };
-        ui.horizontal(|ui| {
+        let bar = ui.horizontal(|ui| {
             let n = pv.review.pages.len();
             ui.label(RichText::new(crate::tf!("{n} page(s)", "{n} page(s)")).color(Color32::from_gray(170)));
             // right, from left to right: background, Export (added in reverse order)
@@ -51,21 +51,82 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
                     .on_hover_text(crate::i18n::tr("Fond des pages"));
             });
         });
+        // zoom, centered on the window: − / percentage (click: 100 %) / +
+        {
+            let r = bar.response.rect;
+            let zr = Rect::from_center_size(pos2(ui.max_rect().center().x, r.center().y), vec2(130.0, r.height()));
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(zr).layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if ui
+                        .add_sized([24.0, 20.0], egui::Button::new("−"))
+                        .on_hover_text(crate::i18n::tr("Dézoomer"))
+                        .clicked()
+                    {
+                        pv.zoom = zoom_step(pv.zoom, -1);
+                    }
+                    let pct = RichText::new(format!("{:.0} %", pv.zoom * 100.0)).monospace();
+                    if ui
+                        .add_sized([62.0, 20.0], egui::Button::new(pct).frame(false))
+                        .on_hover_text(crate::i18n::tr("Clic : 100 % (largeur de la fenêtre)"))
+                        .clicked()
+                    {
+                        pv.zoom = 1.0;
+                    }
+                    if ui
+                        .add_sized([24.0, 20.0], egui::Button::new("+"))
+                        .on_hover_text(crate::i18n::tr("Zoomer"))
+                        .clicked()
+                    {
+                        pv.zoom = zoom_step(pv.zoom, 1);
+                    }
+                },
+            );
+        }
         for e in &pv.review.errors {
             ui.colored_label(WARN_C, e);
         }
         ui.separator();
-        egui::ScrollArea::vertical().id_salt("review_preview_pages").auto_shrink([false, false]).show(ui, |ui| {
-            let w = (ui.available_width() - 8.0).clamp(200.0, 1100.0);
-            let k = w / PAGE_W;
+        let w = ((ui.available_width() - 8.0).clamp(200.0, 1100.0) * pv.zoom).round();
+        let k = w / PAGE_W;
+        let gap = 12.0;
+        let mut sa = egui::ScrollArea::both().id_salt("review_preview_pages").auto_shrink([false, false]);
+        if let Some(a) = pv.jump.take().and_then(|i| pv.review.anchors.get(i).copied()) {
+            // the note's top a little under the top of the view
+            sa = sa.vertical_scroll_offset((a.page as f32 * (PAGE_H * k + gap) + (a.y - 12.0) * k).max(0.0));
+        }
+        let mut jump = None;
+        sa.show(ui, |ui| {
             for items in &pv.review.pages {
-                let (rect, _) = ui.allocate_exact_size(vec2(w, PAGE_H * k), Sense::hover());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, PAGE_H * k), Sense::click());
                 if ui.is_rect_visible(rect) {
                     draw_page(ui, rect, k, items, &pv.review.images, &mut pv.textures);
+                    // the summary's rows lead to their note
+                    let link_at = |p: Pos2| {
+                        items.iter().find_map(|it| match it {
+                            Item::Link { x, y, w, h, target } => {
+                                Rect::from_min_size(rect.min + vec2(x * k, y * k), vec2(w * k, h * k))
+                                    .contains(p)
+                                    .then_some(*target)
+                            }
+                            _ => None,
+                        })
+                    };
+                    if let Some(t) = resp.hover_pos().and_then(link_at) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        if resp.clicked() {
+                            jump = Some(t);
+                        }
+                    }
                 }
-                ui.add_space(12.0);
+                ui.add_space(gap);
             }
         });
+        if jump.is_some() {
+            pv.jump = jump;
+            ui.ctx().request_repaint();
+        }
     });
     if opt != before {
         opt.save(&mut app.settings);
@@ -110,11 +171,22 @@ fn draw_page(
                 });
                 painter.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
+            Item::Link { .. } => {}
             Item::Text { x, y, size, bold, rgb, s } => {
                 let font = if *bold { crate::ui::bold(size * k) } else { FontId::proportional(size * k) };
                 // the PDF puts the baseline at 0.8 × size under the top of the line
                 painter.text(at(*x, *y), Align2::LEFT_TOP, s, font, col(*rgb));
             }
         }
+    }
+}
+
+/// Next zoom step of the preview, up (`dir` 1) or down (-1), from 50 % to 400 %.
+fn zoom_step(z: f32, dir: i32) -> f32 {
+    let steps = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0];
+    if dir > 0 {
+        steps.iter().copied().find(|s| *s > z + 1e-3).unwrap_or(4.0)
+    } else {
+        steps.iter().rev().copied().find(|s| *s < z - 1e-3).unwrap_or(0.5)
     }
 }
