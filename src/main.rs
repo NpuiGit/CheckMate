@@ -121,6 +121,9 @@ fn setup_style(ctx: &egui::Context) {
     });
 }
 
+/// Setting: vertical sync of the display (on by default), applied at launch.
+pub const VSYNC_KEY: &str = "display/vsync";
+
 fn main() -> eframe::Result<()> {
     let started = std::time::Instant::now();
     if std::env::args().nth(1).as_deref() == Some("--perf") {
@@ -172,6 +175,10 @@ fn main() -> eframe::Result<()> {
         }
         if st.get_bool("layout/win_maximized", false) {
             viewport = viewport.with_maximized(true);
+        }
+        // Settings > General > Display: vertical sync off reacts faster (drawing) but may tear while playing
+        if !st.get_bool(VSYNC_KEY, true) {
+            wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
     }
     if let Some(icon) = load_icon() {

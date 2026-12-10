@@ -119,6 +119,9 @@ hour per IP address; in a studio where every machine goes out through the same a
 for an hour ("GitHub is limiting requests…"): try again later. The token entered in versions 0.5.2 and 0.5.3 is
 erased from the Windows Credential Manager at launch; it can also be revoked on GitHub.
 
+Settings > General > Display: **Vertical sync (VSync)**, on by default (no tearing). Off, the interface and
+freehand strokes respond faster but the image may tear during playback; applied at the next launch.
+
 Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
 (`X.Y.Z-beta.N` versions, published before the final version).
 

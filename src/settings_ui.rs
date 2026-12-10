@@ -222,6 +222,21 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Écran"));
+        ui.vertical(|ui| {
+            let mut on = app.settings.get_bool(crate::VSYNC_KEY, true);
+            if ui.checkbox(&mut on, crate::i18n::tr("Synchronisation verticale (VSync)")).changed() {
+                app.settings.set(crate::VSYNC_KEY, on);
+                app.settings.save();
+            }
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
+        });
+        ui.end_row();
         grid_label(ui, "Cryptomatte");
         ui.vertical(|ui| {
             let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);

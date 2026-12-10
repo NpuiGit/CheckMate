@@ -181,13 +181,37 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 Some("draw") => {
                     // side by side: the stroke stays in the half where it started, even past the separator
                     let vp = vps.get(app.annot.draft_vp).copied().unwrap_or(vp);
-                    let ip = to_image(app, vp, c, pos);
+                    // every pointer move since the last frame, not only the latest: fast curves stay round
+                    // even when a frame takes long
+                    let mut moves: Vec<Pos2> = ctx.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|e| match e {
+                                egui::Event::PointerMoved(p) => Some(*p),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                    if moves.last() != Some(&pos) {
+                        moves.push(pos);
+                    }
+                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_image(app, vp, c, *p)).collect();
                     if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
-                            d.pts.push(ip);
-                        } else if let Some(l) = d.pts.last_mut() {
-                            *l = ip;
+                            d.pts.extend(ips);
+                        } else if let (Some(l), Some(ip)) = (d.pts.last_mut(), ips.last()) {
+                            *l = *ip;
                         }
+                    }
+                    // the image reaches the screen a few display frames after the pointer moved, while the
+                    // system cursor is already there: extend the tip along the pointer's velocity to hide it
+                    let v = ctx.input(|i| i.pointer.velocity());
+                    let lead = v * TIP_LEAD_S;
+                    let lead = if lead.length() > TIP_MAX { lead.normalized() * TIP_MAX } else { lead };
+                    app.annot.draft_tip = if v.length() > 40.0 { Some(to_image(app, vp, c, pos + lead)) } else { None };
+                    if app.annot.draft_tip.is_some() {
+                        // let the tip settle back on the pointer when it stops
+                        ctx.request_repaint();
                     }
                 }
                 Some("scrub") => {
@@ -210,6 +234,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     if resp.drag_stopped() {
         if app.view.drag == Some("draw") {
+            app.annot.draft_tip = None;
             if let Some(mut d) = app.annot.draft.take() {
                 let (p0, p1) = (d.pts[0], *d.pts.last().unwrap());
                 let big = (p0[0] - p1[0]).abs() + (p0[1] - p1[1]).abs() > 2.0 / app.view.zoom.max(1e-3);
@@ -386,7 +411,15 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let shapes: Vec<Shape> = if app.annot.show {
         let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f)).unwrap_or_default();
         if let Some(d) = &app.annot.draft {
-            v.push(d.clone());
+            let mut d = d.clone();
+            if let Some(tip) = app.annot.draft_tip {
+                if d.kind == "free" {
+                    d.pts.push(tip);
+                } else if let Some(l) = d.pts.last_mut() {
+                    *l = tip;
+                }
+            }
+            v.push(d);
         }
         v
     } else {
@@ -592,6 +625,12 @@ pub fn draw_shapes(p: &egui::Painter, shapes: &[Shape], map: impl Fn([f32; 2]) -
 }
 
 /// Annotation cursor: a crosshair drawn twice (dark then light) and a dot of the pen color in the middle.
+/// How far ahead of the pointer the stroke in progress is drawn (seconds of movement): about the frames the
+/// image takes to reach the screen with vsync. Display only.
+const TIP_LEAD_S: f32 = 0.03;
+/// Longest predicted extension, in points (a sharp turn must not overshoot much).
+const TIP_MAX: f32 = 30.0;
+
 fn draw_annot_cursor(ctx: &egui::Context, clip: Rect, p: Pos2, pen: Color32) {
     let painter = ctx
         .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("annot_cursor")))

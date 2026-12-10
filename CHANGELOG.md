@@ -28,7 +28,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
     longer written. **Preview/Export PDF** (next to + Note) shows the pages before the export.
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
-    cursor, so it follows the mouse without lag.
+    cursor, so it follows the mouse without lag. The freehand stroke takes every mouse move between two frames and
+    its tip is drawn slightly ahead along the mouse's speed while drawing, so it keeps up with the cursor.
+- **Vertical sync setting**: Settings > General > Display > Vertical sync (on by default). Off, the interface and
+  freehand strokes respond faster, but the image may tear during playback; applied at the next launch.
   - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
 
 ## [0.6.1]

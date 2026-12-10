@@ -124,6 +124,10 @@ refusée pendant une heure (« GitHub limite les requêtes… ») : réessayer p
 versions 0.5.2 et 0.5.3 est effacé du Gestionnaire d'identification de Windows au lancement ; il peut aussi être
 révoqué sur GitHub.
 
+Réglages > Général > Écran : **Synchronisation verticale (VSync)**, activée par défaut (pas de déchirure).
+Désactivée, l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la
+lecture ; prise en compte au prochain lancement.
+
 Réglages > Général > Mises à jour : recherche au lancement (activée par défaut) et **Proposer aussi les
 préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version finale).
 
