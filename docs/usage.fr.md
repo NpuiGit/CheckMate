@@ -129,8 +129,9 @@ préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version fina
 
 ### Builds de dev
 
-**Aide > Builds de dev…** liste les PR en cours qui ont un build Windows (étiquette `dev-build` sur GitHub) :
-branche, numéro de PR, commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
+**Aide > Builds de dev…** liste le build Windows de **main** (le dernier code fusionné, pas encore publié ;
+toujours en tête) et les PR en cours qui en ont un (étiquette `dev-build` sur GitHub) : branche, numéro de PR,
+commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
 installée, qui n'est pas modifiée ; la copie reste sur le poste (`%LOCALAPPDATA%\CheckMate\dev\`) pour les
 lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. **Effacer**
 retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
