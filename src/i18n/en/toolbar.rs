@@ -41,7 +41,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Supprimer la note", "Delete the note"),
     ("Commentaire…", "Comment…"),
     ("Remarques générales sur cette version…", "General remarks on this version…"),
-    ("Visualiser et exporter PDF", "Preview and export PDF"),
+    ("Visualiser/Exporter PDF", "Preview/Export PDF"),
     ("Voir le PDF de la review, puis l'exporter", "See the review PDF, then export it"),
     ("Première frame de la note (clic : taper)", "First frame of the note (click: type)"),
     ("Dernière frame de la note (clic : taper)", "Last frame of the note (click: type)"),

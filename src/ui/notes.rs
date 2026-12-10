@@ -27,7 +27,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     let has_notes = !app.store.notes(&path).notes.is_empty();
     // the PDF button goes right of the "+ Note" line, side by side
-    let pdf_label = crate::i18n::tr("Visualiser et exporter PDF");
+    let pdf_label = crate::i18n::tr("Visualiser/Exporter PDF");
     let mut preview = false;
     let pdf_button = |ui: &mut egui::Ui| {
         ui.small_button(pdf_label).on_hover_text(crate::i18n::tr("Voir le PDF de la review, puis l'exporter")).clicked()

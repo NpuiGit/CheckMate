@@ -168,7 +168,7 @@ own file:
 | `overlays.rs` | info, metadata and color correction windows |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
-| `notes.rs` | notes panel (general note, Preview and export PDF, one card per note with editable frames) |
+| `notes.rs` | notes panel (general note, Preview/Export PDF, one card per note with editable frames) |
 | `review_preview.rs` | review PDF preview window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 
