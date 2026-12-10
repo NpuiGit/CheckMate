@@ -169,7 +169,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
     match kind {
         "hand" => {
             // outline only, in the style of the square / circle buttons
-            let mut pts: Vec<(f32, f32)> = vec![(24.0, 58.0), (17.0, 47.0)];
+            let mut pts: Vec<(f32, f32)> = vec![(17.0, 47.0)];
             let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rr: f32, a0: f32, a1: f32| {
                 for i in 0..=10 {
                     let a = (a0 + (a1 - a0) * i as f32 / 10.0).to_radians();
@@ -181,15 +181,31 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             arc(&mut pts, 10.8, 32.4, 4.4, 145.0, 325.0);
             pts.push((19.0, 37.0));
             // index, middle, ring, little finger: left side, rounded tip, right side
-            for (cx, top, rr, base) in
-                [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)]
-            {
-                pts.push((cx - rr, base));
+            // between two fingers the line turns back on itself: a small round valley, not a point (a
+            // reversal makes a long miter spike)
+            let fingers =
+                [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)];
+            pts.push((fingers[0].0 - fingers[0].2, fingers[0].3));
+            for (i, &(cx, top, rr, base)) in fingers.iter().enumerate() {
                 arc(&mut pts, cx, top, rr, 180.0, 360.0);
-                pts.push((cx + rr, base));
+                if let Some(&(ncx, _, nrr, nbase)) = fingers.get(i + 1) {
+                    let (x1, x2) = (cx + rr, ncx - nrr);
+                    let y = base.max(nbase);
+                    let vr = ((x2 - x1) / 2.0).max(0.6);
+                    let vx = (x1 + x2) / 2.0;
+                    pts.push((x1, y - vr));
+                    arc(&mut pts, vx, y - vr, vr, 180.0, 0.0);
+                    pts.push((x2, y - vr));
+                } else {
+                    pts.push((cx + rr, base));
+                }
             }
             pts.push((52.6, 46.0));
-            pts.push((46.0, 58.0));
+            // rounded bottom corners: a sharp one makes a long miter spike at small sizes
+            pts.push((47.0, 56.4));
+            pts.push((45.4, 58.0));
+            pts.push((25.0, 58.0));
+            pts.push((23.2, 56.8));
             p.add(Shape::closed_line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(4.0 * s, fg)));
         }
         "free" => {
@@ -226,44 +242,56 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             poly(&[(8.0, 24.0), (22.0, 12.0), (22.0, 36.0)]);
         }
         "erase" => {
-            // the maintainer's eraser (traced from a 190 px drawing): tilted body with rounded corners and
-            // its tip band, the line it rubs, two crumbs
-            let t = |x: f32, y: f32| (32.0 + (x - 95.0) * 0.48, 32.0 + (y - 90.0) * 0.48);
-            // corners (x, y, radius) of the body, source pixels
-            let corners = [(112.0, 30.0, 9.0), (153.0, 72.0, 9.0), (92.0, 133.0, 5.0), (40.0, 104.0, 16.0)];
-            let mut body: Vec<(f32, f32)> = Vec::new();
-            for i in 0..corners.len() {
-                let (px, py, _) = corners[(i + corners.len() - 1) % corners.len()];
-                let (cx, cy, rr) = corners[i];
-                let (nx, ny, _) = corners[(i + 1) % corners.len()];
+            // the maintainer's eraser, measured on its 190 px drawing: a body tilted 45° whose bottom rests on
+            // the line it rubs (one stroke from the right side round to the end of that line), the tip band,
+            // two crumbs
+            let t = |x: f32, y: f32| (32.0 + (x - 93.0) * 0.47, 32.0 + (y - 90.0) * 0.47);
+            let w = Stroke::new(4.2 * s, fg);
+            // corners (x, y, rounding) between the straight runs, source pixels
+            let run = [
+                (87.0, 131.0, 0.0),
+                (146.0, 72.0, 5.0),
+                (107.25, 32.75, 5.0),
+                (38.5, 101.5, 14.0),
+                (68.0, 131.0, 7.0),
+                (147.0, 131.0, 0.0),
+            ];
+            let mut pts: Vec<(f32, f32)> = vec![t(run[0].0, run[0].1)];
+            for i in 1..run.len() - 1 {
+                let (px, py, _) = run[i - 1];
+                let (cx, cy, rr) = run[i];
+                let (nx, ny, _) = run[i + 1];
                 let towards = |ax: f32, ay: f32| {
                     let (dx, dy) = (ax - cx, ay - cy);
                     let l = (dx * dx + dy * dy).sqrt().max(1e-3);
-                    let k = (rr / l).min(0.5);
-                    (cx + dx * k, cy + dy * k)
+                    (cx + dx * rr / l, cy + dy * rr / l)
                 };
                 let (a0, b0) = (towards(px, py), towards(nx, ny));
-                for k in 0..=8 {
-                    let u = k as f32 / 8.0;
+                for k in 0..=10 {
+                    let u = k as f32 / 10.0;
                     let v = 1.0 - u;
-                    body.push(t(
+                    pts.push(t(
                         v * v * a0.0 + 2.0 * v * u * cx + u * u * b0.0,
                         v * v * a0.1 + 2.0 * v * u * cy + u * u * b0.1,
                     ));
                 }
             }
-            p.add(Shape::closed_line(body.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(4.5 * s, fg)));
+            pts.push(t(run[5].0, run[5].1));
+            let cap = |q: (f32, f32)| {
+                p.circle_filled(map(r, q.0, q.1), 2.1 * s, fg);
+            };
+            cap(pts[0]);
+            cap(pts[pts.len() - 1]);
+            p.add(Shape::line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), w));
             let seg = |a: (f32, f32), b: (f32, f32)| {
                 let (a, b) = (t(a.0, a.1), t(b.0, b.1));
-                p.line_segment([map(r, a.0, a.1), map(r, b.0, b.1)], Stroke::new(4.5 * s, fg));
-                for q in [a, b] {
-                    p.circle_filled(map(r, q.0, q.1), 2.25 * s, fg);
-                }
+                p.line_segment([map(r, a.0, a.1), map(r, b.0, b.1)], w);
+                cap(a);
+                cap(b);
             };
-            seg((58.0, 85.0), (102.0, 122.0));
-            seg((92.0, 133.0), (151.0, 133.0));
-            seg((39.0, 130.0), (49.0, 131.0));
-            seg((53.0, 147.0), (62.0, 140.0));
+            seg((60.0, 80.0), (92.0, 113.0));
+            seg((39.0, 130.0), (48.0, 130.0));
+            seg((52.0, 147.0), (58.0, 141.0));
         }
         "trash" => {
             line(&[(12.0, 16.0), (52.0, 16.0)], 5.5);
