@@ -78,7 +78,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Note générale", "General note"),
     ("Image indisponible", "Image unavailable"),
     ("Commentaire", "Comment"),
-    ("(dessin seul)", "(drawing only)"),
     ("Exporter une vidéo (MP4 / ProRes) : source, taille, cadence, plage, son…", "Export a video (MP4 / ProRes): source, size, rate, range, sound…"),
     ("Aplats de couleur (fuchsia / cyan)", "Solid colours (fuchsia / cyan)"),
     ("Appliquer à", "Apply to"),

@@ -607,16 +607,14 @@ fn summary(
         p.text(c_range, y + 2.0, 10.0, false, doc.theme.ink, &range_text(nt));
         p.text(c_range, y + 16.0, 9.0, false, doc.theme.grey, &shot.tc);
         let tw = MARGIN + COL_W - c_text;
-        match first {
-            Some(_) => {
-                // two lines of the comment at most
-                let lines = crate::pdf::wrap(nt.text.trim(), tw, 9.5);
-                for (k, l) in lines.iter().take(2).enumerate() {
-                    let l = if k == 1 && lines.len() > 2 { clip_text(&format!("{l} …"), tw, 9.5) } else { l.clone() };
-                    p.text(c_text, y + 2.0 + k as f32 * 13.0, 9.5, false, doc.theme.ink, &l);
-                }
+        // a note without text shows nothing there
+        if first.is_some() {
+            // two lines of the comment at most
+            let lines = crate::pdf::wrap(nt.text.trim(), tw, 9.5);
+            for (k, l) in lines.iter().take(2).enumerate() {
+                let l = if k == 1 && lines.len() > 2 { clip_text(&format!("{l} …"), tw, 9.5) } else { l.clone() };
+                p.text(c_text, y + 2.0 + k as f32 * 13.0, 9.5, false, doc.theme.ink, &l);
             }
-            None => p.text(c_text, y + 2.0, 9.5, false, doc.theme.grey, crate::i18n::tr("(dessin seul)")),
         }
         f.y += row_h;
     }
