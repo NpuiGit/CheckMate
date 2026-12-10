@@ -34,6 +34,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Vertical sync setting**: Settings > General > Display > Vertical sync (on by default). Off, the interface and
   freehand strokes respond faster, but the image may tear during playback; applied at the next launch. It sits
   under the Display choice; Playback (Wait for cache) moves to the Cache tab.
+- **Cryptomatte**: multipart EXRs that store each Cryptomatte layer in its own part (V-Ray: parts
+  `cryptomatte_node00`, `cryptomatte_node01`… with bare `R`, `G`, `B`, `A` channels) now show their Cryptomatte
+  views; their layers were not detected before.
 
 ## [0.6.1]
 

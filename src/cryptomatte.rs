@@ -50,10 +50,7 @@ pub fn infos(headers: &[Header], dir: Option<&Path>) -> Vec<Info> {
                 continue;
             };
             let Some(name) = a.value.as_text().map(|s| s.trim_end_matches('\0').to_string()) else { continue };
-            if name.is_empty()
-                || out.iter().any(|i| i.name == name)
-                || headers.iter().all(|h| ranks(h, &name).is_empty())
-            {
+            if name.is_empty() || out.iter().any(|i| i.name == name) || ranks(headers, &name).is_empty() {
                 continue;
             }
             let json = text(&format!("cryptomatte/{key}/manifest")).or_else(|| {
@@ -76,7 +73,7 @@ pub fn names(headers: &[Header]) -> Vec<String> {
                 continue;
             }
             let Some(name) = a.value.as_text().map(|s| s.trim_end_matches('\0').to_string()) else { continue };
-            if !name.is_empty() && !out.contains(&name) && headers.iter().any(|h| !ranks(h, &name).is_empty()) {
+            if !name.is_empty() && !out.contains(&name) && !ranks(headers, &name).is_empty() {
                 out.push(name);
             }
         }
@@ -101,27 +98,39 @@ pub fn is_raw_layer(layer: &str, names: &[&str]) -> bool {
     })
 }
 
-/// (ID, coverage) channel pairs of a layer in a part, by rank: `<name>00.R/G`, `<name>00.B/A`, `<name>01.R/G`…
-/// Components may be spelt R/G/B/A or red/green/blue/alpha.
-fn ranks(h: &Header, name: &str) -> Vec<(usize, usize)> {
-    let chans = h.channels();
+/// Channel of a Cryptomatte pair: (part, channel index in that part).
+type Chan = (usize, usize);
+
+/// Channel `comp` of the layer `layer` in a part: `<layer>.<comp>`, or the bare `<comp>` of a part named `<layer>`
+/// (multipart files written one part per layer, e.g. V-Ray: part `CryptoObject00`, channels `R`, `G`, `B`, `A`).
+fn find_chan(h: &Header, layer: &str, comp: [&str; 2]) -> Option<usize> {
+    let own = h.get("name").and_then(|v| v.as_text()).is_some_and(|n| n.trim_end_matches('\0') == layer);
+    h.channels().iter().position(|c| {
+        let k = match c.name.strip_prefix(layer).and_then(|r| r.strip_prefix('.')) {
+            Some(k) => k,
+            None if own => c.name.as_str(),
+            None => return false,
+        };
+        comp.contains(&k)
+    })
+}
+
+/// (ID, coverage) channel pairs of a layer, by rank: `<name>00.R/G`, `<name>00.B/A`, `<name>01.R/G`…, searched in
+/// every part (each rank may be in its own part). Components may be spelt R/G/B/A or red/green/blue/alpha.
+fn ranks(headers: &[Header], name: &str) -> Vec<(Chan, Chan)> {
     let find = |layer: &str, comp: [&str; 2]| {
-        chans.iter().position(|c| {
-            c.name.strip_prefix(layer).and_then(|r| r.strip_prefix('.')).is_some_and(|k| comp.contains(&k))
-        })
+        headers.iter().enumerate().find_map(|(p, h)| find_chan(h, layer, comp).map(|c| (p, c)))
     };
     let mut out = vec![];
     for n in 0..100 {
         let layer = format!("{name}{n:02}");
         let r = find(&layer, ["R", "red"]);
         let g = find(&layer, ["G", "green"]);
-        let b = find(&layer, ["B", "blue"]);
-        let a = find(&layer, ["A", "alpha"]);
         match (r, g) {
             (Some(r), Some(g)) => out.push((r, g)),
             _ => break,
         }
-        if let (Some(b), Some(a)) = (b, a) {
+        if let (Some(b), Some(a)) = (find(&layer, ["B", "blue"]), find(&layer, ["A", "alpha"])) {
             out.push((b, a));
         }
     }
@@ -204,40 +213,53 @@ impl Planes {
     }
 }
 
-/// Reads all the ranks of the layer `name` as 32-bit floats (never f16, never color-converted).
+/// Reads all the ranks of the layer `name` as 32-bit floats (never f16, never color-converted), from as many parts
+/// as they are spread over; those parts must share the data window of the first one.
 fn read_planes(bytes: &[u8], name: &str, threads: bool) -> ReadResult<Planes> {
     let err = |e: rusty_exr::Error| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}");
     let dec = Decoder::new(bytes).map_err(err)?.threads(if threads { Threads::Auto } else { Threads::Single });
     let headers: Vec<Header> = (0..dec.part_count()).filter_map(|i| dec.header(i).cloned()).collect();
-    let Some((part, pairs)) = headers.iter().enumerate().map(|(i, h)| (i, ranks(h, name))).find(|(_, r)| !r.is_empty())
-    else {
+    let pairs = ranks(&headers, name);
+    let Some(&((part, _), _)) = pairs.first() else {
         return Err(crate::tf!("calque Cryptomatte « {name} » absent", "Cryptomatte layer “{name}” missing"));
     };
     let h = &headers[part];
-    let sizes = dec.plane_sizes(part, 0, 0).map_err(err)?;
     let dw = h.data_window().ok_or(crate::i18n::tr("EXR sans dataWindow"))?;
     let sw = h.display_window().unwrap_or(dw);
     let (dww, dwh) = (dw.x_max as i64 - dw.x_min as i64 + 1, dw.y_max as i64 - dw.y_min as i64 + 1);
     let (w, hh) = (sw.x_max as i64 - sw.x_min as i64 + 1, sw.y_max as i64 - sw.y_min as i64 + 1);
     check_size(dww, dwh)?;
     check_size(w, hh)?;
-    // IDs are a per-pixel bit pattern: a subsampled plane can't be one
     let full = (dww.max(0) as usize, dwh.max(0) as usize);
-    if pairs.iter().any(|&(i, c)| sizes[i] != full || sizes[c] != full) {
-        return Err(crate::i18n::tr("Cryptomatte sous-échantillonné non géré").into());
-    }
     let n = full.0 * full.1;
-    let mut planes: Vec<Vec<f32>> = h.channels().iter().map(|_| vec![]).collect();
-    for &(i, c) in &pairs {
-        planes[i] = vec![0.0; n];
-        planes[c] = vec![0.0; n];
+    // per part read: its planes, one per channel (empty: not needed)
+    let mut planes: Vec<Vec<Vec<f32>>> = headers.iter().map(|_| vec![]).collect();
+    for &((pi, ci), (pc, cc)) in &pairs {
+        for (p, c) in [(pi, ci), (pc, cc)] {
+            if planes[p].is_empty() {
+                planes[p] = headers[p].channels().iter().map(|_| vec![]).collect();
+            }
+            planes[p][c] = vec![0.0; n];
+        }
     }
-    {
+    for (p, chans) in planes.iter_mut().enumerate() {
+        if chans.is_empty() {
+            continue;
+        }
+        if headers[p].data_window() != Some(dw) {
+            return Err(crate::i18n::tr("Cryptomatte : parties de tailles différentes non gérées").into());
+        }
+        // IDs are a per-pixel bit pattern: a subsampled plane can't be one
+        let sizes = dec.plane_sizes(p, 0, 0).map_err(err)?;
+        if chans.iter().zip(&sizes).any(|(c, s)| !c.is_empty() && *s != full) {
+            return Err(crate::i18n::tr("Cryptomatte sous-échantillonné non géré").into());
+        }
         let mut sinks: Vec<ChannelSink> =
-            planes.iter_mut().map(|p| if p.is_empty() { ChannelSink::skip() } else { ChannelSink::f32(p) }).collect();
-        dec.decode_part_into(part, &mut sinks).map_err(err)?;
+            chans.iter_mut().map(|c| if c.is_empty() { ChannelSink::skip() } else { ChannelSink::f32(c) }).collect();
+        dec.decode_part_into(p, &mut sinks).map_err(err)?;
     }
-    let pairs = pairs.iter().map(|&(i, c)| (std::mem::take(&mut planes[i]), std::mem::take(&mut planes[c]))).collect();
+    let mut take = |(p, c): Chan| std::mem::take(&mut planes[p][c]);
+    let pairs = pairs.iter().map(|&(i, c)| (take(i), take(c))).collect();
     Ok(Planes {
         w: w.max(1) as usize,
         h: hh.max(1) as usize,
@@ -613,6 +635,139 @@ mod tests {
             format!(r#"{{"chair":"{:08x}","table":"{:08x}"}}"#, name_id("chair").to_bits(), name_id("table").to_bits());
         img.header.set("cryptomatte/f834d0a/manifest", AttributeValue::Text(manifest.into_bytes()));
         rusty_exr::encode(&img, &EncodeOptions::default()).unwrap()
+    }
+
+    /// Uncompressed multipart scanline EXR (rusty_exr writes single parts only): parts of `w` × 1 pixels, each
+    /// (name, channels (name, f32 or else f16, samples), extra string attributes).
+    #[allow(clippy::type_complexity)]
+    fn multipart_exr(w: usize, parts: &[(&str, Vec<(&str, bool, Vec<f32>)>, Vec<(String, String)>)]) -> Vec<u8> {
+        let mut out = vec![];
+        out.extend(20000630u32.to_le_bytes());
+        out.extend((2u32 | 0x1000).to_le_bytes());
+        let attr = |out: &mut Vec<u8>, name: &str, ty: &str, v: &[u8]| {
+            for s in [name, ty] {
+                out.extend(s.as_bytes());
+                out.push(0);
+            }
+            out.extend((v.len() as i32).to_le_bytes());
+            out.extend(v);
+        };
+        let wbox: Vec<u8> = [0i32, 0, w as i32 - 1, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut sorted = vec![];
+        for (name, chans, extra) in parts {
+            let mut chans = chans.clone();
+            chans.sort_by(|a, b| a.0.cmp(b.0));
+            let mut list = vec![];
+            for (c, float, _) in &chans {
+                list.extend(c.as_bytes());
+                list.push(0);
+                list.extend((if *float { 2i32 } else { 1 }).to_le_bytes());
+                list.extend([0u8; 4]);
+                list.extend(1i32.to_le_bytes());
+                list.extend(1i32.to_le_bytes());
+            }
+            list.push(0);
+            attr(&mut out, "channels", "chlist", &list);
+            attr(&mut out, "compression", "compression", &[0]);
+            attr(&mut out, "dataWindow", "box2i", &wbox);
+            attr(&mut out, "displayWindow", "box2i", &wbox);
+            attr(&mut out, "lineOrder", "lineOrder", &[0]);
+            attr(&mut out, "pixelAspectRatio", "float", &1f32.to_le_bytes());
+            attr(&mut out, "screenWindowCenter", "v2f", &[0; 8]);
+            attr(&mut out, "screenWindowWidth", "float", &1f32.to_le_bytes());
+            attr(&mut out, "name", "string", name.as_bytes());
+            attr(&mut out, "type", "string", b"scanlineimage");
+            attr(&mut out, "chunkCount", "int", &1i32.to_le_bytes());
+            for (k, v) in extra {
+                attr(&mut out, k, "string", v.as_bytes());
+            }
+            out.push(0);
+            sorted.push(chans);
+        }
+        out.push(0);
+        // one chunk (one scanline) per part
+        let chunks: Vec<Vec<u8>> = sorted
+            .iter()
+            .map(|chans| {
+                let mut d = vec![];
+                for (_, float, v) in chans {
+                    for x in v {
+                        if *float {
+                            d.extend(x.to_le_bytes());
+                        } else {
+                            d.extend(half::f16::from_f32(*x).to_le_bytes());
+                        }
+                    }
+                }
+                d
+            })
+            .collect();
+        let mut at = out.len() + 8 * parts.len();
+        for d in &chunks {
+            out.extend((at as u64).to_le_bytes());
+            at += 12 + d.len();
+        }
+        for (i, d) in chunks.iter().enumerate() {
+            out.extend((i as i32).to_le_bytes());
+            out.extend(0i32.to_le_bytes());
+            out.extend((d.len() as i32).to_le_bytes());
+            out.extend(d);
+        }
+        out
+    }
+
+    /// The image of `sample_exr` laid out like V-Ray's multipart EXRs: one part per layer, bare R/G/B/A channels,
+    /// one rank per part, a half-float preview part named like the layer, the metadata on the first part.
+    fn vray_exr() -> Vec<u8> {
+        let (a, b) = (name_id("chair"), name_id("table"));
+        let z = vec![0.0; 4];
+        let manifest =
+            format!(r#"{{"chair":"{:08x}","table":"{:08x}"}}"#, name_id("chair").to_bits(), name_id("table").to_bits());
+        let meta = vec![
+            ("cryptomatte/f834d0a/name".to_string(), "CryptoObject".to_string()),
+            ("cryptomatte/f834d0a/hash".to_string(), "MurmurHash3_32".to_string()),
+            ("cryptomatte/f834d0a/manifest".to_string(), manifest),
+        ];
+        let rgba = |r: Vec<f32>, g: Vec<f32>, b: Vec<f32>, a: Vec<f32>, float: bool| {
+            vec![("A", float, a), ("B", float, b), ("G", float, g), ("R", float, r)]
+        };
+        multipart_exr(
+            4,
+            &[
+                ("rgba", rgba(vec![0.2; 4], vec![0.2; 4], vec![0.2; 4], vec![1.0; 4], false), meta),
+                ("CryptoObject", rgba(vec![0.5; 4], vec![0.5; 4], vec![0.5; 4], vec![1.0; 4], false), vec![]),
+                (
+                    "CryptoObject00",
+                    rgba(vec![0.0, a, b, a], vec![0.0, 1.0, 1.0, 0.5], z.clone(), z.clone(), true),
+                    vec![],
+                ),
+                ("CryptoObject01", rgba(vec![0.0, 0.0, 0.0, b], vec![0.0, 0.0, 0.0, 0.5], z.clone(), z, true), vec![]),
+            ],
+        )
+    }
+
+    #[test]
+    fn multipart_layer_per_part() {
+        let bytes = vray_exr();
+        let headers = rusty_exr::read_headers(&bytes).unwrap();
+        assert_eq!(names(&headers), vec!["CryptoObject".to_string()]);
+        let info = infos(&headers, None);
+        assert_eq!(info.len(), 1);
+        assert_eq!(info[0].names.len(), 2);
+        // the preview and the rank parts are raw layers, hidden behind the view
+        let view = layer_id("CryptoObject");
+        assert_eq!(crate::readers::contact_layers(&headers, false), vec!["rgba".to_string(), view]);
+        // same pixels as the single-part layout
+        let px = |b: &[u8]| match decode(b, "CryptoObject", None, false).unwrap().pixels {
+            Pixels::U8(v) => v,
+            _ => panic!(),
+        };
+        assert_eq!(px(&bytes), px(&sample_exr(["R", "G", "B", "A"])));
+        let p = read_planes(&bytes, "CryptoObject", false).unwrap();
+        assert_eq!(p.pairs.len(), 4);
+        let m = IdMap::build(&p, info[0].names.clone());
+        assert_eq!(m.at(1, 0), vec![(name_id("chair"), 1.0)]);
+        assert_eq!(m.at(3, 0).len(), 2);
     }
 
     #[test]
