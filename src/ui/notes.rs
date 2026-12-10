@@ -177,7 +177,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
             if sel {
                 let r = card.response.rect;
                 ui.painter().rect_filled(
-                    egui::Rect::from_min_max(r.min, egui::pos2(r.min.x + 3.0, r.max.y)),
+                    egui::Rect::from_min_max(r.min, egui::pos2(r.min.x + crate::timeline::BAR_H, r.max.y)),
                     0.0,
                     crate::timeline::NOTE_BAR,
                 );

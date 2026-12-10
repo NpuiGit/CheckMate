@@ -76,7 +76,7 @@ pub fn note_marks(notes: &[crate::annotations::Note]) -> Vec<NoteMark> {
 
 /// Height of a note lane and of a bar in it.
 const LANE_H: f32 = 4.0;
-const BAR_H: f32 = 2.0;
+pub const BAR_H: f32 = 2.0;
 /// Lanes drawn at most (deeper overlaps share the last one).
 const MAX_LANES: usize = 4;
 
