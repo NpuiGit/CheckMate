@@ -59,26 +59,17 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
                 egui::UiBuilder::new().max_rect(zr).layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if ui
-                        .add_sized([24.0, 20.0], egui::Button::new("−"))
-                        .on_hover_text(crate::i18n::tr("Dézoomer"))
-                        .clicked()
-                    {
+                    if sign_button(ui, false).on_hover_text(crate::i18n::tr("Dézoomer")).clicked() {
                         pv.zoom = zoom_step(pv.zoom, -1);
                     }
-                    let pct = RichText::new(format!("{:.0} %", pv.zoom * 100.0));
-                    if ui
-                        .add_sized([56.0, 20.0], egui::Button::new(pct).frame(false))
+                    let pct = format!("{:.0} %", pv.zoom * 100.0);
+                    if ink_centered_label(ui, &pct, vec2(56.0, 20.0))
                         .on_hover_text(crate::i18n::tr("Clic : 100 % (largeur de la fenêtre)"))
                         .clicked()
                     {
                         pv.zoom = 1.0;
                     }
-                    if ui
-                        .add_sized([24.0, 20.0], egui::Button::new("+"))
-                        .on_hover_text(crate::i18n::tr("Zoomer"))
-                        .clicked()
-                    {
+                    if sign_button(ui, true).on_hover_text(crate::i18n::tr("Zoomer")).clicked() {
                         pv.zoom = zoom_step(pv.zoom, 1);
                     }
                 },
@@ -189,4 +180,39 @@ fn zoom_step(z: f32, dir: i32) -> f32 {
     } else {
         steps.iter().rev().copied().find(|s| *s < z - 1e-3).unwrap_or(0.5)
     }
+}
+
+/// Zoom button whose − or + is drawn as lines on the exact centre of the button
+/// (font glyphs sit at different heights than digits).
+fn sign_button(ui: &mut egui::Ui, plus: bool) -> egui::Response {
+    let resp = ui.add_sized([24.0, 20.0], egui::Button::new(""));
+    let c = resp.rect.center();
+    let stroke = egui::Stroke::new(1.5, ui.visuals().widgets.style(&resp).fg_stroke.color);
+    let h = 4.5;
+    ui.painter().line_segment([pos2(c.x - h, c.y), pos2(c.x + h, c.y)], stroke);
+    if plus {
+        ui.painter().line_segment([pos2(c.x, c.y - h), pos2(c.x, c.y + h)], stroke);
+    }
+    resp
+}
+
+/// Clickable text centred on the ink of its glyphs, so digits sit on the same
+/// line as the − and + of the buttons beside it.
+fn ink_centered_label(ui: &mut egui::Ui, text: &str, size: egui::Vec2) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let color = ui.visuals().widgets.style(&resp).text_color();
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
+    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for row in &galley.rows {
+        for g in row.glyphs.iter().filter(|g| g.uv_rect.size.y > 0.0) {
+            let y = row.pos.y + g.pos.y + g.uv_rect.offset.y;
+            top = top.min(y);
+            bottom = bottom.max(y + g.uv_rect.size.y);
+        }
+    }
+    let ink_mid = if top < bottom { (top + bottom) / 2.0 } else { galley.size().y / 2.0 };
+    let origin = pos2(rect.center().x - galley.size().x / 2.0, rect.center().y - ink_mid);
+    ui.painter().galley(origin, galley, color);
+    resp
 }
