@@ -10,6 +10,7 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     }
     let mut open = true;
     let mut export = false;
+    // the background changed: the pages are built again
     let mut refresh = false;
     // page background: the same setting as in Settings > Annotation
     let mut opt = crate::app::ReviewExport::from_settings(&app.settings);
@@ -29,10 +30,14 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             let n = pv.review.pages.len();
             ui.label(RichText::new(crate::tf!("{n} page(s)", "{n} page(s)")).color(Color32::from_gray(170)));
-            // right, from left to right: Refresh, background, Export (added in reverse order)
+            // right, from left to right: background, Export (added in reverse order)
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let blue = ui.visuals().selection.bg_fill;
                 export = ui
-                    .button(RichText::new(crate::i18n::tr("Export")).strong())
+                    .add(
+                        egui::Button::new(RichText::new(crate::i18n::tr("Export")).strong().color(Color32::WHITE))
+                            .fill(blue),
+                    )
                     .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
                     .clicked();
                 let label = |dark: bool| crate::i18n::tr(if dark { "Sombre" } else { "Clair" });
@@ -44,10 +49,6 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
                     })
                     .response
                     .on_hover_text(crate::i18n::tr("Fond des pages"));
-                refresh = ui
-                    .button(crate::i18n::tr("Actualiser"))
-                    .on_hover_text(crate::i18n::tr("Refaire l'aperçu avec les notes actuelles"))
-                    .clicked();
             });
         });
         for e in &pv.review.errors {

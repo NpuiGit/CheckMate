@@ -52,7 +52,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Export", "Export"),
     ("Exporter la review (PDF) dans un dossier", "Export the review (PDF) to a folder"),
     ("Aperçu de la review", "Review preview"),
-    ("Refaire l'aperçu avec les notes actuelles", "Rebuild the preview with the current notes"),
     ("Chemin", "Path"),
     ("Séquence", "Sequence"),
     ("Notes", "Notes"),
