@@ -61,6 +61,7 @@ To try a PR in CheckMate before merging it: give it the **`dev-build`** label (c
 labeled and on every push. The **Publish the dev build** job then puts it in the **`dev-builds`** GitHub
 pre-release (created on the first build, never marked "Latest"): file `checkmate-dev-pr<N>.zip` (`checkmate.exe` +
 `dev-build.json`), labeled "branch @ commit". Each build replaces the file; when the PR closes, it is deleted.
+A new push cancels the PR's running build (closing the PR too); adding another label (e.g. `perf`) doesn't.
 Without the label, nothing is built.
 No PR gets the label by default: a person adds it by hand when they want to try the PR, or asks an agent to
 (agents never add it on their own, see [AGENTS.md](../AGENTS.md)).
