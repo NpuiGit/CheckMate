@@ -92,7 +92,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     app.update_audio();
     app.refresh_timeline();
-    app.deselect_off_frame();
+    app.sync_note_selection();
     app.poll_note_images();
     if let Some(t) = app.notes.dirty {
         if t.elapsed().as_secs_f32() > 0.8 {

@@ -34,6 +34,8 @@ pub struct NotesState {
     pub images: NoteImages,
     /// review PDF shown before its export
     pub preview: Option<ReviewPreview>,
+    /// frame seen at the last selection check: notes are picked only when it changes
+    pub last_frame: Option<i64>,
 }
 
 impl App {
@@ -73,12 +75,30 @@ impl App {
         self.notes.focus_text = false;
     }
     /// The selected note is dropped once the current frame leaves its range (scrub, playback, arrows).
-    pub fn deselect_off_frame(&mut self) {
-        let Some(id) = &self.notes.selected else { return };
+    /// When the frame changes and the notes panel is shown, the note on the new frame is selected
+    /// (the one starting latest when several overlap).
+    pub fn sync_note_selection(&mut self) {
         let f = self.play.frame;
-        let inside = self.timeline.notes.iter().any(|m| &m.id == id && m.frame_in <= f && f <= m.frame_out);
-        if !inside {
-            self.deselect_note();
+        if let Some(id) = &self.notes.selected {
+            let inside = self.timeline.notes.iter().any(|m| &m.id == id && m.frame_in <= f && f <= m.frame_out);
+            if !inside {
+                self.deselect_note();
+            }
+        }
+        let moved = self.notes.last_frame.is_some_and(|l| l != f);
+        self.notes.last_frame = Some(f);
+        if !moved || self.notes.selected.is_some() || !self.layout.show_notes || self.layout.viewer_full {
+            return;
+        }
+        let pick = self
+            .timeline
+            .notes
+            .iter()
+            .filter(|m| m.frame_in <= f && f <= m.frame_out)
+            .max_by_key(|m| m.frame_in)
+            .map(|m| m.id.clone());
+        if let Some(id) = pick {
+            self.select_note(&id, false);
         }
     }
 

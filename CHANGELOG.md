@@ -17,7 +17,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   the general note per version stays.
   - Timeline: each note is a thin yellow bar over its frames (overlapping notes stack); hover shows it, click goes
     to it and selects it. Drag a bar's left or right edge to make the note last several frames; its drawings show
-    on every frame of the range. A note is deselected when the current frame leaves its range.
+    on every frame of the range. A note is deselected when the current frame leaves its range; with the Notes panel shown, going to a frame of a note selects it.
   - Notes panel: one card per note (first / last frames, typed or dragged; comment, delete). Drawing a new note puts the keyboard in its
     comment; **+ Note** adds a comment without drawing.
   - Reference images: paperclip icon on the note's title line, or drop on the note's card; thumbnails on the card, click

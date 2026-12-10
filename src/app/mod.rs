@@ -455,6 +455,7 @@ impl App {
                 notes_dirty: false,
                 images: NoteImages::default(),
                 preview: None,
+                last_frame: None,
             },
             meta: MediaInfo {
                 open: false,
