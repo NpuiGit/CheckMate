@@ -48,7 +48,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     if preview {
         app.preview_review();
     }
-    ui.separator();
+    ui.add_space(6.0);
     let notes: Vec<(String, i64, i64, String, Vec<String>)> = app
         .store
         .notes(&path)
