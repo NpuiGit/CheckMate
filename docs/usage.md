@@ -148,6 +148,9 @@ A profile describes how to read a project:
 
 Management: *Duplicate* the built-in profile to create your own; *Apply* saves it and rescans the project.
 *Export / Import* exchanges a profile (.json) between machines or studios.
+The **Tip** at the top of the tab suggests the quickest start: export a profile, give it to an AI with your project's
+folder tree (a few real version paths, screenshots of your folders, or access to the folders), then import the profile
+it writes and adjust it as needed.
 *Save into the project* writes `checkmate_pipeline.json` at the project root: this file takes priority, so every
 machine that opens this project uses the same profile with no setup.
 This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.

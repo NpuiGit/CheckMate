@@ -38,6 +38,11 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Profil dupliqué : modifiez-le puis cliquez Appliquer.", "Profile duplicated: edit it, then click Apply."),
     ("Profil supprimé.", "Profile deleted."),
     ("Importer…", "Import…"),
+    ("Astuce", "Tip"),
+    (
+        "Le plus simple pour adapter CheckMate à votre pipeline : cliquez sur Exporter… pour enregistrer ce profil en fichier .json, puis donnez ce fichier à une IA (Claude, ChatGPT…) en lui montrant l'arborescence de votre projet. Vous pouvez coller quelques chemins réels de versions, joindre des captures d'écran de vos dossiers, ou carrément lui donner accès à vos dossiers pour qu'elle les analyse. Elle vous générera un profil adapté, à charger avec Importer…, une bonne première base que vous pourrez ajuster au besoin.",
+        "The easiest way to fit CheckMate to your pipeline: click Export… to save this profile as a .json file, then give that file to an AI (Claude, ChatGPT…) and show it your project's folder structure. You can paste a few real version paths, attach screenshots of your folders, or even give it access to your folders so it can analyze them. It will generate a profile suited to your pipeline, to load with Import…, a good first base that you can adjust as needed.",
+    ),
     ("Charger un profil (.json) reçu d'un autre poste ou d'un autre studio", "Load a profile (.json) received from another workstation or studio"),
     ("Exporter…", "Export…"),
     ("Enregistrer ce profil dans un fichier .json à partager", "Save this profile to a .json file to share"),

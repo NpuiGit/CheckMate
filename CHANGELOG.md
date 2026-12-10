@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline
+  (export a profile, give it your folder tree, import the result).
 - **Review notes, Frame.io style** (#73): drawings now belong to notes, each with a comment, a frame range,
   reference images, author and dates. Existing annotation files are converted when opened (one note per annotated
   frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake / Pending) is removed;

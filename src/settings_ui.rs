@@ -495,6 +495,7 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
 }
 
 fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
+    ai_tip(ui);
     // ------------------------------------------------ profile
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Profil :"));
@@ -671,6 +672,32 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             ui.label(&w.msg);
         }
     });
+}
+
+/// "Tip" box at the top of the Pipeline tab: let an AI write the profile.
+fn ai_tip(ui: &mut egui::Ui) {
+    // title in the note bars' yellow; grey frame, as wide as the note bars are tall
+    const TIP: Color32 = crate::timeline::NOTE_BAR;
+    ui.add_space(2.0);
+    egui::Frame::NONE
+        .stroke(egui::Stroke::new(crate::timeline::BAR_H, Color32::from_gray(90)))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(crate::i18n::tr("Astuce")).color(TIP));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Le plus simple pour adapter CheckMate à votre pipeline : cliquez sur Exporter… pour enregistrer ce \
+                 profil en fichier .json, puis donnez ce fichier à une IA (Claude, ChatGPT…) en lui montrant \
+                 l'arborescence de votre projet. Vous pouvez coller quelques chemins réels de versions, joindre des \
+                 captures d'écran de vos dossiers, ou carrément lui donner accès à vos dossiers pour qu'elle les analyse. \
+                 Elle vous générera un profil adapté, à charger avec Importer…, une bonne première base que vous \
+                 pourrez ajuster au besoin.",
+                ))
+                .color(Color32::from_gray(200)),
+            );
+        });
+    ui.add_space(6.0);
 }
 
 fn validate(p: &Pipeline) -> Option<String> {
