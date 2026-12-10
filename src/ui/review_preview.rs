@@ -11,6 +11,9 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     let mut open = true;
     let mut export = false;
     let mut refresh = false;
+    // page background: the same setting as in Settings > Annotation
+    let mut opt = crate::app::ReviewExport::from_settings(&app.settings);
+    let before = opt;
     let screen = ctx.content_rect();
     let size = vec2(720.0f32.min(screen.width() - 40.0), (screen.height() - 60.0).max(300.0));
     let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Aperçu de la review")))
@@ -24,16 +27,28 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     crate::ui::show_win(ctx, win, |ui| {
         let Some(pv) = app.notes.preview.as_mut() else { return };
         ui.horizontal(|ui| {
-            export = ui
-                .button(RichText::new(crate::i18n::tr("Export")).strong())
-                .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
-                .clicked();
-            refresh = ui
-                .button(crate::i18n::tr("Actualiser"))
-                .on_hover_text(crate::i18n::tr("Refaire l'aperçu avec les notes actuelles"))
-                .clicked();
             let n = pv.review.pages.len();
             ui.label(RichText::new(crate::tf!("{n} page(s)", "{n} page(s)")).color(Color32::from_gray(170)));
+            // right, from left to right: Refresh, background, Export (added in reverse order)
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                export = ui
+                    .button(RichText::new(crate::i18n::tr("Export")).strong())
+                    .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
+                    .clicked();
+                let label = |dark: bool| crate::i18n::tr(if dark { "Sombre" } else { "Clair" });
+                egui::ComboBox::from_id_salt("review_preview_bg")
+                    .selected_text(label(opt.dark))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut opt.dark, false, label(false));
+                        ui.selectable_value(&mut opt.dark, true, label(true));
+                    })
+                    .response
+                    .on_hover_text(crate::i18n::tr("Fond des pages"));
+                refresh = ui
+                    .button(crate::i18n::tr("Actualiser"))
+                    .on_hover_text(crate::i18n::tr("Refaire l'aperçu avec les notes actuelles"))
+                    .clicked();
+            });
         });
         for e in &pv.review.errors {
             ui.colored_label(WARN_C, e);
@@ -51,6 +66,11 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
             }
         });
     });
+    if opt != before {
+        opt.save(&mut app.settings);
+        app.settings.save();
+        refresh = true;
+    }
     if export {
         pick_export(app);
     }
