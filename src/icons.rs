@@ -240,18 +240,32 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.line_segment([map(r, 43.0, 21.0), map(r, 21.0, 43.0)], cut);
         }
         "add_image" => {
-            // a photo (hills) over a second one, and a "+" in a circle: attach a reference image
-            line(&[(18.0, 15.0), (19.0, 8.0), (48.0, 5.0), (52.0, 36.0), (43.0, 38.0)], 4.5);
-            p.rect_stroke(
-                Rect::from_min_max(map(r, 8.0, 16.0), map(r, 42.0, 50.0)),
-                5.0 * s,
-                Stroke::new(4.0 * s, fg),
-                egui::StrokeKind::Middle,
-            );
-            line(&[(9.0, 45.0), (20.0, 33.0), (28.0, 41.0), (34.0, 35.0), (41.0, 42.0)], 4.0);
-            p.circle_stroke(map(r, 51.0, 52.0), 10.0 * s, Stroke::new(4.0 * s, fg));
-            line(&[(51.0, 46.0), (51.0, 58.0)], 4.0);
-            line(&[(45.0, 52.0), (57.0, 52.0)], 4.0);
+            // a paperclip, tilted 45°: attach a reference image
+            let mut pts: Vec<(f32, f32)> = Vec::new();
+            let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32| {
+                for i in 0..=12 {
+                    let t = (a0 + (a1 - a0) * i as f32 / 12.0).to_radians();
+                    pts.push((cx + rad * t.cos(), cy + rad * t.sin()));
+                }
+            };
+            pts.push((44.0, 22.0));
+            pts.push((44.0, 46.0));
+            arc(&mut pts, 33.0, 46.0, 11.0, 0.0, 180.0);
+            pts.push((22.0, 16.0));
+            arc(&mut pts, 29.0, 16.0, 7.0, 180.0, 360.0);
+            pts.push((36.0, 42.0));
+            arc(&mut pts, 32.0, 42.0, 4.0, 0.0, 180.0);
+            pts.push((28.0, 24.0));
+            // tilt around the centre
+            let (sn, cs) = (45.0f32).to_radians().sin_cos();
+            let pts: Vec<(f32, f32)> = pts
+                .iter()
+                .map(|&(x, y)| {
+                    let (dx, dy) = (x - 32.0, y - 32.0);
+                    (32.0 + dx * cs - dy * sn, 32.0 + dx * sn + dy * cs)
+                })
+                .collect();
+            line(&pts, 4.5);
         }
         "trash_all" => {
             // two offset trash cans: delete all

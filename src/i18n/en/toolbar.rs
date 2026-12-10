@@ -37,7 +37,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Image de référence", "Reference image"),
     ("+ Note", "+ Note"),
     ("Nouvelle note sur cette frame, sans dessin", "New note on this frame, without drawing"),
-    ("Aller à la note", "Go to the note"),
     ("Supprimer la note", "Delete the note"),
     ("Commentaire…", "Comment…"),
     ("Remarques générales sur cette version…", "General remarks on this version…"),

@@ -62,7 +62,6 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     let mut pick: Option<String> = None;
     let list_h = ui.available_height().max(60.0);
     let mut go: Option<(String, i64)> = None;
-    let mut toggle: Option<(String, i64)> = None;
     let mut delete: Option<String> = None;
     let mut typed: Option<(String, String)> = None;
     let mut range: Option<(String, i64, i64)> = None;
@@ -98,11 +97,6 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                             }
                         }
                         range = Some((id.clone(), na, nb));
-                    }
-                    let tc = RichText::new(app.timecode(a)).small().color(Color32::from_gray(200));
-                    let r = ui.add(egui::Label::new(tc).sense(Sense::click()));
-                    if r.on_hover_text(crate::i18n::tr("Aller à la note")).clicked() {
-                        toggle = Some((id.clone(), a));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icons::button(ui, "close_box", vec2(26.0, 22.0), false, crate::i18n::tr("Supprimer la note"))
@@ -182,9 +176,6 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         app.set_note_range(&id, a, b, true);
     }
     if let Some((id, f)) = go {
-        app.go_to_note(&id, f);
-    }
-    if let Some((id, f)) = toggle {
         app.go_to_note(&id, f);
     }
     if let Some(id) = delete {
