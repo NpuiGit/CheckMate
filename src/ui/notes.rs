@@ -105,7 +105,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         toggle = Some((id.clone(), a));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::button(ui, "trash", vec2(26.0, 22.0), false, crate::i18n::tr("Supprimer la note"))
+                        if icons::button(ui, "close_box", vec2(26.0, 22.0), false, crate::i18n::tr("Supprimer la note"))
                             .clicked()
                         {
                             delete = Some(id.clone());

@@ -232,6 +232,13 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&[(28.0, 26.0), (28.0, 46.0)], 5.5);
             line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
         }
+        "close_box" => {
+            // filled rounded square with an X cut out (dark): delete a note
+            p.rect_filled(Rect::from_min_max(map(r, 8.0, 8.0), map(r, 56.0, 56.0)), 6.0 * s, fg);
+            let cut = Stroke::new(7.0 * s, Color32::from_gray(24));
+            p.line_segment([map(r, 21.0, 21.0), map(r, 43.0, 43.0)], cut);
+            p.line_segment([map(r, 43.0, 21.0), map(r, 21.0, 43.0)], cut);
+        }
         "add_image" => {
             // a photo (hills) over a second one, and a "+" in a circle: attach a reference image
             line(&[(18.0, 15.0), (19.0, 8.0), (48.0, 5.0), (52.0, 36.0), (43.0, 38.0)], 4.5);
