@@ -243,13 +243,14 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    if app.annot.tool.is_some() && resp.hovered() {
-        // own crosshair, white over a dark outline: visible on black as on white images (the system
-        // crosshair disappears on dark frames)
-        if let Some(hp) = resp.hover_pos() {
-            ctx.set_cursor_icon(egui::CursorIcon::None);
-            draw_annot_cursor(&ctx, resp.rect, hp, app.annot.color);
-        }
+    // own crosshair, white over a dark outline: visible on black as on white images (the system crosshair
+    // disappears on dark frames). A system cursor on Windows (no lag), drawn here elsewhere.
+    let annot_hover = if app.annot.tool.is_some() && resp.hovered() { resp.hover_pos() } else { None };
+    if crate::cursor::native() {
+        crate::cursor::set(annot_hover.map(|_| app.annot.color), ctx.pixels_per_point());
+    } else if let Some(hp) = annot_hover {
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+        draw_annot_cursor(&ctx, resp.rect, hp, app.annot.color);
     }
     // color picker
     if app.probe.on {
@@ -557,17 +558,17 @@ fn draw_annot_cursor(ctx: &egui::Context, clip: Rect, p: Pos2, pen: Color32) {
     let painter = ctx
         .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("annot_cursor")))
         .with_clip_rect(clip);
-    let (gap, arm) = (4.0, 11.0);
+    use crate::cursor::{ARM as arm, DOT_R, GAP as gap, LINE_W, OUTLINE_W};
     let segs = [
         [pos2(p.x - arm, p.y), pos2(p.x - gap, p.y)],
         [pos2(p.x + gap, p.y), pos2(p.x + arm, p.y)],
         [pos2(p.x, p.y - arm), pos2(p.x, p.y - gap)],
         [pos2(p.x, p.y + gap), pos2(p.x, p.y + arm)],
     ];
-    for (w, c) in [(3.5, Color32::from_black_alpha(200)), (1.5, Color32::WHITE)] {
+    for (w, c) in [(OUTLINE_W, Color32::from_black_alpha(200)), (LINE_W, Color32::WHITE)] {
         for s in segs {
             painter.line_segment(s, Stroke::new(w, c));
         }
     }
-    painter.circle(p, 2.0, pen, Stroke::new(1.0, Color32::from_black_alpha(200)));
+    painter.circle(p, DOT_R, pen, Stroke::new(1.0, Color32::from_black_alpha(200)));
 }

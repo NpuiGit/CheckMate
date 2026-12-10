@@ -7,6 +7,7 @@ mod attachments;
 mod audio;
 mod cache;
 mod color;
+mod cursor;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
@@ -183,6 +184,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
+            cursor::install(cc);
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }

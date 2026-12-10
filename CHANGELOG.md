@@ -27,7 +27,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     drawings, frames, timecode, comment and reference images. Settings > Annotation > Review export: light or
     dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
     longer written. **Preview PDF** shows the pages before the export; both buttons sit above the list of notes.
-  - Drawing cursor: a white crosshair with a dark outline, visible on dark images.
+  - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
+    cursor, so it follows the mouse without lag.
   - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
 - **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
   French and English otherwise (it used to always start in French). The choice is saved and can still be changed

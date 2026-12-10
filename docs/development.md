@@ -59,7 +59,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
 | `attachments.rs` | reference images of the notes: import (file, clipboard), shrink, store by hash in `annotations\attachments\` |
-| `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images) |
+| `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
+| `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
@@ -104,7 +105,8 @@ defined alongside the `App` methods that handle it:
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes, selection |
 | `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
-| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF, `ReviewExport` settings) |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF built in memory, `ReviewExport` settings) |
+| `review_preview.rs` | (in `notes.preview`) | review PDF preview before export (window in `ui/review_preview.rs`) |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
 | `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |
@@ -166,7 +168,8 @@ own file:
 | `overlays.rs` | info, metadata and color correction windows |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
-| `notes.rs` | notes panel |
+| `notes.rs` | notes panel (general note, Preview PDF / Export, one card per note) |
+| `review_preview.rs` | review PDF preview window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 
 Each submodule starts with `use super::*;` and so sees the imports and constants of `ui/mod.rs`; its functions
