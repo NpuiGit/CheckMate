@@ -11,6 +11,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Cryptomatte**: multipart EXRs that store each Cryptomatte layer in its own part (V-Ray: parts
+  `cryptomatte_node00`, `cryptomatte_node01`… with bare `R`, `G`, `B`, `A` channels) now show their Cryptomatte
+  views; their layers were not detected before.
+
 ## [0.6.1]
 
 - **Dev builds**: the latest `main` is always available in **Help > Dev builds…**, first in the list: every merge

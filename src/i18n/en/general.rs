@@ -88,6 +88,10 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("aucun canal lisible", "no readable channel"),
     ("EXR sans dataWindow", "EXR without dataWindow"),
     ("Cryptomatte sous-échantillonné non géré", "Subsampled Cryptomatte not supported"),
+    (
+        "Cryptomatte : parties de tailles différentes non gérées",
+        "Cryptomatte: parts of different sizes not supported",
+    ),
     ("image illisible : {e}", "unreadable image: {e}"),
     ("TIFF illisible : {e}", "unreadable TIFF: {e}"),
     ("TIFF : type de couleur non géré ({other:?})", "TIFF: unsupported colour type ({other:?})"),
