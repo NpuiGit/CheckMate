@@ -226,10 +226,44 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             poly(&[(8.0, 24.0), (22.0, 12.0), (22.0, 36.0)]);
         }
         "erase" => {
-            // an eraser tilted 45°, its tip band marked, on the line it rubs
-            line(&[(10.0, 42.0), (34.0, 18.0), (46.0, 30.0), (22.0, 54.0), (10.0, 42.0)], 5.0);
-            line(&[(18.0, 34.0), (30.0, 46.0)], 5.0);
-            line(&[(22.0, 54.0), (54.0, 54.0)], 5.0);
+            // the maintainer's eraser (traced from a 190 px drawing): tilted body with rounded corners and
+            // its tip band, the line it rubs, two crumbs
+            let t = |x: f32, y: f32| (32.0 + (x - 95.0) * 0.48, 32.0 + (y - 90.0) * 0.48);
+            // corners (x, y, radius) of the body, source pixels
+            let corners = [(112.0, 30.0, 9.0), (153.0, 72.0, 9.0), (92.0, 133.0, 5.0), (40.0, 104.0, 16.0)];
+            let mut body: Vec<(f32, f32)> = Vec::new();
+            for i in 0..corners.len() {
+                let (px, py, _) = corners[(i + corners.len() - 1) % corners.len()];
+                let (cx, cy, rr) = corners[i];
+                let (nx, ny, _) = corners[(i + 1) % corners.len()];
+                let towards = |ax: f32, ay: f32| {
+                    let (dx, dy) = (ax - cx, ay - cy);
+                    let l = (dx * dx + dy * dy).sqrt().max(1e-3);
+                    let k = (rr / l).min(0.5);
+                    (cx + dx * k, cy + dy * k)
+                };
+                let (a0, b0) = (towards(px, py), towards(nx, ny));
+                for k in 0..=8 {
+                    let u = k as f32 / 8.0;
+                    let v = 1.0 - u;
+                    body.push(t(
+                        v * v * a0.0 + 2.0 * v * u * cx + u * u * b0.0,
+                        v * v * a0.1 + 2.0 * v * u * cy + u * u * b0.1,
+                    ));
+                }
+            }
+            p.add(Shape::closed_line(body.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(4.5 * s, fg)));
+            let seg = |a: (f32, f32), b: (f32, f32)| {
+                let (a, b) = (t(a.0, a.1), t(b.0, b.1));
+                p.line_segment([map(r, a.0, a.1), map(r, b.0, b.1)], Stroke::new(4.5 * s, fg));
+                for q in [a, b] {
+                    p.circle_filled(map(r, q.0, q.1), 2.25 * s, fg);
+                }
+            };
+            seg((58.0, 85.0), (102.0, 122.0));
+            seg((92.0, 133.0), (151.0, 133.0));
+            seg((39.0, 130.0), (49.0, 131.0));
+            seg((53.0, 147.0), (62.0, 140.0));
         }
         "trash" => {
             line(&[(12.0, 16.0), (52.0, 16.0)], 5.5);
