@@ -26,14 +26,8 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(4.0);
     let has_notes = !app.store.notes(&path).notes.is_empty();
-    // the PDF button goes right of the "+ Note" line, or on its own line under it when the panel is too narrow
+    // the PDF button goes right of the "+ Note" line, side by side
     let pdf_label = crate::i18n::tr("Visualiser et exporter PDF");
-    let text_w = |ui: &egui::Ui, t: &str| {
-        ui.painter().layout_no_wrap(t.into(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x
-    };
-    let pad = 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
-    let one_line = !has_notes
-        || text_w(ui, crate::i18n::tr("+ Note")) + text_w(ui, pdf_label) + 2.0 * pad + 8.0 <= ui.available_width();
     let mut preview = false;
     let pdf_button = |ui: &mut egui::Ui| {
         ui.small_button(pdf_label).on_hover_text(crate::i18n::tr("Voir le PDF de la review, puis l'exporter")).clicked()
@@ -47,13 +41,10 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
             app.add_text_note();
         }
         // above the list: always visible, however long the list; the export happens from the preview
-        if has_notes && one_line {
+        if has_notes {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| preview = pdf_button(ui));
         }
     });
-    if has_notes && !one_line {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| preview = pdf_button(ui));
-    }
     if preview {
         app.preview_review();
     }
