@@ -293,9 +293,7 @@ impl App {
         let theme = if opt.dark { &DARK } else { &LIGHT };
         let doc = Doc { title: &v.name, subtitle: &subtitle.join("  ·  "), date: &date, theme };
         let mut pages = summary_pages(&doc, &info, &note, &notes, &shots);
-        for (i, (nt, shot)) in notes.iter().zip(&shots).enumerate() {
-            pages.extend(note_pages(&doc, nt, shot, i + 1, notes.len()));
-        }
+        pages.extend(note_pages(&doc, &notes, &shots));
         let total = pages.len();
         for (k, mut p) in pages.into_iter().enumerate() {
             footer(&mut p, &doc, &format!("{} / {total}", k + 1));
@@ -472,7 +470,7 @@ impl<'a> Flow<'a> {
         self.need(40.0);
         let (y, grey) = (self.y, self.doc.theme.grey);
         self.page().text(MARGIN, y, 10.0, true, grey, s);
-        self.y += 16.0;
+        self.y += 14.0;
     }
 }
 
@@ -512,14 +510,14 @@ fn summary_pages(
     shots: &[NoteShot],
 ) -> Vec<crate::pdf::Page> {
     let mut f = Flow::new(doc, String::new());
-    f.page().text(MARGIN, 40.0, 20.0, true, doc.theme.ink, &clip_text(doc.title, COL_W, 20.0));
-    f.y = 68.0;
+    f.page().text(MARGIN, 36.0, 20.0, true, doc.theme.ink, &clip_text(doc.title, COL_W, 20.0));
+    f.y = 60.0;
     if !doc.subtitle.is_empty() {
         let y = f.y;
-        f.page().text(MARGIN, y, 12.0, false, doc.theme.grey, doc.subtitle);
-        f.y += 20.0;
+        f.page().text(MARGIN, y, 11.0, false, doc.theme.grey, doc.subtitle);
+        f.y += 16.0;
     }
-    f.y += 10.0;
+    f.y += 6.0;
     for (k, val) in info {
         f.need(14.0);
         let y = f.y;
@@ -528,7 +526,7 @@ fn summary_pages(
         f.y += 3.0;
     }
     if !note.trim().is_empty() {
-        f.y += 16.0;
+        f.y += 10.0;
         f.label(crate::i18n::tr("Note générale"));
         f.paragraph(MARGIN, COL_W, 11.0, doc.theme.ink, note.trim());
     }
@@ -571,75 +569,136 @@ fn summary_pages(
     f.pages
 }
 
-/// One page per note (more if its comment or its reference images don't fit): frames and timecode, the
-/// capture with its drawings across the page, the comment under it, then the reference images.
-fn note_pages(doc: &Doc, nt: &crate::annotations::Note, shot: &NoteShot, i: usize, n: usize) -> Vec<crate::pdf::Page> {
-    use crate::pdf::fit;
-    let mut f = Flow::new(doc, crate::tf!("Note {i} / {n}", "Note {i} / {n}"));
-    let y = f.y;
-    f.page().text(MARGIN, y, 16.0, true, doc.theme.ink, &format!("{}   ·   {}", range_text(nt), shot.tc));
-    f.y += 30.0;
-    let max_h = 420.0;
-    match shot.cap {
-        Some(img) => {
-            let (w, h) = fit(img, COL_W, max_h);
-            let y = f.y;
-            f.page().image(img, MARGIN + (COL_W - w) / 2.0, y, w, h);
-            f.y += h;
-        }
-        None => {
-            let y = f.y;
-            let p = f.page();
-            p.rect(MARGIN, y, COL_W, COL_W * 9.0 / 16.0, doc.theme.empty);
-            p.text(MARGIN + 12.0, y + 12.0, 10.0, false, doc.theme.grey, crate::i18n::tr("Image indisponible"));
-            f.y += COL_W * 9.0 / 16.0;
-        }
-    }
-    f.y += 20.0;
-    // titles only over what the note has
-    let text = nt.text.trim();
-    if !text.is_empty() {
-        f.label(crate::i18n::tr("Commentaire"));
-        f.paragraph(MARGIN, COL_W, 11.0, doc.theme.ink, text);
-        f.y += 4.0;
-    }
-    let who: Vec<&str> = [nt.author.as_str(), nt.modified.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
-    if !who.is_empty() {
-        f.need(12.0);
-        let y = f.y;
-        f.page().text(MARGIN, y, 8.0, false, doc.theme.grey, &who.join(" · "));
-        f.y += 12.0;
-    }
-    if !shot.refs.is_empty() {
-        f.y += 18.0;
-        // the reference images shrink to fit in the rest of the page, on one or two rows; a new page only when
-        // they would get too small there
-        let title = 16.0;
-        let mut grid = ref_grid(&shot.refs, BOTTOM - f.y - title, 2);
-        if grid.cell_h < MIN_REF_H {
-            f.new_page();
-            grid = ref_grid(&shot.refs, BOTTOM - f.y - title, shot.refs.len());
-        }
-        f.label(crate::i18n::tr("Images de référence"));
-        // packed from the left: a narrow image leaves no hole
-        for (r, row) in shot.refs.chunks(grid.cols).enumerate() {
-            let y = f.y + r as f32 * (grid.cell_h + REF_GAP);
-            let mut x = MARGIN;
-            for img in row {
-                let (w, h) = fit(*img, grid.cell_w, grid.cell_h);
-                f.page().image(*img, x, y, w, h);
-                x += w + REF_GAP;
+/// The notes one after the other, two on a page in general: a note starts on a new page only when its title and
+/// capture don't fit in the rest of the page. Per note: frames and timecode, the capture with its drawings on the
+/// left, the comment on its right (then under it if long), the reference images under them.
+fn note_pages(doc: &Doc, notes: &[crate::annotations::Note], shots: &[NoteShot]) -> Vec<crate::pdf::Page> {
+    use crate::pdf::{fit, text_width, PAGE_W};
+    let mut f = Flow::new(doc, String::new());
+    let t = doc.theme;
+    let n = notes.len();
+    let (cap_w, cap_max_h) = (300.0, 200.0);
+    let (bx, bw) = (MARGIN + cap_w + 14.0, COL_W - cap_w - 14.0);
+    for (i, (nt, shot)) in notes.iter().zip(shots).enumerate() {
+        let cap_size = match shot.cap {
+            Some(img) => fit(img, cap_w, cap_max_h),
+            None => (cap_w, cap_w * 9.0 / 16.0),
+        };
+        // a line between two notes on the same page
+        if f.y > 40.0 {
+            f.y += 10.0;
+            f.need(24.0 + cap_size.1);
+            if f.y > 40.0 {
+                let y = f.y;
+                f.page().rect(MARGIN, y, COL_W, 0.5, t.line);
+                f.y += 12.0;
             }
         }
-        f.y += grid.rows as f32 * (grid.cell_h + REF_GAP);
+        let note_top = f.y;
+        let tag = crate::tf!("Note {} / {n}", "Note {} / {n}", i + 1);
+        let p = f.page();
+        p.text(MARGIN, note_top, 13.0, true, t.ink, &format!("{}   ·   {}", range_text(nt), shot.tc));
+        p.text(PAGE_W - MARGIN - text_width(&tag, 8.0), note_top + 3.0, 8.0, false, t.grey, &tag);
+        let top = note_top + 22.0;
+        match shot.cap {
+            Some(img) => p.image(img, MARGIN, top, cap_size.0, cap_size.1),
+            None => {
+                p.rect(MARGIN, top, cap_size.0, cap_size.1, t.empty);
+                p.text(MARGIN + 10.0, top + 10.0, 9.0, false, t.grey, crate::i18n::tr("Image indisponible"));
+            }
+        }
+        let cap_bottom = top + cap_size.1;
+        // right of the capture: "Comment · author · date", then the text
+        let text = nt.text.trim();
+        let who: Vec<&str> = [nt.author.as_str(), nt.modified.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+        let who = who.join(" · ");
+        let mut x = bx;
+        if !text.is_empty() {
+            let l = crate::i18n::tr("Commentaire");
+            p.text(x, top, 9.0, true, t.grey, l);
+            x += text_width(l, 9.0) * 1.08 + 6.0;
+        }
+        if !who.is_empty() {
+            p.text(x, top + 1.0, 7.5, false, t.grey, &who);
+        }
+        f.y = top + 15.0;
+        flow_text(&mut f, text, 9.5, t.ink, cap_bottom, bx, bw);
+        f.y = f.y.max(cap_bottom);
+        if !shot.refs.is_empty() {
+            f.y += 10.0;
+            // shrunk to fit: in the note's half page if possible, else in the rest of the page, else on the next one
+            let title = 13.0;
+            let half = (BOTTOM - 40.0) / 2.0;
+            let in_half = (note_top + half - f.y - title).max(0.0);
+            let mut grid = ref_grid(&shot.refs, in_half.min(BOTTOM - f.y - title), 2);
+            if grid.cell_h < MIN_REF_H {
+                grid = ref_grid(&shot.refs, BOTTOM - f.y - title, 2);
+            }
+            if grid.cell_h < MIN_REF_H {
+                f.new_page();
+                grid = ref_grid(&shot.refs, BOTTOM - f.y - title, shot.refs.len());
+            }
+            let y = f.y;
+            f.page().text(MARGIN, y, 9.0, true, t.grey, crate::i18n::tr("Images de référence"));
+            f.y += title;
+            // packed from the left: a narrow image leaves no hole
+            for (r, row) in shot.refs.chunks(grid.cols).enumerate() {
+                let y = f.y + r as f32 * (grid.cell_h + REF_GAP);
+                let mut x = MARGIN;
+                for img in row {
+                    let (w, h) = fit(*img, grid.cell_w, grid.cell_h);
+                    f.page().image(*img, x, y, w, h);
+                    x += w + REF_GAP;
+                }
+            }
+            f.y += grid.rows as f32 * (grid.cell_h + REF_GAP) - REF_GAP;
+        }
     }
     f.pages
 }
 
+/// Text in the column `bx`, `bw` while above `beside_until` (next to the capture), then across the page; new pages
+/// as needed.
+fn flow_text(f: &mut Flow, text: &str, size: f32, rgb: [u8; 3], beside_until: f32, bx: f32, bw: f32) {
+    let lh = size * 1.3;
+    for para in text.lines() {
+        let words: Vec<&str> = para.split_whitespace().collect();
+        if words.is_empty() {
+            f.y += lh * 0.5;
+            continue;
+        }
+        let mut i = 0;
+        while i < words.len() {
+            let beside = f.y + lh <= beside_until;
+            if !beside && f.y < beside_until {
+                // under the capture, not over its bottom
+                f.y = beside_until + 6.0;
+            }
+            let (x, w) = if beside { (bx, bw) } else { (MARGIN, COL_W) };
+            let mut line = words[i].to_string();
+            i += 1;
+            while i < words.len() {
+                let next = format!("{line} {}", words[i]);
+                if crate::pdf::text_width(&next, size) > w {
+                    break;
+                }
+                line = next;
+                i += 1;
+            }
+            if !beside {
+                f.need(lh);
+            }
+            let y = f.y;
+            f.page().text(x, y, size, false, rgb, &line);
+            f.y += lh;
+        }
+    }
+}
+
 const REF_GAP: f32 = 10.0;
 /// Largest and smallest height of a reference image on a note page.
-const MAX_REF_H: f32 = 260.0;
-const MIN_REF_H: f32 = 80.0;
+const MAX_REF_H: f32 = 180.0;
+const MIN_REF_H: f32 = 60.0;
 
 struct RefGrid {
     rows: usize,

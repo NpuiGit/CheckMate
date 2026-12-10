@@ -25,36 +25,44 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
         app.save_note();
     }
     ui.add_space(4.0);
-    // above the list: always visible, however long the list
-    ui.horizontal(|ui| {
-        if ui
-            .button(crate::i18n::tr("Visualiser PDF"))
-            .on_hover_text(crate::i18n::tr("Voir le PDF de la review avant de l'exporter"))
-            .clicked()
-        {
-            app.preview_review();
-        }
-        if ui
-            .button(crate::i18n::tr("Export"))
-            .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
-            .clicked()
-        {
-            pick_export(app);
-        }
-    });
-    ui.add_space(4.0);
+    let has_notes = !app.store.notes(&path).notes.is_empty();
+    // the PDF button goes right of the "Notes" line, or on its own line under it when the panel is too narrow
+    let pdf_label = crate::i18n::tr("Visualiser et exporter PDF");
+    let text_w = |ui: &egui::Ui, t: &str| {
+        ui.painter().layout_no_wrap(t.into(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x
+    };
+    let pad = 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+    let one_line = !has_notes
+        || text_w(ui, crate::i18n::tr("Notes :"))
+            + text_w(ui, crate::i18n::tr("+ Note"))
+            + text_w(ui, pdf_label)
+            + 3.0 * pad
+            + 8.0
+            <= ui.available_width();
+    let mut preview = false;
+    let pdf_button = |ui: &mut egui::Ui| {
+        ui.small_button(pdf_label).on_hover_text(crate::i18n::tr("Voir le PDF de la review, puis l'exporter")).clicked()
+    };
     ui.horizontal(|ui| {
         ui.label(crate::i18n::tr("Notes :"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .small_button(crate::i18n::tr("+ Note"))
-                .on_hover_text(crate::i18n::tr("Nouvelle note sur cette frame, sans dessin"))
-                .clicked()
-            {
-                app.add_text_note();
-            }
-        });
+        if ui
+            .small_button(crate::i18n::tr("+ Note"))
+            .on_hover_text(crate::i18n::tr("Nouvelle note sur cette frame, sans dessin"))
+            .clicked()
+        {
+            app.add_text_note();
+        }
+        // above the list: always visible, however long the list; the export happens from the preview
+        if has_notes && one_line {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| preview = pdf_button(ui));
+        }
     });
+    if has_notes && !one_line {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| preview = pdf_button(ui));
+    }
+    if preview {
+        app.preview_review();
+    }
     let notes: Vec<(String, i64, i64, String, Vec<String>)> = app
         .store
         .notes(&path)
@@ -72,6 +80,8 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     let mut toggle: Option<(String, i64)> = None;
     let mut delete: Option<String> = None;
     let mut typed: Option<(String, String)> = None;
+    let mut range: Option<(String, i64, i64)> = None;
+    let bounds = app.a.as_ref().map(|c| (c.first(), c.last())).unwrap_or((i64::MIN, i64::MAX));
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
         for (id, a, b, mut text, images) in notes {
             let sel = app.notes.selected.as_deref() == Some(id.as_str());
@@ -81,9 +91,27 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                 .stroke(Stroke::new(1.0, if sel { Color32::from_rgb(255, 190, 0) } else { Color32::from_gray(55) }));
             let card = frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let range = if b > a { format!("{a}–{b}") } else { a.to_string() };
-                    let head = format!("{range}  ·  {}", app.timecode(a));
-                    let r = ui.add(egui::Label::new(RichText::new(head).strong()).sense(Sense::click()));
+                    // first and last frames: typed (click) or dragged
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let (mut na, mut nb) = (a, b);
+                    let r_in = ui
+                        .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
+                        .on_hover_text(crate::i18n::tr("Première frame de la note (clic : taper)"));
+                    ui.label("–");
+                    ui.add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
+                        .on_hover_text(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
+                    if (na, nb) != (a, b) {
+                        // the edited end pushes the other one
+                        if na > nb {
+                            if r_in.changed() {
+                                nb = na;
+                            } else {
+                                na = nb;
+                            }
+                        }
+                        range = Some((id.clone(), na, nb));
+                    }
+                    let r = ui.add(egui::Label::new(RichText::new(app.timecode(a)).strong()).sense(Sense::click()));
                     if r.on_hover_text(crate::i18n::tr("Aller à la note")).clicked() {
                         toggle = Some((id.clone(), a));
                     }
@@ -166,6 +194,9 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     });
     if let Some((id, t)) = typed {
         app.set_note_text(&id, &t);
+    }
+    if let Some((id, a, b)) = range {
+        app.set_note_range(&id, a, b, true);
     }
     if let Some((id, f)) = go {
         app.go_to_note(&id, f);

@@ -18,15 +18,15 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   - Timeline: each note is a thin yellow bar over its frames (overlapping notes stack); hover shows it, click goes
     to it and selects it. Drag a bar's left or right edge to make the note last several frames; its drawings show
     on every frame of the range. A note is deselected when the current frame leaves its range.
-  - Notes panel: one card per note (frames, timecode, comment, delete). Drawing a new note puts the keyboard in its
+  - Notes panel: one card per note (first / last frames, typed or dragged; timecode, comment, delete). Drawing a new note puts the keyboard in its
     comment; **+ Note** adds a comment without drawing.
   - Reference images: Image…, drop on the note's card, or Paste from the clipboard; thumbnails on the card, click
     to enlarge. Copied into the user folder, shrunk to 2048 px.
   - **PDF review export** (A4 portrait, titled with the version name as in the browser): a summary page with the
-    list of notes and their thumbnails, then at least one page per note with the capture of its first frame and its
+    list of notes and their thumbnails, then the notes, two per page in general, with the capture of its first frame and its
     drawings, frames, timecode, comment and reference images. Settings > Annotation > Review export: light or
     dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
-    longer written. **Preview PDF** shows the pages before the export; both buttons sit above the list of notes.
+    longer written. **Preview and export PDF** (on the Notes line) shows the pages before the export.
   - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
     cursor, so it follows the mouse without lag.
   - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
