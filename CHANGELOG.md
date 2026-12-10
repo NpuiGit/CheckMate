@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.6.1]
+
 - **Dev builds**: the latest `main` is always available in **Help > Dev builds…**, first in the list: every merge
   that changes the code publishes its Windows build (`main` row, no PR number), to try what's merged before the
   next release.
