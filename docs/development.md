@@ -58,6 +58,9 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
+| `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
+| `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
+| `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
@@ -68,8 +71,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
-| `timeline.rs` | timeline |
-| `annotations.rs` | per-frame annotations, notes, status |
+| `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range) |
+| `annotations.rs` | review notes (text + drawings over a frame range), general note, file format and migration |
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |
@@ -100,10 +103,12 @@ defined alongside the `App` methods that handle it:
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
 | `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
-| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes |
+| `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes, selection |
+| `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
 | `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner and selection: listed layer, filter, sorted manifest names, IDs under the picker, selected IDs per layer and display mode, synced into each clip's cache variant (`ClipState::crypto_look`) |
-| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF built in memory, `ReviewExport` settings) |
+| `review_preview.rs` | (in `notes.preview`) | review PDF preview before export (window in `ui/review_preview.rs`) |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
 | `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |
@@ -165,8 +170,9 @@ own file:
 | `overlays.rs` | info, metadata and color correction windows |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
-| `notes.rs` | notes panel |
+| `notes.rs` | notes panel (general note, Preview/Export PDF, one card per note with editable frames) |
 | `outliner.rs` | Cryptomatte outliner window |
+| `review_preview.rs` | review PDF preview window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 
 Each submodule starts with `use super::*;` and so sees the imports and constants of `ui/mod.rs`; its functions
@@ -197,7 +203,7 @@ Translations are grouped by area, so two PRs don't add their lines in the same p
 A new area can have its own table: one more file in `src/i18n/en/`, added to `TABLES` in `src/i18n/en/mod.rs`.
 Two tests check the tables: no key is in two tables, and every `tr("…")` written in the code has its
 translation (a French string edited without editing its key makes `cargo test` fail). Strings passed to `tr`
-through a variable (`MODES`, `STATUSES` arrays…) are not checked.
+through a variable (`MODES` array…) are not checked.
 
 ## User data
 

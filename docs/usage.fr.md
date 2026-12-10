@@ -69,9 +69,9 @@ ce choix restent en français.
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; gomme (X) en dessous : glisser sur des tracés les efface entièrement, Annuler les rétablit ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review en PDF (voir plus bas). Dans la timeline, chaque note est une barre jaune sur ses frames (les notes qui se chevauchent s'empilent) ; le survol montre son texte, le clic va à la note et la sélectionne dans le panneau. Le panneau des notes a une carte par note : première et dernière frames (clic sur un champ pour taper une frame, ou glisser), champ de commentaire, bouton de suppression. Dessiner une nouvelle note met le clavier dans son champ de commentaire (Échap ou un clic ailleurs pour en sortir) ; **+ Note** ajoute un commentaire sans dessin sur la frame courante. Une note est désélectionnée dès que la frame courante sort de sa plage ; panneau Notes affiché, aller sur une frame d'une note la sélectionne. Images de référence : l'icône trombone sur la ligne de titre de la note, à gauche de la case de suppression (X) (ou glisser-déposer des images sur sa carte) ; miniatures sur la carte, clic pour agrandir, clic droit pour retirer. Elles sont copiées dans le dossier utilisateur (réduites à 2048 px). Pendant le dessin, le curseur est une croix blanche cernée de sombre avec un point de la couleur du trait, visible sur une image sombre comme claire. Pour qu'une note dure plusieurs frames, étirer le bord gauche ou droit de sa barre dans la timeline (le curseur devient une double flèche) ; ses dessins s'affichent sur toutes les frames de la plage. Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
-  ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
+  ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 
@@ -123,6 +123,10 @@ heure et par adresse IP ; dans un studio dont tous les postes sortent par la mê
 refusée pendant une heure (« GitHub limite les requêtes… ») : réessayer plus tard. Le jeton qu'avaient saisi les
 versions 0.5.2 et 0.5.3 est effacé du Gestionnaire d'identification de Windows au lancement ; il peut aussi être
 révoqué sur GitHub.
+
+Réglages > Général > Écran : **Synchronisation verticale (VSync)**, activée par défaut (pas de déchirure).
+Désactivée, l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la
+lecture ; prise en compte au prochain lancement.
 
 Réglages > Général > Mises à jour : recherche au lancement (activée par défaut) et **Proposer aussi les
 préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version finale).
@@ -179,7 +183,9 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+glisser (plein écran) | se balader dans le plan vers la gauche / la droite, en butée sur la première et la dernière frame (pas de boucle) ; une timeline simplifiée apparaît en fondu en bas au centre et disparaît après 1 s sans bouger ou à la reprise de la lecture |
 | Ctrl+, | réglages |
 
-Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Général > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
+**Export de la review** (panneau des notes, **Visualiser/Exporter PDF** à côté de + Note, affiché quand la version a des notes : il montre d'abord les pages, avec, en haut de sa fenêtre, le nombre de pages à gauche, le zoom (−, pourcentage : clic pour 100 %, +) au milieu, le fond Clair / Sombre et Export à droite ; un clic sur une ligne de la liste des notes mène à cette note ; la refermer et la rouvrir pour voir des changements faits ensuite) : un dossier `review_<version>` avec `<version>_review.pdf` en A4 portrait, titré du nom de la version comme dans le navigateur (avec shot et département) : une page de sommaire (chemin, date, séquence, frames manquantes, version comparée, note générale, liste des notes avec vignette et début du commentaire), puis les notes, juste après la liste sur la même page et deux par page en général (chaque ligne de la liste mène à sa note, dans le PDF aussi) : frames et timecode, capture de sa première frame telle qu'affichée avec ses dessins, commentaire à sa droite (puis dessous s'il est long) avec auteur et date à côté du titre « Commentaire », images de référence réduites pour tenir sur une ou deux lignes (une note ne passe à la page suivante que si sa capture ne tient plus). Un titre sans contenu (pas de commentaire, pas d'image de référence, note générale vide) est omis. Le PDF suit la langue de l'interface. Réglages > Annotation > Export de la review : fond des pages (clair, ou gris foncé avec texte clair), format des images (JPEG par défaut avec sa qualité, ou PNG sans perte) et « exporter aussi les images à côté du PDF ».
+
+Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Annotation > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
 
 ## Données enregistrées sur le poste
 
@@ -188,7 +194,7 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Élément | Emplacement |
 |---|---|
 | Réglages, disposition, session | `settings.json` |
-| Annotations, notes et statuts | `annotations\` |
+| Annotations, notes et images de référence | `annotations\` (images dans `annotations\attachments\`) |
 | Profils pipeline de ce poste | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 

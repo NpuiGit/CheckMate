@@ -36,6 +36,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Ellipse", "Ellipse"),
     ("Flèche", "Arrow"),
     ("Texte", "Text"),
+    ("Gomme", "Eraser"),
     ("Annuler la dernière annotation", "Undo last annotation"),
     ("Frame annotée précédente", "Previous annotated frame"),
     ("Frame annotée suivante", "Next annotated frame"),

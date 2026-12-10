@@ -375,7 +375,7 @@ pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
 
 /// "Delete all annotations" confirmation (trash menu).
 pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
-    let n = app.notes_path().map(|p| app.store.notes(&p).frames.len()).unwrap_or(0);
+    let n = app.notes_path().map(|p| app.store.notes(&p).notes.len()).unwrap_or(0);
     egui::Area::new(egui::Id::unique("confirm_clear_all"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_CENTER)
@@ -385,13 +385,13 @@ pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
             egui::Frame::popup(ui.style()).inner_margin(10).show(ui, |ui| {
                 ui.label(
                     RichText::new(crate::tf!(
-                        "Effacer les annotations des {n} frames annotées de cette version ?",
-                        "Delete the annotations of the {n} annotated frames of this version?"
+                        "Effacer les {n} note(s) de cette version ?",
+                        "Delete the {n} note(s) of this version?"
                     ))
                     .color(Color32::WHITE),
                 );
                 ui.label(
-                    RichText::new(crate::i18n::tr("La note et le statut de la version sont gardés."))
+                    RichText::new(crate::i18n::tr("La note générale de la version est gardée."))
                         .color(Color32::from_gray(170)),
                 );
                 ui.add_space(6.0);

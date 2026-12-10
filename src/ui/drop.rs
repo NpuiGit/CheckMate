@@ -29,6 +29,13 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     let files: Vec<std::path::PathBuf> = ui.input(|i| {
         i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
     });
+    // images dropped on a note card: reference images of that note
+    let card = drop_pos(&ctx)
+        .and_then(|p| app.notes.images.card_rects.iter().find(|(_, r)| r.contains(p)).map(|(id, _)| id.clone()));
+    if let (false, Some(id)) = (files.is_empty(), card) {
+        app.import_note_images(&id, files);
+        return;
+    }
     if !files.is_empty() {
         let pos = drop_pos(&ctx);
         let on_b = files.len() == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
@@ -43,7 +50,16 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     }
     // hover during the drag: hint of what will happen
     let n = ui.input(|i| i.raw.hovered_files.len());
-    if n > 0 {
+    let over_card = drop_pos(&ctx).is_some_and(|p| app.notes.images.card_rects.iter().any(|(_, r)| r.contains(p)));
+    if n > 0 && over_card {
+        // dropping on a note card attaches the images: outline the card instead of the window hint
+        if let Some((_, r)) =
+            drop_pos(&ctx).and_then(|p| app.notes.images.card_rects.iter().find(|(_, r)| r.contains(p)).cloned())
+        {
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_note")));
+            p.rect_stroke(r, 4.0, Stroke::new(2.5, Color32::from_rgb(255, 190, 0)), egui::StrokeKind::Outside);
+        }
+    } else if n > 0 {
         let r = ctx.content_rect();
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_hint")));
         let pos = drop_pos(&ctx);

@@ -65,9 +65,9 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; eraser (X) below them: drag over drawings to erase them whole, Undo brings them back; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), each frame's drawings form a review note, general note per version, review export as a PDF (see below). In the timeline, each note is a yellow bar over its frames (overlapping notes stack); hover shows its text, click goes to the note and selects it in the panel. The notes panel has one card per note: first and last frames (click a field to type a frame, or drag it), comment field, delete button. Drawing a new note puts the keyboard in its comment field (Esc or a click elsewhere to leave it); **+ Note** adds a comment without drawing on the current frame. A note is deselected as soon as the current frame leaves its range; with the Notes panel shown, moving to a frame inside a note selects it. Reference images: the paperclip icon on the note's title line, left of the delete box (X) (or drop image files on its card); thumbnails on the card, click to enlarge, right-click to remove. They are copied into the user folder (shrunk to 2048 px). While drawing, the cursor is a white crosshair with a dark outline and a dot of the pen color, visible on dark as on light images. To make a note last several frames, drag the left or right edge of its bar in the timeline (the cursor becomes a double arrow); its drawings show on every frame of the range. A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
 
-  ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
+  ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
@@ -118,6 +118,9 @@ No GitHub account or token is needed: the repository is public. Without a token,
 hour per IP address; in a studio where every machine goes out through the same address, the check can be refused
 for an hour ("GitHub is limiting requests…"): try again later. The token entered in versions 0.5.2 and 0.5.3 is
 erased from the Windows Credential Manager at launch; it can also be revoked on GitHub.
+
+Settings > General > Display: **Vertical sync (VSync)**, on by default (no tearing). Off, the interface and
+freehand strokes respond faster but the image may tear during playback; applied at the next launch.
 
 Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
 (`X.Y.Z-beta.N` versions, published before the final version).
@@ -175,7 +178,9 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+drag (full screen) | scrub through the shot left / right, stopping at the first and last frames (no loop); a mini timeline fades in at the bottom centre and fades out after 1 s without moving or when playback resumes |
 | Ctrl+, | settings |
 
-Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > General > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
+**Review export** (notes panel, **Preview/Export PDF** next to + Note, shown when the version has notes: it shows the pages first, with, at the top of its window, the page count on the left, the zoom (−, percentage: click for 100 %, +) in the middle, the Light / Dark page background and Export on the right; a click on a row of the list of notes goes to that note; close and reopen it to see later changes): a folder `review_<version>` with `<version>_review.pdf` in A4 portrait, titled with the version name as in the browser (with shot and department): a summary page (path, date, sequence, missing frames, compared version, general note, list of the notes with a thumbnail and the start of their comment), then the notes, right after the list on the same page and two per page in general (each row of the list links to its note, in the PDF too): frames and timecode, capture of its first frame as displayed with its drawings, comment on its right (then under it if long) with author and date next to the "Comment" title, reference images shrunk to fit on one or two rows (a note starts a new page only when its capture no longer fits). A title without content (no comment, no reference image, empty general note) is left out. The PDF follows the interface language. Settings > Annotation > Review export: page background (light, or dark grey with light text), image format (JPEG by default with its quality, or PNG lossless) and "also export the images next to the PDF".
+
+Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > Annotation > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
 
 ## Data stored on the machine
 
@@ -184,7 +189,7 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Item | Location |
 |---|---|
 | Settings, layout, session | `settings.json` |
-| Annotations, notes and statuses | `annotations\` |
+| Annotations, notes and reference images | `annotations\` (images in `annotations\attachments\`) |
 | This machine's pipeline profiles | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 

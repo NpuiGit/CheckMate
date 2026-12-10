@@ -1,4 +1,5 @@
-//! Settings window: Cache (size, 8-bit) and Pipeline (folder tree / naming profiles).
+//! Settings window: General, Cache (size, 8-bit), Pipeline (folder tree / naming profiles) and Annotation
+//! (clipboard copies, review export).
 
 use crate::app::App;
 use crate::color::config;
@@ -116,6 +117,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
+            ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
         });
         ui.separator();
         // the content always fills the window: switching tabs doesn't resize it
@@ -130,6 +132,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .show(ui, |ui| cache_tab(app, &mut w, ui));
                 }
                 1 => pipeline_tab(app, &mut w, ui),
+                3 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("annot_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| annotation_tab(app, ui));
+                }
                 _ => {
                     egui::ScrollArea::vertical()
                         .id_salt("gen_scroll")
@@ -174,45 +182,38 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Écran"));
-        ui.horizontal(|ui| {
-            let cur = app.display.clone();
-            let mut new = None;
-            egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
-                for d in config().display_names() {
-                    if ui.selectable_label(d == cur, &d).clicked() {
-                        new = Some(d);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let cur = app.display.clone();
+                let mut new = None;
+                egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
+                    for d in config().display_names() {
+                        if ui.selectable_label(d == cur, &d).clicked() {
+                            new = Some(d);
+                        }
                     }
+                });
+                if let Some(d) = new {
+                    app.change_display(d);
+                    app.settings.save();
                 }
+                ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
             });
-            if let Some(d) = new {
-                app.change_display(d);
+            let mut on = app.settings.get_bool(crate::VSYNC_KEY, true);
+            if ui.checkbox(&mut on, crate::i18n::tr("Synchronisation verticale (VSync)")).changed() {
+                app.settings.set(crate::VSYNC_KEY, on);
                 app.settings.save();
             }
-            ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));
         ui.vertical(|ui| color_config(app, ui));
-        ui.end_row();
-        grid_label(ui, crate::i18n::tr("Lecture"));
-        ui.vertical(|ui| {
-            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.play.wait_cache);
-                app.settings.save();
-            }
-            let txt = if crate::i18n::en() {
-                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
-                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
-                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
-                 useful to check timing and sound, but some frames are not seen during the first pass."
-            } else {
-                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
-                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
-                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
-                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
-            };
-            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
-        });
         ui.end_row();
         grid_label(ui, "Cryptomatte");
         ui.vertical(|ui| {
@@ -236,10 +237,19 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             );
         });
         ui.end_row();
+        crate::updater_ui::settings_section(app, ui);
+    });
+}
+
+/// Annotation tab: clipboard copies and review export.
+fn annotation_tab(app: &mut App, ui: &mut egui::Ui) {
+    egui::Grid::new("annotation_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
         clipboard_section(app, ui);
         ui.end_row();
-        crate::updater_ui::settings_section(app, ui);
+        grid_label(ui, crate::i18n::tr("Export de la review"));
+        review_export_section(app, ui);
+        ui.end_row();
     });
 }
 
@@ -323,6 +333,44 @@ fn pick_ocio_file(ui: &mut egui::Ui) -> Option<String> {
 #[cfg(not(windows))]
 fn pick_ocio_file(_ui: &mut egui::Ui) -> Option<String> {
     None
+}
+
+/// Review export: image format (JPEG by default, PNG), JPEG quality, images next to the PDF.
+fn review_export_section(app: &mut App, ui: &mut egui::Ui) {
+    use crate::app::ReviewExport;
+    ui.vertical(|ui| {
+        let mut o = ReviewExport::from_settings(&app.settings);
+        let before = o;
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Format des images"));
+            ui.radio_value(&mut o.png, false, "JPEG");
+            ui.radio_value(&mut o.png, true, "PNG");
+            ui.add_enabled(
+                !o.png,
+                egui::Slider::new(&mut o.jpeg_quality, 50..=100).text(crate::i18n::tr("qualité")),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Fond des pages"));
+            ui.radio_value(&mut o.dark, false, crate::i18n::tr("Clair"));
+            ui.radio_value(&mut o.dark, true, crate::i18n::tr("Sombre"));
+        });
+        ui.checkbox(&mut o.images, crate::i18n::tr("Exporter aussi les images à côté du PDF"));
+        if o != before {
+            o.save(&mut app.settings);
+            app.settings.save();
+        }
+        let txt = if crate::i18n::en() {
+            "Export review writes an A4 PDF: a summary page, then one page per note (capture with its drawings, frames, \
+             timecode, comment, reference images), on light or dark pages. Captures are JPEG (light) or PNG \
+             (lossless, heavier)."
+        } else {
+            "L'export de la review écrit un PDF A4 : une page de sommaire, puis une page par note (capture avec ses \
+             dessins, frames, timecode, commentaire, images de référence), sur fond clair ou sombre. Les captures sont \
+             en JPEG (léger) ou PNG (sans perte, plus lourd)."
+        };
+        ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+    });
 }
 
 /// Clipboard copies (Ctrl+C, Ctrl+Shift+C): weight limit and longest side.
@@ -419,6 +467,26 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                  8 bits : les EXR sont gardés déjà convertis pour l'écran : environ deux fois plus d'images dans la même mémoire,\n\
                  mais changer d'Entrée, de View ou d'Écran recharge les images, et le chargement demande plus de calcul.\n\
                  La pipette lit toujours la valeur source dans le fichier."
+            };
+            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+        });
+        ui.end_row();
+        grid_label(ui, crate::i18n::tr("Lecture"));
+        ui.vertical(|ui| {
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
+                app.settings.save();
+            }
+            let txt = if crate::i18n::en() {
+                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
+                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
+                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
+                 useful to check timing and sound, but some frames are not seen during the first pass."
+            } else {
+                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
+                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
+                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
+                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
             };
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
