@@ -28,9 +28,14 @@ env:
   # build name: file checkmate-dev-<DEV_ID>.zip of the release
   DEV_ID: ${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || 'main' }}
 
-# a new push cancels the running build of the same PR (or of main: the newest commit wins)
+# a new push cancels the running build of the same PR (or of main: the newest commit wins); closing the PR cancels
+# it too, so it can't publish after the cleanup. A run for another label (e.g. "perf" added just after "dev-build")
+# builds nothing: it gets a group of its own, otherwise it would cancel the real build.
 concurrency:
-  group: dev-build-${{ github.event.pull_request.number || github.ref_name }}
+  group: >-
+    ${{ github.event.action == 'labeled' && github.event.label.name != 'dev-build'
+        && format('dev-build-other-label-{0}', github.run_id)
+        || format('dev-build-{0}', github.event.pull_request.number || github.ref_name) }}
   cancel-in-progress: true
 
 jobs:
