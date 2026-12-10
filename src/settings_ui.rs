@@ -182,21 +182,34 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Écran"));
-        ui.horizontal(|ui| {
-            let cur = app.display.clone();
-            let mut new = None;
-            egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
-                for d in config().display_names() {
-                    if ui.selectable_label(d == cur, &d).clicked() {
-                        new = Some(d);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let cur = app.display.clone();
+                let mut new = None;
+                egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
+                    for d in config().display_names() {
+                        if ui.selectable_label(d == cur, &d).clicked() {
+                            new = Some(d);
+                        }
                     }
+                });
+                if let Some(d) = new {
+                    app.change_display(d);
+                    app.settings.save();
                 }
+                ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
             });
-            if let Some(d) = new {
-                app.change_display(d);
+            let mut on = app.settings.get_bool(crate::VSYNC_KEY, true);
+            if ui.checkbox(&mut on, crate::i18n::tr("Synchronisation verticale (VSync)")).changed() {
+                app.settings.set(crate::VSYNC_KEY, on);
                 app.settings.save();
             }
-            ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));
@@ -220,21 +233,6 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
                  utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
             };
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
-        });
-        ui.end_row();
-        grid_label(ui, crate::i18n::tr("Écran"));
-        ui.vertical(|ui| {
-            let mut on = app.settings.get_bool(crate::VSYNC_KEY, true);
-            if ui.checkbox(&mut on, crate::i18n::tr("Synchronisation verticale (VSync)")).changed() {
-                app.settings.set(crate::VSYNC_KEY, on);
-                app.settings.save();
-            }
-            ui.label(
-                RichText::new(crate::i18n::tr(
-                    "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
-                ))
-                .color(egui::Color32::from_gray(185)),
-            );
         });
         ui.end_row();
         grid_label(ui, "Cryptomatte");
