@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
 - **Windows 10** (#99): the interface stays dark with a light Windows theme (it followed the system theme), and
   the browser panel no longer grows by itself when the mouse moves.
 
