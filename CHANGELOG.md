@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Annotation cache in Settings > Cache**: "Open the annotation cache folder" opens `%APPDATA%\CheckMate\annotations\`
+  in Explorer; "Clear the annotation cache…" deletes the notes, reference images and shot cut marks of every media,
+  after a confirmation that lists what goes and offers to keep the notes of the version open in A.
+
 ## [0.7.0]
 
 - **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline

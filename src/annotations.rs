@@ -4,7 +4,7 @@
 //! Files of CheckMate 0.1 to 0.6 (per-frame format) are migrated when read, the old file kept as `.v1.json.bak`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -459,6 +459,84 @@ impl AnnotationStore {
         let n = self.notes(path);
         (n.notes.len(), !n.note.is_empty())
     }
+    /// Folder of the note files (`attachments\` inside holds the reference images).
+    pub fn dir(&self) -> &Path {
+        &self.base
+    }
+    /// What clearing the folder would delete: every note file (and its backups) and every reference image,
+    /// except the notes of `keep` (the version being reviewed) and the images they use. Reads file sizes only.
+    pub fn plan_clear(&mut self, keep: Option<&Path>) -> ClearPlan {
+        let (keep_file, keep_images) = match keep {
+            Some(p) => {
+                let n = self.notes(p);
+                let imgs: HashSet<String> = n.notes.iter().flat_map(|x| x.images.iter().cloned()).collect();
+                (Some(n.file.clone()), imgs)
+            }
+            None => (None, HashSet::new()),
+        };
+        let mut plan = ClearPlan::default();
+        for (f, len) in files_in(&self.base) {
+            let name = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            // the version's file, its format-1 backup and a temporary left by an interrupted save
+            let kept = keep_file.as_ref().is_some_and(|k| {
+                let stem = k.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                name.starts_with(&format!("{stem}."))
+            });
+            if kept {
+                plan.kept += 1;
+            } else if name.ends_with(".json") {
+                plan.versions += 1;
+                plan.bytes += len;
+                plan.files.push(f);
+            } else if name.ends_with(".json.bak") || name.ends_with(".json.tmp") {
+                plan.bytes += len;
+                plan.files.push(f);
+            }
+        }
+        for (f, len) in files_in(&self.base.join("attachments")) {
+            let name = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if keep_images.contains(&name) {
+                continue;
+            }
+            plan.images += 1;
+            plan.bytes += len;
+            plan.files.push(f);
+        }
+        plan.keep_file = keep_file;
+        plan
+    }
+    /// Deletes the files of `plan` and forgets the notes held in memory for them. Returns the files that could
+    /// not be deleted (open elsewhere, read-only…).
+    pub fn clear(&mut self, plan: &ClearPlan) -> usize {
+        let failed = plan.files.iter().filter(|f| std::fs::remove_file(f).is_err()).count();
+        self.cache.retain(|_, v| plan.keep_file.as_ref() == Some(&v.file));
+        failed
+    }
+}
+
+/// Files to delete when clearing the annotations folder (see `AnnotationStore::plan_clear`).
+#[derive(Default, Debug)]
+pub struct ClearPlan {
+    pub files: Vec<PathBuf>,
+    /// note files (one per version)
+    pub versions: usize,
+    /// reference images
+    pub images: usize,
+    pub bytes: u64,
+    /// files of the kept version (0 or 1, 2 with a backup)
+    pub kept: usize,
+    pub keep_file: Option<PathBuf>,
+}
+
+/// Files directly in `dir` (not in its subfolders), with their size.
+fn files_in(dir: &Path) -> Vec<(PathBuf, u64)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then(|| (e.path(), m.len()))
+        })
+        .collect()
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -650,6 +728,43 @@ mod notes_tests {
         assert!(saved.contains("\"version\": 2") && !saved.contains("status") && !saved.contains("\"frames\""));
         let again = VersionNotes::load("X:/v", f.clone());
         assert_eq!(again.notes, n.notes);
+    }
+
+    /// Clearing deletes every note file and image except the kept version's notes and the images they use;
+    /// other files and subfolders are left alone, and the notes held in memory are forgotten.
+    #[test]
+    fn clear_keeps_the_open_version() {
+        let base = tmp("clear").parent().unwrap().join("annotations");
+        let att = base.join("attachments");
+        std::fs::create_dir_all(&att).unwrap();
+        let mut store = AnnotationStore { base: base.clone(), cache: HashMap::new() };
+        let (a, b) = (Path::new("X:/a_v001"), Path::new("X:/b_v002"));
+        for (p, img) in [(a, "aaaa.jpg"), (b, "bbbb.png")] {
+            let n = store.notes(p);
+            let (id, _) = n.add(1001, serde_json::from_str(r#"{"type":"free","pts":[[0,0]]}"#).unwrap());
+            n.add_image(&id, img);
+            std::fs::write(att.join(img), b"img").unwrap();
+        }
+        let a_file = store.notes(a).file.clone();
+        let b_file = store.notes(b).file.clone();
+        std::fs::write(b_file.with_extension("v1.json.bak"), "{}").unwrap();
+        std::fs::write(base.join("readme.txt"), "x").unwrap();
+
+        let plan = store.plan_clear(Some(a));
+        assert_eq!((plan.versions, plan.images, plan.kept), (1, 1, 1));
+        assert_eq!(plan.files.len(), 3);
+        assert_eq!(store.clear(&plan), 0);
+        assert!(a_file.exists() && att.join("aaaa.jpg").exists() && base.join("readme.txt").exists());
+        assert!(!b_file.exists() && !att.join("bbbb.png").exists());
+        assert!(!b_file.with_extension("v1.json.bak").exists());
+        assert_eq!(store.peek(b), (0, false));
+        assert_eq!(store.peek(a).0, 1);
+
+        let all = store.plan_clear(None);
+        assert_eq!((all.versions, all.images, all.kept), (1, 1, 0));
+        store.clear(&all);
+        assert!(!a_file.exists() && !att.join("aaaa.jpg").exists());
+        assert_eq!(store.peek(a), (0, false));
     }
 
     /// Drawings go to the note shown on the frame; undo empties then removes it; a range shows its shapes on

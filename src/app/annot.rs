@@ -259,6 +259,22 @@ impl App {
         self.notes.dirty = None;
         self.notes.notes_dirty = false;
     }
+    /// Deletes the annotation files of `plan` (Settings > Annotation); returns how many could not be deleted.
+    /// The eraser's undo is dropped (it would write deleted notes back); when the version in A loses its notes,
+    /// the panel, its unsaved text, the timeline bars and the PDF preview are emptied too.
+    pub fn clear_annotation_files(&mut self, plan: &crate::annotations::ClearPlan) -> usize {
+        let failed = self.store.clear(plan);
+        self.annot.erase_undo.clear();
+        if plan.keep_file.is_none() {
+            self.notes.preview = None;
+            self.notes.notes_dirty = false;
+            match self.notes_path() {
+                Some(p) => self.load_notes_ui(&p),
+                None => self.refresh_note_marks(),
+            }
+        }
+        failed
+    }
 }
 
 impl App {

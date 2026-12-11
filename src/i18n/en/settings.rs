@@ -4,6 +4,16 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Afficher les calques bruts dans le menu AOV", "Show the raw layers in the AOV menu"),
     ("Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.", "Unchecked (default): only the computed views (CryptoObject, CryptoMaterial…) are offered; the layers making them up (CryptoObject00, CryptoObject01…) are hidden, in the AOV menu and in the ContactSheet."),
     ("Attendre le cache", "Wait for cache"),
+    ("Ouvrir le dossier de cache des annotations", "Open the annotation cache folder"),
+    ("Vider le cache des annotations…", "Clear the annotation cache…"),
+    ("Vider le cache des annotations", "Clear the annotation cache"),
+    (
+        "Les notes de review (commentaires, dessins, note générale), leurs images de référence et les encoches de la détection des plans sont enregistrées sur ce poste, dans ce dossier : un fichier par média, les images dans « attachments ». Rien n'est écrit sur le serveur du projet.\nCe cache contient les notes elles-mêmes : le vider les supprime définitivement, pour tous les médias, encoches de plans comprises. Les notes de la version ouverte dans A peuvent être gardées. Pour garder une trace d'une review, exportez-la d'abord en PDF.",
+        "Review notes (comments, drawings, general note), their reference images and the shot detection cut marks are saved on this computer, in this folder: one file per media, the images in \"attachments\". Nothing is written to the project server.\nThis cache holds the notes themselves: clearing it deletes them for good, for every media, shot cut marks included. The notes of the version open in A can be kept. To keep a record of a review, export it as a PDF first.",
+    ),
+    ("Aucune note à supprimer.", "No notes to delete."),
+    ("Seront supprimés définitivement :", "Will be deleted for good:"),
+    ("Les fichiers ne passent pas par la corbeille : cette action est irréversible.", "The files don't go to the Recycle Bin: this can't be undone."),
     ("Synchronisation verticale (VSync)", "Vertical sync (VSync)"),
     (
         "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
