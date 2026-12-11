@@ -13,11 +13,19 @@ pub(super) enum Row {
     IgnoredItem(String),
 }
 
+/// One row laid out right to left, `h` high. `ui.with_layout(right_to_left)` alone takes the whole height left
+/// in a vertical panel: the row ends up centered in the panel and pushes the tree out of it.
+fn rtl_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let w = ui.available_width();
+    ui.allocate_ui_with_layout(vec2(w, h), egui::Layout::right_to_left(egui::Align::Center), add);
+}
+
 pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     // buttons laid out first, from the right: the text field takes exactly the width left, whatever the font,
     // spacing or scale (a guessed width made the panel grow by itself at each frame when the buttons were wider)
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    let row_h = ui.spacing().interact_size.y;
+    rtl_row(ui, row_h, |ui| {
         if ui.button("⟳").on_hover_text(crate::i18n::tr("Rescanner")).clicked() {
             app.scan_root();
         }
@@ -33,10 +41,10 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
             app.scan_root();
         }
     });
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    // same height as the A / B buttons
+    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
+    rtl_row(ui, h, |ui| {
         dept_filter_button(app, ui);
-        // same height as the A / B buttons
-        let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
         let w = ui.available_width();
         ui.add(
             egui::TextEdit::singleline(&mut app.browser.filter_text)
