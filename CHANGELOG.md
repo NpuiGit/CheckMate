@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.1]
+
 ### Added
 
 - **Annotation cache in Settings > Cache**: "Open the annotation cache folder" opens `%APPDATA%\CheckMate\annotations\`
