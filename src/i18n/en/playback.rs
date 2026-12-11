@@ -24,4 +24,13 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("fichier vide / tronqué", "empty / truncated file"),
     ("FRAME MANQUANTE\n{f}{}", "MISSING FRAME\n{f}{}"),
     ("Effacer in / out", "Clear in / out"),
+    ("Détection des plans : vidéos seulement (pas de séquence d'images)", "Scene detection: movies only (not image sequences)"),
+    ("Analyse des changements de plan en cours — clic pour annuler", "Finding shot changes — click to cancel"),
+    ("Détection des plans : analyse le montage et marque chaque changement de plan sur la timeline — clic droit pour les options", "Scene detection: analyses the edit and marks each shot change on the timeline — right click for options"),
+    ("Changements de plan affichés : clic pour les masquer — sur la timeline, glisser une encoche pour la déplacer, clic droit pour la supprimer, double-clic pour en ajouter — clic droit ici pour les options", "Shot changes shown: click to hide them — on the timeline, drag a notch to move it, right click to delete it, double click to add one — right click here for options"),
+    ("Changements de plan masqués : clic pour les afficher — clic droit pour les options", "Shot changes hidden: click to show them — right click for options"),
+    ("Relancer l'analyse", "Analyse again"),
+    ("Analyser", "Analyse"),
+    ("Supprimer toutes les encoches", "Delete all notches"),
+    ("Média analysé", "Media analysed"),
 ];

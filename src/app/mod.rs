@@ -36,6 +36,7 @@ mod playback;
 mod probe;
 mod review;
 mod review_preview;
+mod scenes;
 mod scrub;
 mod session;
 mod sound;
@@ -57,6 +58,7 @@ pub use playback::*;
 pub use probe::*;
 pub use review::*;
 pub use review_preview::*;
+pub use scenes::Scenes;
 pub use session::*;
 pub use sound::*;
 pub use view::*;
@@ -236,6 +238,8 @@ pub struct App {
     pub layout: Layout,
     /// Keyboard shortcuts of the actions (declared by each topic, see `hotkeys.rs`).
     pub hotkeys: Hotkeys,
+    /// Scene detection: shot-change notches of the movie.
+    pub scenes: Scenes,
 }
 
 fn version_from_path(path: &Path) -> Version {
@@ -488,6 +492,7 @@ impl App {
                 b_drop_rect: None,
             },
             hotkeys: Hotkeys::default(),
+            scenes: Scenes::default(),
         };
         app.select_pipeline(Path::new(""));
         crate::updater::forget_legacy_token();

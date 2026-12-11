@@ -387,6 +387,23 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
         }
         "prev" => poly(&[(20.0, 32.0), (42.0, 16.0), (42.0, 48.0)]),
         "next" => poly(&[(44.0, 32.0), (22.0, 16.0), (22.0, 48.0)]),
+        "scenes" => {
+            // two shots and the cut between them, a notch under it
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 6.0, 14.0), map(r, 27.0, 42.0)),
+                2.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 37.0, 14.0), map(r, 58.0, 42.0)),
+                2.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            line(&[(32.0, 8.0), (32.0, 48.0)], 3.0);
+            poly(&[(25.0, 58.0), (39.0, 58.0), (32.0, 50.0)]);
+        }
         "funnel" => {
             line(
                 &[(10.0, 14.0), (54.0, 14.0), (37.0, 34.0), (37.0, 50.0), (27.0, 56.0), (27.0, 34.0), (10.0, 14.0)],

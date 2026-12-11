@@ -31,6 +31,7 @@ mod notes;
 mod outliner;
 mod overlays;
 mod review_preview;
+mod scenes;
 mod scrub;
 mod shortcuts;
 mod toolbar;
@@ -49,6 +50,7 @@ use menus::*;
 use notes::*;
 use overlays::*;
 use review_preview::*;
+use scenes::*;
 use shortcuts::*;
 use toolbar::*;
 use transport::*;
@@ -92,6 +94,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     app.update_audio();
     app.refresh_timeline();
+    app.sync_scenes();
     app.sync_note_selection();
     app.poll_note_images();
     if let Some(t) = app.notes.dirty {
