@@ -321,7 +321,7 @@ fn clear_confirm(app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
-            ui.set_max_width(520.0);
+            ui.set_width(620.0);
             if let Some(name) = &open_name {
                 let label = crate::tf!(
                     "Garder les notes de la version ouverte ({name})",
