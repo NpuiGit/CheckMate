@@ -1,6 +1,6 @@
 [package]
 name = "checkmate"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "CheckMate: review player for each department's output"
 build = "build.rs"
