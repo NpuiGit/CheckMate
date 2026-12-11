@@ -1,5 +1,5 @@
-//! Settings window: General, Cache (size, 8-bit), Pipeline (folder tree / naming profiles) and Annotation
-//! (clipboard copies, review export).
+//! Settings window: General, Cache (size, 8-bit, annotations folder), Pipeline (folder tree / naming profiles)
+//! and Annotation (clipboard copies, review export).
 
 use crate::app::App;
 use crate::color::config;
@@ -25,6 +25,12 @@ pub struct SettingsWin {
     /// path input (outside Windows): 0 import, 1 export
     path_prompt: Option<(u8, String)>,
     cache_mb: u64,
+    /// "clear the annotations" confirmation: what would be deleted
+    clear_plan: Option<crate::annotations::ClearPlan>,
+    /// keep the notes of the version in A when clearing (checked by default)
+    keep_open: bool,
+    /// result of the last clearing, under the buttons
+    annot_msg: String,
 }
 
 fn join(v: &[String]) -> String {
@@ -59,6 +65,9 @@ impl SettingsWin {
             msg: String::new(),
             path_prompt: None,
             cache_mb: app.cache.budget_mb(),
+            clear_plan: None,
+            keep_open: true,
+            annot_msg: String::new(),
         };
         // the project profile (file at the root) isn't in the list: add it so it shows
         if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
@@ -148,6 +157,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         });
     });
     path_prompt(app, &mut w, ctx);
+    clear_confirm(app, &mut w, ctx);
     if open {
         app.settings_win = Some(w);
     }
@@ -251,6 +261,127 @@ fn annotation_tab(app: &mut App, ui: &mut egui::Ui) {
         review_export_section(app, ui);
         ui.end_row();
     });
+}
+
+/// Notes folder: open it in Explorer, or clear it (after confirmation, see `clear_confirm`).
+fn annotation_cache_section(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            if ui.button(crate::i18n::tr("Ouvrir le dossier de cache des annotations")).clicked() {
+                let dir = app.store.dir().to_path_buf();
+                let _ = std::fs::create_dir_all(&dir);
+                crate::ui::open_folder(&dir);
+            }
+            if ui.button(crate::i18n::tr("Vider le cache des annotations…")).clicked() {
+                w.annot_msg.clear();
+                w.clear_plan = Some(plan_clear(app, w.keep_open));
+            }
+        });
+        if !w.annot_msg.is_empty() {
+            ui.label(RichText::new(&w.annot_msg).color(Color32::from_rgb(120, 200, 120)));
+        }
+        ui.label(RichText::new(app.store.dir().display().to_string()).monospace().color(Color32::from_gray(185)));
+        ui.label(
+            RichText::new(crate::i18n::tr(
+                "Les notes de review (commentaires, dessins, note générale), leurs images de référence et les encoches de la détection des plans sont enregistrées sur ce poste, dans ce dossier : un fichier par média, les images dans « attachments ». Rien n'est écrit sur le serveur du projet.\nCe cache contient les notes elles-mêmes : le vider les supprime définitivement, pour tous les médias, encoches de plans comprises. Les notes de la version ouverte dans A peuvent être gardées. Pour garder une trace d'une review, exportez-la d'abord en PDF.",
+            ))
+            .color(Color32::from_gray(185)),
+        );
+    });
+}
+
+/// What clearing would delete, keeping the version in A when asked.
+fn plan_clear(app: &mut App, keep_open: bool) -> crate::annotations::ClearPlan {
+    let keep = if keep_open { app.notes_path() } else { None };
+    app.store.plan_clear(keep.as_deref())
+}
+
+fn size_text(b: u64) -> String {
+    let b = b as f64;
+    if b >= 1e9 {
+        crate::tf!("{:.2} Go", "{:.2} GB", b / 1e9)
+    } else if b >= 1e6 {
+        crate::tf!("{:.1} Mo", "{:.1} MB", b / 1e6)
+    } else {
+        crate::tf!("{:.0} Ko", "{:.0} KB", (b / 1e3).ceil())
+    }
+}
+
+/// Confirmation before clearing the annotations: lists what will be deleted, offers to keep the notes of the
+/// version in A (checked by default). Esc or Cancel closes it without deleting anything.
+fn clear_confirm(app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
+    let Some(plan) = &w.clear_plan else { return };
+    let (versions, images, bytes, empty) = (plan.versions, plan.images, plan.bytes, plan.files.is_empty());
+    let open_name = app.a.as_ref().map(|a| a.version.name.clone());
+    let (mut ok, mut cancel, mut replan) = (false, false, false);
+    egui::Window::new(crate::ui::win_title(crate::i18n::tr("Vider le cache des annotations")))
+        .id(egui::Id::unique("clear_annotations_confirm"))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_max_width(520.0);
+            if let Some(name) = &open_name {
+                let label = crate::tf!(
+                    "Garder les notes de la version ouverte ({name})",
+                    "Keep the notes of the open version ({name})"
+                );
+                if ui.checkbox(&mut w.keep_open, label).changed() {
+                    replan = true;
+                }
+                ui.add_space(6.0);
+            }
+            if empty {
+                ui.label(crate::i18n::tr("Aucune note à supprimer."));
+            } else {
+                ui.label(crate::i18n::tr("Seront supprimés définitivement :"));
+                ui.label(crate::tf!(
+                    "  • les notes de {versions} média(s) : commentaires, dessins, note générale et encoches de plans",
+                    "  • the notes of {versions} media: comments, drawings, general note and shot cut marks"
+                ));
+                ui.label(crate::tf!("  • {images} image(s) de référence", "  • {images} reference image(s)"));
+                ui.label(crate::tf!("  • soit {}", "  • {} in all", size_text(bytes)));
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(crate::i18n::tr(
+                        "Les fichiers ne passent pas par la corbeille : cette action est irréversible.",
+                    ))
+                    .color(Color32::from_rgb(240, 170, 60)),
+                );
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let del = egui::Button::new(RichText::new(crate::i18n::tr("Supprimer")).color(Color32::WHITE))
+                    .fill(Color32::from_rgb(170, 50, 45));
+                if ui.add_enabled(!empty, del).clicked() {
+                    ok = true;
+                }
+                if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    cancel = true;
+                }
+            });
+        });
+    if replan {
+        w.clear_plan = Some(plan_clear(app, w.keep_open));
+    } else if ok {
+        // recomputed at the click: notes may have been added since the window opened
+        let plan = plan_clear(app, w.keep_open);
+        let n = plan.files.len();
+        let failed = app.clear_annotation_files(&plan);
+        w.annot_msg = if failed == 0 {
+            crate::tf!("{n} fichier(s) supprimé(s).", "{n} file(s) deleted.")
+        } else {
+            crate::tf!(
+                "{} fichier(s) supprimé(s), {failed} n'ont pas pu l'être (ouverts ailleurs ?).",
+                "{} file(s) deleted, {failed} could not be (open elsewhere?).",
+                n - failed
+            )
+        };
+        w.clear_plan = None;
+    } else if cancel {
+        w.clear_plan = None;
+    }
 }
 
 /// Color config: built-in, OCIO variable or .ocio file. Read at launch: a change waits for the next one.
@@ -490,6 +621,9 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             };
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
+        ui.end_row();
+        grid_label(ui, crate::i18n::tr("Annotations"));
+        annotation_cache_section(app, w, ui);
         ui.end_row();
     });
 }

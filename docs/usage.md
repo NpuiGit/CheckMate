@@ -197,3 +197,5 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Error / crash log | `checkmate.log`, `crash.log` |
 
 A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.
+
+Settings > Cache > Annotations: **Open the annotation cache folder** opens it in Explorer; **Clear the annotation cache…** deletes the notes (comments, drawings, general note), the reference images and the shot detection cut marks of every media. A confirmation first lists what will be deleted (number of media, images, size) and offers to keep the notes of the version open in A (checked by default). The files don't go to the Recycle Bin: export the review as a PDF first to keep a record of it.
