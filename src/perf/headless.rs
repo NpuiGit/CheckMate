@@ -84,3 +84,30 @@ pub fn child(args: &[String]) -> i32 {
     }
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A light system theme (Windows 10 default) must not light the interface up, nor make the browser panel
+    /// grow at each frame.
+    #[test]
+    fn light_system_theme_stays_dark_and_browser_keeps_its_width() {
+        let mut h = Headless::new(None);
+        let mut widths = vec![];
+        for i in 0..10 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                time: Some(i as f64 * 0.1),
+                system_theme: Some(egui::Theme::Light),
+                ..Default::default()
+            };
+            let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));
+            out.textures_delta.clear();
+            widths.push(h.app.layout.browser_w);
+        }
+        assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+        assert!(h.ctx.global_style().visuals.dark_mode);
+        assert!(widths.windows(2).all(|w| w[0] == w[1]), "browser width changed: {widths:?}");
+    }
+}
