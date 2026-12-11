@@ -50,13 +50,13 @@ En cas de plantage, le détail est écrit dans `%APPDATA%\CheckMate\crash.log` e
 - **Comparaison A / B** : A, B, côte à côte, split pivotable, différence, superposition de masques.
 - **Couleur** : OpenColorIO intégré, config ACES studio (ACES 2.0) par défaut ou config OCIO du studio (fichier
   .ocio, variable OCIO, règles de fichiers) ; appliquée par la carte graphique, vidéos HDR (PQ, HLG) reconnues.
-- **Annotations** par frame, note et statut par version, export de la review.
+- **Annotations** sous forme de notes de review (commentaire, dessins, plage de frames, images de référence), export de la review en PDF.
 - **Export vidéo** : MP4 H.264, ProRes 422 HQ / 4444, avec comparaison, incrustations et son.
 - **Profils pipeline** : l'arborescence et la nomenclature d'un studio se décrivent sans toucher au code.
 
 | Annotations et notes de review | Roto en superposition sur la plate |
 |---|---|
-| ![Annotations : ellipse, flèche et texte sur la frame, statut et note de la version](docs/images/annotations.png) | ![Roto chargée en A, plate mise en B automatiquement, matte coloré et contour](docs/images/roto-overlay.png) |
+| ![Annotations : ellipse, flèche et texte sur la frame, note de la version](docs/images/annotations.png) | ![Roto chargée en A, plate mise en B automatiquement, matte coloré et contour](docs/images/roto-overlay.png) |
 | **Correction couleur** | **Export vidéo** |
 | ![Fenêtre de correction couleur : saturation, contraste, gamma, gain, offset, teinte](docs/images/color-correction.png) | ![Fenêtre d'export vidéo : source, taille, format, incrustations, son](docs/images/export-video.png) |
 

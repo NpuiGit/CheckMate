@@ -15,7 +15,7 @@ pub const MAX_MB: f64 = 100.0;
 /// Longest side choices in the settings (0 = original size).
 pub const SIDES: [i64; 6] = [0, 3840, 2560, 1920, 1280, 1024];
 
-/// Limits of the clipboard images, chosen in Settings > General.
+/// Limits of the clipboard images, chosen in Settings > Annotation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
     /// largest PNG in bytes (None = no limit)

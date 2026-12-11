@@ -11,6 +11,9 @@ From left to right: the project **browser**, the **viewer** (A / B, comparison m
 the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, export) and the
 **review notes** of the displayed version. Screenshots in this guide are taken on a demo project.
 
+**Language**: on first install, the interface follows the system language (French if Windows is in French,
+English otherwise). Change it in **Settings > General > Language**; installs from before this choice keep French.
+
 ## Features
 
 <img src="images/browser.png" width="320" align="right" alt="Browser: shots, departments, versions and status badges">
@@ -27,18 +30,45 @@ the bottom), the **tool** bar (annotations, color correction, color picker, zebr
 
 - Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
+- Cryptomatte: the layers found in the EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) appear in the AOV
+  menu after RGBA, marked `◆ CryptoObject`, and show the IDs in false colors (one color per ID, mixed by coverage),
+  without color conversion; the ContactSheet has a tile for each. The raw layers making them up (`CryptoObject00`…)
+  are hidden, in the menu and the ContactSheet; Settings > General > Cryptomatte lists them again.
+  On these views the color picker (`P`) gives the names of the objects under the pointer and their coverage.
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
 - Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image on the graphics card (playback isn't slowed down). On a PQ display the scale is in nits, on an HLG display the 75 % reference white is marked, and the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100 displays. The share of the image outside the display range (HDR without tone mapping, out-of-gamut colors), clipped in the plots, is shown above them.
+- Cryptomatte outliner (button below the info button (i), active when A or B has Cryptomatte layers): window listing the
+  object / material names of the file's manifest as a collapsible hierarchy (paths split on `/` and `|`), with the
+  color of each in the false-color view, sorted by name. Click a group's arrow (or double-click it) to fold it,
+  Shift + click on the arrow to fold or unfold all its sub-groups too; above 300 names, groups start folded. **F**
+  with the pointer over the window unfolds the groups holding the selected objects and scrolls to the first one
+  (elsewhere, F still fits the image to the viewer). Clicking a group selects everything under
+  it. The filter keeps the names containing all the typed words (case-insensitive) and the groups leading to them.
+  The window lists A (B in B mode) by default; its **Image** menu picks A, B or A + B (both manifests, the
+  selection applies to both images). When the viewer shows a Cryptomatte view, the window's layer menu and the AOV
+  menu are linked (changing one changes the other); otherwise the window's menu picks the layer whose selection
+  shows on the displayed layer. Hovering a row highlights its objects in the viewer. With the color picker on, the
+  rows under the pointer are outlined with their coverage. Names come from the first frame's manifest.
+- Cryptomatte selection: with the color picker on, click an object to select it, Ctrl / Shift + click to add or
+  remove one, click the background to deselect all. In the outliner, click a row to select it, Ctrl + click to add
+  or remove it, Shift + click to select the range from the last clicked row (Ctrl + Shift: add the range). The
+  outliner's bar shows the count and the display: **Highlight** (the rest dimmed), **Isolate** (the rest
+  transparent black) or **Matte** (white, alpha = coverage). The selection shows on the Cryptomatte view, or, while
+  the outliner is open, on the layer displayed (the beauty or another AOV of the same file); the color picker then
+  names the objects there too. It is decoded into every frame (in the
+  background, the previous image stays shown meanwhile), applies to A and B when they show the same layer, and in
+  Isolate or Matte the view serves as the roto matte of the A / B overlay. **Copy** copies the selected names
+  (comma-separated, like Nuke's matte list); **Deselect** clears the selection.
 - Zebras (button below the scopes): show where the image has lost information relative to its input color space, i.e. components clipped at its bounds (file values, before conversion): 0 and 1 for a video space (sRGB, Rec.709…) and for any 8-bit or video file; black (the code of linear 0) to 1 for a camera log; 0.0729 to 1.468 for ACEScct; 0 to the half-float maximum (65504) for a linear EXR (ACEScg, ACES2065-1…). Highlights get white stripes, blacks cyan stripes slanted the other way. The color correction doesn't change them. Right-click the button: "Clipped highlights" and "Clipped blacks" boxes (both on by default), and solid fuchsia (highlights) and cyan (blacks) instead of stripes. No effect in difference mode.
 - Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
 
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), note and status per version, review export (PNG + notes.txt). A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; eraser (X) below them: drag over drawings to erase them whole, Undo brings them back; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), each frame's drawings form a review note, general note per version, review export as a PDF (see below). In the timeline, each note is a yellow bar over its frames (overlapping notes stack); hover shows its text, click goes to the note and selects it in the panel. The notes panel has one card per note: first and last frames (click a field to type a frame, or drag it), comment field, delete button. Drawing a new note puts the keyboard in its comment field (Esc or a click elsewhere to leave it); **+ Note** adds a comment without drawing on the current frame. A note is deselected as soon as the current frame leaves its range; with the Notes panel shown, moving to a frame inside a note selects it. Reference images: the paperclip icon on the note's title line, left of the delete box (X) (or drop image files on its card); thumbnails on the card, click to enlarge, right-click to remove. They are copied into the user folder (shrunk to 2048 px). While drawing, the cursor is a white crosshair with a dark outline and a dot of the pen color, visible on dark as on light images. To make a note last several frames, drag the left or right edge of its bar in the timeline (the cursor becomes a double arrow); its drawings show on every frame of the range. A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
 
-  ![Annotations on frame 1009, Retake status and version note; annotated frames listed on the right](images/annotations.png)
+  ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
@@ -90,13 +120,16 @@ hour per IP address; in a studio where every machine goes out through the same a
 for an hour ("GitHub is limiting requests…"): try again later. The token entered in versions 0.5.2 and 0.5.3 is
 erased from the Windows Credential Manager at launch; it can also be revoked on GitHub.
 
+Settings > General > Display: **Vertical sync (VSync)**, on by default (no tearing). Off, the interface and
+freehand strokes respond faster but the image may tear during playback; applied at the next launch.
+
 Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
 (`X.Y.Z-beta.N` versions, published before the final version).
 
 ### Dev builds
 
-**Help > Dev builds…** lists open PRs that have a Windows build (`dev-build` label on GitHub): branch, PR number,
-commit, date. **Download and launch** runs that build **next to** the installed version, which is left
+**Help > Dev builds…** lists the Windows build of **main** (the latest merged code, not released yet; always
+first) and the open PRs that have one (`dev-build` label on GitHub): branch, PR number, commit, date. **Download and launch** runs that build **next to** the installed version, which is left
 untouched; the copy stays on the machine (`%LOCALAPPDATA%\CheckMate\dev\`) for later launches. If the PR got a
 newer build, **Update and launch** replaces it. **Delete** removes the copy. A dev build shows its branch and
 commit in the window title and in About. It shares settings and annotations with the installed version: it can
@@ -116,6 +149,9 @@ A profile describes how to read a project:
 
 Management: *Duplicate* the built-in profile to create your own; *Apply* saves it and rescans the project.
 *Export / Import* exchanges a profile (.json) between machines or studios.
+The **Tip** at the top of the tab suggests the quickest start: export a profile, give it to an AI with your project's
+folder tree (a few real version paths, screenshots of your folders, or access to the folders), then import the profile
+it writes and adjust it as needed.
 *Save into the project* writes `checkmate_pipeline.json` at the project root: this file takes priority, so every
 machine that opens this project uses the same profile with no setup.
 This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
@@ -146,7 +182,9 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+drag (full screen) | scrub through the shot left / right, stopping at the first and last frames (no loop); a mini timeline fades in at the bottom centre and fades out after 1 s without moving or when playback resumes |
 | Ctrl+, | settings |
 
-Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > General > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
+**Review export** (notes panel, **Preview/Export PDF** next to + Note, shown when the version has notes: it shows the pages first, with, at the top of its window, the page count on the left, the zoom (−, percentage: click for 100 %, +) in the middle, the Light / Dark page background and Export on the right; a click on a row of the list of notes goes to that note; close and reopen it to see later changes): a folder `review_<version>` with `<version>_review.pdf` in A4 portrait, titled with the version name as in the browser (with shot and department): a summary page (path, date, sequence, missing frames, compared version, general note, list of the notes with a thumbnail and the start of their comment), then the notes, right after the list on the same page and two per page in general (each row of the list links to its note, in the PDF too): frames and timecode, capture of its first frame as displayed with its drawings, comment on its right (then under it if long) with author and date next to the "Comment" title, reference images shrunk to fit on one or two rows (a note starts a new page only when its capture no longer fits). A title without content (no comment, no reference image, empty general note) is left out. The PDF follows the interface language. Settings > Annotation > Review export: page background (light, or dark grey with light text), image format (JPEG by default with its quality, or PNG lossless) and "also export the images next to the PDF".
+
+Copies are 8-bit PNG images of at most 5 MB (Discord limit): a larger image is shrunk until it fits, and the message gives its size. Settings > Annotation > Clipboard copy: maximum weight (or no limit) and maximum size (longest side).
 
 ## Data stored on the machine
 
@@ -155,8 +193,10 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Item | Location |
 |---|---|
 | Settings, layout, session | `settings.json` |
-| Annotations, notes and statuses | `annotations\` |
+| Annotations, notes and reference images | `annotations\` (images in `annotations\attachments\`) |
 | This machine's pipeline profiles | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 
 A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.
+
+Settings > Cache > Annotations: **Open the annotation cache folder** opens it in Explorer; **Clear the annotation cache…** deletes the notes (comments, drawings, general note), the reference images and the shot detection cut marks of every media. A confirmation first lists what will be deleted (number of media, images, size) and offers to keep the notes of the version open in A (checked by default). The files don't go to the Recycle Bin: export the review as a PDF first to keep a record of it.

@@ -1,4 +1,4 @@
-//! "Dev builds" window: list of PRs that have a Windows build, download and launch next to
+//! "Dev builds" window: the build of main and the PRs that have a Windows build, download and launch next to
 //! the installed version.
 
 use crate::app::{App, VERSION};
@@ -65,8 +65,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         };
         ui.label(
             RichText::new(tr(
-                "Chaque PR qui porte l'étiquette « dev-build » a son exe Windows. Il est lancé à côté de cette version, \
-                 qui reste installée. Les deux partagent les réglages et les annotations : un build de dev peut les modifier.",
+                "« main » est le dernier état de la branche principale, pas encore publié ; chaque PR qui porte l'étiquette \
+                 « dev-build » a aussi son exe Windows. Il est lancé à côté de cette version, qui reste installée. Les deux \
+                 partagent les réglages et les annotations : un build de dev peut les modifier.",
             ))
             .color(GREY),
         );
@@ -119,7 +120,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             ui.label(RichText::new(tr("Sur ce poste seulement (PR fermée ou build expiré)")).strong());
             for l in orphans {
                 ui.horizontal(|ui| {
-                    ui.label(format!("{}  ·  PR #{}  ·  {}", l.branch, l.pr, dev_builds::short_sha(&l.sha)));
+                    let pr = if l.pr == dev_builds::MAIN { String::new() } else { format!("  ·  PR #{}", l.pr) };
+                    ui.label(format!("{}{pr}  ·  {}", l.branch, dev_builds::short_sha(&l.sha)));
                     if ui.button(tr("Lancer")).clicked() {
                         launch_local = Some(l.dir.clone());
                     }
@@ -166,10 +168,22 @@ fn build_row(
     launch_local: &mut Option<std::path::PathBuf>,
     delete_local: &mut Option<u64>,
 ) {
-    let running_this = dev_builds::current().is_some_and(|c| c.pr == b.pr.to_string() && c.sha == b.sha);
+    let running_this = dev_builds::current().is_some_and(|c| c.is(b));
     let branch = RichText::new(&b.branch).strong();
     ui.label(if running_this { branch.color(ORANGE) } else { branch });
-    ui.hyperlink_to(format!("#{}", b.pr), format!("https://github.com/{}/pull/{}", crate::updater::REPO, b.pr));
+    if b.pr == dev_builds::MAIN {
+        ui.hyperlink_to(
+            "—",
+            format!(
+                "https://github.com/{}/commits/{}",
+                crate::updater::REPO,
+                if b.sha.is_empty() { "main" } else { &b.sha }
+            ),
+        )
+        .on_hover_text(tr("Historique de main"));
+    } else {
+        ui.hyperlink_to(format!("#{}", b.pr), format!("https://github.com/{}/pull/{}", crate::updater::REPO, b.pr));
+    }
     ui.label(RichText::new(dev_builds::short_sha(&b.sha)).monospace());
     ui.label(format_date(&b.created_at));
     ui.label(format_size(b.size));
@@ -199,7 +213,7 @@ fn build_row(
             Some(l) => {
                 if ui
                     .button(tr("Mettre à jour et lancer"))
-                    .on_hover_text(tr("Un build plus récent existe pour cette PR"))
+                    .on_hover_text(tr("Un build plus récent existe sur GitHub"))
                     .clicked()
                 {
                     *download = Some(b.clone());

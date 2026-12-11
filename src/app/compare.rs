@@ -154,7 +154,16 @@ impl App {
             _ => {}
         }
         // data AOV (embedded matte) on one side only: that's the matte
-        let is_aov = |c: &ClipState| c.layer.as_deref().map(|l| l != readers::CONTACT).unwrap_or(false);
+        // a Cryptomatte view is a matte only once a selection is shown as one (matte, isolated)
+        let is_aov = |c: &ClipState| {
+            c.layer.as_deref().is_some_and(|l| {
+                use crate::cryptomatte::LookMode;
+                match crate::cryptomatte::layer_name(l) {
+                    Some(_) => c.var().crypto.is_some_and(|k| matches!(k.mode, LookMode::Matte | LookMode::Isolate)),
+                    None => !readers::is_contact(l),
+                }
+            })
+        };
         let la = self.a.as_ref().map(is_aov).unwrap_or(false);
         let lb = self.b.as_ref().map(is_aov).unwrap_or(false);
         if la != lb {

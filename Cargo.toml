@@ -1,6 +1,6 @@
 [package]
 name = "checkmate"
-version = "0.6.0"
+version = "0.7.1"
 edition = "2021"
 description = "CheckMate: review player for each department's output"
 build = "build.rs"
@@ -18,6 +18,8 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1_smol = "1"
+# review export PDF: lossless images (already used by the zip crate)
+flate2 = "1"
 half = "2"
 rayon = "1"
 crossbeam-channel = "0.5"
@@ -32,6 +34,8 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 sha2 = "0.11"
 # dev builds: GitHub Actions artifacts (zip), pure-Rust deflate decompression
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# default interface language from the system on first install
+sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.18"

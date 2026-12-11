@@ -169,7 +169,7 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
     match kind {
         "hand" => {
             // outline only, in the style of the square / circle buttons
-            let mut pts: Vec<(f32, f32)> = vec![(24.0, 58.0), (17.0, 47.0)];
+            let mut pts: Vec<(f32, f32)> = vec![(17.0, 47.0)];
             let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rr: f32, a0: f32, a1: f32| {
                 for i in 0..=10 {
                     let a = (a0 + (a1 - a0) * i as f32 / 10.0).to_radians();
@@ -181,15 +181,31 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             arc(&mut pts, 10.8, 32.4, 4.4, 145.0, 325.0);
             pts.push((19.0, 37.0));
             // index, middle, ring, little finger: left side, rounded tip, right side
-            for (cx, top, rr, base) in
-                [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)]
-            {
-                pts.push((cx - rr, base));
+            // between two fingers the line turns back on itself: a small round valley, not a point (a
+            // reversal makes a long miter spike)
+            let fingers =
+                [(22.5, 13.0, 3.6, 29.0), (31.5, 9.0, 3.6, 28.0), (40.5, 12.0, 3.6, 29.0), (49.0, 19.0, 3.3, 40.0)];
+            pts.push((fingers[0].0 - fingers[0].2, fingers[0].3));
+            for (i, &(cx, top, rr, base)) in fingers.iter().enumerate() {
                 arc(&mut pts, cx, top, rr, 180.0, 360.0);
-                pts.push((cx + rr, base));
+                if let Some(&(ncx, _, nrr, nbase)) = fingers.get(i + 1) {
+                    let (x1, x2) = (cx + rr, ncx - nrr);
+                    let y = base.max(nbase);
+                    let vr = ((x2 - x1) / 2.0).max(0.6);
+                    let vx = (x1 + x2) / 2.0;
+                    pts.push((x1, y - vr));
+                    arc(&mut pts, vx, y - vr, vr, 180.0, 0.0);
+                    pts.push((x2, y - vr));
+                } else {
+                    pts.push((cx + rr, base));
+                }
             }
             pts.push((52.6, 46.0));
-            pts.push((46.0, 58.0));
+            // rounded bottom corners: a sharp one makes a long miter spike at small sizes
+            pts.push((47.0, 56.4));
+            pts.push((45.4, 58.0));
+            pts.push((25.0, 58.0));
+            pts.push((23.2, 56.8));
             p.add(Shape::closed_line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), Stroke::new(4.0 * s, fg)));
         }
         "free" => {
@@ -225,12 +241,103 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             line(&pts, 5.5);
             poly(&[(8.0, 24.0), (22.0, 12.0), (22.0, 36.0)]);
         }
+        "erase" => {
+            // the maintainer's eraser, measured on its 190 px drawing: a body tilted 45° whose bottom rests on
+            // the line it rubs (one stroke from the right side round to the end of that line), the tip band,
+            // two crumbs
+            let t = |x: f32, y: f32| (32.0 + (x - 93.0) * 0.47, 32.0 + (y - 90.0) * 0.47);
+            let w = Stroke::new(4.2 * s, fg);
+            // corners (x, y, rounding) between the straight runs, source pixels
+            let run = [
+                (87.0, 131.0, 0.0),
+                (146.0, 72.0, 5.0),
+                (107.25, 32.75, 5.0),
+                (38.5, 101.5, 14.0),
+                (68.0, 131.0, 7.0),
+                (147.0, 131.0, 0.0),
+            ];
+            let mut pts: Vec<(f32, f32)> = vec![t(run[0].0, run[0].1)];
+            for i in 1..run.len() - 1 {
+                let (px, py, _) = run[i - 1];
+                let (cx, cy, rr) = run[i];
+                let (nx, ny, _) = run[i + 1];
+                let towards = |ax: f32, ay: f32| {
+                    let (dx, dy) = (ax - cx, ay - cy);
+                    let l = (dx * dx + dy * dy).sqrt().max(1e-3);
+                    (cx + dx * rr / l, cy + dy * rr / l)
+                };
+                let (a0, b0) = (towards(px, py), towards(nx, ny));
+                for k in 0..=10 {
+                    let u = k as f32 / 10.0;
+                    let v = 1.0 - u;
+                    pts.push(t(
+                        v * v * a0.0 + 2.0 * v * u * cx + u * u * b0.0,
+                        v * v * a0.1 + 2.0 * v * u * cy + u * u * b0.1,
+                    ));
+                }
+            }
+            pts.push(t(run[5].0, run[5].1));
+            let cap = |q: (f32, f32)| {
+                p.circle_filled(map(r, q.0, q.1), 2.1 * s, fg);
+            };
+            cap(pts[0]);
+            cap(pts[pts.len() - 1]);
+            p.add(Shape::line(pts.iter().map(|(x, y)| map(r, *x, *y)).collect(), w));
+            let seg = |a: (f32, f32), b: (f32, f32)| {
+                let (a, b) = (t(a.0, a.1), t(b.0, b.1));
+                p.line_segment([map(r, a.0, a.1), map(r, b.0, b.1)], w);
+                cap(a);
+                cap(b);
+            };
+            seg((60.0, 80.0), (92.0, 113.0));
+            seg((39.0, 130.0), (48.0, 130.0));
+            seg((52.0, 147.0), (58.0, 141.0));
+        }
         "trash" => {
             line(&[(12.0, 16.0), (52.0, 16.0)], 5.5);
             line(&[(26.0, 16.0), (27.0, 9.0), (37.0, 9.0), (38.0, 16.0)], 5.5);
             line(&[(17.0, 16.0), (20.0, 55.0), (44.0, 55.0), (47.0, 16.0)], 5.5);
             line(&[(28.0, 26.0), (28.0, 46.0)], 5.5);
             line(&[(36.0, 26.0), (36.0, 46.0)], 5.5);
+        }
+        "close_box" => {
+            // filled rounded square with an X cut out (dark): delete a note
+            p.rect_filled(Rect::from_min_max(map(r, 8.0, 8.0), map(r, 56.0, 56.0)), 6.0 * s, fg);
+            let cut = Stroke::new(7.0 * s, Color32::from_gray(24));
+            p.line_segment([map(r, 21.0, 21.0), map(r, 43.0, 43.0)], cut);
+            p.line_segment([map(r, 43.0, 21.0), map(r, 21.0, 43.0)], cut);
+        }
+        "add_image" => {
+            // a paperclip, tilted 45°: attach a reference image. Wide loops so the stroke stays open
+            // at small sizes; dense arcs and round ends for smooth curves.
+            let mut pts: Vec<(f32, f32)> = Vec::new();
+            let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32| {
+                let n = ((a1 - a0).abs() / 6.0).ceil().max(12.0) as usize;
+                for i in 0..=n {
+                    let t = (a0 + (a1 - a0) * i as f32 / n as f32).to_radians();
+                    pts.push((cx + rad * t.cos(), cy + rad * t.sin()));
+                }
+            };
+            pts.push((47.0, 20.0));
+            arc(&mut pts, 32.0, 44.0, 15.0, 0.0, 180.0);
+            arc(&mut pts, 27.0, 14.0, 10.0, 180.0, 360.0);
+            arc(&mut pts, 32.0, 40.0, 5.0, 0.0, 180.0);
+            pts.push((27.0, 22.0));
+            // tilt, then fit the clip's diagonal into the 64 grid (4..60)
+            let (sn, cs) = 45f32.to_radians().sin_cos();
+            let pts: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (x * cs - y * sn, x * sn + y * cs)).collect();
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for &(x, y) in &pts {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+            let k = 56.0 / (x1 - x0).max(y1 - y0);
+            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let pts: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (32.0 + (x - cx) * k, 32.0 + (y - cy) * k)).collect();
+            let w = 6.5;
+            line(&pts, w);
+            for &(x, y) in [pts[0], pts[pts.len() - 1]].iter() {
+                p.circle_filled(map(r, x, y), w * s / 2.0, fg);
+            }
         }
         "trash_all" => {
             // two offset trash cans: delete all
@@ -299,6 +406,17 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 egui::StrokeKind::Middle,
             );
             line(&[(14.0, 42.0), (22.0, 26.0), (29.0, 36.0), (37.0, 20.0), (44.0, 38.0), (50.0, 30.0)], 4.0);
+        }
+        "outliner" => {
+            // Cryptomatte: a frame with two objects, one picked out as a solid matte, the other outlined
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 10.0), map(r, 56.0, 54.0)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            p.circle_filled(map(r, 26.0, 36.0), 12.0 * s, fg);
+            p.circle_stroke(map(r, 42.0, 26.0), 9.0 * s, Stroke::new(3.5 * s, fg));
         }
         "zebra" => {
             // frame and diagonal stripes (camera zebras)
@@ -464,6 +582,26 @@ pub fn button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, selected: bool, t
         );
         let pad = (rect.height() * 0.18).max(3.0);
         draw(ui.painter(), rect.shrink(pad), kind, if ui.is_enabled() { FG } else { Color32::from_gray(110) });
+    }
+    resp
+}
+
+/// Icon button without a background (flat): only a faint highlight under the pointer.
+pub fn flat_button(ui: &mut egui::Ui, kind: &str, size: egui::Vec2, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 4.0, Color32::from_white_alpha(16));
+        }
+        let fg = if !ui.is_enabled() {
+            Color32::from_gray(110)
+        } else if resp.hovered() {
+            Color32::WHITE
+        } else {
+            FG
+        };
+        draw(ui.painter(), rect.shrink(2.0), kind, fg);
     }
     resp
 }

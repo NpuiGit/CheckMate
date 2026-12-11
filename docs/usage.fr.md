@@ -12,6 +12,10 @@ et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipe
 les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
 démonstration.
 
+**Langue** : à la première installation, l'interface suit la langue du système (français si Windows est en
+français, anglais sinon). Elle se change dans **Réglages > Général > Langue** ; les installations antérieures à
+ce choix restent en français.
+
 ## Fonctions
 
 <img src="images/browser.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
@@ -28,18 +32,47 @@ démonstration.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
+  dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
+  mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
+  calques bruts qui les composent (`CryptoObject00`…) sont masqués, dans le menu et la ContactSheet ;
+  Réglages > Général > Cryptomatte les affiche de nouveau. Sur ces vues, la pipette (`P`) donne le nom des objets
+  sous le pointeur et leur couverture.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
 - Scopes (bouton sous la pipette) : fenêtre avec parade RVB, waveform, vecteurscope et histogramme (1, 2 ou 4 panneaux, type choisi dans le menu de chaque panneau, mémorisé). Valeurs affichées (après view et correction couleur), échelle 0-1023, image A (B en mode B), recalculés à chaque nouvelle image par la carte graphique (la lecture n'est pas ralentie). Sur un écran PQ l'échelle est en nits, sur un écran HLG le blanc de référence à 75 % est marqué, et le vecteurscope utilise les coefficients BT.2020 sur les écrans Rec.2020 / Rec.2100. La part de l'image hors de la plage de l'écran (HDR sans tone mapping, couleurs hors gamut), ramenée aux bords dans les tracés, est indiquée au-dessus.
+- Outliner Cryptomatte (bouton sous le bouton infos (i), actif quand A ou B a des calques Cryptomatte) : fenêtre listant les
+  noms d'objets / matériaux du manifeste du fichier en hiérarchie repliable (chemins coupés sur `/` et `|`), avec la
+  couleur de chacun dans la vue en fausses couleurs, triés par nom. Clic sur la flèche d'un groupe (ou double-clic)
+  pour le replier, Maj + clic sur la flèche pour replier ou déplier aussi tous ses sous-groupes ; au-delà de 300 noms, les groupes démarrent repliés. **F**
+  avec le pointeur sur la fenêtre déplie les groupes qui contiennent les objets sélectionnés et fait défiler la liste
+  jusqu'au premier (ailleurs, F adapte toujours l'image au viewer). Un clic sur
+  un groupe sélectionne tout ce qu'il contient. Le filtre garde les noms qui contiennent tous les mots tapés (sans
+  tenir compte de la casse) et les groupes qui y mènent. La fenêtre liste A (B en mode B) par défaut ; son menu **Image** choisit A, B ou A + B (les deux manifestes, la
+  sélection s'applique aux deux images). Quand le viewer montre une
+  vue Cryptomatte, le menu de calque de la fenêtre et le menu AOV sont liés (changer l'un change l'autre) ; sinon le
+  menu de la fenêtre choisit le calque dont la sélection s'affiche sur le calque montré. Survoler une ligne surligne
+  ses objets dans le viewer. Avec la pipette, les lignes sous le pointeur sont entourées, avec leur couverture. Les
+  noms viennent du manifeste de la première frame.
+- Sélection Cryptomatte : avec la pipette, clic sur un objet pour le sélectionner, Ctrl / Maj + clic pour en ajouter
+  ou en retirer un, clic sur le fond pour tout désélectionner. Dans l'outliner, clic sur une ligne pour la
+  sélectionner, Ctrl + clic pour l'ajouter ou la retirer, Maj + clic pour sélectionner jusqu'à la dernière ligne
+  cliquée (Ctrl + Maj : ajouter la plage). La barre de l'outliner donne le nombre et l'affichage : **Surligner** (le
+  reste assombri), **Isoler** (le reste en noir transparent) ou **Matte** (blanc, alpha = couverture). La sélection
+  s'affiche sur la vue Cryptomatte ou, tant que l'outliner est ouvert, sur le calque montré (la beauty ou un autre
+  AOV du même fichier) ; la pipette y nomme alors aussi les objets. Elle est décodée dans chaque frame (en arrière-plan, l'image précédente reste affichée en attendant), s'applique à A et B
+  quand ils montrent le même calque, et en Isoler ou Matte la vue sert de matte roto pour la superposition A / B.
+  **Copier** copie les noms sélectionnés (séparés par des virgules, comme la matte list de Nuke) ;
+  **Désélectionner** vide la sélection.
 - Zébras (bouton sous les scopes) : montrent où l'image a perdu de l'information par rapport à son colorspace d'entrée, c'est-à-dire les composantes écrêtées à ses bornes (valeurs du fichier, avant conversion) : 0 et 1 pour un espace vidéo (sRGB, Rec.709…) et pour tout fichier 8 bits ou vidéo ; du noir (code du linéaire 0) à 1 pour un log caméra ; de 0,0729 à 1,468 pour l'ACEScct ; de 0 au maximum du flottant half (65504) pour un EXR linéaire (ACEScg, ACES2065-1…). Hautes lumières en bandes blanches, noirs en bandes cyan inclinées dans l'autre sens. La correction couleur ne les change pas. Clic droit sur le bouton : cases « Hautes lumières écrêtées » et « Noirs écrêtés » (cochées par défaut), et aplats fuchsia (hautes lumières) et cyan (noirs) à la place des bandes. Sans effet en mode différence.
 - Correction couleur (bouton au-dessus de la pipette) : saturation, contraste (pivot 0,18), gamma, gain, offset, teinte vert ↔ magenta, appliqués aux valeurs linéaires d'entrée avant la conversion écran, sur A, B ou les deux. Bouton éteint = réglages gardés mais non appliqués (éteint à chaque lancement, valeurs mémorisées). Un bouton par ligne remet ce réglage seul par défaut ; « Réinitialiser tout » remet tout. Suivie par Ctrl+C ; case dans l'export vidéo.
 
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), note et statut par version, export de la review (PNG + notes.txt). Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; gomme (X) en dessous : glisser sur des tracés les efface entièrement, Annuler les rétablit ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review en PDF (voir plus bas). Dans la timeline, chaque note est une barre jaune sur ses frames (les notes qui se chevauchent s'empilent) ; le survol montre son texte, le clic va à la note et la sélectionne dans le panneau. Le panneau des notes a une carte par note : première et dernière frames (clic sur un champ pour taper une frame, ou glisser), champ de commentaire, bouton de suppression. Dessiner une nouvelle note met le clavier dans son champ de commentaire (Échap ou un clic ailleurs pour en sortir) ; **+ Note** ajoute un commentaire sans dessin sur la frame courante. Une note est désélectionnée dès que la frame courante sort de sa plage ; panneau Notes affiché, aller sur une frame d'une note la sélectionne. Images de référence : l'icône trombone sur la ligne de titre de la note, à gauche de la case de suppression (X) (ou glisser-déposer des images sur sa carte) ; miniatures sur la carte, clic pour agrandir, clic droit pour retirer. Elles sont copiées dans le dossier utilisateur (réduites à 2048 px). Pendant le dessin, le curseur est une croix blanche cernée de sombre avec un point de la couleur du trait, visible sur une image sombre comme claire. Pour qu'une note dure plusieurs frames, étirer le bord gauche ou droit de sa barre dans la timeline (le curseur devient une double flèche) ; ses dessins s'affichent sur toutes les frames de la plage. Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
-  ![Annotations sur la frame 1009, statut Retake et note de la version ; frames annotées listées à droite](images/annotations.png)
+  ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 
@@ -92,13 +125,18 @@ refusée pendant une heure (« GitHub limite les requêtes… ») : réessayer p
 versions 0.5.2 et 0.5.3 est effacé du Gestionnaire d'identification de Windows au lancement ; il peut aussi être
 révoqué sur GitHub.
 
+Réglages > Général > Écran : **Synchronisation verticale (VSync)**, activée par défaut (pas de déchirure).
+Désactivée, l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la
+lecture ; prise en compte au prochain lancement.
+
 Réglages > Général > Mises à jour : recherche au lancement (activée par défaut) et **Proposer aussi les
 préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version finale).
 
 ### Builds de dev
 
-**Aide > Builds de dev…** liste les PR en cours qui ont un build Windows (étiquette `dev-build` sur GitHub) :
-branche, numéro de PR, commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
+**Aide > Builds de dev…** liste le build Windows de **main** (le dernier code fusionné, pas encore publié ;
+toujours en tête) et les PR en cours qui en ont un (étiquette `dev-build` sur GitHub) : branche, numéro de PR,
+commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
 installée, qui n'est pas modifiée ; la copie reste sur le poste (`%LOCALAPPDATA%\CheckMate\dev\`) pour les
 lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. **Effacer**
 retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
@@ -117,6 +155,7 @@ Un profil décrit comment lire un projet :
 ![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/pipeline-profile.png)
 
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
+L'**Astuce** en haut de l'onglet propose le départ le plus rapide : exporter un profil, le donner à une IA avec l'arborescence de votre projet (quelques chemins réels de versions, des captures d'écran de vos dossiers ou l'accès aux dossiers), puis importer le profil qu'elle écrit et l'ajuster au besoin.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
 Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 
@@ -146,7 +185,9 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | Ctrl+glisser (plein écran) | se balader dans le plan vers la gauche / la droite, en butée sur la première et la dernière frame (pas de boucle) ; une timeline simplifiée apparaît en fondu en bas au centre et disparaît après 1 s sans bouger ou à la reprise de la lecture |
 | Ctrl+, | réglages |
 
-Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Général > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
+**Export de la review** (panneau des notes, **Visualiser/Exporter PDF** à côté de + Note, affiché quand la version a des notes : il montre d'abord les pages, avec, en haut de sa fenêtre, le nombre de pages à gauche, le zoom (−, pourcentage : clic pour 100 %, +) au milieu, le fond Clair / Sombre et Export à droite ; un clic sur une ligne de la liste des notes mène à cette note ; la refermer et la rouvrir pour voir des changements faits ensuite) : un dossier `review_<version>` avec `<version>_review.pdf` en A4 portrait, titré du nom de la version comme dans le navigateur (avec shot et département) : une page de sommaire (chemin, date, séquence, frames manquantes, version comparée, note générale, liste des notes avec vignette et début du commentaire), puis les notes, juste après la liste sur la même page et deux par page en général (chaque ligne de la liste mène à sa note, dans le PDF aussi) : frames et timecode, capture de sa première frame telle qu'affichée avec ses dessins, commentaire à sa droite (puis dessous s'il est long) avec auteur et date à côté du titre « Commentaire », images de référence réduites pour tenir sur une ou deux lignes (une note ne passe à la page suivante que si sa capture ne tient plus). Un titre sans contenu (pas de commentaire, pas d'image de référence, note générale vide) est omis. Le PDF suit la langue de l'interface. Réglages > Annotation > Export de la review : fond des pages (clair, ou gris foncé avec texte clair), format des images (JPEG par défaut avec sa qualité, ou PNG sans perte) et « exporter aussi les images à côté du PDF ».
+
+Les copies sont des images PNG 8 bits de 5 Mo au plus (limite de Discord) : une image plus lourde est réduite jusqu'à passer, le message indique sa taille. Réglages > Annotation > Copie presse-papiers : poids maximum (ou pas de limite) et taille maximum (plus grand côté).
 
 ## Données enregistrées sur le poste
 
@@ -155,8 +196,10 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Élément | Emplacement |
 |---|---|
 | Réglages, disposition, session | `settings.json` |
-| Annotations, notes et statuts | `annotations\` |
+| Annotations, notes et images de référence | `annotations\` (images dans `annotations\attachments\`) |
 | Profils pipeline de ce poste | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 
 Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
+
+Réglages > Cache > Annotations : **Ouvrir le dossier de cache des annotations** l'ouvre dans l'Explorateur ; **Vider le cache des annotations…** supprime les notes (commentaires, dessins, note générale), les images de référence et les encoches de la détection des plans de tous les médias. Une confirmation liste d'abord ce qui sera supprimé (nombre de médias, d'images, taille) et propose de garder les notes de la version ouverte dans A (coché par défaut). Les fichiers ne passent pas par la corbeille : exportez d'abord la review en PDF pour en garder une trace.

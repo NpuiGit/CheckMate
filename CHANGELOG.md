@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
 - **Open with CheckMate** in Explorer's right-click menu, on media files (EXR, HDR, JPG, PNG, TIF, MOV, MP4…) and
   folders: opens them as if dropped on the window (media or folder of images in A, project folder in the
   browser), in a new window. Optional installer component, ticked by default (`/NOCONTEXTMENU` to skip it in a
@@ -18,6 +20,89 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   under **Show more options**.
 - Command line: `CheckMate.exe <path> [<second path>]` opens a media file, a sequence frame or a folder like a
   drop (two paths: A and B). A project folder still opens in the browser.
+
+### Fixed
+
+- **Windows 10** (#99): the interface stays dark with a light Windows theme (it followed the system theme), and
+  the browser panel no longer grows by itself when the mouse moves.
+
+## [0.7.1]
+
+### Added
+
+- **Annotation cache in Settings > Cache**: "Open the annotation cache folder" opens `%APPDATA%\CheckMate\annotations\`
+  in Explorer; "Clear the annotation cache…" deletes the notes, reference images and shot cut marks of every media,
+  after a confirmation that lists what goes and offers to keep the notes of the version open in A.
+
+## [0.7.0]
+
+- **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline
+  (export a profile, give it your folder tree, import the result).
+- **Review notes, Frame.io style** (#73): drawings now belong to notes, each with a comment, a frame range,
+  reference images, author and dates. Existing annotation files are converted when opened (one note per annotated
+  frame; the old file is kept next to it as `.v1.json.bak`). The **status** (OK / Retake / Pending) is removed;
+  the general note per version stays.
+  - Timeline: each note is a thin yellow bar over its frames (overlapping notes stack); hover shows it, click goes
+    to it and selects it. Drag a bar's left or right edge to make the note last several frames; its drawings show
+    on every frame of the range. A note is deselected when the current frame leaves its range; with the Notes panel shown, going to a frame of a note selects it.
+  - Notes panel: one card per note (first / last frames, typed or dragged; comment, delete). Drawing a new note puts the keyboard in its
+    comment; **+ Note** adds a comment without drawing.
+  - Reference images: paperclip icon on the note's title line, or drop on the note's card; thumbnails on the card, click
+    to enlarge. Copied into the user folder, shrunk to 2048 px.
+  - **PDF review export** (A4 portrait, titled with the version name as in the browser): a summary page with the
+    list of notes and their thumbnails, then the notes, two per page in general, with the capture of its first frame and its
+    drawings, frames, timecode, comment and reference images. Settings > Annotation > Review export: light or
+    dark pages, JPEG (default, with quality) or PNG, and the images next to the PDF if wanted. `notes.txt` is no
+    longer written. The notes follow the list on the first page; a click on a row of the list goes to its note,
+    in the PDF too. **Preview/Export PDF** (next to + Note) shows the pages before the export, with a zoom
+    (−, percentage, +) at the top.
+  - **Eraser** (X), below the shape button: drag over drawings (or click one) to erase each touched stroke
+    whole, as in the Windows Snipping Tool; Undo brings back what one drag erased.
+  - Drawing cursor: a white crosshair with a dark outline, visible on dark images. On Windows it is a system
+    cursor, so it follows the mouse without lag. The freehand stroke takes every mouse move between two frames and
+    is smoothed when the mouse is released (a curve through its points instead of straight segments).
+  - New **Annotation** tab in Settings (after Pipeline): Clipboard copy and Review export move there from General.
+- **Vertical sync setting**: Settings > General > Display > Vertical sync (on by default). Off, the interface and
+  freehand strokes respond faster, but the image may tear during playback; applied at the next launch. It sits
+  under the Display choice; Playback (Wait for cache) moves to the Cache tab.
+
+## [0.6.2]
+
+- **Cryptomatte**: multipart EXRs that store each Cryptomatte layer in its own part (V-Ray: parts
+  `cryptomatte_node00`, `cryptomatte_node01`… with bare `R`, `G`, `B`, `A` channels) now show their Cryptomatte
+  views; their layers were not detected before.
+
+## [0.6.1]
+
+- **Dev builds**: the latest `main` is always available in **Help > Dev builds…**, first in the list: every merge
+  that changes the code publishes its Windows build (`main` row, no PR number), to try what's merged before the
+  next release.
+- **Cryptomatte view**: EXRs holding Cryptomatte layers (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) list
+  them in the **AOV** menu, right after RGBA. Choosing one shows the IDs in false colors (one stable color per
+  object or material, mixed by coverage on edges) instead of the raw data; the view bypasses the color
+  conversion, works in A / B compare and is decoded in the background like any frame. These views are marked
+  `◆ CryptoObject` (tinted in the menu) and get their own tiles in the ContactSheet; the layers making them up
+  (`CryptoObject00`, `CryptoObject01`…) are hidden from the menu and the ContactSheet, Settings > General >
+  Cryptomatte shows them again. On a Cryptomatte view, the **color picker** names the objects under the pointer
+  with their coverage, from the file's manifest.
+- **Cryptomatte outliner**: a new toolbar button (below the info button) opens a window listing the object / material
+  names of the file's Cryptomatte manifest as a collapsible hierarchy (paths split on `/` and `|`), with their
+  false-color swatch and a filter. A click on a group selects everything under it; Shift + click on a group's arrow
+  folds or unfolds all its sub-groups; groups start folded above 300 names; **F** with the pointer over the window
+  unfolds the groups holding the selection and scrolls to it. It lists A, B or both (A + B: the two
+  manifests, one selection for both images). Its layer menu is linked with the viewer's when the viewer shows a Cryptomatte view. Hovering a row
+  highlights its objects in the viewer; with the color picker on, the rows under the pointer are outlined.
+- **Cryptomatte selection**: with the color picker on, a click selects the object under the pointer, Ctrl / Shift
+  + click adds or removes one, a click on the background deselects all. In the outliner, a click selects a row,
+  Ctrl + click adds or removes it, Shift + click selects the range from the last clicked row. The selection is shown
+  **highlighted** (the rest dimmed), **isolated** (the rest transparent black) or as a **matte** (white, alpha =
+  coverage), on every frame and in A and B alike (same objects). It applies to the Cryptomatte view shown, or,
+  while the outliner is open, to the layer shown (the beauty…); the matte and isolated views work as the roto matte
+  of the A / B overlay. **Copy** puts the selected names on the clipboard,
+  comma-separated like Nuke's matte list.
+- **Interface language on first install**: CheckMate now starts in the system language, French if Windows is in
+  French and English otherwise (it used to always start in French). The choice is saved and can still be changed
+  in Settings. Existing installs keep their language.
 
 ## [0.6.0]
 

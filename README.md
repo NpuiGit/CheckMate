@@ -51,13 +51,13 @@ After a crash, details are written to `%APPDATA%\CheckMate\crash.log` and errors
 - **A / B comparison**: A, B, side by side, rotatable split, difference, matte overlay.
 - **Color**: built-in OpenColorIO, ACES studio config (ACES 2.0) by default or the studio's own OCIO config (.ocio
   file, OCIO variable, file rules); applied on the GPU, HDR videos (PQ, HLG) recognized.
-- **Annotations** per frame, note and status per version, review export.
+- **Annotations** as review notes (comment, drawings, frame range, reference images), PDF review export.
 - **Video export**: MP4 H.264, ProRes 422 HQ / 4444, with comparison, burn-ins and sound.
 - **Pipeline profiles**: describe a studio's folder tree and naming without touching the code.
 
 | Annotations and review notes | Roto overlaid on the plate |
 |---|---|
-| ![Annotations: ellipse, arrow and text on the frame, version status and note](docs/images/annotations.png) | ![Roto loaded in A, plate put in B automatically, colored matte and outline](docs/images/roto-overlay.png) |
+| ![Annotations: ellipse, arrow and text on the frame, version note](docs/images/annotations.png) | ![Roto loaded in A, plate put in B automatically, colored matte and outline](docs/images/roto-overlay.png) |
 | **Color correction** | **Video export** |
 | ![Color correction window: saturation, contrast, gamma, gain, offset, tint](docs/images/color-correction.png) | ![Video export window: source, size, format, burn-ins, sound](docs/images/export-video.png) |
 

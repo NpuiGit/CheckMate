@@ -30,9 +30,12 @@ mod hotkeys;
 mod launch;
 mod media;
 mod meta;
+mod note_images;
+mod outliner;
 mod playback;
 mod probe;
 mod review;
+mod review_preview;
 mod scrub;
 mod session;
 mod sound;
@@ -48,9 +51,12 @@ pub use hotkeys::*;
 pub use launch::launch_paths;
 pub use media::*;
 pub use meta::*;
+pub use note_images::*;
+pub use outliner::*;
 pub use playback::*;
 pub use probe::*;
 pub use review::*;
+pub use review_preview::*;
 pub use session::*;
 pub use sound::*;
 pub use view::*;
@@ -70,6 +76,10 @@ pub struct ClipState {
     pub kind: FileKind,
     pub layer: Option<String>,
     pub layers: Vec<String>,
+    /// Cryptomatte layers (names, manifests of the first frame)
+    pub crypto: Arc<Vec<crate::cryptomatte::Info>>,
+    /// selection shown in the Cryptomatte view (set by `App::sync_crypto_looks`)
+    pub crypto_look: Option<Arc<crate::cryptomatte::Look>>,
     pub colorspace: String,
     pub colorspace_auto: String,
     pub reason: String,
@@ -119,7 +129,10 @@ impl ClipState {
         }
     }
     pub fn var(&self) -> Variant {
-        Variant { layer: self.layer.clone(), bake: self.bake.clone() }
+        // a Cryptomatte selection shows in its view or on another layer, never on the ContactSheet
+        let crypto =
+            self.crypto_look.clone().filter(|_| !self.layer.as_deref().is_some_and(crate::readers::is_contact));
+        Variant { layer: self.layer.clone(), bake: self.bake.clone(), crypto }
     }
 }
 
@@ -127,6 +140,8 @@ pub enum BgMsg {
     ShotScanned(String, Shot),
     VersionScanned(String, String, VersionScan),
     Probe((u64, Option<String>, i64), Option<Arc<(u32, u32, Vec<f32>, bool)>>),
+    /// IDs of a Cryptomatte frame re-read for the color picker (None: unreadable)
+    ProbeCrypto((u64, String, i64), Option<Arc<crate::cryptomatte::IdMap>>),
     Diag(Result<String, String>),
     /// decoded sound track of a clip (uid), None if unreadable
     Audio(u64, Option<Arc<crate::audio::Track>>),
@@ -207,6 +222,8 @@ pub struct App {
     pub cc: ColorCorrection,
     /// Color picker and loupe.
     pub probe: Probe,
+    /// Cryptomatte outliner window.
+    pub outliner: Outliner,
     /// Annotation tools: chosen tool, color, width, shape in progress.
     pub annot: AnnotTools,
     /// Notes panel.
@@ -233,8 +250,8 @@ impl App {
     /// `root`: project folder replacing the remembered one (perf benchmark).
     /// `launch`: paths of the command line (see `launch.rs`), opened instead of restoring the session.
     pub fn new(ctx: egui::Context, root: Option<String>, launch: Vec<PathBuf>) -> Self {
-        let settings = Settings::load();
-        crate::i18n::set_lang(&settings.get_str("lang", "fr"));
+        let mut settings = Settings::load();
+        crate::i18n::init(&mut settings);
         let cache_8bit = settings.get_bool("cache/8bit", false);
         let ram = crate::cache::total_ram_mb();
         let cache_mb = settings.get_i64("cache_mb", (ram / 2).max(2048) as i64) as u64;
@@ -411,6 +428,7 @@ impl App {
                 copy_full: l_copy_full,
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
+            outliner: Outliner::default(),
             probe: Probe {
                 on: false,
                 text: String::new(),
@@ -419,6 +437,7 @@ impl App {
                 loupe: None,
                 loupe_tex: None,
                 cache: HashMap::new(),
+                crypto: HashMap::new(),
             },
             annot: AnnotTools {
                 tool: None,
@@ -430,8 +449,19 @@ impl App {
                 draft: None,
                 draft_vp: 0,
                 confirm_clear_all: false,
+                erase_undo: vec![],
             },
-            notes: NotesState { text: String::new(), dirty: None },
+            notes: NotesState {
+                text: String::new(),
+                dirty: None,
+                selected: None,
+                reveal: false,
+                focus_text: false,
+                notes_dirty: false,
+                images: NoteImages::default(),
+                preview: None,
+                last_frame: None,
+            },
             meta: MediaInfo {
                 open: false,
                 kind: l_info_kind,
@@ -491,6 +521,7 @@ impl App {
                     }
                     self.after_version_scanned(&shot, &key);
                 }
+                BgMsg::ProbeCrypto(k, v) => self.crypto_probe_loaded(k, v),
                 BgMsg::Probe(k, v) => {
                     self.probe.busy = false;
                     // only images already re-read stay (each can weigh 133 MB in 4K): 2 at most

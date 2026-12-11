@@ -7,7 +7,7 @@
 | `.github/workflows/ci.yml` | every PR; push to `main` that changes `Cargo.lock` or `ci.yml`; manual | one **CI** job: format, clippy (Linux and Windows), tests; on demand, the Windows exe |
 | `.github/workflows/perf.yml` | PR with the `perf` label (opt-in); push to `main` that changes `src/` (not `i18n/`), `assets/`, `build.rs`, `Cargo.*` or `perf.yml`; manual | **Perf** job: benchmarks of the PR against its base, table in the job summary (see [performance.md](performance.md#in-ci-the-perf-job)) |
 | `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
-| `.github/workflows/dev-build.yml` | PR with the `dev-build` label (every push), PR closed | Windows dev build of the PR, launched from CheckMate (see below) |
+| `.github/workflows/dev-build.yml` | push to `main` that changes the code (`src/`, `assets/`, `native/`, `build.rs`, `Cargo.*`, `dev-build.yml`); PR with the `dev-build` label (every push); PR closed; manual | Windows dev build of `main` and of the PR, launched from CheckMate (see below) |
 | `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies (Rust: minor / patch only, breaking upgrades by hand) |
 
 ### The CI job
@@ -50,18 +50,24 @@ always builds the full exe.
 
 ### PR dev builds
 
+**main**: every push to `main` that changes the code (`src/`, `assets/`, `native/`, `build.rs`, `Cargo.*` or
+`dev-build.yml`; a docs-only merge keeps the previous build) builds its Windows exe and publishes it as
+`checkmate-dev-main.zip` in the same **`dev-builds`** pre-release, labeled "main @ commit": the latest `main` is
+always available, first in CheckMate's list, without a label. A newer push cancels a running `main` build (the
+newest commit wins). **Actions > Dev build > Run workflow** on `main` republishes it by hand.
+
 To try a PR in CheckMate before merging it: give it the **`dev-build`** label (create it once in the repo). The
 **Dev build** workflow then builds the branch's Windows exe (the branch commit, not its merge with `main`) when
 labeled and on every push. The **Publish the dev build** job then puts it in the **`dev-builds`** GitHub
 pre-release (created on the first build, never marked "Latest"): file `checkmate-dev-pr<N>.zip` (`checkmate.exe` +
 `dev-build.json`), labeled "branch @ commit". Each build replaces the file; when the PR closes, it is deleted.
+A new push cancels the PR's running build (closing the PR too); adding another label (e.g. `perf`) doesn't.
 Without the label, nothing is built.
 No PR gets the label by default: a person adds it by hand when they want to try the PR, or asks an agent to
 (agents never add it on their own, see [AGENTS.md](../AGENTS.md)).
 
-**Speed**: a PR can only read the cache of `main`, never another PR's. So a push to `main` that changes
-`Cargo.lock` or `dev-build.yml` runs the same build job (nothing is published) to write that cache: a dev build
-then only recompiles CheckMate itself. The Rust version is pinned (`RUST_VERSION`, same as `ci.yml`, bump both
+**Speed**: a PR can only read the cache of `main`, never another PR's. The `main` build above also writes that
+cache (when `Cargo.lock` changed): a PR dev build then only recompiles CheckMate itself. The Rust version is pinned (`RUST_VERSION`, same as `ci.yml`, bump both
 by hand) because the cache key contains it. MinGW is installed without `apt-get update` (run only if the install
 fails).
 
@@ -69,10 +75,11 @@ The build job (PR code) only has read access; only the publish job, which runs n
 A PR from a fork doesn't get that right: it has no dev build. The `dev-builds` tag doesn't start with `v`: it
 doesn't trigger the Release workflow, and CheckMate never offers it as an update.
 
-In CheckMate, **Help > Dev builds…** reads this pre-release (public API, no token), lists its builds (one row per
-PR: branch, commit, date), downloads them to `%LOCALAPPDATA%\CheckMate\dev\pr<N>\` and launches them **next to**
+In CheckMate, **Help > Dev builds…** reads this pre-release (public API, no token), lists its builds (`main` first,
+then one row per PR: branch, commit, date), downloads them to `%LOCALAPPDATA%\CheckMate\dev\main\` or
+`…\dev\pr<N>\` and launches them **next to**
 the installed version, with its ffmpeg (`CHECKMATE_FFMPEG_DIR` variable). The build knows its branch, commit and PR
-(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, read at compile time) and shows them in its
+(`CHECKMATE_DEV_BRANCH`, `CHECKMATE_DEV_SHA`, `CHECKMATE_DEV_PR`, empty for `main`, read at compile time) and shows them in its
 title. Downloads go, like updates, through `github.com` then release file storage (`*.githubusercontent.com`).
 
 ### Perf job
@@ -102,12 +109,13 @@ are noisy), so it never blocks a merge. Details: [performance.md](performance.md
   `Cargo.toml` / `Cargo.lock` (`chore/version-X.Y.Z` PR), the first step detects it and skips the rest: a few
   seconds, and `CI` counts as passed for the required check (a `paths` filter on the trigger would leave it
   pending).
-- **`main`**: only when `Cargo.lock` or `ci.yml` changes, to rewrite the cache. The code was already checked by
+- **`main`**: CI only when `Cargo.lock` or `ci.yml` changes, to rewrite the cache; the `main` dev build (about as
+  long as a PR dev build) on every merge that changes the code. The code was already checked by
   the PR; a CheckMate version bump doesn't change the cache key (`rust-cache` ignores it).
 - **Release**: its own exe build, nothing more.
 
-For one version: the feature PR (1 CI), the version PR (nothing), merges to `main` (nothing, unless a new
-dependency), the tag (the Release).
+For one version: the feature PR (1 CI), the version PR (nothing), merges to `main` (the `main` dev build, plus CI if
+a new dependency), the tag (the Release).
 
 ## `main` and tag protection
 

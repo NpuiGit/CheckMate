@@ -52,7 +52,7 @@ mod tests {
 
     /// Every `tr("…")` written in the code has its translation: otherwise the text stays French in
     /// the English interface (typical case: the French text was edited, not its key in the table).
-    /// Strings passed to `tr` through a variable (`MODES`, `STATUSES` arrays…) are not checked.
+    /// Strings passed to `tr` through a variable (`MODES` array…) are not checked.
     #[test]
     fn every_tr_literal_is_translated() {
         let keys: HashSet<&str> = TABLES.iter().flat_map(|t| t.iter().map(|(fr, _)| *fr)).collect();

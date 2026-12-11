@@ -8,6 +8,8 @@ pub struct Prep {
     pub kind: FileKind,
     pub movie: Option<crate::movie::MovieInfo>,
     pub layers: Vec<String>,
+    /// Cryptomatte layers of the first frame (names, manifests)
+    pub crypto: Arc<Vec<crate::cryptomatte::Info>>,
     pub size: Option<(u32, u32)>,
     pub exr_half: bool,
 }
@@ -31,6 +33,7 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
                 size: Some((info.width, info.height)),
                 movie: Some(info),
                 layers: vec![],
+                crypto: Arc::default(),
                 exr_half: false,
             })),
             Err(e) => Err(crate::tf!("Impossible d'ouvrir {} :\n{e}", "Cannot open {}:\n{e}", seq.label())),
@@ -42,12 +45,18 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
     let is_exr = seq.ext.to_lowercase() == ".exr";
     let mut meta = Meta::default();
     let mut layers = vec![];
+    let mut crypto = vec![];
     if let Some((&f0, p)) = seq.frames.iter().find(|(f, _)| seq.sizes.get(f).copied().unwrap_or(1) > 0) {
         if is_exr {
             if let Ok(h) = readers::exr_headers(p) {
                 meta = readers::meta_from_headers(&h);
                 meta.tc_at = f0;
                 layers = readers::layers_from_headers(&h);
+                // Cryptomatte views right after the main layer
+                crypto = crate::cryptomatte::infos(&h, p.parent());
+                for (i, c) in crypto.iter().enumerate() {
+                    layers.insert((1 + i).min(layers.len()), c.layer());
+                }
                 exr_half = h.iter().all(|hd| hd.channels().iter().all(|c| c.sample_type == rusty_exr::SampleType::F16));
                 if let Some(dw) = h.first().and_then(|h0| h0.display_window().or_else(|| h0.data_window())) {
                     size = Some(((dw.x_max - dw.x_min + 1).max(1) as u32, (dw.y_max - dw.y_min + 1).max(1) as u32));
@@ -70,7 +79,7 @@ pub fn prepare_seq(seq: &Sequence) -> PrepResult {
     } else {
         FileKind::Ldr
     };
-    Ok(Arc::new(Prep { meta, kind, movie: None, layers, size, exr_half }))
+    Ok(Arc::new(Prep { meta, kind, movie: None, layers, crypto: Arc::new(crypto), size, exr_half }))
 }
 
 /// Media of a file (sequence image or QuickTime) or of an image folder. No `&mut App`.
@@ -190,6 +199,7 @@ impl App {
         };
         let (meta, kind, movie_info, layers, size, exr_half) =
             (prep.meta.clone(), prep.kind, prep.movie.clone(), prep.layers.clone(), prep.size, prep.exr_half);
+        let crypto = prep.crypto.clone();
         let par_auto = meta.pixel_aspect.filter(|p| (p - 1.0).abs() > 1e-3).unwrap_or(1.0);
         let shared = ClipShared::new(seq.clone(), movie_info);
         if size.is_some() && shared.size.lock().is_none() {
@@ -203,6 +213,8 @@ impl App {
             kind,
             layer: None,
             layers,
+            crypto,
+            crypto_look: None,
             colorspace: String::new(),
             colorspace_auto: String::new(),
             reason: String::new(),
@@ -247,6 +259,8 @@ impl App {
         if let Some(m) = &clip.shared.movie {
             self.play.fps_text = format!("{}", (m.fps * 1000.0).round() / 1000.0);
         }
+        // text typed in the notes of the previous version and not saved yet
+        self.save_note();
         let path = clip.version.path.clone();
         let title = clip.version.name.clone();
         self.a = Some(clip);

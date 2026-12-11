@@ -3,9 +3,12 @@
 
 mod annotations;
 mod app;
+mod attachments;
 mod audio;
 mod cache;
 mod color;
+mod cryptomatte;
+mod cursor;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
@@ -15,6 +18,7 @@ mod i18n;
 mod icons;
 mod movie;
 mod ocio;
+mod pdf;
 mod perf;
 mod pipeline;
 mod readers;
@@ -105,8 +109,10 @@ fn setup_fonts(ctx: &egui::Context) {
 }
 
 fn setup_style(ctx: &egui::Context) {
-    ctx.set_visuals(egui::Visuals::dark());
-    ctx.global_style_mut(|s| {
+    // always dark, whatever the system theme (egui follows it by default: light Windows 10 → light interface)
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.set_visuals_of(egui::Theme::Dark, egui::Visuals::dark());
+    ctx.style_mut_of(egui::Theme::Dark, |s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
         s.spacing.button_padding = egui::vec2(6.0, 3.0);
         s.visuals.panel_fill = egui::Color32::from_rgb(32, 33, 38);
@@ -117,6 +123,9 @@ fn setup_style(ctx: &egui::Context) {
         s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
     });
 }
+
+/// Setting: vertical sync of the display (on by default), applied at launch.
+pub const VSYNC_KEY: &str = "display/vsync";
 
 fn main() -> eframe::Result<()> {
     let started = std::time::Instant::now();
@@ -155,9 +164,9 @@ fn main() -> eframe::Result<()> {
         .with_title(format!("{} {}", app::APP_NAME, app::VERSION));
     // remembered layout: size, position, full screen
     {
-        let st = settings::Settings::load();
-        // color config chosen in the settings, loaded before the first frame
-        i18n::set_lang(&st.get_str("lang", "fr"));
+        let mut st = settings::Settings::load();
+        // language and color config chosen in the settings, loaded before the first frame
+        i18n::init(&mut st);
         color::init(color::Source::from_settings(&st));
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
         if w >= 900.0 && h >= 560.0 {
@@ -169,6 +178,10 @@ fn main() -> eframe::Result<()> {
         }
         if st.get_bool("layout/win_maximized", false) {
             viewport = viewport.with_maximized(true);
+        }
+        // Settings > General > Display: vertical sync off reacts faster (drawing) but may tear while playing
+        if !st.get_bool(VSYNC_KEY, true) {
+            wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
     }
     if let Some(icon) = load_icon() {
@@ -182,6 +195,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
+            cursor::install(cc);
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }

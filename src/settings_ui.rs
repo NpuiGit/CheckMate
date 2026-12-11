@@ -1,4 +1,5 @@
-//! Settings window: Cache (size, 8-bit) and Pipeline (folder tree / naming profiles).
+//! Settings window: General, Cache (size, 8-bit, annotations folder), Pipeline (folder tree / naming profiles)
+//! and Annotation (clipboard copies, review export).
 
 use crate::app::App;
 use crate::color::config;
@@ -24,6 +25,12 @@ pub struct SettingsWin {
     /// path input (outside Windows): 0 import, 1 export
     path_prompt: Option<(u8, String)>,
     cache_mb: u64,
+    /// "clear the annotations" confirmation: what would be deleted
+    clear_plan: Option<crate::annotations::ClearPlan>,
+    /// keep the notes of the version in A when clearing (checked by default)
+    keep_open: bool,
+    /// result of the last clearing, under the buttons
+    annot_msg: String,
 }
 
 fn join(v: &[String]) -> String {
@@ -58,6 +65,9 @@ impl SettingsWin {
             msg: String::new(),
             path_prompt: None,
             cache_mb: app.cache.budget_mb(),
+            clear_plan: None,
+            keep_open: true,
+            annot_msg: String::new(),
         };
         // the project profile (file at the root) isn't in the list: add it so it shows
         if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
@@ -116,6 +126,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
+            ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
         });
         ui.separator();
         // the content always fills the window: switching tabs doesn't resize it
@@ -130,6 +141,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .show(ui, |ui| cache_tab(app, &mut w, ui));
                 }
                 1 => pipeline_tab(app, &mut w, ui),
+                3 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("annot_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| annotation_tab(app, ui));
+                }
                 _ => {
                     egui::ScrollArea::vertical()
                         .id_salt("gen_scroll")
@@ -140,6 +157,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         });
     });
     path_prompt(app, &mut w, ctx);
+    clear_confirm(app, &mut w, ctx);
     if open {
         app.settings_win = Some(w);
     }
@@ -174,48 +192,60 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Écran"));
-        ui.horizontal(|ui| {
-            let cur = app.display.clone();
-            let mut new = None;
-            egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
-                for d in config().display_names() {
-                    if ui.selectable_label(d == cur, &d).clicked() {
-                        new = Some(d);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let cur = app.display.clone();
+                let mut new = None;
+                egui::ComboBox::from_id_salt("display_setting").selected_text(&cur).width(220.0).show_ui(ui, |ui| {
+                    for d in config().display_names() {
+                        if ui.selectable_label(d == cur, &d).clicked() {
+                            new = Some(d);
+                        }
                     }
+                });
+                if let Some(d) = new {
+                    app.change_display(d);
+                    app.settings.save();
                 }
+                ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
             });
-            if let Some(d) = new {
-                app.change_display(d);
+            let mut on = app.settings.get_bool(crate::VSYNC_KEY, true);
+            if ui.checkbox(&mut on, crate::i18n::tr("Synchronisation verticale (VSync)")).changed() {
+                app.settings.set(crate::VSYNC_KEY, on);
                 app.settings.save();
             }
-            ui.label(RichText::new(crate::i18n::tr("Display (type d'écran), commun à A et B")).color(egui::Color32::from_gray(185)));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché (par défaut) : images sans déchirure. Décoché : l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la lecture. Pris en compte au prochain lancement.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));
         ui.vertical(|ui| color_config(app, ui));
         ui.end_row();
-        grid_label(ui, crate::i18n::tr("Lecture"));
+        grid_label(ui, "Cryptomatte");
         ui.vertical(|ui| {
-            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
-                app.settings.set("play/wait_cache", app.play.wait_cache);
+            let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
+            if ui.checkbox(&mut on, crate::i18n::tr("Afficher les calques bruts dans le menu AOV")).changed() {
+                app.settings.set(crate::cryptomatte::SHOW_RAW_KEY, on);
                 app.settings.save();
+                // a ContactSheet on screen follows (its id selects the mosaic's layers)
+                for which in 0..2 {
+                    let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
+                    if c.and_then(|c| c.layer.as_deref()).is_some_and(crate::readers::is_contact) {
+                        app.change_aov(which, Some(crate::readers::contact_id(on).to_string()));
+                    }
+                }
             }
-            let txt = if crate::i18n::en() {
-                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
-                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
-                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
-                 useful to check timing and sound, but some frames are not seen during the first pass."
-            } else {
-                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
-                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
-                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
-                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
-            };
-            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
-        ui.end_row();
-        grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
-        clipboard_section(app, ui);
         ui.end_row();
         if crate::shell_menu::SUPPORTED {
             grid_label(ui, crate::i18n::tr("Explorateur"));
@@ -259,6 +289,139 @@ fn shell_menu_section(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
+    }
+}
+
+/// Annotation tab: clipboard copies and review export.
+fn annotation_tab(app: &mut App, ui: &mut egui::Ui) {
+    egui::Grid::new("annotation_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
+        grid_label(ui, crate::i18n::tr("Copie presse-papiers"));
+        clipboard_section(app, ui);
+        ui.end_row();
+        grid_label(ui, crate::i18n::tr("Export de la review"));
+        review_export_section(app, ui);
+        ui.end_row();
+    });
+}
+
+/// Notes folder: open it in Explorer, or clear it (after confirmation, see `clear_confirm`).
+fn annotation_cache_section(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            if ui.button(crate::i18n::tr("Ouvrir le dossier de cache des annotations")).clicked() {
+                let dir = app.store.dir().to_path_buf();
+                let _ = std::fs::create_dir_all(&dir);
+                crate::ui::open_folder(&dir);
+            }
+            if ui.button(crate::i18n::tr("Vider le cache des annotations…")).clicked() {
+                w.annot_msg.clear();
+                w.clear_plan = Some(plan_clear(app, w.keep_open));
+            }
+        });
+        if !w.annot_msg.is_empty() {
+            ui.label(RichText::new(&w.annot_msg).color(Color32::from_rgb(120, 200, 120)));
+        }
+        ui.label(RichText::new(app.store.dir().display().to_string()).monospace().color(Color32::from_gray(185)));
+        ui.label(
+            RichText::new(crate::i18n::tr(
+                "Les notes de review (commentaires, dessins, note générale), leurs images de référence et les encoches de la détection des plans sont enregistrées sur ce poste, dans ce dossier : un fichier par média, les images dans « attachments ». Rien n'est écrit sur le serveur du projet.\nCe cache contient les notes elles-mêmes : le vider les supprime définitivement, pour tous les médias, encoches de plans comprises. Les notes de la version ouverte dans A peuvent être gardées. Pour garder une trace d'une review, exportez-la d'abord en PDF.",
+            ))
+            .color(Color32::from_gray(185)),
+        );
+    });
+}
+
+/// What clearing would delete, keeping the version in A when asked.
+fn plan_clear(app: &mut App, keep_open: bool) -> crate::annotations::ClearPlan {
+    let keep = if keep_open { app.notes_path() } else { None };
+    app.store.plan_clear(keep.as_deref())
+}
+
+fn size_text(b: u64) -> String {
+    let b = b as f64;
+    if b >= 1e9 {
+        crate::tf!("{:.2} Go", "{:.2} GB", b / 1e9)
+    } else if b >= 1e6 {
+        crate::tf!("{:.1} Mo", "{:.1} MB", b / 1e6)
+    } else {
+        crate::tf!("{:.0} Ko", "{:.0} KB", (b / 1e3).ceil())
+    }
+}
+
+/// Confirmation before clearing the annotations: lists what will be deleted, offers to keep the notes of the
+/// version in A (checked by default). Esc or Cancel closes it without deleting anything.
+fn clear_confirm(app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
+    let Some(plan) = &w.clear_plan else { return };
+    let (versions, images, bytes, empty) = (plan.versions, plan.images, plan.bytes, plan.files.is_empty());
+    let open_name = app.a.as_ref().map(|a| a.version.name.clone());
+    let (mut ok, mut cancel, mut replan) = (false, false, false);
+    egui::Window::new(crate::ui::win_title(crate::i18n::tr("Vider le cache des annotations")))
+        .id(egui::Id::unique("clear_annotations_confirm"))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_width(620.0);
+            if let Some(name) = &open_name {
+                let label = crate::tf!(
+                    "Garder les notes de la version ouverte ({name})",
+                    "Keep the notes of the open version ({name})"
+                );
+                if ui.checkbox(&mut w.keep_open, label).changed() {
+                    replan = true;
+                }
+                ui.add_space(6.0);
+            }
+            if empty {
+                ui.label(crate::i18n::tr("Aucune note à supprimer."));
+            } else {
+                ui.label(crate::i18n::tr("Seront supprimés définitivement :"));
+                ui.label(crate::tf!(
+                    "  • les notes de {versions} média(s) : commentaires, dessins, note générale et encoches de plans",
+                    "  • the notes of {versions} media: comments, drawings, general note and shot cut marks"
+                ));
+                ui.label(crate::tf!("  • {images} image(s) de référence", "  • {images} reference image(s)"));
+                ui.label(crate::tf!("  • soit {}", "  • {} in all", size_text(bytes)));
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(crate::i18n::tr(
+                        "Les fichiers ne passent pas par la corbeille : cette action est irréversible.",
+                    ))
+                    .color(Color32::from_rgb(240, 170, 60)),
+                );
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let del = egui::Button::new(RichText::new(crate::i18n::tr("Supprimer")).color(Color32::WHITE))
+                    .fill(Color32::from_rgb(170, 50, 45));
+                if ui.add_enabled(!empty, del).clicked() {
+                    ok = true;
+                }
+                if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    cancel = true;
+                }
+            });
+        });
+    if replan {
+        w.clear_plan = Some(plan_clear(app, w.keep_open));
+    } else if ok {
+        // recomputed at the click: notes may have been added since the window opened
+        let plan = plan_clear(app, w.keep_open);
+        let n = plan.files.len();
+        let failed = app.clear_annotation_files(&plan);
+        w.annot_msg = if failed == 0 {
+            crate::tf!("{n} fichier(s) supprimé(s).", "{n} file(s) deleted.")
+        } else {
+            crate::tf!(
+                "{} fichier(s) supprimé(s), {failed} n'ont pas pu l'être (ouverts ailleurs ?).",
+                "{} file(s) deleted, {failed} could not be (open elsewhere?).",
+                n - failed
+            )
+        };
+        w.clear_plan = None;
+    } else if cancel {
+        w.clear_plan = None;
     }
 }
 
@@ -342,6 +505,44 @@ fn pick_ocio_file(ui: &mut egui::Ui) -> Option<String> {
 #[cfg(not(windows))]
 fn pick_ocio_file(_ui: &mut egui::Ui) -> Option<String> {
     None
+}
+
+/// Review export: image format (JPEG by default, PNG), JPEG quality, images next to the PDF.
+fn review_export_section(app: &mut App, ui: &mut egui::Ui) {
+    use crate::app::ReviewExport;
+    ui.vertical(|ui| {
+        let mut o = ReviewExport::from_settings(&app.settings);
+        let before = o;
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Format des images"));
+            ui.radio_value(&mut o.png, false, "JPEG");
+            ui.radio_value(&mut o.png, true, "PNG");
+            ui.add_enabled(
+                !o.png,
+                egui::Slider::new(&mut o.jpeg_quality, 50..=100).text(crate::i18n::tr("qualité")),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Fond des pages"));
+            ui.radio_value(&mut o.dark, false, crate::i18n::tr("Clair"));
+            ui.radio_value(&mut o.dark, true, crate::i18n::tr("Sombre"));
+        });
+        ui.checkbox(&mut o.images, crate::i18n::tr("Exporter aussi les images à côté du PDF"));
+        if o != before {
+            o.save(&mut app.settings);
+            app.settings.save();
+        }
+        let txt = if crate::i18n::en() {
+            "Export review writes an A4 PDF: a summary page, then one page per note (capture with its drawings, frames, \
+             timecode, comment, reference images), on light or dark pages. Captures are JPEG (light) or PNG \
+             (lossless, heavier)."
+        } else {
+            "L'export de la review écrit un PDF A4 : une page de sommaire, puis une page par note (capture avec ses \
+             dessins, frames, timecode, commentaire, images de référence), sur fond clair ou sombre. Les captures sont \
+             en JPEG (léger) ou PNG (sans perte, plus lourd)."
+        };
+        ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+    });
 }
 
 /// Clipboard copies (Ctrl+C, Ctrl+Shift+C): weight limit and longest side.
@@ -442,10 +643,34 @@ fn cache_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Lecture"));
+        ui.vertical(|ui| {
+            if ui.checkbox(&mut app.play.wait_cache, crate::i18n::tr("Attendre le cache")).changed() {
+                app.settings.set("play/wait_cache", app.play.wait_cache);
+                app.settings.save();
+            }
+            let txt = if crate::i18n::en() {
+                "Checked (default): every frame is shown. When a frame is not loaded yet, playback pauses on it until it is ready,\n\
+                 so nothing is skipped, but playback can run slower than real time on heavy media or slow network drives.\n\
+                 Unchecked: real time. Playback keeps the frame rate and skips frames that are not loaded yet;\n\
+                 useful to check timing and sound, but some frames are not seen during the first pass."
+            } else {
+                "Coché (par défaut) : toutes les frames sont affichées. Si une frame n'est pas encore chargée, la lecture l'attend,\n\
+                 donc rien n'est sauté, mais la lecture peut être plus lente que le temps réel sur des médias lourds ou un réseau lent.\n\
+                 Décoché : temps réel. La lecture garde la cadence et saute les frames pas encore chargées ;\n\
+                 utile pour juger le rythme et le son, mais certaines frames ne sont pas vues au premier passage."
+            };
+            ui.label(RichText::new(txt).color(egui::Color32::from_gray(185)));
+        });
+        ui.end_row();
+        grid_label(ui, crate::i18n::tr("Annotations"));
+        annotation_cache_section(app, w, ui);
+        ui.end_row();
     });
 }
 
 fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
+    ai_tip(ui);
     // ------------------------------------------------ profile
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Profil :"));
@@ -622,6 +847,32 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
             ui.label(&w.msg);
         }
     });
+}
+
+/// "Tip" box at the top of the Pipeline tab: let an AI write the profile.
+fn ai_tip(ui: &mut egui::Ui) {
+    // title in the note bars' yellow; grey frame, as wide as the note bars are tall
+    const TIP: Color32 = crate::timeline::NOTE_BAR;
+    ui.add_space(2.0);
+    egui::Frame::NONE
+        .stroke(egui::Stroke::new(crate::timeline::BAR_H, Color32::from_gray(90)))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(crate::i18n::tr("Astuce")).color(TIP));
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Le plus simple pour adapter CheckMate à votre pipeline : cliquez sur Exporter… pour enregistrer ce \
+                 profil en fichier .json, puis donnez ce fichier à une IA (Claude, ChatGPT…) en lui montrant \
+                 l'arborescence de votre projet. Vous pouvez coller quelques chemins réels de versions, joindre des \
+                 captures d'écran de vos dossiers, ou carrément lui donner accès à vos dossiers pour qu'elle les analyse. \
+                 Elle vous générera un profil adapté, à charger avec Importer…, une bonne première base que vous \
+                 pourrez ajuster au besoin.",
+                ))
+                .color(Color32::from_gray(200)),
+            );
+        });
+    ui.add_space(6.0);
 }
 
 fn validate(p: &Pipeline) -> Option<String> {
