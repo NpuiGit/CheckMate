@@ -200,3 +200,5 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 
 Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
+
+Réglages > Cache > Annotations : **Ouvrir le dossier de cache des annotations** l'ouvre dans l'Explorateur ; **Vider le cache des annotations…** supprime les notes (commentaires, dessins, note générale), les images de référence et les encoches de la détection des plans de tous les médias. Une confirmation liste d'abord ce qui sera supprimé (nombre de médias, d'images, taille) et propose de garder les notes de la version ouverte dans A (coché par défaut). Les fichiers ne passent pas par la corbeille : exportez d'abord la review en PDF pour en garder une trace.
