@@ -15,15 +15,11 @@ pub struct Scenes {
     pub job: Option<crate::scenes::Job>,
     /// slot chosen when A and B are both movies (0 A, the default; 1 B)
     pub source: usize,
-    /// project shot of each part of the edit (found by the analysis)
-    pub matches: Vec<crate::shotmatch::ShotMatch>,
-    /// look for the project shots during the analysis (right-click checkbox)
-    pub match_on: bool,
 }
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes { shown: true, target: None, cuts: None, job: None, source: 0, matches: vec![], match_on: true }
+        Scenes { shown: true, target: None, cuts: None, job: None, source: 0 }
     }
 }
 
@@ -81,27 +77,20 @@ impl App {
         if target != self.scenes.target {
             self.scenes.job = None;
             self.scenes.cuts = target.as_ref().and_then(|(_, p)| self.store.notes(p).cuts.clone());
-            self.scenes.matches = target.as_ref().map(|(_, p)| self.store.notes(p).shots.clone()).unwrap_or_default();
             self.scenes.target = target;
         }
         if let Some(r) = self.scenes.job.as_ref().and_then(|j| j.take()) {
             self.scenes.job = None;
             match r {
-                Ok(found) => {
-                    let n = found.cuts.len();
-                    self.scenes.cuts = Some(found.cuts);
-                    let mut msg = crate::tf!("{n} changement(s) de plan détecté(s)", "{n} shot change(s) detected");
-                    if let Some(m) = found.matches {
-                        msg += &crate::tf!(
-                            ", {} plan(s) retrouvé(s) dans le projet",
-                            ", {} found in the project",
-                            m.len()
-                        );
-                        self.scenes.matches = m;
-                    }
+                Ok(cuts) => {
+                    let n = cuts.len();
+                    self.scenes.cuts = Some(cuts);
                     self.scenes.shown = true;
                     self.save_cuts();
-                    self.toast = Some((msg, Instant::now()));
+                    self.toast = Some((
+                        crate::tf!("{n} changement(s) de plan détecté(s)", "{n} shot change(s) detected"),
+                        Instant::now(),
+                    ));
                 }
                 Err(e) if e.is_empty() => {}
                 Err(e) => self.warn(e),
@@ -140,18 +129,13 @@ impl App {
         let Some(c) = (if *slot == 0 { self.a.as_ref() } else { self.b.as_ref() }) else { return };
         let Some(info) = c.shared.movie.clone() else { return };
         let ctx = self.ctx.clone();
-        // project shots to look into (none without a project root)
-        let shots = (self.scenes.match_on && !self.browser.shots.is_empty())
-            .then(|| self.browser.shots.iter().map(|s| (s.name.clone(), s.path.clone())).collect());
-        self.scenes.job =
-            Some(crate::scenes::Job::start(&c.seq.movie_path, &info, shots, move || ctx.request_repaint()));
+        self.scenes.job = Some(crate::scenes::Job::start(&c.seq.movie_path, &info, move || ctx.request_repaint()));
     }
 
     /// Deletes every notch of the movie (back to "not analysed").
     pub fn scenes_clear(&mut self) {
         self.scenes.job = None;
         self.scenes.cuts = None;
-        self.scenes.matches.clear();
         self.save_cuts();
     }
 
@@ -187,23 +171,6 @@ impl App {
         let Some((_, p)) = self.scenes.target.clone() else { return };
         let n = self.store.notes(&p);
         n.cuts = self.scenes.cuts.clone();
-        n.shots = self.scenes.matches.clone();
         n.save();
-    }
-
-    /// Shot matching on / off (right-click checkbox, remembered).
-    pub fn scenes_set_match(&mut self, on: bool) {
-        self.scenes.match_on = on;
-        self.settings.set("scenes/match", on);
-    }
-
-    /// Project shot of the edit at timeline frame `f` ("0030 · compositing v012 · 1012-1045"): shown while the
-    /// notches are, with shot matching on, and only when a shot was found for that part of the edit.
-    pub fn scenes_shot_label(&self, f: i64) -> Option<String> {
-        if !self.scenes.match_on || !self.scenes_active() {
-            return None;
-        }
-        let f = f + self.scenes_offset();
-        self.scenes.matches.iter().find(|m| m.start <= f && f <= m.end).map(|m| m.label())
     }
 }

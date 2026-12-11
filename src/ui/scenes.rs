@@ -58,14 +58,5 @@ pub(super) fn scenes_button(app: &mut App, ui: &mut egui::Ui) {
             app.scenes_clear();
             ui.close();
         }
-        ui.separator();
-        let mut on = app.scenes.match_on;
-        if ui
-            .checkbox(&mut on, crate::i18n::tr("Retrouver les shots du projet"))
-            .on_hover_text(crate::i18n::tr("Pendant l'analyse, cherche de quel shot du projet vient chaque plan du montage (dernière version en Flame, sinon compositing, sinon motion) et affiche le shot et les frames utilisées à droite du numéro de frame. Relancer l'analyse après l'avoir activé."))
-            .changed()
-        {
-            app.scenes_set_match(on);
-        }
     });
 }

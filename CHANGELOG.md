@@ -16,10 +16,6 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   done. The playhead snaps to nearby notches while scrubbing (Alt: free). Drag a notch to move it, right-click to
   delete it, double-click the timeline to add one. Click the button again to hide / show the notches; right-click
   it to analyse again or delete them all. Greyed out for image sequences. Notches are saved with the movie's notes.
-  - The analysis also finds the project shot of each part of the edit (latest version in Flame, otherwise
-    compositing, otherwise motion) and the frames used, shown right of the frame number / timecode, e.g.
-    `0030 · compositing v012 · 1012-1045`; nothing when no shot matches surely. Right-click > "Find the project
-    shots" turns it off.
 
 ## [0.7.0]
 

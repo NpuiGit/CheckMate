@@ -29,7 +29,6 @@ mod scopes;
 mod scopes_gpu;
 mod settings;
 mod settings_ui;
-mod shotmatch;
 mod timeline;
 mod ui;
 mod unpack;

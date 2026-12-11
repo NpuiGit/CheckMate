@@ -33,6 +33,4 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Analyser", "Analyse"),
     ("Supprimer toutes les encoches", "Delete all notches"),
     ("Média analysé", "Media analysed"),
-    ("Retrouver les shots du projet", "Find the project shots"),
-    ("Pendant l'analyse, cherche de quel shot du projet vient chaque plan du montage (dernière version en Flame, sinon compositing, sinon motion) et affiche le shot et les frames utilisées à droite du numéro de frame. Relancer l'analyse après l'avoir activé.", "During the analysis, finds which project shot each part of the edit comes from (latest version in Flame, otherwise compositing, otherwise motion) and shows the shot and the frames used right of the frame number. Analyse again after turning it on."),
 ];

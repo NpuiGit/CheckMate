@@ -1,150 +1,88 @@
-//! Scene detection: finds the cuts of an edit (a movie) with ffmpeg's scene score, in the background,
-//! then (optional) the project shot each cut comes from (`shotmatch`).
+//! Scene detection: finds the cuts of an edit (a movie) with ffmpeg's scene score, in the background.
 //!
 //! A separate ffmpeg process reads the movie scaled down and prints one score per image (0 = same image,
-//! 1 = completely different); the same pass writes a tiny grey thumbnail of each image for the shot matching.
-//! It runs at a lower priority with half the cores for decoding, so it never competes with the cache readers.
-//! The cuts are then picked from the scores by `detect`.
+//! 1 = completely different). It runs at a lower priority with half the cores for decoding, so it never
+//! competes with the cache readers. The cuts are then picked from the scores by `detect`.
 
 use crate::movie::MovieInfo;
-use crate::shotmatch::{self, ShotMatch, TH, TW};
 use parking_lot::Mutex;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Width of the images analysed: the score doesn't need more, and scaling down early keeps ffmpeg light.
 const WIDTH: u32 = 192;
 
-/// What an analysis finds: the cuts (first frame of each new shot, movie frames from 1) and, when asked,
-/// the project shot of each part of the edit.
-pub struct Found {
-    pub cuts: Vec<i64>,
-    pub matches: Option<Vec<ShotMatch>>,
-}
-
 /// An analysis running in the background.
 pub struct Job {
-    /// 0 to 1 (f32 bits)
-    progress: Arc<AtomicU32>,
+    /// images in the movie (for the progress)
+    pub count: usize,
+    done: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
-    result: Arc<Mutex<Option<Result<Found, String>>>>,
+    result: Arc<Mutex<Option<Result<Vec<i64>, String>>>>,
 }
 
 impl Job {
-    /// Starts the analysis of `path`; with `shots` (project shots: name, folder), also looks for the shot of each
-    /// part of the edit. `wake` is called when it ends.
-    pub fn start(
-        path: &Path,
-        info: &MovieInfo,
-        shots: Option<Vec<(String, PathBuf)>>,
-        wake: impl Fn() + Send + 'static,
-    ) -> Job {
+    /// Starts the analysis of `path`; `wake` is called when it ends.
+    pub fn start(path: &Path, info: &MovieInfo, wake: impl Fn() + Send + 'static) -> Job {
         let job = Job {
-            progress: Arc::new(AtomicU32::new(0)),
+            count: info.count,
+            done: Arc::new(AtomicUsize::new(0)),
             cancel: Arc::new(AtomicBool::new(false)),
             result: Arc::new(Mutex::new(None)),
         };
-        let (p, count) = (path.to_path_buf(), info.count);
-        let (progress, cancel, result) = (job.progress.clone(), job.cancel.clone(), job.result.clone());
+        let (p, done, cancel, result) = (path.to_path_buf(), job.done.clone(), job.cancel.clone(), job.result.clone());
         std::thread::Builder::new()
             .name("scene-detect".into())
             .spawn(move || {
-                let r = run(&p, count, shots, &progress, &cancel);
+                let r = scores(&p, &done, &cancel).map(|s| detect(&s));
                 *result.lock() = Some(r);
                 wake();
             })
             .ok();
         job
     }
-    /// Share of the work done, 0 to 1.
+    /// Share of the movie analysed, 0 to 1.
     pub fn progress(&self) -> f32 {
-        f32::from_bits(self.progress.load(Ordering::Relaxed)).clamp(0.0, 1.0)
+        if self.count == 0 {
+            return 0.0;
+        }
+        (self.done.load(Ordering::Relaxed) as f32 / self.count as f32).clamp(0.0, 1.0)
     }
-    /// The result once the analysis is over.
-    pub fn take(&self) -> Option<Result<Found, String>> {
+    /// The result once the analysis is over: first frame of each new shot (movie frames start at 1).
+    pub fn take(&self) -> Option<Result<Vec<i64>, String>> {
         self.result.lock().take()
     }
 }
 
 impl Drop for Job {
-    /// A job dropped (cancelled, other movie) stops its ffmpeg and its reads.
+    /// A job dropped (cancelled, other movie) stops its ffmpeg.
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
-fn set(progress: &AtomicU32, v: f32) {
-    progress.store(v.to_bits(), Ordering::Relaxed);
-}
-
-fn run(
-    path: &Path,
-    count: usize,
-    shots: Option<Vec<(String, PathBuf)>>,
-    progress: &AtomicU32,
-    cancel: &AtomicBool,
-) -> Result<Found, String> {
-    // detection: the whole bar, or its first half when the shots are looked for too
-    let share = if shots.is_some() { 0.5 } else { 1.0 };
-    let (scores, thumbs) = scores(path, count, shots.is_some(), &|v| set(progress, v * share), cancel)?;
-    let cuts = detect(&scores);
-    let matches = match shots {
-        Some(shots) => {
-            let n = scores.len() as i64;
-            let m = shotmatch::find(&thumbs, &cuts, n, shots, &|v| set(progress, 0.5 + v * 0.5), cancel);
-            if cancel.load(Ordering::Relaxed) {
-                return Err(String::new());
-            }
-            Some(m)
-        }
-        None => None,
-    };
-    Ok(Found { cuts, matches })
-}
-
-/// ffmpeg at a lower priority than CheckMate (Windows), without a console window.
-pub fn low_priority(cmd: &mut Command) {
+/// Scene score of every image of the movie (index 0 = first image), read from ffmpeg.
+fn scores(path: &Path, done: &AtomicUsize, cancel: &AtomicBool) -> Result<Vec<f32>, String> {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let threads = (cores / 2).max(1).to_string();
+    // select is always true, but it computes `scene` for every image; metadata prints it
+    let vf = format!(
+        "scale={WIDTH}:-2:flags=fast_bilinear,select='gte(scene\\,0)',metadata=print:key=lavfi.scene_score:file=-"
+    );
+    let mut cmd = crate::movie::command_pub("ffmpeg");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: the cache readers keep the priority
         cmd.creation_flags(0x0800_0000 | 0x0000_4000);
     }
-    #[cfg(not(windows))]
-    let _ = cmd;
-}
-
-/// Scene score of every image of the movie (index 0 = first image), read from ffmpeg; with `thumbs`, also the
-/// grey thumbnail of each image (`TW` × `TH` bytes), written by the same pass to a temporary file.
-fn scores(
-    path: &Path,
-    count: usize,
-    thumbs: bool,
-    progress: &dyn Fn(f32),
-    cancel: &AtomicBool,
-) -> Result<(Vec<f32>, Vec<Vec<u8>>), String> {
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    let threads = (cores / 2).max(1).to_string();
-    // select is always true, but it computes `scene` for every image; metadata prints it
-    let score = "select='gte(scene\\,0)',metadata=print:key=lavfi.scene_score:file=-";
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!("checkmate-thumbs-{}-{stamp}.gray", std::process::id()));
-    let mut cmd = crate::movie::command_pub("ffmpeg");
-    low_priority(&mut cmd);
-    cmd.args(["-v", "error", "-nostdin", "-threads", &threads]).arg("-i").arg(path);
-    if thumbs {
-        let fc = format!(
-            "[0:v:0]split[s][t];[s]scale={WIDTH}:-2:flags=fast_bilinear,{score}[so];[t]scale={TW}:{TH}:flags=area,format=gray[to]"
-        );
-        cmd.args(["-filter_complex", &fc, "-map", "[so]", "-f", "null", "-", "-map", "[to]", "-f", "rawvideo", "-y"])
-            .arg(&tmp);
-    } else {
-        let vf = format!("scale={WIDTH}:-2:flags=fast_bilinear,{score}");
-        cmd.args(["-map", "0:v:0", "-an", "-sn", "-vf", &vf, "-f", "null", "-"]);
-    }
+    cmd.args(["-v", "error", "-nostdin", "-threads", &threads])
+        .arg("-i")
+        .arg(path)
+        .args(["-map", "0:v:0", "-an", "-sn", "-vf", &vf, "-f", "null", "-"]);
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
         crate::tf!(
             "ffmpeg introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe",
@@ -164,7 +102,6 @@ fn scores(
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = std::fs::remove_file(&tmp);
             return Err(String::new());
         }
         let Ok(line) = line else { break };
@@ -173,20 +110,11 @@ fn scores(
                 out.resize(i + 1, 0.0);
             }
             out[i] = score;
-            if count > 0 {
-                progress((i + 1) as f32 / count as f32);
-            }
+            done.store(i + 1, Ordering::Relaxed);
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     let err = err_reader.join().unwrap_or_default();
-    let mut th = vec![];
-    if thumbs {
-        if let Ok(bytes) = std::fs::read(&tmp) {
-            th = bytes.as_chunks::<{ TW * TH }>().0.iter().map(|c| c.to_vec()).collect();
-        }
-        let _ = std::fs::remove_file(&tmp);
-    }
     if !status.success() && out.is_empty() {
         return Err(crate::tf!(
             "Détection des plans impossible : {}",
@@ -194,13 +122,7 @@ fn scores(
             err.lines().last().unwrap_or("ffmpeg").trim()
         ));
     }
-    Ok((out, th))
-}
-
-/// `scores` for the tests of other modules (thumbnails included when asked).
-#[cfg(test)]
-pub fn scores_pub(path: &Path, count: usize, thumbs: bool) -> Result<(Vec<f32>, Vec<Vec<u8>>), String> {
-    scores(path, count, thumbs, &|_| {}, &AtomicBool::new(false))
+    Ok(out)
 }
 
 /// One line printed by ffmpeg's metadata filter: "frame:12 pts:… pts_time:…" gives the image,
@@ -305,8 +227,7 @@ mod tests {
             .map(|s| s.success())
             .unwrap_or(false);
         if ok {
-            let (s, th) = scores(&mov, 125, true, &|_| {}, &AtomicBool::new(false)).unwrap();
-            assert_eq!(th.len(), 125);
+            let s = scores(&mov, &AtomicUsize::new(0), &AtomicBool::new(false)).unwrap();
             assert_eq!(s.len(), 125);
             assert_eq!(detect(&s), vec![51, 101]);
         }
