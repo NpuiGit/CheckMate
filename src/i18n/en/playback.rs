@@ -32,4 +32,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Relancer l'analyse", "Analyse again"),
     ("Analyser", "Analyse"),
     ("Supprimer toutes les encoches", "Delete all notches"),
+    ("Média analysé", "Media analysed"),
 ];

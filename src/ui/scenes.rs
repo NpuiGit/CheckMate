@@ -38,6 +38,16 @@ pub(super) fn scenes_button(app: &mut App, ui: &mut egui::Ui) {
     }
     menu_mark(ui, r.rect);
     r.context_menu(|ui| {
+        if app.scenes_can_choose() {
+            ui.label(RichText::new(crate::i18n::tr("Média analysé")).color(Color32::from_gray(170)));
+            let cur = app.scenes_slot().unwrap_or(0);
+            for (slot, label) in [(0, "A"), (1, "B")] {
+                if ui.radio(cur == slot, label).clicked() && cur != slot {
+                    app.scenes_choose(slot);
+                }
+            }
+            ui.separator();
+        }
         let analysed = app.scenes.cuts.is_some();
         let label = if analysed { crate::i18n::tr("Relancer l'analyse") } else { crate::i18n::tr("Analyser") };
         if ui.add_enabled(progress.is_none(), egui::Button::new(label)).clicked() {

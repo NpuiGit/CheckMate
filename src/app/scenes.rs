@@ -1,5 +1,6 @@
-//! Scene detection: the movie in A (or in B when A isn't one) is analysed in the background, its shot changes
-//! become notches on the timeline. Notches are saved with the movie's notes.
+//! Scene detection: the movie in A (or in B: chosen with a right click when both are movies, B when only B is
+//! one) is analysed in the background, its shot changes become notches on the timeline. Notches are saved with
+//! the movie's notes.
 
 use super::*;
 
@@ -12,21 +13,44 @@ pub struct Scenes {
     pub cuts: Option<Vec<i64>>,
     /// analysis running
     pub job: Option<crate::scenes::Job>,
+    /// slot chosen when A and B are both movies (0 A, the default; 1 B)
+    pub source: usize,
 }
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes { shown: true, target: None, cuts: None, job: None }
+        Scenes { shown: true, target: None, cuts: None, job: None, source: 0 }
     }
 }
 
 impl App {
-    /// Movie that scene detection works on: A if it's a movie, otherwise B. None for image sequences.
+    /// Movie of a slot (0 A, 1 B), if that slot holds one.
+    fn scenes_movie(&self, slot: usize) -> Option<PathBuf> {
+        let c = if slot == 0 { &self.a } else { &self.b };
+        c.as_ref().filter(|c| c.shared.is_movie()).map(|c| c.version.path.clone())
+    }
+
+    /// Movie that scene detection works on: the chosen slot when both are movies, otherwise the one movie.
+    /// None for image sequences.
     fn scenes_target(&self) -> Option<(usize, PathBuf)> {
-        [&self.a, &self.b]
-            .iter()
-            .enumerate()
-            .find_map(|(i, c)| c.as_ref().filter(|c| c.shared.is_movie()).map(|c| (i, c.version.path.clone())))
+        let first = self.scenes.source.min(1);
+        [first, 1 - first].into_iter().find_map(|i| self.scenes_movie(i).map(|p| (i, p)))
+    }
+
+    /// A and B are both movies: the right-click menu offers the choice.
+    pub fn scenes_can_choose(&self) -> bool {
+        self.scenes_movie(0).is_some() && self.scenes_movie(1).is_some()
+    }
+
+    /// Slot whose notches are shown (0 A, 1 B).
+    pub fn scenes_slot(&self) -> Option<usize> {
+        self.scenes.target.as_ref().map(|(i, _)| *i)
+    }
+
+    /// Picks A or B (both movies): its saved notches show up, the analysis of the other stops.
+    pub fn scenes_choose(&mut self, slot: usize) {
+        self.scenes.source = slot;
+        self.sync_scenes();
     }
 
     /// Timeline frame = target frame - this (B is shifted by its offset).
