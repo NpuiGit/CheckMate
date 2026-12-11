@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.3]
+
 ### Fixed
 
 - Browser: the project path row sat halfway down the panel and the shot / department / version tree was gone
