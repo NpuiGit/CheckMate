@@ -15,27 +15,29 @@ pub(super) enum Row {
 
 pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let w = ui.available_width() - 64.0;
-        let r = ui.add(
-            egui::TextEdit::singleline(&mut app.browser.root_text)
-                .desired_width(w)
-                .hint_text(r"\\serveur\projets\mon_projet"),
-        );
-        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+    // buttons laid out first, from the right: the text field takes exactly the width left, whatever the font,
+    // spacing or scale (a guessed width made the panel grow by itself at each frame when the buttons were wider)
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if ui.button("⟳").on_hover_text(crate::i18n::tr("Rescanner")).clicked() {
             app.scan_root();
         }
         if ui.button("…").on_hover_text(crate::i18n::tr("Choisir le dossier projet")).clicked() {
             pick_root(app);
         }
-        if ui.button("⟳").on_hover_text(crate::i18n::tr("Rescanner")).clicked() {
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut app.browser.root_text)
+                .desired_width(ui.available_width())
+                .hint_text(r"\\serveur\projets\mon_projet"),
+        );
+        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             app.scan_root();
         }
     });
-    ui.horizontal(|ui| {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        dept_filter_button(app, ui);
         // same height as the A / B buttons
         let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
-        let w = ui.available_width() - h - 14.0;
+        let w = ui.available_width();
         ui.add(
             egui::TextEdit::singleline(&mut app.browser.filter_text)
                 .desired_width(w)
@@ -43,7 +45,6 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
                 .align(egui::Align2::LEFT_CENTER)
                 .hint_text(crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")),
         );
-        dept_filter_button(app, ui);
     });
     ui.add_space(2.0);
     let rows = build_rows(app);
