@@ -183,7 +183,7 @@ fn scores(
     let mut th = vec![];
     if thumbs {
         if let Ok(bytes) = std::fs::read(&tmp) {
-            th = bytes.chunks_exact(TW * TH).map(|c| c.to_vec()).collect();
+            th = bytes.as_chunks::<{ TW * TH }>().0.iter().map(|c| c.to_vec()).collect();
         }
         let _ = std::fs::remove_file(&tmp);
     }
