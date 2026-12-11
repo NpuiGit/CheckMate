@@ -77,6 +77,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |
+| `shell_menu.rs` | "Open with CheckMate" in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | Dev builds of main and PRs: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
 | `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
@@ -97,6 +98,7 @@ defined alongside the `App` methods that handle it:
 |---|---|---|
 | `browser.rs` | `browser: BrowserState` | root scan, shots, expanded tree, selection, filters, validation |
 | `drag_out.rs` | `dragout: DragOutState` | dragging a version to Explorer |
+| `launch.rs` | — | paths given on the command line (Explorer's "Open with CheckMate"), opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
 | `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline |

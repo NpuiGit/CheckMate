@@ -13,6 +13,13 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Added
 
+- **Open with CheckMate** in Explorer's right-click menu, on media files (EXR, HDR, JPG, PNG, TIF, MOV, MP4…) and
+  folders: opens them as if dropped on the window (media or folder of images in A, project folder in the
+  browser), in a new window. Optional installer component, ticked by default (`/NOCONTEXTMENU` to skip it in a
+  silent install), and can be turned on or off any time in Settings > General > **Explorer**. On Windows 11 it is
+  under **Show more options**.
+- Command line: `CheckMate.exe <path> [<second path>]` opens a media file, a sequence frame or a folder like a
+  drop (two paths: A and B). A project folder still opens in the browser.
 - **Scene detection** (#95): a new button right of the loop menu analyses a movie (edit) loaded in A or B (right-click to
   choose when both are movies, A by default) in the background and marks each shot change with a small notch on the timeline's cache bar; the button turns blue when
   done. The playhead snaps to nearby notches while scrubbing (Alt: free). Drag a notch to move it, right-click to

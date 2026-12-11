@@ -24,19 +24,20 @@ Un programme Windows (64 bits), `CheckMate.exe`, écrit en Rust (egui + wgpu). I
 1. Téléchargez `CheckMate_vX.Y.Z_Setup.exe` depuis la
    [dernière Release](https://github.com/NpuiGit/CheckMate/releases/latest).
 2. Lancez-le : l'installation se fait pour vous seul, **sans droits administrateur**, dans
-   `%LOCALAPPDATA%\Programs\CheckMate`. Cochez les raccourcis voulus (menu Démarrer, Bureau).
+   `%LOCALAPPDATA%\Programs\CheckMate`. Cochez les raccourcis voulus (menu Démarrer, Bureau) et
+   **Ouvrir avec CheckMate** dans le menu clic droit de l'Explorateur.
 3. Lancez CheckMate depuis le menu Démarrer, le Bureau ou la dernière page de l'installateur.
 
 L'installateur n'est pas signé : Windows SmartScreen peut afficher « Windows a protégé votre ordinateur » ;
 cliquez **Informations complémentaires**, puis **Exécuter quand même**.
 
 - **Mettre à jour** : lancez l'installateur de la nouvelle version, par-dessus (fermez CheckMate avant ; les
-  raccourcis choisis la fois précédente sont repris).
+  raccourcis et le menu clic droit choisis la fois précédente sont repris).
 - **Désinstaller** : Paramètres > Applications > Applications installées > CheckMate.
 - Les réglages, annotations et profils (`%APPDATA%\CheckMate\`) sont conservés dans les deux cas.
 - **Déploiement sur plusieurs postes** : `CheckMate_vX.Y.Z_Setup.exe /S` installe sans question (ajouter
   `/DESKTOP` pour le raccourci sur le Bureau, `/NOSTARTMENU` pour ne pas en mettre dans le menu Démarrer,
-  `/D=C:\chemin` en dernier pour un autre dossier) ; `Uninstall.exe /S` dans le dossier d'installation désinstalle.
+  `/NOCONTEXTMENU` pour ne pas l'ajouter au menu clic droit, `/D=C:\chemin` en dernier pour un autre dossier) ; `Uninstall.exe /S` dans le dossier d'installation désinstalle.
 
 Le dossier `ffmpeg\` installé à côté de `CheckMate.exe` sert à lire les QuickTime / MP4 et à l'export vidéo.
 

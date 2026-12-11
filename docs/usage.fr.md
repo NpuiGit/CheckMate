@@ -22,6 +22,7 @@ ce choix restent en français.
 
 - Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
+- **Ouvrir avec CheckMate** (clic droit dans l'Explorateur, sur un média ou un dossier, ou dans un dossier) : un média ou un dossier d'images s'ouvre en A, un dossier projet dans le navigateur, comme s'il était déposé sur la fenêtre. Chacun s'ouvre dans une nouvelle fenêtre CheckMate. Même chose en ligne de commande : `CheckMate.exe <chemin> [<second chemin>]` (deux chemins : A et B). Sous Windows 11, l'entrée est sous **Afficher d'autres options**. S'active ou se retire à l'installation ou dans Réglages > Général > **Explorateur**.
 - Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
 

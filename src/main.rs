@@ -29,6 +29,7 @@ mod scopes;
 mod scopes_gpu;
 mod settings;
 mod settings_ui;
+mod shell_menu;
 mod timeline;
 mod ui;
 mod unpack;
@@ -133,11 +134,11 @@ fn main() -> eframe::Result<()> {
         std::process::exit(perf::main(std::env::args().skip(2).collect()));
     }
     setup_logging();
-    let root_arg = std::env::args().nth(1);
-    if root_arg.as_deref() == Some("--bench") {
+    if std::env::args().nth(1).as_deref() == Some("--bench") {
         bench(std::env::args().nth(2).unwrap_or_default());
         return Ok(());
     }
+    let launch = app::launch_paths(std::env::args().skip(1));
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     setup.device_descriptor = Arc::new(|adapter: &wgpu::Adapter| {
         let lim = adapter.limits();
@@ -199,7 +200,7 @@ fn main() -> eframe::Result<()> {
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }
-            let app = app::App::new(cc.egui_ctx.clone(), root_arg);
+            let app = app::App::new(cc.egui_ctx.clone(), None, launch);
             log::info!("startup: window and app ready at {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             if app.cache.budget_mb() > 0 {
                 cc.egui_ctx.request_repaint();

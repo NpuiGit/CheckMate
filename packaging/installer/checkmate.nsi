@@ -4,6 +4,8 @@
 ;   %LOCALAPPDATA%\Programs\CheckMate by default, uninstalled from "Installed apps".
 ; - Optional shortcuts: Start menu (ticked) and Desktop (unticked). On update, the previous install's choices
 ;   are kept.
+; - Optional "Open with CheckMate" in Explorer's right-click menu (ticked), for media files and folders:
+;   per-user verbs under HKCU\Software\Classes, which don't change the files' default program.
 ; - Update: run a newer version's installer over the old one (or from CheckMate:
 ;   Help > Check for updates, which runs it with /S /RELAUNCH /D=folder).
 ; - User data (%APPDATA%\CheckMate: settings, annotations, profiles) is never touched, neither on update
@@ -12,6 +14,7 @@
 ; Command line (deployment):
 ;   /S             silent install (Start menu shortcut only, or the previous choices)
 ;   /DESKTOP       adds the Desktop shortcut        /NOSTARTMENU   no Start menu shortcut
+;   /NOCONTEXTMENU no "Open with CheckMate" in Explorer's right-click menu
 ;   /RELAUNCH      restarts CheckMate once installed (update started by the app)
 ;   /D=path        install folder (always last, no quotes)
 ;
@@ -43,6 +46,9 @@ RequestExecutionLevel user
 !define REPO "https://github.com/NpuiGit/CheckMate"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 !define APP_KEY "Software\${APP}"
+; Explorer verb: Software\Classes\<type>\shell\${VERB}
+!define VERB "CheckMate"
+!define CLASSES "Software\Classes"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -92,6 +98,10 @@ LangString SecMenu ${LANG_ENGLISH} "Start menu shortcut"
 LangString SecMenu ${LANG_FRENCH} "Raccourci dans le menu Démarrer"
 LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop ${LANG_FRENCH} "Raccourci sur le Bureau"
+LangString SecShell ${LANG_ENGLISH} "$\"Open with CheckMate$\" in Explorer's right-click menu"
+LangString SecShell ${LANG_FRENCH} "$\"Ouvrir avec CheckMate$\" dans le menu clic droit de l'Explorateur"
+LangString OpenWith ${LANG_ENGLISH} "Open with CheckMate"
+LangString OpenWith ${LANG_FRENCH} "Ouvrir avec CheckMate"
 LangString RepoLink ${LANG_ENGLISH} "CheckMate on GitHub (documentation, new versions)"
 LangString RepoLink ${LANG_FRENCH} "CheckMate sur GitHub (documentation, nouvelles versions)"
 LangString Running ${LANG_ENGLISH} "CheckMate is running. Close it, then click Retry."
@@ -124,6 +134,59 @@ FunctionEnd
 !macroend
 !insertmacro WaitForClose ""
 !insertmacro WaitForClose "un."
+
+; ---- Explorer right-click menu
+
+; one verb: key (under HKCU\Software\Classes), argument passed to the exe (%1 item, %V folder background)
+!macro WriteVerb KEY ARG
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}" "" "$(OpenWith)"
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}" "Icon" '"$INSTDIR\${EXE}",0'
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}\command" "" '"$INSTDIR\${EXE}" "${ARG}"'
+!macroend
+
+; media extensions (src/pipeline.rs: image_ext, movie_ext; same list as MEDIA_EXTS in src/shell_menu.rs,
+; which writes the same keys from Settings > General): runs macro M for each
+!macro ForEachExt M
+  !insertmacro ${M} exr
+  !insertmacro ${M} hdr
+  !insertmacro ${M} jpg
+  !insertmacro ${M} jpeg
+  !insertmacro ${M} png
+  !insertmacro ${M} tif
+  !insertmacro ${M} tiff
+  !insertmacro ${M} mov
+  !insertmacro ${M} mp4
+  !insertmacro ${M} m4v
+  !insertmacro ${M} avi
+  !insertmacro ${M} mkv
+  !insertmacro ${M} mxf
+!macroend
+
+!macro WriteExtVerb EXT
+  !insertmacro WriteVerb "SystemFileAssociations\.${EXT}" "%1"
+!macroend
+
+; only our verb: the file type's other keys stay (empty parents created by WriteExtVerb are removed)
+!macro RemoveExtVerb EXT
+  DeleteRegKey HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell\${VERB}"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\SystemFileAssociations\.${EXT}"
+!macroend
+
+!macro RemoveContextMenu UN
+Function ${UN}RemoveContextMenu
+  DeleteRegKey HKCU "${CLASSES}\Directory\shell\${VERB}"
+  DeleteRegKey HKCU "${CLASSES}\Directory\Background\shell\${VERB}"
+  !insertmacro ForEachExt RemoveExtVerb
+FunctionEnd
+!macroend
+!insertmacro RemoveContextMenu ""
+!insertmacro RemoveContextMenu "un."
+
+; tells Explorer the associations changed (menu up to date without logging off)
+!macro NotifyShell
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
 
 ; ---- sections
 
@@ -168,9 +231,27 @@ Section /o "$(SecDesktop)" SEC_DESKTOP
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
 
-; shortcuts unticked on update: remove those of the previous install
+Section "$(SecShell)" SEC_SHELL
+  Call RemoveContextMenu
+  !insertmacro WriteVerb "Directory" "%1"
+  !insertmacro WriteVerb "Directory\Background" "%V"
+  !insertmacro ForEachExt WriteExtVerb
+  !insertmacro NotifyShell
+SectionEnd
+
+; shortcuts or right-click menu unticked on update: remove those of the previous install
 Section "-Shortcut cleanup"
   SetShellVarContext current
+  ${If} ${SectionIsSelected} ${SEC_SHELL}
+    WriteRegDWORD HKCU "${APP_KEY}" "ShellMenu" 1
+  ${Else}
+    WriteRegDWORD HKCU "${APP_KEY}" "ShellMenu" 0
+    ReadRegStr $0 HKCU "${CLASSES}\Directory\shell\${VERB}" ""
+    ${If} $0 != ""
+      Call RemoveContextMenu
+      !insertmacro NotifyShell
+    ${EndIf}
+  ${EndIf}
   ${IfNot} ${SectionIsSelected} ${SEC_MENU}
     Delete "$SMPROGRAMS\${APP}.lnk"
   ${EndIf}
@@ -198,6 +279,11 @@ Function .onInit
     ${If} ${FileExists} "$DESKTOP\${APP}.lnk"
       !insertmacro SelectSection ${SEC_DESKTOP}
     ${EndIf}
+    ; installs before the right-click menu existed (no ShellMenu value) get it, as a new install
+    ReadRegDWORD $2 HKCU "${APP_KEY}" "ShellMenu"
+    ${If} $2 == "0"
+      !insertmacro UnselectSection ${SEC_SHELL}
+    ${EndIf}
   ${EndIf}
 
   ; command-line options
@@ -211,6 +297,11 @@ Function .onInit
   ${GetOptions} $1 "/NOSTARTMENU" $2
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SEC_MENU}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $1 "/NOCONTEXTMENU" $2
+  ${IfNot} ${Errors}
+    !insertmacro UnselectSection ${SEC_SHELL}
   ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/RELAUNCH" $2
@@ -234,6 +325,8 @@ Section "Uninstall"
 
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"
+  Call un.RemoveContextMenu
+  !insertmacro NotifyShell
 
   RMDir /r "$INSTDIR\ffmpeg"
   RMDir /r "$INSTDIR\docs"
