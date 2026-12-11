@@ -96,7 +96,14 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
     let x0 = rect.left() + 8.0;
     let y0 = rect.top() + 8.0;
     let big = if app.view.show_tc { app.timecode(f) } else { format!("{f}") };
-    let fw = hud_box(p, pos2(x0, y0), &big, bold(22.0), Color32::WHITE, bg, 30.0, false).max(120.0);
+    let bw = hud_box(p, pos2(x0, y0), &big, bold(22.0), Color32::WHITE, bg, 30.0, false);
+    let fw = bw.max(120.0);
+    // project shot of this part of the edit (scene detection), right of the frame number / timecode
+    let mut xm = x0 + fw + 6.0;
+    if let Some(s) = app.scenes_shot_label(f) {
+        xm = x0 + bw + 6.0;
+        xm += hud_box(p, pos2(xm, y0), &s, bold(15.0), Color32::from_rgb(235, 235, 240), bg, 30.0, false) + 6.0;
+    }
     // missing frames
     let bad: Vec<i64> =
         a.shared.bad_frames().into_iter().filter(|b| *b >= app.play.first && *b <= app.play.last).collect();
@@ -152,7 +159,6 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         .fold(0.0, f32::max)
         .min(rect.width() * 0.45);
     if !miss.is_empty() {
-        let xm = x0 + fw + 6.0;
         let maxw = (rect.right() - xm - right_w - 20.0).max(100.0);
         let mut job = egui::text::LayoutJob::simple_singleline(miss, bold(15.0), WARN_C);
         job.wrap = egui::text::TextWrapping::truncate_at_width(maxw);

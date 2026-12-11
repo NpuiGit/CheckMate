@@ -72,8 +72,9 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
 | `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range), shot-change notches (snapping, drag, add, delete) |
-| `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks |
-| `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
+| `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks; the same pass writes 64 × 36 grey thumbnails for `shotmatch` |
+| `shotmatch.rs` | project shot of each part of an edit: grey thumbnails compared by rank correlation (grading-proof), candidates = latest version in flame > compositing > motion, coarse index (1 image in 6, cached in `shot_index.json`) then exact offset |
+| `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`) and matched project shots (`shots`), file format and migration |
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |

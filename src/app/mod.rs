@@ -318,6 +318,7 @@ impl App {
         let l_volume = settings.get_f64("audio/volume", 0.8) as f32;
         let l_fps_text = settings.get_str("fps", "25");
         let l_show_annot_bar = settings.get_bool("view/annot_bar", true);
+        let l_scene_match = settings.get_bool("scenes/match", true);
         let mut app = App {
             settings,
             cache,
@@ -488,7 +489,7 @@ impl App {
                 b_drop_rect: None,
             },
             hotkeys: Hotkeys::default(),
-            scenes: Scenes::default(),
+            scenes: Scenes { match_on: l_scene_match, ..Scenes::default() },
         };
         app.select_pipeline(Path::new(""));
         crate::updater::forget_legacy_token();

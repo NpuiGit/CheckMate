@@ -74,6 +74,7 @@ ce choix restent en français.
   ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
 - Détection des plans (bouton à droite du menu de boucle, vidéos seulement : grisé pour les séquences d'images) : analyse le montage en A (ou en B quand A n'est pas une vidéo ; quand A et B sont deux vidéos, clic droit sur le bouton pour choisir A ou B, A par défaut) en arrière-plan et pose une petite encoche sur la barre de cache de la timeline à chaque changement de plan (un trait sous le bouton montre l'avancement ; clic pour annuler). Le bouton passe alors en bleu. En se baladant dans la timeline, le curseur s'aimante à une encoche proche (Alt maintenu pour le déplacer librement). Glisser une encoche pour la déplacer, clic droit dessus pour la supprimer, double-clic sur la timeline pour en ajouter une. Un nouveau clic sur le bouton masque ou réaffiche les encoches ; clic droit sur le bouton pour relancer l'analyse ou supprimer toutes les encoches. Les encoches sont enregistrées avec les notes de la vidéo.
+  - Shots du projet : avec **Retrouver les shots du projet** coché dans le clic droit du bouton (coché par défaut) et une racine de projet ouverte, l'analyse cherche aussi de quel shot vient chaque plan du montage, dans la dernière version du département Flame, sinon compositing, sinon motion, et les frames utilisées. À droite du numéro de frame (ou du timecode), le HUD affiche alors par exemple `0030 · compositing v012 · 1012-1045` pendant tout le plan ; rien si aucun shot ne correspond avec certitude (plan recadré, retimé ou flippé : non trouvé). La comparaison se fait sur de toutes petites vignettes en niveaux de gris et l'ordre de leurs luminosités, donc l'étalonnage et le tone mapping ne gênent pas. Les vignettes des images du projet sont gardées dans `shot_index.json` : une analyse ne relit que les images modifiées. Décocher pour sauter cette étape.
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 
   ![Fenêtre d'export vidéo : aperçu, plage, taille, cadence, format, incrustations, couleur, son](images/export-video.png)
@@ -198,6 +199,7 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 | Réglages, disposition, session | `settings.json` |
 | Annotations, notes, encoches de changement de plan et images de référence | `annotations\` (images dans `annotations\attachments\`) |
 | Profils pipeline de ce poste | `pipelines\` |
+| Vignettes des images du projet (shots retrouvés) | `shot_index.json` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 
 Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.

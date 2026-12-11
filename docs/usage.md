@@ -70,6 +70,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
 - Scene detection (button right of the loop menu, movies only: greyed out for image sequences): analyses the edit in A (or in B when A isn't a movie; when A and B are both movies, right-click the button to choose A or B, A by default) in the background and puts a small notch on the timeline's cache bar at each shot change (a line under the button shows the progress; click it to cancel). The button then turns blue. While scrubbing, the playhead snaps to a nearby notch (hold Alt to move freely). Drag a notch to move it, right-click it to delete it, double-click the timeline to add one. Click the button again to hide or show the notches; right-click it to analyse again or delete all notches. Notches are saved with the movie's notes.
+  - Project shots: with **Find the project shots** ticked in the button's right-click menu (on by default) and a project root open, the analysis also looks for the shot each part of the edit comes from, in the latest version of the Flame department, otherwise compositing, otherwise motion, and the frames used. Right of the frame number (or timecode), the HUD then shows e.g. `0030 · compositing v012 · 1012-1045` for the whole part; nothing when no shot matches surely (reframed, retimed or flipped shots are not found). The comparison works on tiny grey thumbnails and the order of their brightness, so grading and tone mapping don't matter. Thumbnails of the project images are kept in `shot_index.json`: an analysis reads again only the images that changed. Untick it to skip this step.
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
   ![Video export window: preview, range, size, frame rate, format, burn-ins, color, sound](images/export-video.png)
@@ -195,6 +196,7 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Settings, layout, session | `settings.json` |
 | Annotations, notes, shot-change notches and reference images | `annotations\` (images in `annotations\attachments\`) |
 | This machine's pipeline profiles | `pipelines\` |
+| Thumbnails of project images (shot matching) | `shot_index.json` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 
 A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.
