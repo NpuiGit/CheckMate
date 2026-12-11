@@ -110,4 +110,39 @@ mod tests {
         assert!(h.ctx.global_style().visuals.dark_mode);
         assert!(widths.windows(2).all(|w| w[0] == w[1]), "browser width changed: {widths:?}");
     }
+
+    /// Top of the first text drawn whose content starts with `start` (hint texts included).
+    fn text_top(shapes: &[egui::epaint::ClippedShape], start: &str) -> Option<f32> {
+        fn find(shape: &egui::Shape, start: &str) -> Option<f32> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with(start) => Some(t.pos.y),
+                egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, start)),
+                _ => None,
+            }
+        }
+        shapes.iter().find_map(|c| find(&c.shape, start))
+    }
+
+    /// The browser's path and filter rows stay at the top of the panel: laid out right to left without a fixed
+    /// height, the path row took the whole panel height and pushed the shot tree out of view (0.7.2).
+    #[test]
+    fn browser_rows_stay_at_the_top() {
+        let mut h = Headless::new(None);
+        let mut shapes = vec![];
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                time: Some(i as f64 * 0.1),
+                ..Default::default()
+            };
+            let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        let path = text_top(&shapes, r"\\serveur").expect("path field not drawn");
+        let filter = text_top(&shapes, crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)"))
+            .expect("filter field not drawn");
+        assert!(path < 150.0, "path row drawn at y = {path}");
+        assert!(filter > path && filter < path + 80.0, "filter row drawn at y = {filter}, path at {path}");
+    }
 }
