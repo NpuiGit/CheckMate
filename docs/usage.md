@@ -69,6 +69,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
   ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
+- Scene detection (button right of the loop menu, movies only: greyed out for image sequences): analyses the edit in A (or in B when A isn't a movie; when A and B are both movies, right-click the button to choose A or B, A by default) in the background and puts a small notch on the timeline's cache bar at each shot change (a line under the button shows the progress; click it to cancel). The button then turns blue. While scrubbing, the playhead snaps to a nearby notch (hold Alt to move freely). Drag a notch to move it, right-click it to delete it, double-click the timeline to add one. Click the button again to hide or show the notches; right-click it to analyse again or delete all notches. Notches are saved with the movie's notes.
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
   ![Video export window: preview, range, size, frame rate, format, burn-ins, color, sound](images/export-video.png)
@@ -192,7 +193,7 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 | Item | Location |
 |---|---|
 | Settings, layout, session | `settings.json` |
-| Annotations, notes and reference images | `annotations\` (images in `annotations\attachments\`) |
+| Annotations, notes, shot-change notches and reference images | `annotations\` (images in `annotations\attachments\`) |
 | This machine's pipeline profiles | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 

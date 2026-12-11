@@ -13,6 +13,11 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             app.go_to_note(&id, f);
             app.notes.reveal = true;
         }
+        Some(
+            hit @ (crate::timeline::Hit::CutMove { .. }
+            | crate::timeline::Hit::CutAdd(_)
+            | crate::timeline::Hit::CutRemove(_)),
+        ) => app.scenes_edit(&hit),
         _ => {}
     }
     ui.horizontal(|ui| {
@@ -82,6 +87,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             app.play.dir = 1;
             app.settings.set("play/loop_mode", lm as i64);
         }
+        scenes_button(app, ui);
         audio_controls(app, ui);
         if app.play.inp.is_some() || app.play.out.is_some() {
             ui.label(
