@@ -142,6 +142,9 @@ struct FileData {
     note: String,
     #[serde(default)]
     notes: Vec<Note>,
+    /// shot changes found by scene detection (first frame of each shot), movies only
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cuts: Option<Vec<i64>>,
     /// format 1 only: read for the migration, never written
     #[serde(default, skip_serializing)]
     frames: BTreeMap<String, Vec<Shape>>,
@@ -184,11 +187,14 @@ pub struct VersionNotes {
     pub notes: Vec<Note>,
     /// general note on the version
     pub note: String,
+    /// shot changes (scene detection markers): first frame of each shot, sorted;
+    /// None until the movie is analysed (Some(empty): analysed, no cut found)
+    pub cuts: Option<Vec<i64>>,
 }
 
 impl VersionNotes {
     fn load(path: &str, file: PathBuf) -> Self {
-        let mut n = VersionNotes { path: path.into(), file, notes: vec![], note: String::new() };
+        let mut n = VersionNotes { path: path.into(), file, notes: vec![], note: String::new(), cuts: None };
         if let Ok(s) = std::fs::read_to_string(&n.file) {
             if let Ok(mut d) = serde_json::from_str::<FileData>(&s) {
                 if d.migrate() {
@@ -200,6 +206,11 @@ impl VersionNotes {
                 }
                 n.notes = d.notes.into_iter().filter(|x| !x.is_empty()).collect();
                 n.note = d.note;
+                n.cuts = d.cuts.map(|mut c| {
+                    c.sort_unstable();
+                    c.dedup();
+                    c
+                });
                 n.sort();
             }
         }
@@ -377,6 +388,7 @@ impl VersionNotes {
             saved: now_stamp(),
             note: self.note.clone(),
             notes: self.notes.iter().filter(|n| !n.is_empty()).cloned().collect(),
+            cuts: self.cuts.clone(),
             frames: BTreeMap::new(),
         };
         if let Some(dir) = self.file.parent() {
@@ -770,7 +782,8 @@ mod erase_tests {
     fn erase_then_restore() {
         let dir = std::env::temp_dir().join(format!("cm_erase_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let mut v = VersionNotes { path: "x".into(), file: dir.join("n.json"), notes: vec![], note: String::new() };
+        let mut v =
+            VersionNotes { path: "x".into(), file: dir.join("n.json"), notes: vec![], note: String::new(), cuts: None };
         v.add(5, shape("free", vec![[0.0, 0.0], [10.0, 0.0]]));
         v.add(5, shape("free", vec![[0.0, 50.0], [10.0, 50.0]]));
         let before = v.erase_at(5, 0, [5.0, 0.0], 2.0);
@@ -785,6 +798,26 @@ mod erase_tests {
         assert_eq!(v.shapes(5).len(), 2);
         // nothing near: nothing erased
         assert!(v.erase_at(5, 0, [500.0, 500.0], 2.0).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Scene detection markers are saved with the notes and read back sorted; files without them still load.
+    #[test]
+    fn cuts_round_trip() {
+        let dir = std::env::temp_dir().join(format!("cm_cuts_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("n.json");
+        let mut v = VersionNotes::load("x", file.clone());
+        assert_eq!(v.cuts, None);
+        v.cuts = Some(vec![40, 12, 40]);
+        v.save();
+        assert_eq!(VersionNotes::load("x", file.clone()).cuts, Some(vec![12, 40]));
+        v.cuts = Some(vec![]);
+        v.save();
+        assert_eq!(VersionNotes::load("x", file.clone()).cuts, Some(vec![]));
+        v.cuts = None;
+        v.save();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("cuts"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

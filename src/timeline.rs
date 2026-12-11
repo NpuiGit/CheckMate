@@ -1,5 +1,6 @@
 //! Timeline: cached frames (A green, B blue), missing (red / orange), notes (yellow bars over their frames,
-//! stacked on lanes when they overlap), in / out points, graduations.
+//! stacked on lanes when they overlap), shot changes (notches on the cache bars, the playhead snaps to them),
+//! in / out points, graduations.
 
 use egui::{pos2, vec2, Color32, FontId, Rect, Sense, Stroke};
 use std::collections::HashSet;
@@ -22,6 +23,10 @@ pub struct Timeline {
     pub selected: Option<String>,
     pub inp: Option<i64>,
     pub out: Option<i64>,
+    /// shot changes from scene detection (first frame of each shot), sorted; empty when hidden
+    pub cuts: Vec<i64>,
+    /// the notches can be moved, deleted and added (scene detection shown)
+    pub cuts_edit: bool,
 }
 
 /// A note's bar: its frames, its lane (0 = top) and the text shown on hover.
@@ -43,7 +48,26 @@ pub enum Hit {
     Note(String, i64),
     /// a bar edge dragged: note id, new first and last frame, `done` on release (time to save)
     Range { id: String, frame_in: i64, frame_out: i64, done: bool },
+    /// a shot-change notch dragged from frame `from` to `to`, `done` on release (time to save)
+    CutMove { from: i64, to: i64, done: bool },
+    /// double click on the track: a notch added at this frame
+    CutAdd(i64),
+    /// right click on a notch: deleted
+    CutRemove(i64),
 }
+
+/// Notch being dragged (kept in egui's memory between frames): its current frame.
+#[derive(Clone, Copy)]
+struct CutDrag {
+    at: i64,
+}
+
+/// Distance (px) under which the playhead snaps to a notch while scrubbing, and a notch is picked by the mouse.
+const SNAP_PX: f32 = 6.0;
+const PICK_PX: f32 = 4.0;
+/// Notches: their color, and when pointed at or dragged.
+const CUT_C: Color32 = Color32::from_rgb(200, 200, 205);
+const CUT_HOT: Color32 = Color32::WHITE;
 
 /// Bar edge being dragged (kept in egui's memory between frames): note id, left edge, frame of the other edge.
 #[derive(Clone)]
@@ -145,6 +169,44 @@ impl Timeline {
                 );
             }
         }
+        // shot changes: a thin notch across the cache bars, at the start of the shot's first frame
+        let cut_drag_id = egui::Id::unique("timeline_cut_drag");
+        let mut cut_drag: Option<CutDrag> = ui.data(|d| d.get_temp(cut_drag_id));
+        let in_cut_zone = |pos: egui::Pos2| pos.y >= top + h - 20.0 && pos.y <= top + h;
+        // notch under the pointer (nearest one)
+        let cut_at = |pos: egui::Pos2| -> Option<i64> {
+            if !self.cuts_edit || !in_cut_zone(pos) {
+                return None;
+            }
+            self.cuts
+                .iter()
+                .copied()
+                .filter(|c| *c >= self.first && *c <= self.last)
+                .map(|c| (c, (x(c) - pos.x).abs()))
+                .filter(|(_, d)| *d <= PICK_PX)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(c, _)| c)
+        };
+        let hot_cut = cut_drag.map(|d| d.at).or_else(|| resp.hover_pos().and_then(cut_at));
+        for &c in &self.cuts {
+            if c < self.first || c > self.last {
+                continue;
+            }
+            let hot = hot_cut == Some(c);
+            let (col, wd) = if hot { (CUT_HOT, 2.0) } else { (CUT_C, 1.0) };
+            let cx = x(c);
+            p.rect_filled(
+                Rect::from_min_max(pos2(cx - wd / 2.0, top + h - 15.0), pos2(cx + wd / 2.0, top + h - 4.0)),
+                0.0,
+                col,
+            );
+            // small cap above the green bar
+            p.add(egui::Shape::convex_polygon(
+                vec![pos2(cx - 2.5, top + h - 17.0), pos2(cx + 2.5, top + h - 17.0), pos2(cx, top + h - 14.0)],
+                col,
+                Stroke::NONE,
+            ));
+        }
         // note bars, one frame wide at least (2 px when frames are thinner)
         let mut bars: Vec<(Rect, &NoteMark)> = vec![];
         for m in &self.notes {
@@ -230,14 +292,54 @@ impl Timeline {
             Color32::from_rgba_unmultiplied(255, 255, 255, 90),
         );
         p.line_segment([pos2(xx, top + 2.0), pos2(xx, top + h - 2.0)], Stroke::new(2.0, Color32::WHITE));
-        if drag.is_some() || hover.and_then(edge_at).is_some() {
+        if drag.is_some() || cut_drag.is_some() || hover.and_then(edge_at).is_some() || hover.and_then(cut_at).is_some()
+        {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if let (Some(c), None, None) = (hover.and_then(cut_at), &drag, &cut_drag) {
+            resp.clone().on_hover_text_at_pointer(crate::tf!(
+                "Changement de plan, frame {c}\nGlisser pour déplacer, clic droit pour supprimer",
+                "Shot change, frame {c}\nDrag to move, right click to delete"
+            ));
         }
         if let (Some(m), None) = (hovered, &drag) {
             resp.clone().on_hover_text_at_pointer(&m.tip);
         }
         // dragging a bar edge changes the note's range (the other edge stays)
         let frame_at = |px: f32| (self.first + ((px - x0) / w * n).floor() as i64).clamp(self.first, self.last);
+        // frame whose start is nearest (notches sit between two frames)
+        let edge_frame_at = |px: f32| (self.first + ((px - x0) / w * n).round() as i64).clamp(self.first, self.last);
+        // a notch: right click deletes it, dragging moves it; double click on the track adds one
+        if let Some(c) = resp.secondary_clicked().then(|| resp.interact_pointer_pos()).flatten().and_then(cut_at) {
+            return Some(Hit::CutRemove(c));
+        }
+        if resp.drag_started() {
+            cut_drag = ui.input(|i| i.pointer.press_origin()).and_then(cut_at).map(|at| CutDrag { at });
+            match cut_drag {
+                Some(d) => {
+                    ui.data_mut(|m| m.insert_temp(cut_drag_id, d));
+                }
+                None => ui.data_mut(|m| m.remove::<CutDrag>(cut_drag_id)),
+            }
+        }
+        if let Some(d) = cut_drag {
+            let done = resp.drag_stopped() || !resp.is_pointer_button_down_on();
+            let to = resp.interact_pointer_pos().or(hover).map(|pp| edge_frame_at(pp.x)).unwrap_or(d.at);
+            if done {
+                ui.data_mut(|m| m.remove::<CutDrag>(cut_drag_id));
+            } else {
+                ui.data_mut(|m| m.insert_temp(cut_drag_id, CutDrag { at: to }));
+            }
+            return Some(Hit::CutMove { from: d.at, to, done });
+        }
+        if self.cuts_edit && resp.double_clicked() {
+            if let Some(pp) = resp.interact_pointer_pos().filter(|pp| hit_at(*pp).is_none()) {
+                let f = edge_frame_at(pp.x);
+                if !self.cuts.contains(&f) {
+                    return Some(Hit::CutAdd(f));
+                }
+            }
+        }
         if resp.drag_started() {
             drag = ui.input(|i| i.pointer.press_origin()).and_then(edge_at).map(|(m, left)| EdgeDrag {
                 id: m.id.clone(),
@@ -276,11 +378,23 @@ impl Timeline {
         }
         if resp.clicked() || resp.dragged() || resp.is_pointer_button_down_on() {
             if let Some(pp) = resp.interact_pointer_pos() {
-                return Some(Hit::Frame(frame_at(pp.x)));
+                // the playhead snaps to a nearby notch (Alt held: free)
+                let free = ui.input(|i| i.modifiers.alt);
+                let snap = (!free).then(|| snap_to(&self.cuts, pp.x, SNAP_PX, x)).flatten();
+                return Some(Hit::Frame(snap.unwrap_or_else(|| frame_at(pp.x))));
             }
         }
         None
     }
+}
+
+/// Notch nearest to the pointer at `px`, if within `dist` pixels (`x` gives a frame's position).
+fn snap_to(cuts: &[i64], px: f32, dist: f32, x: impl Fn(i64) -> f32) -> Option<i64> {
+    cuts.iter()
+        .map(|c| (*c, (x(*c) - px).abs()))
+        .filter(|(_, d)| *d <= dist)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(c, _)| c)
 }
 
 #[cfg(test)]
@@ -300,5 +414,16 @@ mod tests {
         let m = note_marks(&[note(10, 20), note(15, 15), note(21, 25), note(16, 30), note(40, 40)]);
         let lanes: Vec<(i64, usize)> = m.iter().map(|m| (m.frame_in, m.lane)).collect();
         assert_eq!(lanes, vec![(10, 0), (15, 1), (16, 1), (21, 0), (40, 0)]);
+    }
+
+    /// The playhead snaps to the nearest notch within reach, and stays free elsewhere.
+    #[test]
+    fn snaps_to_nearest_cut() {
+        let x = |f: i64| f as f32 * 10.0;
+        let cuts = [10, 12, 30];
+        assert_eq!(snap_to(&cuts, 104.0, 6.0, x), Some(10));
+        assert_eq!(snap_to(&cuts, 117.0, 6.0, x), Some(12));
+        assert_eq!(snap_to(&cuts, 200.0, 6.0, x), None);
+        assert_eq!(snap_to(&[], 100.0, 6.0, x), None);
     }
 }

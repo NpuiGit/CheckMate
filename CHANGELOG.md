@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+- **Scene detection** (#95): a new button right of the loop menu analyses a movie (edit) loaded in A or B in the
+  background and marks each shot change with a small notch on the timeline's cache bar; the button turns blue when
+  done. The playhead snaps to nearby notches while scrubbing (Alt: free). Drag a notch to move it, right-click to
+  delete it, double-click the timeline to add one. Click the button again to hide / show the notches; right-click
+  it to analyse again or delete them all. Greyed out for image sequences. Notches are saved with the movie's notes.
+
 ## [0.7.0]
 
 - **Settings > Pipeline**: a Tip at the top of the tab explains how to have an AI write a profile for your pipeline

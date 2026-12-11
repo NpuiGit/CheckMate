@@ -24,6 +24,7 @@ mod pipeline;
 mod readers;
 mod render;
 mod scanner;
+mod scenes;
 mod scopes;
 mod scopes_gpu;
 mod settings;
