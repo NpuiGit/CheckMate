@@ -81,10 +81,17 @@ jobs:
         run: cargo fmt --check
       - if: steps.diff.outputs.code != 'false'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # checks the #[cfg(windows)] code without installing MinGW (no linking; under clippy, build.rs
-      # does not build OpenColorIO)
+      # checks the #[cfg(windows)] code (no linking; under clippy, build.rs does not build OpenColorIO).
+      # Only the MinGW C compiler is needed, for mimalloc's C sources; apt index refreshed only if the
+      # install fails (as in dev-build.yml)
       - if: steps.diff.outputs.code != 'false'
-        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+        run: |
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 || {
+            sudo rm -rf /var/lib/apt/lists/*
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64
+          }
+          cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
       - if: steps.diff.outputs.code != 'false'
         run: cargo test --locked
 

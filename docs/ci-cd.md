@@ -17,8 +17,9 @@ A single job, about **1 minute** with the cache, in this order:
 1. `cargo fmt --check` (settings in `rustfmt.toml`);
 2. `cargo clippy --locked --all-targets -- -D warnings`: no warning allowed; lints disabled for the whole repo are
    in `[lints.clippy]` of `Cargo.toml`;
-3. the same with `--target x86_64-pc-windows-gnu`: checks the `#[cfg(windows)]` code **without installing
-   MinGW** (clippy doesn't link, and `build.rs` skips building OpenColorIO under clippy);
+3. the same with `--target x86_64-pc-windows-gnu`: checks the `#[cfg(windows)]` code with only the MinGW
+   C compiler (`gcc-mingw-w64-x86-64`, for mimalloc's C sources; installed without `apt-get update`): clippy
+   doesn't link, and `build.rs` skips building OpenColorIO under clippy;
 4. `cargo test --locked`.
 
 `--locked`: a PR that adds a dependency must also commit `Cargo.lock`.
@@ -38,7 +39,7 @@ Same check locally, before pushing:
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings && cargo test
 ```
 
-(once: `rustup target add x86_64-pc-windows-gnu`; MinGW isn't needed.)
+(once: `rustup target add x86_64-pc-windows-gnu` and the MinGW C compiler, `gcc-mingw-w64-x86-64` on Debian/Ubuntu, for mimalloc.)
 
 ### Windows exe for testing
 
