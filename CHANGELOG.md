@@ -15,8 +15,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 - Dropping a new movie while a long one was still loading could crash CheckMate: the sound track of the replaced
   movie kept decoding in the background and its memory was never freed. Its decode now stops at once, a track
-  takes about a third of the memory it needed while decoding, and late images of a replaced media no longer
+  needs half the memory it did while decoding, and late images of a replaced media no longer
   enter the cache.
+- Movies with sound: the sound could skip or briefly repeat during long playback. A slow interface frame left the
+  image one frame further behind the sound each time, until the sound jumped back to it. While the sound plays,
+  the image now catches up (skipping the frames it missed, if they are cached), and the sound is compared to the
+  image with sub-frame precision.
 
 ## [0.7.3]
 

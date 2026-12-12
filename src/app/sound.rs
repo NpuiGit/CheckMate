@@ -104,7 +104,25 @@ impl App {
             return;
         }
         let f = self.play.frame + if which == Some(1) { self.b_offset() } else { 0 };
-        let secs = (f - 1) as f64 / movie_fps;
+        // time elapsed within the frame shown: the sound runs continuously, the image by whole frames
+        // (up to 42 ms at 24 fps, which would otherwise count as drift and trigger needless jumps)
+        let fps = self.fps();
+        let within = (self.play.clock.elapsed().as_secs_f64() - self.play.shown as f64 / fps).clamp(0.0, 1.0 / fps);
+        let secs = (f - 1) as f64 / movie_fps + within;
         self.audio.out.play_at(secs, 0.12);
+    }
+
+    /// Sound is playing along with the image (on, forward, at the movie's frame rate, track loaded).
+    pub(super) fn sound_leads(&self) -> bool {
+        if !self.audio.on || !self.audio.out.ok || self.play.dir < 0 {
+            return false;
+        }
+        let Some(w) = self.audio_clip() else { return false };
+        let c = if w == 0 { self.a.as_ref() } else { self.b.as_ref() };
+        let Some(c) = c else { return false };
+        let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
+        movie_fps > 0.0
+            && (self.fps() - movie_fps).abs() < 0.01
+            && matches!(self.audio.tracks.get(&c.shared.uid), Some(Some(_)))
     }
 }
