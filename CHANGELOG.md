@@ -13,6 +13,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Fixed
 
+- Jumping during playback to a part of a movie not cached yet stopped playback (the decode kept filling the old
+  place until playback was paused): it now decodes from the new place and playback resumes.
 - Dropping a new movie while a long one was still loading could crash CheckMate: the sound track of the replaced
   movie kept decoding in the background and its memory was never freed. Its decode now stops at once, a track
   needs half the memory it did while decoding, and late images of a replaced media no longer

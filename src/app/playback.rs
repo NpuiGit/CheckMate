@@ -66,9 +66,9 @@ impl App {
             return;
         }
         self.play.frame = f.clamp(self.play.first, self.play.last);
-        if !self.play.playing {
-            self.request();
-        }
+        // also while playing: playback only requests every 12 frames shown, and waits on a frame not cached yet,
+        // so a jump would wait forever on the old decode window
+        self.request();
     }
 
     pub fn step(&mut self, d: i64) {
@@ -216,7 +216,11 @@ impl App {
         let off = self.b_offset();
         let ready = self.ready(a, nxt) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), nxt + off));
         if !ready && self.play.wait_cache {
-            self.play.waiting = true;
+            // starts waiting: make sure the cache works on this frame (not only every 12 frames shown)
+            if !self.play.waiting {
+                self.play.waiting = true;
+                self.request();
+            }
             // the clock waits: no frame skipping
             self.play.clock = Instant::now() - std::time::Duration::from_secs_f64(self.play.shown as f64 / fps);
             return;
