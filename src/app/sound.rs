@@ -64,6 +64,13 @@ impl App {
             }
             alive
         });
+        self.sync_audio_memory();
+    }
+
+    /// The decoded tracks are held besides the image cache: the cache leaves them room in its budget.
+    fn sync_audio_memory(&self) {
+        let bytes = self.audio.tracks.values().flatten().map(|t| t.data.capacity() * 4).sum();
+        self.cache.set_extra_bytes(bytes);
     }
 
     /// Decoded track arrived: kept only if its clip is still loaded.
@@ -72,6 +79,7 @@ impl App {
         if let Some(slot) = self.audio.tracks.get_mut(&uid) {
             *slot = t;
         }
+        self.sync_audio_memory();
     }
 
     /// Clip whose sound is played (A, or B if chosen and loaded).

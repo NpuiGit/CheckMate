@@ -24,6 +24,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - Long movies: playback slowed down to a few images per second once the cache was full. Each new image sorted
   every cached frame (tens of thousands) to pick the ones to drop, blocking playback meanwhile: the cache now
   frees a little more room at once. The timeline also no longer sorts every cached frame on each interface frame.
+- Long movies: the cache no longer pushes Windows out of memory (freezes of several seconds, crash). It leaves room
+  for the decoded sound tracks within its size, and stops growing when the machine has less than 1/16 of its RAM
+  free (2 to 6 GB). The status bar says when the cache is held below its size.
 
 ## [0.7.3]
 

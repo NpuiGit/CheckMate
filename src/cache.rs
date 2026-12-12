@@ -143,7 +143,15 @@ struct Store {
     map: HashMap<Key, (Arc<Frame>, u64)>,
     tick: u64,
     used: usize,
+    /// cache size set by the user
     budget: usize,
+    /// size actually allowed now: the budget, less the memory used outside the cache (`extra`: sound tracks),
+    /// and less what the machine lacks to keep a margin of free memory (other applications, Windows)
+    limit: usize,
+    /// memory used outside the cache that counts against the budget (decoded sound tracks)
+    extra: usize,
+    /// last `limit` update
+    limit_at: Instant,
     queue: VecDeque<Job>,
     inflight: HashSet<Key>,
     protect: HashSet<u64>,
@@ -226,6 +234,9 @@ impl FrameCache {
                 tick: 0,
                 used: 0,
                 budget: (budget_mb as usize) << 20,
+                limit: (budget_mb as usize) << 20,
+                extra: 0,
+                limit_at: Instant::now() - Duration::from_secs(10),
                 queue: VecDeque::new(),
                 inflight: HashSet::new(),
                 protect: HashSet::new(),
@@ -263,7 +274,23 @@ impl FrameCache {
     pub fn set_budget_mb(&self, mb: u64) {
         let mut s = self.inner.store.lock();
         s.budget = (mb as usize) << 20;
+        s.limit_at = Instant::now() - Duration::from_secs(10);
+        refresh_limit(&mut s);
         evict(&mut s);
+    }
+    /// Size the cache may reach now (the budget, or less when memory runs short).
+    pub fn limit_bytes(&self) -> usize {
+        self.inner.store.lock().limit
+    }
+    /// Memory used outside the cache that the budget must leave room for (decoded sound tracks).
+    pub fn set_extra_bytes(&self, bytes: usize) {
+        let mut s = self.inner.store.lock();
+        if s.extra != bytes {
+            s.extra = bytes;
+            s.limit_at = Instant::now() - Duration::from_secs(10);
+            refresh_limit(&mut s);
+            evict(&mut s);
+        }
     }
 
     pub fn get(&self, clip: &ClipShared, var: &Variant, f: i64) -> Option<Arc<Frame>> {
@@ -294,7 +321,7 @@ impl FrameCache {
     fn max_frames(s: &Store, uid: u64) -> usize {
         match s.frame_bytes.get(&uid) {
             None => 1_000_000_000,
-            Some(&fb) => ((s.budget as f64 * 0.9) as usize / fb.max(1)).max(8),
+            Some(&fb) => ((s.limit as f64 * 0.9) as usize / fb.max(1)).max(8),
         }
     }
 
@@ -302,6 +329,7 @@ impl FrameCache {
     pub fn request(&self, reqs: &[Request], start: i64, lo: i64, hi: i64) {
         {
             let mut s = self.inner.store.lock();
+            refresh_limit(&mut s);
             s.protect = reqs.iter().map(|r| r.clip.uid).collect();
             let order: Vec<i64> = (start..=hi).chain(lo..start).collect();
             let nclips = reqs.len().max(1);
@@ -435,7 +463,7 @@ impl FrameCache {
             s.frame_bytes.get(&clip.uid).copied()
         }
         .unwrap_or_else(|| movie_frame_bytes(&info));
-        let budget = self.inner.store.lock().budget;
+        let budget = self.inner.store.lock().limit;
         let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
         let fits = cap > last - first;
         // first missing image in the wanted window
@@ -544,13 +572,57 @@ fn movie_frame_bytes(info: &MovieInfo) -> usize {
     }
 }
 
-fn evict(s: &mut Store) {
-    if s.used <= s.budget {
+/// Free memory of the machine (physical, and on Windows also what can still be committed), in bytes.
+fn free_memory() -> Option<usize> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut m) != 0 {
+            return Some(m.ullAvailPhys.min(m.ullAvailPageFile) as usize);
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let s = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let l = s.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        l.split_whitespace().nth(1)?.parse::<usize>().ok().map(|kb| kb << 10)
+    }
+}
+
+/// Free memory kept for the rest of the machine: 1/16 of the RAM, between 2 and 6 GB.
+fn memory_margin() -> usize {
+    ((total_ram_mb() as usize) << 20).div_ceil(16).clamp(2 << 30, 6 << 30)
+}
+
+/// Updates the size the cache may reach (at most 4 times a second): the budget less the sound tracks, and never
+/// more than what keeps `memory_margin` free on the machine. Past it, Windows pages memory out (freezes of
+/// several seconds) or refuses allocations (crash).
+fn refresh_limit(s: &mut Store) {
+    if s.limit_at.elapsed() < Duration::from_millis(250) {
         return;
     }
-    // evict a little below the budget: the sort below covers every cached frame (tens of thousands for a long
+    s.limit_at = Instant::now();
+    let own = s.budget.saturating_sub(s.extra);
+    let room = free_memory().map(|f| s.used + f.saturating_sub(memory_margin())).unwrap_or(usize::MAX);
+    s.limit = compute_limit(own, room);
+}
+
+/// Cache limit from the budget left by the sound (`own`) and the room the machine leaves (`room`).
+fn compute_limit(own: usize, room: usize) -> usize {
+    // always a little cache, to show an image
+    own.min(room).max(own.min(256 << 20))
+}
+
+fn evict(s: &mut Store) {
+    if s.used <= s.limit {
+        return;
+    }
+    // evict a little below the limit: the sort below covers every cached frame (tens of thousands for a long
     // movie), doing it for each frame inserted into a full cache held the lock and starved playback
-    let target = s.budget - (s.budget / 64).min(512 << 20);
+    let target = s.limit - (s.limit / 64).min(512 << 20);
     // inactive clips first, then movie images outside the wanted window, then the least recently seen
     let inside = |k: &Key| s.want.get(&k.0).map(|&(a, b)| k.2 >= a && k.2 <= b).unwrap_or(true);
     let mut keys: Vec<(bool, bool, u64, Key)> =
@@ -576,6 +648,7 @@ fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
     s.used += frame.bytes();
     s.frame_bytes.insert(k.0, frame.bytes());
     s.map.insert(k, (frame, t));
+    refresh_limit(&mut s);
     evict(&mut s);
 }
 
@@ -606,7 +679,7 @@ fn worker(inner: Arc<Inner>, index: usize, n: usize) {
                     // working memory capped at 1/4 of the budget: beyond that, wait for a decode to finish
                     // (always at least one decode, even for a huge image)
                     let est = work_bytes(&s, &j);
-                    if s.reserved > 0 && s.reserved + est > s.budget / 4 {
+                    if s.reserved > 0 && s.reserved + est > s.limit / 4 {
                         s.queue.push_front(j);
                         inner.cv.wait(&mut s);
                         continue;
@@ -740,6 +813,18 @@ mod tests {
         insert(&cache.inner, (8, 0, 1), frame());
         assert_eq!(cache.used_bytes(), 16);
         cache.shutdown();
+    }
+
+    #[test]
+    fn limit_leaves_room_for_sound_and_machine() {
+        const G: usize = 1 << 30;
+        // enough free memory: the budget less the sound
+        assert_eq!(compute_limit(32 * G - 4 * G, usize::MAX), 28 * G);
+        // memory short: what the machine leaves
+        assert_eq!(compute_limit(28 * G, 20 * G), 20 * G);
+        // never below a minimal cache, nor above the budget
+        assert_eq!(compute_limit(28 * G, 0), 256 << 20);
+        assert_eq!(compute_limit(100 << 20, 0), 100 << 20);
     }
 
     #[test]
