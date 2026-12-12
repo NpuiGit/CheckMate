@@ -482,6 +482,21 @@ impl FrameCache {
             s.want.insert(clip.uid, (wlo, whi));
             (scan_from..=whi).find(|f| !s.map.contains_key(&(clip.uid, 0, *f)))
         };
+        // a decode running outside the wanted window (the playhead jumped elsewhere) only fills images evicted
+        // right away: stop it, even when the window needs nothing (otherwise it decodes to the end of the movie,
+        // evicting as it goes, which made playback stutter and freeze)
+        {
+            let mut m = self.inner.movies.lock();
+            let outside = m.get(&mkey).is_some_and(|job| {
+                let pos = job.pos.load(Ordering::Relaxed) as i64;
+                pos < wlo || pos > whi + 1
+            });
+            if outside {
+                if let Some(job) = m.remove(&mkey) {
+                    job.stop.store(true, Ordering::Relaxed);
+                }
+            }
+        }
         // whole movie that fits: only re-decode if images are missing (but the count can still grow)
         let Some(gap) = gap else { return };
         // enough lead in memory (3/4 of the window): don't restart ffmpeg for a few images
