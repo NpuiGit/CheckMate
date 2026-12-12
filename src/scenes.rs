@@ -72,7 +72,7 @@ fn scores(path: &Path, done: &AtomicUsize, cancel: &AtomicBool) -> Result<Vec<f3
     let vf = format!(
         "scale={WIDTH}:-2:flags=fast_bilinear,select='gte(scene\\,0)',metadata=print:key=lavfi.scene_score:file=-"
     );
-    let mut cmd = crate::movie::command_pub("ffmpeg");
+    let mut cmd = crate::movie::background("ffmpeg");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

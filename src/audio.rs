@@ -49,7 +49,7 @@ pub fn from_stream(s: &serde_json::Value) -> Option<AudioInfo> {
 /// they arrive, so the track is held once in memory (no raw byte copy, no doubling growth).
 /// Setting `cancel` kills ffmpeg and returns an error (media replaced while decoding).
 pub fn decode(path: &Path, rate: u32, duration: f64, cancel: &AtomicBool) -> Result<Track, String> {
-    let mut child = movie::command_pub("ffmpeg")
+    let mut child = movie::background("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
         .args(["-vn", "-map", "0:a:0", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "-"])

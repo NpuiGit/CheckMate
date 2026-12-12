@@ -31,6 +31,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   now takes one block of memory instead of three of different sizes, which fragmented memory over tens of
   thousands of images; dropped images are freed without blocking the interface; and a full cache drops the
   images farthest ahead of the playhead first, not the nearest.
+- ffmpeg filling the cache, decoding the sound or detecting shot changes now runs below normal priority: a fast
+  decode using every core no longer makes playback stutter.
 
 ## [0.7.3]
 

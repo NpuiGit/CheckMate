@@ -52,6 +52,20 @@ pub fn command_pub(name: &str) -> Command {
     command(name)
 }
 
+/// ffmpeg working in the background (cache filling, sound track, scene detection): below normal priority, so that
+/// a fast decode using every core leaves the interface and the display smooth. With idle cores, it runs as fast.
+pub fn background(name: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut c = command(name);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        c.creation_flags(0x0800_0000 | 0x0000_4000);
+    }
+    c
+}
+
 fn command(name: &str) -> Command {
     #[allow(unused_mut)]
     let mut c = Command::new(tool_path(name));
@@ -270,7 +284,7 @@ pub fn decode_from(
         }
     };
     let yuv = yuv_target(&info.pix_fmt);
-    let mut cmd = command("ffmpeg");
+    let mut cmd = background("ffmpeg");
     cmd.args(["-v", "error", "-nostdin"]);
     if start > 0 {
         // half an image before the wanted one: the first image output is indeed `start`
