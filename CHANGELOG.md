@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.4]
+
 ### Fixed
 
 - Jumping during playback to a part of a movie not cached yet stopped playback (the decode kept filling the old
