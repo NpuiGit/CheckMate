@@ -27,6 +27,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - Long movies: the cache no longer pushes Windows out of memory (freezes of several seconds, crash). It leaves room
   for the decoded sound tracks within its size, and stops growing when the machine has less than 1/16 of its RAM
   free (2 to 6 GB). The status bar says when the cache is held below its size.
+- Long movies: freezes of several seconds once the cache was full, even when paused (Windows). Each movie image
+  now takes one block of memory instead of three of different sizes, which fragmented memory over tens of
+  thousands of images; dropped images are freed without blocking the interface; and a full cache drops the
+  images farthest ahead of the playhead first, not the nearest.
 
 ## [0.7.3]
 

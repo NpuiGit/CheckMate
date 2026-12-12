@@ -276,7 +276,9 @@ impl FrameCache {
         s.budget = (mb as usize) << 20;
         s.limit_at = Instant::now() - Duration::from_secs(10);
         refresh_limit(&mut s);
-        evict(&mut s);
+        let freed = evict(&mut s);
+        drop(s);
+        release(freed);
     }
     /// Size the cache may reach now (the budget, or less when memory runs short).
     pub fn limit_bytes(&self) -> usize {
@@ -289,7 +291,9 @@ impl FrameCache {
             s.extra = bytes;
             s.limit_at = Instant::now() - Duration::from_secs(10);
             refresh_limit(&mut s);
-            evict(&mut s);
+            let freed = evict(&mut s);
+            drop(s);
+            release(freed);
         }
     }
 
@@ -364,12 +368,14 @@ impl FrameCache {
     }
 
     pub fn drop_clip(&self, uid: u64) {
+        let mut freed = vec![];
         {
             let mut s = self.inner.store.lock();
             let keys: Vec<Key> = s.map.keys().filter(|k| k.0 == uid).copied().collect();
             for k in keys {
                 if let Some((f, _)) = s.map.remove(&k) {
                     s.used -= f.bytes();
+                    freed.push(f);
                 }
             }
             s.queue.retain(|j| j.clip.uid != uid);
@@ -377,6 +383,7 @@ impl FrameCache {
             s.frame_bytes.remove(&uid);
             s.dropped.insert(uid);
         }
+        release(freed);
         let mut m = self.inner.movies.lock();
         m.retain(|k, job| {
             if k.0 == uid {
@@ -389,12 +396,13 @@ impl FrameCache {
     }
 
     pub fn clear(&self) {
-        {
+        let old = {
             let mut s = self.inner.store.lock();
-            s.map.clear();
             s.queue.clear();
             s.used = 0;
-        }
+            std::mem::take(&mut s.map)
+        };
+        release(old.into_values().map(|(f, _)| f).collect());
         for (_, job) in self.inner.movies.lock().drain() {
             job.stop.store(true, Ordering::Relaxed);
         }
@@ -605,7 +613,8 @@ fn refresh_limit(s: &mut Store) {
         return;
     }
     s.limit_at = Instant::now();
-    let own = s.budget.saturating_sub(s.extra);
+    // the sound takes at most half the budget (a long movie in a small cache keeps images to play)
+    let own = s.budget - s.extra.min(s.budget / 2);
     let room = free_memory().map(|f| s.used + f.saturating_sub(memory_margin())).unwrap_or(usize::MAX);
     s.limit = compute_limit(own, room);
 }
@@ -616,17 +625,42 @@ fn compute_limit(own: usize, room: usize) -> usize {
     own.min(room).max(own.min(256 << 20))
 }
 
-fn evict(s: &mut Store) {
+/// Frees images removed from the cache, outside its lock: tens of thousands of frees can take a while
+/// (a long movie, a replaced media), and playback must not wait for them. Many are freed on a thread of their own.
+fn release(frames: Vec<Arc<Frame>>) {
+    if frames.len() > 64 {
+        let _ = std::thread::Builder::new().name("cm-free".into()).spawn(move || drop(frames));
+    }
+}
+
+/// Removes images until the cache is back under its limit; returns them, to be freed once the lock is released.
+#[must_use]
+fn evict(s: &mut Store) -> Vec<Arc<Frame>> {
+    let mut freed = vec![];
     if s.used <= s.limit {
-        return;
+        return freed;
     }
     // evict a little below the limit: the sort below covers every cached frame (tens of thousands for a long
     // movie), doing it for each frame inserted into a full cache held the lock and starved playback
     let target = s.limit - (s.limit / 64).min(512 << 20);
-    // inactive clips first, then movie images outside the wanted window, then the least recently seen
-    let inside = |k: &Key| s.want.get(&k.0).map(|&(a, b)| k.2 >= a && k.2 <= b).unwrap_or(true);
-    let mut keys: Vec<(bool, bool, u64, Key)> =
-        s.map.iter().map(|(k, v)| (s.protect.contains(&k.0), inside(k), v.1, *k)).collect();
+    // inactive clips first, then movie images outside the wanted window, then the least recently seen; inside a
+    // movie's window, the farthest from the playhead first (the oldest are the nearest: the decoder fills it in
+    // order, and dropping them would make playback wait while the decoder keeps refilling the far end)
+    let rank = |k: &Key, tick: u64| -> (bool, u64) {
+        match s.want.get(&k.0) {
+            Some(&(a, b)) if k.2 >= a && k.2 <= b => (true, (b - k.2) as u64),
+            Some(_) => (false, tick),
+            None => (true, tick),
+        }
+    };
+    let mut keys: Vec<(bool, bool, u64, Key)> = s
+        .map
+        .iter()
+        .map(|(k, v)| {
+            let (inside, r) = rank(k, v.1);
+            (s.protect.contains(&k.0), inside, r, *k)
+        })
+        .collect();
     keys.sort();
     for (_, _, _, k) in keys {
         if s.used <= target || s.map.len() <= 1 {
@@ -634,8 +668,10 @@ fn evict(s: &mut Store) {
         }
         if let Some((f, _)) = s.map.remove(&k) {
             s.used -= f.bytes();
+            freed.push(f);
         }
     }
+    freed
 }
 
 fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
@@ -649,7 +685,9 @@ fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
     s.frame_bytes.insert(k.0, frame.bytes());
     s.map.insert(k, (frame, t));
     refresh_limit(&mut s);
-    evict(&mut s);
+    let freed = evict(&mut s);
+    drop(s);
+    release(freed);
 }
 
 fn worker(inner: Arc<Inner>, index: usize, n: usize) {
@@ -825,6 +863,27 @@ mod tests {
         // never below a minimal cache, nor above the budget
         assert_eq!(compute_limit(28 * G, 0), 256 << 20);
         assert_eq!(compute_limit(100 << 20, 0), 100 << 20);
+    }
+
+    #[test]
+    fn movie_window_drops_its_far_end_first() {
+        let cache = FrameCache::new(1);
+        let frame =
+            || Arc::new(Frame { w: 64, h: 64, pixels: Pixels::U8(vec![0; 16384]), alpha_varies: false, baked: false });
+        cache.inner.store.lock().want.insert(3, (100, 200));
+        // frame 50 is behind the playhead (outside the window), 100.. are inserted in order from the playhead
+        insert(&cache.inner, (3, 0, 50), frame());
+        for f in 100..163 {
+            insert(&cache.inner, (3, 0, f), frame());
+        }
+        insert(&cache.inner, (3, 0, 163), frame());
+        // 65 frames for 64 places: back to 63, dropping the one outside, then the farthest from the playhead
+        let s = cache.inner.store.lock();
+        assert!(!s.map.contains_key(&(3, 0, 50)), "outside the window goes first");
+        assert!(!s.map.contains_key(&(3, 0, 163)), "then the far end of the window");
+        assert!((100..163).all(|f| s.map.contains_key(&(3, 0, f))), "the frames nearest the playhead stay");
+        drop(s);
+        cache.shutdown();
     }
 
     #[test]

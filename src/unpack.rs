@@ -203,29 +203,28 @@ impl Unpacker {
         target: &wgpu::Texture,
     ) -> bool {
         let slot = slot.min(1);
-        let (bytes, params, is_yuv): (Vec<u8>, Vec<u8>, bool) = match &f.pixels {
+        let rgb16;
+        let (bytes, params, is_yuv): (&[u8], Vec<u8>, bool) = match &f.pixels {
             Pixels::Yuv(y) => {
-                let mut b = Vec::with_capacity(y.bytes() + 4);
-                b.extend_from_slice(&y.y);
-                b.extend_from_slice(&y.u);
-                b.extend_from_slice(&y.v);
                 let mut p = vec![];
                 for v in [f.w, f.h, y.cw, y.ch] {
                     p.extend_from_slice(&v.to_le_bytes());
                 }
                 p.extend_from_slice(&y.kr.to_le_bytes());
                 p.extend_from_slice(&y.kb.to_le_bytes());
-                for v in [y.full as u32, y.y.len() as u32, (y.y.len() + y.u.len()) as u32, 0, 0, 0] {
+                for v in [y.full as u32, y.y().len() as u32, (y.y().len() + y.u().len()) as u32, 0, 0, 0] {
                     p.extend_from_slice(&v.to_le_bytes());
                 }
-                (padded(b), p, true)
+                // uploaded as is: no copy of the image per frame shown
+                (y.planes(), p, true)
             }
             Pixels::Rgb16(v) => {
                 let mut p = vec![];
                 for x in [f.w, f.h, 0, 0] {
                     p.extend_from_slice(&x.to_le_bytes());
                 }
-                (padded(bytemuck::cast_slice(v).to_vec()), p, false)
+                rgb16 = padded(bytemuck::cast_slice(v).to_vec());
+                (&rgb16[..], p, false)
             }
             _ => return false,
         };
@@ -243,7 +242,7 @@ impl Unpacker {
             }));
         }
         let src = pass.src[slot].as_ref().unwrap();
-        queue.write_buffer(src, 0, &bytes);
+        queue.write_buffer(src, 0, bytes);
         queue.write_buffer(&pass.params[slot], 0, &params);
         let view = target.create_view(&Default::default());
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -385,16 +384,10 @@ mod tests {
         for (w, h, fmt) in [(37u32, 21u32, "yuv420p"), (64, 32, "yuv422p"), (33, 17, "yuv444p")] {
             for full in [false, true] {
                 let (cw, ch) = Yuv::plane_sizes(w, h, fmt);
-                let yuv = Yuv {
-                    y: (0..w * h).map(|_| rnd()).collect(),
-                    u: (0..cw * ch).map(|_| rnd()).collect(),
-                    v: (0..cw * ch).map(|_| rnd()).collect(),
-                    cw,
-                    ch,
-                    kr: 0.2126,
-                    kb: 0.0722,
-                    full,
-                };
+                let yp: Vec<u8> = (0..w * h).map(|_| rnd()).collect();
+                let up: Vec<u8> = (0..cw * ch).map(|_| rnd()).collect();
+                let vp: Vec<u8> = (0..cw * ch).map(|_| rnd()).collect();
+                let yuv = Yuv::new(&yp, &up, &vp, w, h, cw, ch, 0.2126, 0.0722, full);
                 let cpu = yuv.to_rgba(w, h);
                 let f = Frame { w, h, pixels: Pixels::Yuv(Arc::new(yuv)), alpha_varies: false, baked: false };
                 let g = run_and_read(&d, &q, &mut u, &f, wgpu::TextureFormat::Rgba8Unorm, 4);

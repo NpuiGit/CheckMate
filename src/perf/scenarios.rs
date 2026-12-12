@@ -163,16 +163,7 @@ fn color(r: &mut Runner, fx: &Fixtures) {
     let plane = |w: u32, h: u32, k: u32| -> Vec<u8> {
         (0..h).flat_map(|y| (0..w).map(move |x| ((x * 3 + y * 5 + k * 40) % 220 + 16) as u8)).collect()
     };
-    let yuv = Yuv {
-        y: plane(W, H, 0),
-        u: plane(cw, ch, 1),
-        v: plane(cw, ch, 2),
-        cw,
-        ch,
-        kr: 0.2126,
-        kb: 0.0722,
-        full: false,
-    };
+    let yuv = Yuv::new(&plane(W, H, 0), &plane(cw, ch, 1), &plane(cw, ch, 2), W, H, cw, ch, 0.2126, 0.0722, false);
     r.measure(find("color/yuv-to-rgba"), SHORT, || timed(|| drop(yuv.to_rgba(W, H))), megapixels_per_s);
 }
 
