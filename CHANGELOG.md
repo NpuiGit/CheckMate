@@ -33,6 +33,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   images farthest ahead of the playhead first, not the nearest.
 - ffmpeg filling the cache, decoding the sound or detecting shot changes now runs below normal priority: a fast
   decode using every core no longer makes playback stutter.
+- Jumping back into an already cached part of a long movie left the previous decode running to the end of the
+  movie, filling images dropped right away (a short cached segment moving along the timeline, stutters).
+- Memory is now managed by mimalloc instead of the Windows heap, which slowed down and serialized the allocation
+  and release of tens of thousands of images while the cache follows the playhead.
 
 ## [0.7.3]
 

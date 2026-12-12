@@ -36,6 +36,9 @@ sha2 = "0.11"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # default interface language from the system on first install
 sys-locale = "0.3"
+# allocator: the Windows heap fragments and serializes with a long movie cached (tens of thousands of images
+# allocated and freed by several threads), which froze playback
+mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.18"
