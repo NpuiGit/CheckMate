@@ -282,6 +282,15 @@ impl FrameCache {
         self.inner.store.lock().map.keys().filter(|k| k.0 == clip.uid && k.1 == lk).map(|k| k.2).collect()
     }
 
+    /// Cached frames of a clip, unsorted (cheaper than a set: called a few times a second).
+    pub fn cached_list(&self, clip: &ClipShared, var: &Variant) -> Vec<i64> {
+        let lk = var.key();
+        let s = self.inner.store.lock();
+        let mut v = Vec::with_capacity(s.map.len());
+        v.extend(s.map.keys().filter(|k| k.0 == clip.uid && k.1 == lk).map(|k| k.2));
+        v
+    }
+
     fn max_frames(s: &Store, uid: u64) -> usize {
         match s.frame_bytes.get(&uid) {
             None => 1_000_000_000,
@@ -429,13 +438,16 @@ impl FrameCache {
         let budget = self.inner.store.lock().budget;
         let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
         let fits = cap > last - first;
-        let cached = self.cached_frames(&clip, &Variant::default());
         // first missing image in the wanted window
         let (wlo, whi) = if fits { (first, last) } else { (from, (from + cap - 1).min(last)) };
-        self.inner.store.lock().want.insert(clip.uid, (wlo, whi));
         let mut scan_from = if fits { first } else { from };
+        let gap = {
+            let mut s = self.inner.store.lock();
+            s.want.insert(clip.uid, (wlo, whi));
+            (scan_from..=whi).find(|f| !s.map.contains_key(&(clip.uid, 0, *f)))
+        };
         // whole movie that fits: only re-decode if images are missing (but the count can still grow)
-        let Some(gap) = (scan_from..=whi).find(|f| !cached.contains(f)) else { return };
+        let Some(gap) = gap else { return };
         // enough lead in memory (3/4 of the window): don't restart ffmpeg for a few images
         if !fits && gap - from > cap * 3 / 4 {
             return;

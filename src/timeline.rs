@@ -5,6 +5,20 @@
 use egui::{pos2, vec2, Color32, FontId, Rect, Sense, Stroke};
 use std::collections::HashSet;
 
+/// Contiguous ranges of frames (sorted), to draw few rectangles.
+pub fn frame_runs(mut v: Vec<i64>) -> Vec<(i64, i64)> {
+    v.sort_unstable();
+    v.dedup();
+    let mut out: Vec<(i64, i64)> = vec![];
+    for f in v {
+        match out.last_mut() {
+            Some(r) if r.1 + 1 == f => r.1 = f,
+            _ => out.push((f, f)),
+        }
+    }
+    out
+}
+
 /// Color of a note's bar above the timeline (also marks the selected note card).
 pub const NOTE_BAR: Color32 = Color32::from_rgb(255, 190, 0);
 
@@ -13,8 +27,12 @@ pub struct Timeline {
     pub first: i64,
     pub last: i64,
     pub frame: i64,
-    pub cached: HashSet<i64>,
-    pub cached_b: HashSet<i64>,
+    /// cached frames of A and B (B realigned), as sorted ranges: rebuilt a few times a second,
+    /// not on every interface frame (a long movie can have tens of thousands of cached frames)
+    pub cached: Vec<(i64, i64)>,
+    pub cached_b: Vec<(i64, i64)>,
+    /// number of cached frames of A
+    pub cached_count: usize,
     pub missing: HashSet<i64>,
     pub missing_b: HashSet<i64>,
     /// review notes of the version in A, one bar each
@@ -130,27 +148,17 @@ impl Timeline {
                 Color32::from_rgb(70, 70, 90),
             );
         }
-        // contiguous ranges to limit the number of rectangles
-        let runs = |set: &HashSet<i64>| -> Vec<(i64, i64)> {
-            let mut v: Vec<i64> = set.iter().copied().filter(|f| *f >= self.first && *f <= self.last).collect();
-            v.sort_unstable();
-            let mut out = vec![];
-            let mut i = 0;
-            while i < v.len() {
-                let mut j = i;
-                while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
-                    j += 1;
-                }
-                out.push((v[i], v[j]));
-                i = j + 1;
-            }
-            out
+        let clip = |runs: &[(i64, i64)]| -> Vec<(i64, i64)> {
+            runs.iter()
+                .filter(|(a, b)| *b >= self.first && *a <= self.last)
+                .map(|&(a, b)| (a.max(self.first), b.min(self.last)))
+                .collect()
         };
-        for (set, y, col) in [
+        for (runs, y, col) in [
             (&self.cached, h - 12.0, Color32::from_rgb(60, 180, 90)),
             (&self.cached_b, h - 8.0, Color32::from_rgb(60, 130, 200)),
         ] {
-            for (a, b) in runs(set) {
+            for (a, b) in clip(runs) {
                 p.rect_filled(
                     Rect::from_min_size(pos2(x(a), top + y), vec2(((b - a + 1) as f32 * fw).max(1.0), 3.0)),
                     0.0,
@@ -158,6 +166,9 @@ impl Timeline {
                 );
             }
         }
+        let runs = |set: &HashSet<i64>| -> Vec<(i64, i64)> {
+            frame_runs(set.iter().copied().filter(|f| *f >= self.first && *f <= self.last).collect())
+        };
         for (set, col) in
             [(&self.missing, Color32::from_rgb(230, 50, 50)), (&self.missing_b, Color32::from_rgb(230, 120, 50))]
         {
@@ -400,6 +411,12 @@ fn snap_to(cuts: &[i64], px: f32, dist: f32, x: impl Fn(i64) -> f32) -> Option<i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_runs_merge_contiguous() {
+        assert_eq!(frame_runs(vec![5, 1, 2, 3, 9, 8, 3]), vec![(1, 3), (5, 5), (8, 9)]);
+        assert!(frame_runs(vec![]).is_empty());
+    }
     use crate::annotations::Note;
 
     fn note(a: i64, b: i64) -> Note {

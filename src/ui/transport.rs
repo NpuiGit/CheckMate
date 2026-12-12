@@ -188,7 +188,7 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     }
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
-    let n = app.timeline.cached.len();
+    let n = app.timeline.cached_count;
     // memory always stays on the far right: variable info (loading, fps, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();

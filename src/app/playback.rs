@@ -296,14 +296,16 @@ impl App {
             return;
         }
         self.tl_refresh = Instant::now();
-        self.timeline.cached =
-            self.a.as_ref().map(|a| self.cache.cached_frames(&a.shared, &a.var())).unwrap_or_default();
+        let a_frames = self.a.as_ref().map(|a| self.cache.cached_list(&a.shared, &a.var())).unwrap_or_default();
+        self.timeline.cached_count = a_frames.len();
+        self.timeline.cached = crate::timeline::frame_runs(a_frames);
         let off = self.b_offset();
-        self.timeline.cached_b = self
-            .b
-            .as_ref()
-            .map(|b| self.cache.cached_frames(&b.shared, &b.var()).into_iter().map(|f| f - off).collect())
-            .unwrap_or_default();
+        self.timeline.cached_b = crate::timeline::frame_runs(
+            self.b
+                .as_ref()
+                .map(|b| self.cache.cached_list(&b.shared, &b.var()).into_iter().map(|f| f - off).collect())
+                .unwrap_or_default(),
+        );
         if let Some(a) = &self.a {
             for f in a.shared.bad_frames() {
                 self.timeline.missing.insert(f);
