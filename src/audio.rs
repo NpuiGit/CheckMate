@@ -6,6 +6,7 @@ use parking_lot::Mutex;
 use std::io::Read;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Sound track info of a file (ffprobe).
@@ -43,8 +44,12 @@ pub fn from_stream(s: &serde_json::Value) -> Option<AudioInfo> {
 }
 
 /// Decodes the whole sound track as float stereo at `rate` Hz.
-pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
-    let mut child = movie::command_pub("ffmpeg")
+///
+/// `duration` (seconds, 0 if unknown) sizes the buffer up front: the samples are converted as
+/// they arrive, so the track is held once in memory (no raw byte copy, no doubling growth).
+/// Setting `cancel` kills ffmpeg and returns an error (media replaced while decoding).
+pub fn decode(path: &Path, rate: u32, duration: f64, cancel: &AtomicBool) -> Result<Track, String> {
+    let mut child = movie::background("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
         .args(["-vn", "-map", "0:a:0", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "-"])
@@ -53,14 +58,62 @@ pub fn decode(path: &Path, rate: u32) -> Result<Track, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut bytes = vec![];
-    child.stdout.take().unwrap().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let out = child.stdout.take().unwrap();
+    let res = read_samples(out, expected_samples(duration, rate), cancel);
+    if res.is_err() {
+        let _ = child.kill();
+    }
     let _ = child.wait();
-    let data: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let data = res?;
     if data.is_empty() {
         return Err("aucun son".into());
     }
     Ok(Track { rate, data })
+}
+
+/// Interleaved stereo samples expected for `duration` seconds (a little margin, capped).
+fn expected_samples(duration: f64, rate: u32) -> usize {
+    if duration.is_nan() || duration <= 0.0 {
+        return 0;
+    }
+    // 4 h at most: a wrong duration must not reserve absurd memory
+    let secs = duration.min(4.0 * 3600.0) + 1.0;
+    (secs * rate as f64 * 2.0) as usize
+}
+
+/// Reads little-endian f32 samples until the end of `r`; stops with an error if `cancel` is set.
+fn read_samples(mut r: impl Read, expected: usize, cancel: &AtomicBool) -> Result<Vec<f32>, String> {
+    let mut data: Vec<f32> = Vec::new();
+    data.try_reserve_exact(expected).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 16];
+    // bytes of a sample split between two reads
+    let mut held = 0usize;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("annulé".into());
+        }
+        let n = match r.read(&mut buf[held..]) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let avail = held + n;
+        let whole = avail / 4 * 4;
+        if data.len() + whole / 4 > data.capacity() {
+            // duration unknown or underestimated: grow in steps, failing cleanly if memory runs out
+            let more = (whole / 4).max(data.capacity() / 4);
+            data.try_reserve(more).map_err(|e| e.to_string())?;
+        }
+        data.extend(buf[..whole].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+        buf.copy_within(whole..avail, 0);
+        held = avail - whole;
+    }
+    // only a large overestimate is worth a reallocation (it copies the track)
+    if data.capacity() > data.len() + data.len() / 8 + (1 << 16) {
+        data.shrink_to_fit();
+    }
+    Ok(data)
 }
 
 struct State {
@@ -243,4 +296,66 @@ fn start_output(state: Arc<Mutex<State>>) -> (u32, bool, String) {
 fn start_output(_state: Arc<Mutex<State>>) -> (u32, bool, String) {
     // no sound output outside Windows (test build): the track is decoded, nothing is played
     (48000, false, String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reader returning its bytes in small, odd-sized pieces (samples split across reads).
+    struct Chunked(Vec<u8>, usize);
+    impl Read for Chunked {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = out.len().min(7).min(self.0.len() - self.1);
+            out[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
+            self.1 += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn samples_split_across_reads() {
+        let want: Vec<f32> = (0..1001).map(|i| i as f32 * 0.25 - 3.0).collect();
+        let bytes: Vec<u8> = want.iter().flat_map(|v| v.to_le_bytes()).collect();
+        for expected in [0, 10, 1002, 5000] {
+            let got = read_samples(Chunked(bytes.clone(), 0), expected, &AtomicBool::new(false)).unwrap();
+            assert_eq!(got, want);
+        }
+    }
+
+    #[test]
+    fn cancel_stops_reading() {
+        let r = std::io::repeat(0);
+        let cancel = AtomicBool::new(true);
+        assert!(read_samples(r, 16, &cancel).is_err());
+    }
+
+    #[test]
+    fn expected_samples_bounded() {
+        assert_eq!(expected_samples(0.0, 48000), 0);
+        assert_eq!(expected_samples(f64::NAN, 48000), 0);
+        assert_eq!(expected_samples(10.0, 48000), 11 * 48000 * 2);
+        assert_eq!(expected_samples(1e9, 48000), expected_samples(4.0 * 3600.0, 48000));
+    }
+
+    /// Real ffmpeg (CM_TEST_AUDIO=movie with sound): full decode, then a decode cancelled after 50 ms.
+    #[test]
+    #[ignore]
+    fn decode_and_cancel_real_file() {
+        let Ok(p) = std::env::var("CM_TEST_AUDIO") else { return };
+        let path = Path::new(&p);
+        let t0 = std::time::Instant::now();
+        let t = decode(path, 48000, 0.0, &AtomicBool::new(false)).unwrap();
+        eprintln!("full: {} samples in {:.2} s", t.data.len(), t0.elapsed().as_secs_f64());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            c2.store(true, Ordering::Relaxed);
+        });
+        let t0 = std::time::Instant::now();
+        assert!(decode(path, 48000, 0.0, &cancel).is_err());
+        eprintln!("cancelled after {:.3} s", t0.elapsed().as_secs_f64());
+        assert!(t0.elapsed().as_secs_f64() < 1.0);
+    }
 }

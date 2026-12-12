@@ -1,6 +1,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! CheckMate: review of each department's output (fast playback, comparison, ACES color, annotations).
 
+/// mimalloc instead of the system allocator: with a long movie cached, tens of thousands of images are allocated
+/// and freed by the decoding threads while the interface allocates too; the Windows heap fragmented and serialized
+/// them (playback stutters, freezes of seconds).
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod annotations;
 mod app;
 mod attachments;

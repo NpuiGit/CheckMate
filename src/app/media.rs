@@ -264,6 +264,8 @@ impl App {
         let path = clip.version.path.clone();
         let title = clip.version.name.clone();
         self.a = Some(clip);
+        // sound of the replaced media: stop its decode and free its track
+        self.prune_audio();
         self.load_notes_ui(&path);
         self.timeline.inp = None;
         self.timeline.out = None;

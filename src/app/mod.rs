@@ -476,6 +476,7 @@ impl App {
             audio: AudioState {
                 out: crate::audio::Audio::new(),
                 tracks: HashMap::new(),
+                jobs: HashMap::new(),
                 src: 1,
                 on: l_audio_on,
                 volume: l_volume,
@@ -541,9 +542,7 @@ impl App {
                         self.update_probes(pts);
                     }
                 }
-                BgMsg::Audio(uid, t) => {
-                    self.audio.tracks.insert(uid, t);
-                }
+                BgMsg::Audio(uid, t) => self.audio_decoded(uid, t),
                 BgMsg::ShotList(gen, shots) => self.on_shot_list(gen, shots),
                 BgMsg::Meta(p, m) => {
                     self.meta.inflight = None;

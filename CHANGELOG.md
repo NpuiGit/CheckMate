@@ -11,6 +11,35 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Jumping during playback to a part of a movie not cached yet stopped playback (the decode kept filling the old
+  place until playback was paused): it now decodes from the new place and playback resumes.
+- Dropping a new movie while a long one was still loading could crash CheckMate: the sound track of the replaced
+  movie kept decoding in the background and its memory was never freed. Its decode now stops at once, a track
+  needs half the memory it did while decoding, and late images of a replaced media no longer
+  enter the cache.
+- Movies with sound: the sound could skip or briefly repeat during long playback. A slow interface frame left the
+  image one frame further behind the sound each time, until the sound jumped back to it. While the sound plays,
+  the image now catches up (skipping the frames it missed, if they are cached), and the sound is compared to the
+  image with sub-frame precision.
+- Long movies: playback slowed down to a few images per second once the cache was full. Each new image sorted
+  every cached frame (tens of thousands) to pick the ones to drop, blocking playback meanwhile: the cache now
+  frees a little more room at once. The timeline also no longer sorts every cached frame on each interface frame.
+- Long movies: the cache no longer pushes Windows out of memory (freezes of several seconds, crash). It leaves room
+  for the decoded sound tracks within its size, and stops growing when the machine has less than 1/16 of its RAM
+  free (2 to 6 GB). The status bar says when the cache is held below its size.
+- Long movies: freezes of several seconds once the cache was full, even when paused (Windows). Each movie image
+  now takes one block of memory instead of three of different sizes, which fragmented memory over tens of
+  thousands of images; dropped images are freed without blocking the interface; and a full cache drops the
+  images farthest ahead of the playhead first, not the nearest.
+- ffmpeg filling the cache, decoding the sound or detecting shot changes now runs below normal priority: a fast
+  decode using every core no longer makes playback stutter.
+- Jumping back into an already cached part of a long movie left the previous decode running to the end of the
+  movie, filling images dropped right away (a short cached segment moving along the timeline, stutters).
+- Memory is now managed by mimalloc instead of the Windows heap, which slowed down and serialized the allocation
+  and release of tens of thousands of images while the cache follows the playhead.
+
 ## [0.7.3]
 
 ### Fixed

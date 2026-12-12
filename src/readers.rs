@@ -22,10 +22,15 @@ pub enum Pixels {
 }
 
 /// Planar 8-bit YUV image (4:2:0, 4:2:2 or 4:4:4).
+///
+/// The three planes share one buffer (Y, then U, then V, padded to 4 bytes): one allocation of the same size for
+/// every image of a movie. Three allocations of different sizes per image fragmented the Windows heap once the
+/// cache churned (tens of thousands of images), slowing every allocation and free down.
 pub struct Yuv {
-    pub y: Vec<u8>,
-    pub u: Vec<u8>,
-    pub v: Vec<u8>,
+    data: Vec<u8>,
+    /// size of the Y plane, and of each chroma plane
+    y_len: usize,
+    c_len: usize,
     /// size of the chroma planes
     pub cw: u32,
     pub ch: u32,
@@ -37,6 +42,37 @@ pub struct Yuv {
 }
 
 impl Yuv {
+    /// From a buffer holding the planes one after the other (Y w×h, then U and V cw×ch); its length is padded to
+    /// a multiple of 4 if needed.
+    pub fn from_planes(mut data: Vec<u8>, w: u32, h: u32, cw: u32, ch: u32, kr: f32, kb: f32, full: bool) -> Self {
+        let (y_len, c_len) = ((w * h) as usize, (cw * ch) as usize);
+        assert!(data.len() >= y_len + 2 * c_len, "YUV buffer too short");
+        data.truncate((y_len + 2 * c_len).next_multiple_of(4));
+        data.resize((y_len + 2 * c_len).next_multiple_of(4), 0);
+        Yuv { data, y_len, c_len, cw, ch, kr, kb, full }
+    }
+    /// From three separate planes (tests, benchmarks).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(y: &[u8], u: &[u8], v: &[u8], w: u32, h: u32, cw: u32, ch: u32, kr: f32, kb: f32, full: bool) -> Self {
+        let mut data = Vec::with_capacity((y.len() + u.len() + v.len()).next_multiple_of(4));
+        data.extend_from_slice(y);
+        data.extend_from_slice(u);
+        data.extend_from_slice(v);
+        Self::from_planes(data, w, h, cw, ch, kr, kb, full)
+    }
+    pub fn y(&self) -> &[u8] {
+        &self.data[..self.y_len]
+    }
+    pub fn u(&self) -> &[u8] {
+        &self.data[self.y_len..self.y_len + self.c_len]
+    }
+    pub fn v(&self) -> &[u8] {
+        &self.data[self.y_len + self.c_len..self.y_len + 2 * self.c_len]
+    }
+    /// The three planes and their padding, as uploaded to the GPU (length a multiple of 4).
+    pub fn planes(&self) -> &[u8] {
+        &self.data
+    }
     /// Size in bytes of the three planes for a w×h image and an ffmpeg format (yuv420p, yuv422p, yuv444p…).
     pub fn plane_sizes(w: u32, h: u32, pix_fmt: &str) -> (u32, u32) {
         let cw = if pix_fmt.contains("444") { w } else { w.div_ceil(2) };
@@ -64,14 +100,14 @@ impl Yuv {
 
     /// RGB 0..1 of a pixel (x, y) of the w×h image.
     pub fn rgb(&self, w: u32, h: u32, x: u32, y: u32) -> [f32; 3] {
-        let yy = self.y[(y * w + x) as usize] as f32;
+        let yy = self.y()[(y * w + x) as usize] as f32;
         // chroma: left-aligned horizontally, centered vertically (MPEG-2 / H.264)
         let sx = self.cw as f32 / w as f32;
         let sy = self.ch as f32 / h as f32;
         let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
         let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
-        let u = self.chroma(&self.u, cx, cy);
-        let v = self.chroma(&self.v, cx, cy);
+        let u = self.chroma(self.u(), cx, cy);
+        let v = self.chroma(self.v(), cx, cy);
         let (yn, un, vn) = if self.full {
             (yy / 255.0, (u - 128.0) / 255.0, (v - 128.0) / 255.0)
         } else {
@@ -106,6 +142,7 @@ impl Yuv {
         let (rv, bu) = (2.0 * (1.0 - kr) * cs, 2.0 * (1.0 - kb) * cs);
         let (gu, gv) = (-kb * bu / kg, -kr * rv / kg);
         let ylut: Vec<f32> = (0..256).map(|v| ((v as f32 - yo) * ys) * 255.0).collect();
+        let (yp, up, vp) = (self.y(), self.u(), self.v());
         let mut out = vec![255u8; (w * h * 4) as usize];
         out.par_chunks_mut((w * 4) as usize).enumerate().for_each(|(y, row)| {
             let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
@@ -115,13 +152,13 @@ impl Yuv {
             // chroma row interpolated vertically, centered on 128
             let mut u = vec![0f32; cw];
             let mut v = vec![0f32; cw];
-            let (u0, u1) = (&self.u[y0 * cw..y0 * cw + cw], &self.u[y1 * cw..y1 * cw + cw]);
-            let (v0, v1) = (&self.v[y0 * cw..y0 * cw + cw], &self.v[y1 * cw..y1 * cw + cw]);
+            let (u0, u1) = (&up[y0 * cw..y0 * cw + cw], &up[y1 * cw..y1 * cw + cw]);
+            let (v0, v1) = (&vp[y0 * cw..y0 * cw + cw], &vp[y1 * cw..y1 * cw + cw]);
             for i in 0..cw {
                 u[i] = (u0[i] as f32 + (u1[i] as f32 - u0[i] as f32) * fy - 128.0) * 255.0;
                 v[i] = (v0[i] as f32 + (v1[i] as f32 - v0[i] as f32) * fy - 128.0) * 255.0;
             }
-            let yrow = &self.y[y * w as usize..(y + 1) * w as usize];
+            let yrow = &yp[y * w as usize..(y + 1) * w as usize];
             for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (a, b, f) = cols[x];
                 let uu = u[a] + (u[b] - u[a]) * f;
@@ -136,7 +173,7 @@ impl Yuv {
     }
 
     pub fn bytes(&self) -> usize {
-        self.y.len() + self.u.len() + self.v.len()
+        self.data.len()
     }
 }
 

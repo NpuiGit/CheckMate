@@ -31,7 +31,8 @@ impl Headless {
             ..Default::default()
         };
         let t = Instant::now();
-        let out = self.ctx.run_ui(input, |ui| crate::ui::draw(&mut self.app, ui));
+        let mut out = self.ctx.run_ui(input, |ui| crate::ui::draw(&mut self.app, ui));
+        out.textures_delta.clear(); // no GPU to upload to (unapplied deltas panic in debug builds)
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         let d = t.elapsed();
         std::hint::black_box(prims);
@@ -144,5 +145,22 @@ mod tests {
             .expect("filter field not drawn");
         assert!(path < 150.0, "path row drawn at y = {path}");
         assert!(filter > path && filter < path + 80.0, "filter row drawn at y = {filter}, path at {path}");
+    }
+
+    /// A jump during playback to a place not yet cached moves the movie decode there: the request was only sent
+    /// when paused or every 12 frames shown, so playback waited forever on the old decode window.
+    /// Long movie (e.g. 160x90, 100,000 frames) in CM_TEST_LONG_MOV.
+    #[test]
+    fn jump_while_playing_decodes_at_the_new_place() {
+        let Ok(p) = std::env::var("CM_TEST_LONG_MOV") else { return };
+        let mut h = Headless::new(None);
+        h.app.cache.set_budget_mb(64);
+        h.app.open_file(p.into());
+        assert!(h.until(Duration::from_secs(30), Headless::a_ready), "first frame not decoded");
+        h.app.toggle_play();
+        assert!(h.until(Duration::from_secs(10), |a| a.play.frame > 30), "playback didn't start");
+        let to = h.app.play.last / 2;
+        h.app.set_frame(to);
+        assert!(h.until(Duration::from_secs(10), |a| a.play.frame > to + 10), "playback stuck at {to}");
     }
 }

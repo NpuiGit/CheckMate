@@ -188,7 +188,7 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     }
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
-    let n = app.timeline.cached.len();
+    let n = app.timeline.cached_count;
     // memory always stays on the far right: variable info (loading, fps, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();
@@ -201,6 +201,14 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
             "{:.1} fps{}",
             app.play.real_fps,
             if app.play.waiting { crate::i18n::tr("  (attente)") } else { "" }
+        ));
+    }
+    // cache held below its size: the machine lacks memory (or the sound tracks take part of it)
+    let limit = app.cache.limit_bytes() as f64 / (1u64 << 30) as f64;
+    if limit < tot * 0.95 {
+        parts.push(crate::tf!(
+            "cache limité à {limit:.1} Go (mémoire de la machine, son)",
+            "cache limited to {limit:.1} GB (machine memory, sound)"
         ));
     }
     let miss = app.a.as_ref().unwrap().shared.bad_frames();

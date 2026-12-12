@@ -17,6 +17,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Boucle", "Loop"),
     ("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB"),
     ("  (attente)", "  (waiting)"),
+    ("cache limité à {limit:.1} Go (mémoire de la machine, son)", "cache limited to {limit:.1} GB (machine memory, sound)"),
     ("⚠ {} manquante(s)", "⚠ {} missing"),
     ("chargement {:.1} img/s, {:.0} Mo/s", "loading {:.1} img/s, {:.0} MB/s"),
     ("Moyenne sur 3 s : lecture + décodage {:.0} ms/image\n({} lecteurs en parallèle). Détail : Cache > Diagnostic de vitesse.", "3 s average: read + decode {:.0} ms/image\n({} parallel readers). Details: Cache > Speed diagnostic."),

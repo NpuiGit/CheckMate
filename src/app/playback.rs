@@ -66,9 +66,9 @@ impl App {
             return;
         }
         self.play.frame = f.clamp(self.play.first, self.play.last);
-        if !self.play.playing {
-            self.request();
-        }
+        // also while playing: playback only requests every 12 frames shown, and waits on a frame not cached yet,
+        // so a jump would wait forever on the old decode window
+        self.request();
     }
 
     pub fn step(&mut self, d: i64) {
@@ -216,25 +216,38 @@ impl App {
         let off = self.b_offset();
         let ready = self.ready(a, nxt) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), nxt + off));
         if !ready && self.play.wait_cache {
-            self.play.waiting = true;
+            // starts waiting: make sure the cache works on this frame (not only every 12 frames shown)
+            if !self.play.waiting {
+                self.play.waiting = true;
+                self.request();
+            }
             // the clock waits: no frame skipping
             self.play.clock = Instant::now() - std::time::Duration::from_secs_f64(self.play.shown as f64 / fps);
             return;
         }
         self.play.waiting = false;
-        // real time: catch up by skipping frames if "wait for cache" is unticked
-        let mut steps = 1;
-        if !self.play.wait_cache {
-            steps = (due - self.play.shown).max(1);
-        }
-        let (mut f, mut dir) = (self.play.frame, self.play.dir);
-        for _ in 0..steps {
-            match advance(f, dir, self.play.loop_mode) {
-                Some((n, d)) => {
-                    f = n;
-                    dir = d;
+        let step = |steps: i64| {
+            let (mut f, mut dir) = (self.play.frame, self.play.dir);
+            for _ in 0..steps {
+                match advance(f, dir, self.play.loop_mode) {
+                    Some((n, d)) => {
+                        f = n;
+                        dir = d;
+                    }
+                    None => break,
                 }
-                None => break,
+            }
+            (f, dir)
+        };
+        // real time: catch up by skipping frames if "wait for cache" is unticked
+        let late = (due - self.play.shown).max(1);
+        let (mut f, mut dir) = step(if self.play.wait_cache { 1 } else { late });
+        // sound playing: the image follows it. A slow interface frame (not the cache) would otherwise
+        // leave the image one frame further behind the sound each time, until the sound jumps back.
+        if self.play.wait_cache && late > 1 && self.sound_leads() {
+            let (g, d) = step(late);
+            if self.ready(a, g) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), g + off)) {
+                (f, dir) = (g, d);
             }
         }
         self.play.dir = dir;
@@ -287,14 +300,16 @@ impl App {
             return;
         }
         self.tl_refresh = Instant::now();
-        self.timeline.cached =
-            self.a.as_ref().map(|a| self.cache.cached_frames(&a.shared, &a.var())).unwrap_or_default();
+        let a_frames = self.a.as_ref().map(|a| self.cache.cached_list(&a.shared, &a.var())).unwrap_or_default();
+        self.timeline.cached_count = a_frames.len();
+        self.timeline.cached = crate::timeline::frame_runs(a_frames);
         let off = self.b_offset();
-        self.timeline.cached_b = self
-            .b
-            .as_ref()
-            .map(|b| self.cache.cached_frames(&b.shared, &b.var()).into_iter().map(|f| f - off).collect())
-            .unwrap_or_default();
+        self.timeline.cached_b = crate::timeline::frame_runs(
+            self.b
+                .as_ref()
+                .map(|b| self.cache.cached_list(&b.shared, &b.var()).into_iter().map(|f| f - off).collect())
+                .unwrap_or_default(),
+        );
         if let Some(a) = &self.a {
             for f in a.shared.bad_frames() {
                 self.timeline.missing.insert(f);

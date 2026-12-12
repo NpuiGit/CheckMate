@@ -83,6 +83,8 @@ impl App {
                 self.b = Some(clip);
             }
         }
+        // sound of the replaced B: stop its decode and free its track
+        self.prune_audio();
         self.fit_range();
         let off = self.b_offset();
         self.timeline.missing_b =
