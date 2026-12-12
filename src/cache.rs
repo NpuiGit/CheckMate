@@ -153,6 +153,8 @@ struct Store {
     /// working memory of decodes in progress (file read + planes + image), estimated
     reserved: usize,
     stats: VecDeque<(Instant, u64, f64)>,
+    /// clips dropped (media replaced): a decode still running for them inserts nothing more
+    dropped: HashSet<u64>,
     stop: bool,
 }
 
@@ -231,6 +233,7 @@ impl FrameCache {
                 want: HashMap::new(),
                 reserved: 0,
                 stats: VecDeque::new(),
+                dropped: HashSet::new(),
                 stop: false,
             }),
             cv: Condvar::new(),
@@ -334,6 +337,8 @@ impl FrameCache {
             }
             s.queue.retain(|j| j.clip.uid != uid);
             s.want.remove(&uid);
+            s.frame_bytes.remove(&uid);
+            s.dropped.insert(uid);
         }
         let mut m = self.inner.movies.lock();
         m.retain(|k, job| {
@@ -549,7 +554,7 @@ fn evict(s: &mut Store) {
 
 fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
     let mut s = inner.store.lock();
-    if s.map.contains_key(&k) {
+    if s.map.contains_key(&k) || s.dropped.contains(&k.0) {
         return;
     }
     s.tick += 1;
@@ -699,5 +704,27 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
     inner.store.lock().inflight.remove(&k);
     if let Some(wake) = inner.wake.lock().as_ref() {
         wake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_clip_gets_no_late_frames() {
+        let cache = FrameCache::new(64);
+        let frame =
+            || Arc::new(Frame { w: 2, h: 2, pixels: Pixels::U8(vec![0; 16]), alpha_varies: false, baked: false });
+        insert(&cache.inner, (7, 0, 1), frame());
+        assert_eq!(cache.used_bytes(), 16);
+        cache.drop_clip(7);
+        assert_eq!(cache.used_bytes(), 0);
+        // a decode still running for the replaced media finishes after the drop
+        insert(&cache.inner, (7, 0, 2), frame());
+        assert_eq!(cache.used_bytes(), 0);
+        insert(&cache.inner, (8, 0, 1), frame());
+        assert_eq!(cache.used_bytes(), 16);
+        cache.shutdown();
     }
 }

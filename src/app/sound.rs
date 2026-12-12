@@ -1,12 +1,15 @@
 //! Sound: track decoding and synced playback.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Sound: output, decoded tracks, source, volume.
 pub struct AudioState {
     /// sound output and decoded tracks per clip (uid; None = in progress / no sound)
     pub out: crate::audio::Audio,
     pub tracks: HashMap<u64, Option<Arc<crate::audio::Track>>>,
+    /// decodes in progress, per clip: setting the flag kills their ffmpeg
+    pub jobs: HashMap<u64, Arc<AtomicBool>>,
     /// sound played: 1 = A, 2 = B
     pub src: u8,
     pub on: bool,
@@ -24,17 +27,51 @@ impl App {
             return;
         }
         let uid = c.shared.uid;
-        self.audio.tracks.insert(uid, None);
-        // keep only the tracks of clips still loaded
-        let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()].into_iter().flatten().map(|c| c.shared.uid).collect();
-        self.audio.tracks.retain(|k, _| keep.contains(k));
+        let duration = m.audio.as_ref().map(|a| a.duration).filter(|d| *d > 0.0).unwrap_or(m.duration);
         let path = c.seq.movie_path.clone();
+        self.prune_audio();
+        self.audio.tracks.insert(uid, None);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.audio.jobs.insert(uid, cancel.clone());
         let rate = self.audio.out.rate;
         let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let t = crate::audio::decode(&path, rate).ok().map(Arc::new);
-            let _ = tx.send(BgMsg::Audio(uid, t));
+        std::thread::Builder::new()
+            .name("cm-audio".into())
+            .spawn(move || {
+                let t = match crate::audio::decode(&path, rate, duration, &cancel) {
+                    Ok(t) => Some(Arc::new(t)),
+                    Err(e) => {
+                        if !cancel.load(Ordering::Relaxed) {
+                            log::warn!("son illisible ({}) : {e}", path.display());
+                        }
+                        None
+                    }
+                };
+                let _ = tx.send(BgMsg::Audio(uid, t));
+            })
+            .ok();
+    }
+
+    /// Forgets the tracks of clips no longer loaded in A or B and stops their decodes
+    /// (a long movie's track weighs hundreds of MB: replacing the media must free it).
+    pub(super) fn prune_audio(&mut self) {
+        let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()].into_iter().flatten().map(|c| c.shared.uid).collect();
+        self.audio.tracks.retain(|k, _| keep.contains(k));
+        self.audio.jobs.retain(|k, cancel| {
+            let alive = keep.contains(k);
+            if !alive {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            alive
         });
+    }
+
+    /// Decoded track arrived: kept only if its clip is still loaded.
+    pub(super) fn audio_decoded(&mut self, uid: u64, t: Option<Arc<crate::audio::Track>>) {
+        self.audio.jobs.remove(&uid);
+        if let Some(slot) = self.audio.tracks.get_mut(&uid) {
+            *slot = t;
+        }
     }
 
     /// Clip whose sound is played (A, or B if chosen and loaded).

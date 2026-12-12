@@ -11,6 +11,13 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Dropping a new movie while a long one was still loading could crash CheckMate: the sound track of the replaced
+  movie kept decoding in the background and its memory was never freed. Its decode now stops at once, a track
+  takes about a third of the memory it needed while decoding, and late images of a replaced media no longer
+  enter the cache.
+
 ## [0.7.3]
 
 ### Fixed
