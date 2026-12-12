@@ -222,19 +222,28 @@ impl App {
             return;
         }
         self.play.waiting = false;
-        // real time: catch up by skipping frames if "wait for cache" is unticked
-        let mut steps = 1;
-        if !self.play.wait_cache {
-            steps = (due - self.play.shown).max(1);
-        }
-        let (mut f, mut dir) = (self.play.frame, self.play.dir);
-        for _ in 0..steps {
-            match advance(f, dir, self.play.loop_mode) {
-                Some((n, d)) => {
-                    f = n;
-                    dir = d;
+        let step = |steps: i64| {
+            let (mut f, mut dir) = (self.play.frame, self.play.dir);
+            for _ in 0..steps {
+                match advance(f, dir, self.play.loop_mode) {
+                    Some((n, d)) => {
+                        f = n;
+                        dir = d;
+                    }
+                    None => break,
                 }
-                None => break,
+            }
+            (f, dir)
+        };
+        // real time: catch up by skipping frames if "wait for cache" is unticked
+        let late = (due - self.play.shown).max(1);
+        let (mut f, mut dir) = step(if self.play.wait_cache { 1 } else { late });
+        // sound playing: the image follows it. A slow interface frame (not the cache) would otherwise
+        // leave the image one frame further behind the sound each time, until the sound jumps back.
+        if self.play.wait_cache && late > 1 && self.sound_leads() {
+            let (g, d) = step(late);
+            if self.ready(a, g) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), g + off)) {
+                (f, dir) = (g, d);
             }
         }
         self.play.dir = dir;

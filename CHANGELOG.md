@@ -11,6 +11,13 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Movies with sound: the sound could skip or briefly repeat during long playback. A slow interface frame left the
+  image one frame further behind the sound each time, until the sound jumped back to it. While the sound plays,
+  the image now catches up (skipping the frames it missed, if they are cached), and the sound is compared to the
+  image with sub-frame precision.
+
 ## [0.7.3]
 
 ### Fixed
