@@ -548,14 +548,16 @@ fn evict(s: &mut Store) {
     if s.used <= s.budget {
         return;
     }
-    // inactive clips first, then the least recently seen
+    // evict a little below the budget: the sort below covers every cached frame (tens of thousands for a long
+    // movie), doing it for each frame inserted into a full cache held the lock and starved playback
+    let target = s.budget - (s.budget / 64).min(512 << 20);
     // inactive clips first, then movie images outside the wanted window, then the least recently seen
     let inside = |k: &Key| s.want.get(&k.0).map(|&(a, b)| k.2 >= a && k.2 <= b).unwrap_or(true);
     let mut keys: Vec<(bool, bool, u64, Key)> =
         s.map.iter().map(|(k, v)| (s.protect.contains(&k.0), inside(k), v.1, *k)).collect();
     keys.sort();
     for (_, _, _, k) in keys {
-        if s.used <= s.budget || s.map.len() <= 1 {
+        if s.used <= target || s.map.len() <= 1 {
             break;
         }
         if let Some((f, _)) = s.map.remove(&k) {
@@ -737,6 +739,24 @@ mod tests {
         assert_eq!(cache.used_bytes(), 0);
         insert(&cache.inner, (8, 0, 1), frame());
         assert_eq!(cache.used_bytes(), 16);
+        cache.shutdown();
+    }
+
+    #[test]
+    fn full_cache_evicts_in_batches() {
+        // 1 MB budget, 16 KB frames: eviction goes 16 KB under the budget (1/64), i.e. one frame of slack
+        let cache = FrameCache::new(1);
+        let frame =
+            || Arc::new(Frame { w: 64, h: 64, pixels: Pixels::U8(vec![0; 16384]), alpha_varies: false, baked: false });
+        for f in 0..64 {
+            insert(&cache.inner, (9, 0, f), frame());
+        }
+        assert_eq!(cache.used_bytes(), 1 << 20);
+        insert(&cache.inner, (9, 0, 64), frame());
+        assert_eq!(cache.used_bytes(), (1 << 20) - 16384);
+        // the next insert fits without evicting (and without sorting the cache)
+        insert(&cache.inner, (9, 0, 65), frame());
+        assert_eq!(cache.used_bytes(), 1 << 20);
         cache.shutdown();
     }
 }

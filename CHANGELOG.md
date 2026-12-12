@@ -21,9 +21,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   image one frame further behind the sound each time, until the sound jumped back to it. While the sound plays,
   the image now catches up (skipping the frames it missed, if they are cached), and the sound is compared to the
   image with sub-frame precision.
-- Long movies: playback slowed down as the cache filled up (tens of thousands of cached frames). The timeline
-  no longer sorts every cached frame on each interface frame, and the cache bookkeeping no longer copies the list
-  of cached frames into a set several times a second.
+- Long movies: playback slowed down to a few images per second once the cache was full. Each new image sorted
+  every cached frame (tens of thousands) to pick the ones to drop, blocking playback meanwhile: the cache now
+  frees a little more room at once. The timeline also no longer sorts every cached frame on each interface frame.
 
 ## [0.7.3]
 
