@@ -886,8 +886,11 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 w.msg = e;
             } else {
                 if w.builtin() && w.edit == pipeline::Pipeline::default() {
-                    // original default profile: no file (CheckMate's updates apply)
-                    pipeline::delete_profile(BUILTIN_NAME);
+                    // original default profile: CheckMate's own copy, refreshed by its updates
+                    if let Err(e) = pipeline::save_builtin_default() {
+                        w.msg = crate::tf!("Enregistrement impossible : {e}", "Cannot save: {e}");
+                        return;
+                    }
                 } else {
                     if let Err(e) = pipeline::save_profile(&w.edit) {
                         w.msg = crate::tf!("Enregistrement impossible : {e}", "Cannot save: {e}");

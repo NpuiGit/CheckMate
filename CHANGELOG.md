@@ -27,6 +27,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   view of an OCIO config with only one) shows its value as plain text, without ▼ or popup, in the same place.
   The menu comes back as soon as there is a second choice.
 
+### Fixed
+
+- Pipeline: the built-in "CheckMate" profile is now written to `%APPDATA%\CheckMate\pipelines\CheckMate.json` at
+  first launch, so a fresh install has it as a file too. A new version refreshes it only while it is unchanged;
+  a changed default profile and every other profile are never overwritten.
+
 ## [0.7.4]
 
 ### Fixed

@@ -158,7 +158,7 @@ folder tree (a few real version paths, screenshots of your folders, or access to
 it writes and adjust it as needed.
 *Save into the project* writes `checkmate_pipeline.json` at the project root: this file takes priority, so every
 machine that opens this project uses the same profile with no setup.
-This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
+This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in profile is written there as `CheckMate.json` at first launch. A new version refreshes that file only while you haven't changed it; a changed profile (or any other) is never overwritten.
 
 ## Shortcuts
 
