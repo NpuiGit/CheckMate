@@ -1229,3 +1229,29 @@ mod hdr_tests {
         assert!((r - 2.5).abs() < 0.05, "{r}");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_webp() {
+        // 3×2 lossless WebP with a varying alpha
+        let mut rgba = vec![];
+        for i in 0..6u8 {
+            rgba.extend([i * 40, 255 - i * 40, 7, if i == 0 { 0 } else { 255 }]);
+        }
+        let mut bytes = vec![];
+        image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+            .encode(&rgba, 3, 2, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let f = decode_image(&bytes, Path::new("plate.0001.webp"), None, false).unwrap();
+        assert_eq!((f.w, f.h), (3, 2));
+        assert!(f.alpha_varies);
+        match f.pixels {
+            Pixels::U8(px) => assert_eq!(px, rgba),
+            _ => panic!("8-bit WebP read as float"),
+        }
+        assert!(crate::pipeline::Pipeline::default().is_image_ext("WEBP"));
+    }
+}

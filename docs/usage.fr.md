@@ -23,6 +23,7 @@ ce choix restent en français.
 - Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
 - **Ouvrir avec CheckMate** (clic droit dans l'Explorateur, sur un média ou un dossier, ou dans un dossier) : un média ou un dossier d'images s'ouvre en A, un dossier projet dans le navigateur, comme s'il était déposé sur la fenêtre. Chacun s'ouvre dans une nouvelle fenêtre CheckMate. Même chose en ligne de commande : `CheckMate.exe <chemin> [<second chemin>]` (deux chemins : A et B). Sous Windows 11, l'entrée est sous **Afficher d'autres options**. S'active ou se retire à l'installation ou dans Réglages > Général > **Explorateur**.
+- **.mov / .mp4 avec CheckMate** (Windows, désactivé par défaut) : Réglages > Général > **Explorateur** > **Proposer CheckMate pour ouvrir les .mov et .mp4** ajoute CheckMate dans « Ouvrir avec » et dans les applications par défaut de Windows ; **Ouvrir les applications par défaut de Windows…** permet ensuite de le choisir (Windows demande de confirmer, une application ne peut pas se mettre par défaut toute seule). Un double-clic sur un .mov / .mp4 l'ouvre alors dans CheckMate. Décocher l'option, ou désinstaller, rend les fichiers au choix de Windows.
 - Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
 
@@ -32,6 +33,8 @@ ce choix restent en français.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
+  avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
 - Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
   dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
   mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
@@ -69,7 +72,7 @@ ce choix restent en français.
 
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
-- Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, HDR (Radiance, lu comme du linéaire Rec.709).
+- Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, WebP, HDR (Radiance, lu comme du linéaire Rec.709).
 - Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; gomme (X) en dessous : glisser sur des tracés les efface entièrement, Annuler les rétablit ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review en PDF (voir plus bas). Dans la timeline, chaque note est une barre jaune sur ses frames (les notes qui se chevauchent s'empilent) ; le survol montre son texte, le clic va à la note et la sélectionne dans le panneau. Le panneau des notes a une carte par note : première et dernière frames (clic sur un champ pour taper une frame, ou glisser), champ de commentaire, bouton de suppression. Dessiner une nouvelle note met le clavier dans son champ de commentaire (Échap ou un clic ailleurs pour en sortir) ; **+ Note** ajoute un commentaire sans dessin sur la frame courante. Une note est désélectionnée dès que la frame courante sort de sa plage ; panneau Notes affiché, aller sur une frame d'une note la sélectionne. Images de référence : l'icône trombone sur la ligne de titre de la note, à gauche de la case de suppression (X) (ou glisser-déposer des images sur sa carte) ; miniatures sur la carte, clic pour agrandir, clic droit pour retirer. Elles sont copiées dans le dossier utilisateur (réduites à 2048 px). Pendant le dessin, le curseur est une croix blanche cernée de sombre avec un point de la couleur du trait, visible sur une image sombre comme claire. Pour qu'une note dure plusieurs frames, étirer le bord gauche ou droit de sa barre dans la timeline (le curseur devient une double flèche) ; ses dessins s'affichent sur toutes les frames de la plage. Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
   ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
@@ -158,7 +161,7 @@ Un profil décrit comment lire un projet :
 Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
 L'**Astuce** en haut de l'onglet propose le départ le plus rapide : exporter un profil, le donner à une IA avec l'arborescence de votre projet (quelques chemins réels de versions, des captures d'écran de vos dossiers ou l'accès aux dossiers), puis importer le profil qu'elle écrit et l'ajuster au besoin.
 *Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
-Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
+Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\` ; le profil intégré y est écrit dès le premier lancement sous le nom `CheckMate.json`. Une nouvelle version ne met ce fichier à jour que tant que vous ne l'avez pas modifié ; un profil modifié (ou tout autre profil) n'est jamais écrasé.
 
 ## Raccourcis
 
@@ -168,7 +171,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | ← → (Maj : ×10) | frame précédente / suivante |
 | Début / Fin | première / dernière frame |
 | I / O, Alt+X | point d'entrée / sortie de la boucle, effacer |
-| Molette | zoom sous la souris |
+| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, atteint quand elle tient dans la fenêtre) |
 | Clic milieu / Alt+clic / glisser | déplacer l'image |
 | F, double-clic | adapter à la fenêtre |
 | 1 / 2 | zoom 100 % / 200 % |

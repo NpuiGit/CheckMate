@@ -220,6 +220,17 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
                 ))
                 .color(egui::Color32::from_gray(185)),
             );
+            let mut on = app.settings.get_bool(crate::app::RECENTER_KEY, false);
+            if ui.checkbox(&mut on, crate::i18n::tr("Recentrer l'image en dézoomant")).changed() {
+                app.settings.set(crate::app::RECENTER_KEY, on);
+                app.settings.save();
+            }
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché : en dézoomant, l'image revient vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));
@@ -249,7 +260,11 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.end_row();
         if crate::shell_menu::SUPPORTED {
             grid_label(ui, crate::i18n::tr("Explorateur"));
-            ui.vertical(|ui| shell_menu_section(app, ui));
+            ui.vertical(|ui| {
+                shell_menu_section(app, ui);
+                ui.add_space(8.0);
+                file_assoc_section(app, ui);
+            });
             ui.end_row();
         }
         crate::updater_ui::settings_section(app, ui);
@@ -286,6 +301,67 @@ fn shell_menu_section(app: &mut App, ui: &mut egui::Ui) {
             if ui.button(crate::i18n::tr("Utiliser celui-ci")).clicked() {
                 if let Err(e) = crate::shell_menu::set(true) {
                     app.warn(crate::tf!("Menu clic droit non modifié :\n{}", "Right-click menu not changed:\n{}", e));
+                }
+            }
+        });
+    }
+}
+
+/// CheckMate as the program of .mov / .mp4 files (Windows): registered as a candidate, confirmed in Windows.
+fn file_assoc_section(app: &mut App, ui: &mut egui::Ui) {
+    let st = crate::file_assoc::status();
+    let gray = egui::Color32::from_gray(185);
+    let mut on = st.reg.on;
+    if ui.checkbox(&mut on, crate::i18n::tr("Proposer CheckMate pour ouvrir les .mov et .mp4")).changed() {
+        if let Err(e) = crate::file_assoc::set(on) {
+            app.warn(crate::tf!("Association non modifiée :\n{}", "Association not changed:\n{}", e));
+        }
+    }
+    ui.label(
+        RichText::new(crate::i18n::tr(
+            "Décoché (par défaut) : les .mov et .mp4 s'ouvrent avec votre lecteur habituel. Coché : CheckMate \
+             apparaît dans « Ouvrir avec » et dans les applications par défaut de Windows, qui demande de \
+             confirmer le choix.",
+        ))
+        .color(gray),
+    );
+    if !st.reg.on {
+        return;
+    }
+    ui.horizontal(|ui| {
+        if ui
+            .button(crate::i18n::tr("Ouvrir les applications par défaut de Windows…"))
+            .on_hover_text(crate::i18n::tr("Choisir CheckMate pour les .mov et .mp4"))
+            .clicked()
+        {
+            if let Err(e) = crate::file_assoc::open_default_apps() {
+                app.warn(e);
+            }
+        }
+        let n = st.default_for.len();
+        let t = if n == crate::file_assoc::EXTS.len() {
+            crate::i18n::tr("Les .mov et .mp4 s'ouvrent avec CheckMate.").to_string()
+        } else if n > 0 {
+            let exts: Vec<String> = st.default_for.iter().map(|e| format!(".{e}")).collect();
+            crate::tf!("S'ouvrent avec CheckMate : {}", "Open with CheckMate: {}", exts.join(", "))
+        } else {
+            crate::i18n::tr("Pas encore choisi dans Windows.").to_string()
+        };
+        ui.label(RichText::new(t).color(gray));
+    });
+    if let Some(exe) = st.reg.other_exe {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(crate::tf!(
+                    "Les fichiers s'ouvrent dans un autre CheckMate : {}",
+                    "Files open in another CheckMate: {}",
+                    exe
+                ))
+                .color(gray),
+            );
+            if ui.button(crate::i18n::tr("Utiliser celui-ci")).clicked() {
+                if let Err(e) = crate::file_assoc::set(true) {
+                    app.warn(crate::tf!("Association non modifiée :\n{}", "Association not changed:\n{}", e));
                 }
             }
         });
@@ -810,8 +886,11 @@ fn pipeline_tab(app: &mut App, w: &mut SettingsWin, ui: &mut egui::Ui) {
                 w.msg = e;
             } else {
                 if w.builtin() && w.edit == pipeline::Pipeline::default() {
-                    // original default profile: no file (CheckMate's updates apply)
-                    pipeline::delete_profile(BUILTIN_NAME);
+                    // original default profile: CheckMate's own copy, refreshed by its updates
+                    if let Err(e) = pipeline::save_builtin_default() {
+                        w.msg = crate::tf!("Enregistrement impossible : {e}", "Cannot save: {e}");
+                        return;
+                    }
                 } else {
                     if let Err(e) = pipeline::save_profile(&w.edit) {
                         w.msg = crate::tf!("Enregistrement impossible : {e}", "Cannot save: {e}");

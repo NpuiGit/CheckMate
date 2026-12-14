@@ -11,6 +11,28 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- Settings > General > Display: **Re-center the image when zooming out** (off by default). Zooming out (wheel,
+  1 / 2 keys) brings the image back toward the center, never sliding faster than it shrinks, and reaches it
+  when the image fits in the window; zooming in still follows the mouse. Same in the comparison modes.
+- WebP images (`.webp`), as single images and sequences; existing pipeline profiles get the extension once.
+- Windows: Settings > General > Explorer > **Offer CheckMate to open .mov and .mp4 files** (off by default)
+  registers CheckMate in "Open with" and in Windows' default apps, with a button to open that page and choose it.
+  Unchecking it or uninstalling removes the registration.
+
+### Changed
+
+- Header: a menu with a single choice (AOV of an EXR with only RGBA, version of a shot with one version, input or
+  view of an OCIO config with only one) shows its value as plain text, without ▼ or popup, in the same place.
+  The menu comes back as soon as there is a second choice.
+
+### Fixed
+
+- Pipeline: the built-in "CheckMate" profile is now written to `%APPDATA%\CheckMate\pipelines\CheckMate.json` at
+  first launch, so a fresh install has it as a file too. A new version refreshes it only while it is unchanged;
+  a changed default profile and every other profile are never overwritten.
+
 ## [0.7.4]
 
 ### Fixed

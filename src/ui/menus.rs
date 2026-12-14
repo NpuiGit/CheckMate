@@ -103,7 +103,7 @@ pub(super) fn pick_file(app: &mut App) {
         .set_title(crate::i18n::tr("Ouvrir une image de séquence ou un QuickTime"))
         .add_filter(
             crate::i18n::tr("Images / vidéos"),
-            &["exr", "hdr", "jpg", "jpeg", "png", "tif", "tiff", "mov", "mp4", "m4v", "avi", "mkv", "mxf"],
+            &["exr", "hdr", "jpg", "jpeg", "png", "tif", "tiff", "webp", "mov", "mp4", "m4v", "avi", "mkv", "mxf"],
         )
         .pick_file()
     {

@@ -154,9 +154,9 @@ impl Default for Pipeline {
                 roto,
             ],
             plate_groups: vec!["graded".into(), "".into(), "flat".into(), "graded_proxy".into(), "flat_proxy".into()],
-            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr"].map(String::from).to_vec(),
+            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr", "webp"].map(String::from).to_vec(),
             movie_ext: ["mov", "mp4", "m4v", "avi", "mkv", "mxf"].map(String::from).to_vec(),
-            format_order: ["exr", "hdr", "jpg", "png", "tif"].map(String::from).to_vec(),
+            format_order: ["exr", "hdr", "jpg", "png", "tif", "webp"].map(String::from).to_vec(),
         }
     }
 }
@@ -368,6 +368,7 @@ pub fn write_file(p: &Pipeline, path: &Path) -> Result<(), String> {
 /// saved default profile; a marker file avoids adding it back if the user deleted it afterwards.
 pub fn builtin_profile() -> Pipeline {
     migrate_legacy_builtin(&profiles_dir());
+    ensure_builtin_file(&profiles_dir());
     let path = profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
     match read_file(&path) {
         Ok(mut p) if p.name == BUILTIN_NAME => {
@@ -377,6 +378,51 @@ pub fn builtin_profile() -> Pipeline {
             p
         }
         _ => Pipeline::default(),
+    }
+}
+
+/// Copy of the default profile file as CheckMate last wrote it: while `CheckMate.json` is byte-identical to
+/// it, the user hasn't changed the profile and a newer CheckMate may refresh it.
+const BUILTIN_MARK: &str = ".CheckMate.default";
+
+fn builtin_path(dir: &Path) -> PathBuf {
+    dir.join(format!("{}.json", safe_file_name(BUILTIN_NAME)))
+}
+
+/// Writes the default profile as CheckMate's own copy (file + marker), e.g. after Apply on the unchanged
+/// default profile.
+pub fn save_builtin_default() -> Result<(), String> {
+    write_builtin_default(&profiles_dir())
+}
+
+fn write_builtin_default(dir: &Path) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(&Pipeline::default()).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(builtin_path(dir), &text).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(BUILTIN_MARK), &text).map_err(|e| e.to_string())
+}
+
+/// The default profile is a file in `pipelines\` from the first launch on, so it can be seen, copied and shared.
+/// - no `CheckMate.json` (fresh install, or an install that never changed it): written;
+/// - `CheckMate.json` still as CheckMate wrote it (same bytes as the marker) and older than this version's
+///   default: refreshed, so CheckMate's later changes to the default profile still reach unchanged installs;
+/// - anything else (changed by the user, or saved before the marker existed): never touched, later additions
+///   only arrive through `ADDED_DEPTS` / `ADDED_EXT`.
+fn ensure_builtin_file(dir: &Path) {
+    let path = builtin_path(dir);
+    let refresh = match std::fs::read(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
+        Ok(cur) => {
+            let ours = std::fs::read(dir.join(BUILTIN_MARK)).is_ok_and(|m| m == cur);
+            ours && serde_json::to_string_pretty(&Pipeline::default()).is_ok_and(|t| t.as_bytes() != cur)
+        }
+    };
+    if refresh {
+        match write_builtin_default(dir) {
+            Ok(()) => log::info!("profil « {BUILTIN_NAME} » écrit dans {}", path.display()),
+            Err(e) => log::warn!("profil « {BUILTIN_NAME} » non écrit ({}) : {e}", path.display()),
+        }
     }
 }
 
@@ -407,7 +453,7 @@ fn migrate_legacy_builtin(dir: &Path) {
 /// Departments that appeared in the default profile after its first version.
 pub const ADDED_DEPTS: [&str; 1] = ["edit_cut"];
 /// Image extensions that appeared in the default profile after its first version.
-const ADDED_EXT: [&str; 1] = ["hdr"];
+const ADDED_EXT: [&str; 2] = ["hdr", "webp"];
 
 fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
     let mut changed = false;
@@ -515,6 +561,59 @@ mod tests {
         assert!(dir.join("MTC.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("checkmate_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn fresh_install_writes_the_default_profile() {
+        let dir = temp_dir("fresh_builtin");
+        ensure_builtin_file(&dir);
+        let p = read_file(&builtin_path(&dir)).unwrap();
+        assert_eq!(p, Pipeline::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn changed_profiles_are_never_overwritten() {
+        let dir = temp_dir("keep_builtin");
+        // a default profile changed by the user, saved before the marker existed
+        let mine = Pipeline { version_depth: 3, ..Pipeline::default() };
+        write_file(&mine, &builtin_path(&dir)).unwrap();
+        write_file(&Pipeline { name: "Studio B".into(), ..Pipeline::default() }, &dir.join("Studio B.json")).unwrap();
+        let before = std::fs::read(builtin_path(&dir)).unwrap();
+        let other = std::fs::read(dir.join("Studio B.json")).unwrap();
+        ensure_builtin_file(&dir);
+        assert_eq!(std::fs::read(builtin_path(&dir)).unwrap(), before);
+        // written by CheckMate, then changed by the user: the marker no longer matches
+        write_builtin_default(&dir).unwrap();
+        write_file(&mine, &builtin_path(&dir)).unwrap();
+        let before = std::fs::read(builtin_path(&dir)).unwrap();
+        ensure_builtin_file(&dir);
+        assert_eq!(std::fs::read(builtin_path(&dir)).unwrap(), before);
+        assert_eq!(std::fs::read(dir.join("Studio B.json")).unwrap(), other);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn untouched_default_profile_follows_updates() {
+        let dir = temp_dir("refresh_builtin");
+        // an older CheckMate wrote its default (here without "webp"), the user never changed it
+        let mut old = Pipeline::default();
+        old.image_ext.retain(|e| e != "webp");
+        let text = serde_json::to_string_pretty(&old).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(builtin_path(&dir), &text).unwrap();
+        std::fs::write(dir.join(BUILTIN_MARK), &text).unwrap();
+        ensure_builtin_file(&dir);
+        assert_eq!(read_file(&builtin_path(&dir)).unwrap(), Pipeline::default());
+        // the marker isn't a profile
+        assert!(!BUILTIN_MARK.ends_with(".json"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn pattern() {
         let p = Pipeline::default();

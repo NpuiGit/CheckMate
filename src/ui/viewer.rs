@@ -29,8 +29,12 @@ pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
     [v.x, v.y]
 }
 
+pub(super) fn fit_zoom(vp: Rect, c: Vec2) -> f32 {
+    ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01)
+}
+
 pub(super) fn fit(app: &mut App, vp: Rect, c: Vec2) {
-    app.view.zoom = ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01);
+    app.view.zoom = fit_zoom(vp, c);
     app.view.pan = Vec2::ZERO;
     app.view.need_fit = false;
     app.view.fit_auto = true;
@@ -40,10 +44,12 @@ pub(super) fn fit(app: &mut App, vp: Rect, c: Vec2) {
 pub(super) fn set_zoom(app: &mut App, vp: Rect, c: Vec2, z: f32, anchor: Pos2) {
     app.view.fit_auto = false;
     let z = z.clamp(0.02, 64.0);
+    let z0 = app.view.zoom;
     let before = to_image(app, vp, c, anchor);
     app.view.zoom = z;
     let after = to_screen(app, vp, c, before);
     app.view.pan += anchor - after;
+    app.recenter_after_zoom(z0, z);
 }
 
 pub(super) fn wipe_dir(app: &App) -> (Vec2, Vec2) {
@@ -93,6 +99,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     let c = content_size(app);
     let vps = viewports(rect, app.cmp.mode);
+    (app.view.vp_size, app.view.content) = (vps[0].size(), c);
     if app.view.fit_auto && app.view.fit_vp != vps[0].size() {
         app.view.need_fit = true;
     }

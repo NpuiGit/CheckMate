@@ -12,7 +12,7 @@
 <p align="center"><a href="README.md">English</a> | <b>Français</b></p>
 
 Lecteur de vérification des sorties par département (animation, compositing, fx, labo, lighting, motion,
-paint, roto, ia) d'un projet CG / pub : lecture rapide des séquences EXR, JPG, PNG, TIFF et des QuickTime,
+paint, roto, ia) d'un projet CG / pub : lecture rapide des séquences EXR, JPG, PNG, TIFF, WebP et des QuickTime,
 comparaison A / B, couleur ACES 2.0 sur la carte graphique, annotations et export vidéo.
 
 Un programme Windows (64 bits), `CheckMate.exe`, écrit en Rust (egui + wgpu). Interface en français et en anglais.

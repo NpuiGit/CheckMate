@@ -19,6 +19,7 @@ mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
 mod export_ui;
+mod file_assoc;
 mod gpu;
 mod i18n;
 mod icons;
