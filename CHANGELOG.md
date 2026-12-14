@@ -14,8 +14,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Added
 
 - Settings > General > Display: **Re-center the image when zooming out** (off by default). Zooming out (wheel,
-  1 / 2 keys) brings the image back toward the center, reached when it fits in the window; zooming in still
-  follows the mouse. Same in the comparison modes.
+  1 / 2 keys) brings the image back toward the center, never sliding faster than it shrinks, and reaches it
+  when the image fits in the window; zooming in still follows the mouse. Same in the comparison modes.
 
 ### Changed
 

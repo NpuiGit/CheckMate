@@ -227,7 +227,7 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.label(
                 RichText::new(crate::i18n::tr(
-                    "Coché : en dézoomant, l'image revient vers le centre et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.",
+                    "Coché : en dézoomant, l'image revient vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.",
                 ))
                 .color(egui::Color32::from_gray(185)),
             );

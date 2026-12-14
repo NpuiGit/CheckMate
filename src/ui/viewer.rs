@@ -99,7 +99,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     let c = content_size(app);
     let vps = viewports(rect, app.cmp.mode);
-    app.view.fit_zoom = fit_zoom(vps[0], c);
+    (app.view.vp_size, app.view.content) = (vps[0].size(), c);
     if app.view.fit_auto && app.view.fit_vp != vps[0].size() {
         app.view.need_fit = true;
     }

@@ -2,7 +2,7 @@
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Recentrer l'image en dézoomant", "Re-center the image when zooming out"),
-    ("Coché : en dézoomant, l'image revient vers le centre et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.", "Checked: zooming out brings the image back toward the center, reaching it when the image fits in the window. Unchecked (default): zooming out follows the mouse. Zooming in always follows the mouse."),
+    ("Coché : en dézoomant, l'image revient vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.", "Checked: zooming out brings the image back toward the center, never sliding faster than it shrinks, and reaches it when the image fits in the window. Unchecked (default): zooming out follows the mouse. Zooming in always follows the mouse."),
     ("Afficher les calques bruts dans le menu AOV", "Show the raw layers in the AOV menu"),
     ("Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.", "Unchecked (default): only the computed views (CryptoObject, CryptoMaterial…) are offered; the layers making them up (CryptoObject00, CryptoObject01…) are hidden, in the AOV menu and in the ContactSheet."),
     ("Attendre le cache", "Wait for cache"),

@@ -170,7 +170,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | ← → (Maj : ×10) | frame précédente / suivante |
 | Début / Fin | première / dernière frame |
 | I / O, Alt+X | point d'entrée / sortie de la boucle, effacer |
-| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre, atteint quand elle tient dans la fenêtre) |
+| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, atteint quand elle tient dans la fenêtre) |
 | Clic milieu / Alt+clic / glisser | déplacer l'image |
 | F, double-clic | adapter à la fenêtre |
 | 1 / 2 | zoom 100 % / 200 % |
