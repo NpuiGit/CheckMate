@@ -154,9 +154,9 @@ impl Default for Pipeline {
                 roto,
             ],
             plate_groups: vec!["graded".into(), "".into(), "flat".into(), "graded_proxy".into(), "flat_proxy".into()],
-            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr"].map(String::from).to_vec(),
+            image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr", "webp"].map(String::from).to_vec(),
             movie_ext: ["mov", "mp4", "m4v", "avi", "mkv", "mxf"].map(String::from).to_vec(),
-            format_order: ["exr", "hdr", "jpg", "png", "tif"].map(String::from).to_vec(),
+            format_order: ["exr", "hdr", "jpg", "png", "tif", "webp"].map(String::from).to_vec(),
         }
     }
 }
@@ -407,7 +407,7 @@ fn migrate_legacy_builtin(dir: &Path) {
 /// Departments that appeared in the default profile after its first version.
 pub const ADDED_DEPTS: [&str; 1] = ["edit_cut"];
 /// Image extensions that appeared in the default profile after its first version.
-const ADDED_EXT: [&str; 1] = ["hdr"];
+const ADDED_EXT: [&str; 2] = ["hdr", "webp"];
 
 fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
     let mut changed = false;

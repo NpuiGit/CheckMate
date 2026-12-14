@@ -5,7 +5,7 @@
 /// Media extensions given the verb: the default profile's images and movies (`pipeline.rs`).
 /// Same list as `ForEachExt` in the installer script.
 pub const MEDIA_EXTS: &[&str] =
-    &["exr", "hdr", "jpg", "jpeg", "png", "tif", "tiff", "mov", "mp4", "m4v", "avi", "mkv", "mxf"];
+    &["exr", "hdr", "jpg", "jpeg", "png", "tif", "tiff", "webp", "mov", "mp4", "m4v", "avi", "mkv", "mxf"];
 
 /// Verb key name, under `<type>\shell`.
 const VERB: &str = "CheckMate";
@@ -48,7 +48,7 @@ pub struct Status {
 }
 
 /// Exe path in a verb command (`"C:\…\CheckMate.exe" "%1"`).
-fn command_exe(cmd: &str) -> &str {
+pub(crate) fn command_exe(cmd: &str) -> &str {
     let c = cmd.trim();
     match c.strip_prefix('"') {
         Some(r) => r.split('"').next().unwrap_or(""),
@@ -56,7 +56,7 @@ fn command_exe(cmd: &str) -> &str {
     }
 }
 
-fn this_exe() -> Result<String, String> {
+pub(crate) fn this_exe() -> Result<String, String> {
     std::env::current_exe().map(|p| p.to_string_lossy().to_string()).map_err(|e| e.to_string())
 }
 
@@ -100,8 +100,9 @@ pub fn set(on: bool) -> Result<(), String> {
     r
 }
 
+/// Registry access under `HKEY_CURRENT_USER` (no-op stubs off Windows), shared with `file_assoc.rs`.
 #[cfg(windows)]
-mod reg {
+pub(crate) mod reg {
     use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows_sys::Win32::System::Registry::{
         RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ,
@@ -121,14 +122,19 @@ mod reg {
 
     /// Default value of a key, if it exists.
     pub fn get_str(key: &str) -> Option<String> {
-        let k = wide(key);
+        get_value(key, "")
+    }
+
+    /// String value `name` of a key ("" = default value), if it exists.
+    pub fn get_value(key: &str, name: &str) -> Option<String> {
+        let (k, n) = (wide(key), wide(name));
         let mut buf = vec![0u16; 1024];
         let mut size = (buf.len() * 2) as u32;
         let r = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
                 k.as_ptr(),
-                std::ptr::null(),
+                if name.is_empty() { std::ptr::null() } else { n.as_ptr() },
                 RRF_RT_REG_SZ,
                 std::ptr::null_mut(),
                 buf.as_mut_ptr().cast(),
@@ -169,6 +175,40 @@ mod reg {
         check(r, "delete", key)
     }
 
+    /// Deletes one value of a key (nothing to do if it doesn't exist).
+    pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
+        use windows_sys::Win32::System::Registry::RegDeleteKeyValueW;
+        let (k, n) = (wide(key), wide(name));
+        let r = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr()) };
+        if r == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        check(r, "delete", key)
+    }
+
+    /// Opens a URI with its Windows handler (e.g. an `ms-settings:` page).
+    pub fn open_uri(uri: &str) -> Result<(), String> {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let (verb, u) = (wide("open"), wide(uri));
+        let r = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                u.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // ShellExecute returns a value > 32 on success
+        if r as isize > 32 {
+            Ok(())
+        } else {
+            Err(format!("cannot open {uri} ({})", r as isize))
+        }
+    }
+
     /// Tells Explorer the associations changed: the menu is up to date without logging off.
     pub fn notify_shell() {
         use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
@@ -177,9 +217,18 @@ mod reg {
 }
 
 #[cfg(not(windows))]
-mod reg {
+pub(crate) mod reg {
     pub fn get_str(_key: &str) -> Option<String> {
         None
+    }
+    pub fn get_value(_key: &str, _name: &str) -> Option<String> {
+        None
+    }
+    pub fn delete_value(_key: &str, _name: &str) -> Result<(), String> {
+        Err("Windows only".into())
+    }
+    pub fn open_uri(_uri: &str) -> Result<(), String> {
+        Err("Windows only".into())
     }
     pub fn set_str(_key: &str, _name: &str, _data: &str) -> Result<(), String> {
         Err("Windows only".into())

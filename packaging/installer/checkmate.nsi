@@ -154,6 +154,7 @@ FunctionEnd
   !insertmacro ${M} png
   !insertmacro ${M} tif
   !insertmacro ${M} tiff
+  !insertmacro ${M} webp
   !insertmacro ${M} mov
   !insertmacro ${M} mp4
   !insertmacro ${M} m4v
@@ -326,6 +327,12 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"
   Call un.RemoveContextMenu
+  ; .mov / .mp4 association turned on in Settings > General (src/file_assoc.rs: PROGID, EXTS); the
+  ; Capabilities key goes with APP_KEY below. If CheckMate was the default, Windows falls back on its own.
+  DeleteRegKey HKCU "${CLASSES}\CheckMate.Video"
+  DeleteRegValue HKCU "${CLASSES}\.mov\OpenWithProgids" "CheckMate.Video"
+  DeleteRegValue HKCU "${CLASSES}\.mp4\OpenWithProgids" "CheckMate.Video"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "${APP}"
   !insertmacro NotifyShell
 
   RMDir /r "$INSTDIR\ffmpeg"

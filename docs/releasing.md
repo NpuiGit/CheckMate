@@ -66,6 +66,11 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
   `Directory\Background` and `SystemFileAssociations\.<ext>` (media extensions, list in the script); they don't
   change the files' default program. Uninstall removes only these keys. Settings > General > Explorer writes the
   same keys (`src/shell_menu.rs`, same extension list) and the same `ShellMenu` value.
+- `.mov` / `.mp4` association: not an installer component. Settings > General > Explorer registers CheckMate as a
+  candidate (`src/file_assoc.rs`: ProgID `HKCU\Software\Classes\CheckMate.Video`, the extensions'
+  `OpenWithProgids`, `Software\CheckMate\Capabilities` and `Software\RegisteredApplications\CheckMate`); the user
+  confirms the default in Windows. Uninstall removes these keys (the `Capabilities` key goes with
+  `Software\CheckMate`).
 - Update over an existing install: the installer waits for CheckMate to close, empties `ffmpeg\`, `docs\` and
   `examples\`, then copies everything again.
 - Uninstall: removes the installed files and shortcuts; never `%APPDATA%\CheckMate` (user data).

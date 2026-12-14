@@ -12,7 +12,7 @@
 <p align="center"><b>English</b> | <a href="README.fr.md">Français</a></p>
 
 A review player for each department's output (animation, compositing, fx, lab, lighting, motion, paint, roto,
-AI) on a CG / commercial project: fast playback of EXR, JPG, PNG, TIFF sequences and QuickTimes, A / B
+AI) on a CG / commercial project: fast playback of EXR, JPG, PNG, TIFF, WebP sequences and QuickTimes, A / B
 comparison, ACES 2.0 color on the GPU, annotations and video export.
 
 A Windows (64-bit) program, `CheckMate.exe`, written in Rust (egui + wgpu). The interface is available in
