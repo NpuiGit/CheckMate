@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.5]
+
 ### Added
 
 - Settings > General > Display: **Re-center the image when zooming out** (off by default). Zooming out (wheel,
