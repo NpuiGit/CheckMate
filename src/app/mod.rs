@@ -416,6 +416,7 @@ impl App {
                 need_fit: true,
                 fit_auto: true,
                 fit_vp: egui::Vec2::ZERO,
+                fit_zoom: 1.0,
                 size: egui::vec2(1280.0, 720.0),
                 chan: l_view_chan,
                 hud: l_hud,

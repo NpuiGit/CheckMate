@@ -236,17 +236,23 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
             down
         )
     };
+    let a_key = app.a.as_ref().map(|a| a.version.key());
+    // entries the menu would list: B offers "(aucune)" + the versions other than A's
+    let n_ver = if which == 0 { items.len() } else { 1 + items.iter().filter(|(_, v)| Some(v.key()) != a_key).count() };
+    let ver_combo =
+        || egui::ComboBox::from_id_salt(("ver", which)).selected_text(label.clone()).width(160.0).truncate();
     ui.add_enabled_ui(app.a.is_some(), |ui| {
-        egui::ComboBox::from_id_salt(("ver", which))
-            .selected_text(label)
-            .width(160.0)
-            .truncate()
+        if n_ver <= 1 {
+            static_menu(ui, label.clone(), |ui| ver_combo().show_ui(ui, |_| {}).response).on_hover_text(&tip);
+            return;
+        }
+        ver_combo()
             .show_ui(ui, |ui| {
                 if which == 1 && ui.selectable_label(cur_key.is_none(), crate::i18n::tr("(aucune)")).clicked() {
                     pick = Some(None);
                 }
                 for (l, v) in &items {
-                    if which == 1 && Some(v.key()) == app.a.as_ref().map(|a| a.version.key()) {
+                    if which == 1 && Some(v.key()) == a_key {
                         continue;
                     }
                     if ui.selectable_label(Some(v.key()) == cur_key, l).clicked() {
@@ -255,7 +261,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                 }
             })
             .response
-            .on_hover_text(tip);
+            .on_hover_text(&tip);
     });
     if let Some(p) = pick {
         if which == 0 {
@@ -324,11 +330,14 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     };
     if is_exr {
         let mut nl: Option<Option<String>> = None;
-        ui.add_enabled_ui(layers.len() > 1, |ui| {
-            ui.label(crate::i18n::tr("AOV :"));
-            egui::ComboBox::from_id_salt(("aov", which))
-                .selected_text(layer_text(cur_layer.as_deref().unwrap_or("")))
-                .width(70.0)
+        ui.label(crate::i18n::tr("AOV :"));
+        let aov_text = layer_text(cur_layer.as_deref().unwrap_or(""));
+        let aov_combo = || egui::ComboBox::from_id_salt(("aov", which)).selected_text(aov_text.clone()).width(70.0);
+        if layers.len() <= 1 {
+            static_menu(ui, aov_text.clone(), |ui| aov_combo().show_ui(ui, |_| {}).response)
+                .on_hover_text(crate::i18n::tr("Un seul calque dans cet EXR"));
+        } else {
+            aov_combo()
                 .show_ui(ui, |ui| {
                     let cs = Some(crate::readers::contact_id(show_raw).to_string());
                     if ui
@@ -353,12 +362,8 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                     }
                 })
                 .response
-                .on_hover_text(if layers.len() > 1 {
-                    crate::i18n::tr("AOV / calque de l'EXR à afficher")
-                } else {
-                    crate::i18n::tr("Un seul calque dans cet EXR")
-                });
-        });
+                .on_hover_text(crate::i18n::tr("AOV / calque de l'EXR à afficher"));
+        }
         if let Some(l) = nl {
             app.change_aov(which, l);
         }
@@ -373,11 +378,16 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     ui.label(crate::i18n::tr("Entrée :"));
     let mut ncs = None;
     let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", which)))).unwrap_or([100.0, 110.0]);
+    let cs_tip =
+        crate::tf!("{cs}\nDétecté automatiquement : {auto}\n({why})", "{cs}\nDetected automatically: {auto}\n({why})");
+    let n_cs = config().colorspace_count();
     narrow(ui, mw[0], |ui| {
-        egui::ComboBox::from_id_salt(("cs", which))
-            .selected_text(&cs)
-            .width(mw[0])
-            .truncate()
+        let combo = || egui::ComboBox::from_id_salt(("cs", which)).selected_text(&cs).width(mw[0]).truncate();
+        if n_cs <= 1 {
+            static_menu(ui, cs.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&cs_tip);
+            return;
+        }
+        combo()
             .height(500.0)
             .show_ui(ui, |ui| {
                 for n in config().colorspace_names() {
@@ -391,21 +401,21 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
                 }
             })
             .response
-            .on_hover_text(crate::tf!(
-                "{cs}\nDétecté automatiquement : {auto}\n({why})",
-                "{cs}\nDetected automatically: {auto}\n({why})"
-            ));
+            .on_hover_text(&cs_tip);
     });
     if let Some(n) = ncs {
         app.change_colorspace(which, n);
     }
     ui.label(crate::i18n::tr("View :"));
     let mut nv = None;
+    let n_view = config().view_count(&app.display);
     narrow(ui, mw[1], |ui| {
-        egui::ComboBox::from_id_salt(("view", which))
-            .selected_text(&view)
-            .width(mw[1])
-            .truncate()
+        let combo = || egui::ComboBox::from_id_salt(("view", which)).selected_text(&view).width(mw[1]).truncate();
+        if n_view <= 1 {
+            static_menu(ui, view.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&view);
+            return;
+        }
+        combo()
             .show_ui(ui, |ui| {
                 for n in config().views(&app.display) {
                     if ui.selectable_label(n == view, &n).clicked() {
@@ -419,6 +429,25 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if let Some(n) = nv {
         app.change_view(which, n);
     }
+}
+
+/// Menu with a single entry: the current value as plain text, no ▼ and no popup. `combo` draws the real
+/// menu invisible (disabled, so it can't open) to take its exact size: neighbouring controls don't move
+/// when a menu switches between the two states. The returned response carries the hover tooltip.
+pub(super) fn static_menu(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::WidgetText>,
+    combo: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let hidden = ui.scope_builder(egui::UiBuilder::new().invisible(), combo).inner;
+    let rect = hidden.rect;
+    let pad = ui.spacing().button_padding.x;
+    // same text slot as the combo: the space of its arrow stays empty
+    let wrap = (rect.width() - 2.0 * pad - ui.spacing().icon_width - ui.spacing().icon_spacing).max(0.0);
+    let galley = text.into().into_galley(ui, Some(egui::TextWrapMode::Truncate), wrap, egui::TextStyle::Button);
+    let pos = egui::pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(pos, galley, ui.visuals().widgets.inactive.text_color());
+    ui.interact(rect, hidden.id.with("static_menu"), egui::Sense::hover())
 }
 
 /// Fixed-width menu: overly long text is truncated instead of widening the bar.
@@ -437,5 +466,50 @@ fn layer_text(l: &str) -> RichText {
         t.color(Color32::from_rgb(190, 165, 255))
     } else {
         t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn combo() -> egui::ComboBox<'static> {
+        egui::ComboBox::from_id_salt("m").selected_text("RGBA").width(70.0)
+    }
+
+    /// Draws `add` in a row, hovers then clicks the centre of what it returns; gives its rect and
+    /// whether a popup is open afterwards.
+    fn click(add: &dyn Fn(&mut egui::Ui) -> egui::Response) -> (egui::Rect, bool) {
+        let ctx = egui::Context::default();
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput { events, ..Default::default() };
+            let mut rect = egui::Rect::NOTHING;
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.horizontal(|ui| rect = add(ui).rect);
+            });
+            out.textures_delta.clear(); // no GPU to upload to
+            rect
+        };
+        let rect = frame(vec![]);
+        let at = rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
+            frame(events);
+        }
+        (rect, egui::Popup::is_any_open(&ctx))
+    }
+
+    #[test]
+    fn static_menu_keeps_the_combo_size_and_never_opens() {
+        let (real, real_open) = click(&|ui| combo().show_ui(ui, |ui| ui.label("x")).response);
+        let (label, label_open) = click(&|ui| static_menu(ui, "RGBA", |ui| combo().show_ui(ui, |_| {}).response));
+        assert!(real_open, "the click reaches the real menu");
+        assert!(!label_open, "a click on the label opens nothing");
+        assert_eq!(real, label, "the label takes the combo's exact place");
     }
 }

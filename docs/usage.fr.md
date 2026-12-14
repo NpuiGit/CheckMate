@@ -32,6 +32,8 @@ ce choix restent en français.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
+  avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
 - Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
   dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
   mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
@@ -168,7 +170,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\`.
 | ← → (Maj : ×10) | frame précédente / suivante |
 | Début / Fin | première / dernière frame |
 | I / O, Alt+X | point d'entrée / sortie de la boucle, effacer |
-| Molette | zoom sous la souris |
+| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre, atteint quand elle tient dans la fenêtre) |
 | Clic milieu / Alt+clic / glisser | déplacer l'image |
 | F, double-clic | adapter à la fenêtre |
 | 1 / 2 | zoom 100 % / 200 % |

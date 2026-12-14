@@ -291,6 +291,12 @@ impl ColorConfig {
     pub fn colorspace_names(&self) -> Vec<String> {
         self.colorspaces.iter().map(|c| c.name.clone()).collect()
     }
+    pub fn colorspace_count(&self) -> usize {
+        self.colorspaces.len()
+    }
+    pub fn view_count(&self, display: &str) -> usize {
+        self.display(display).map_or(0, |d| d.views.len())
+    }
     pub fn display_names(&self) -> Vec<String> {
         self.displays.iter().map(|d| d.name.clone()).collect()
     }

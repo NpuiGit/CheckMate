@@ -30,6 +30,8 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 - Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
+- Header menus (version, AOV, input, view) with a single choice show it as plain text, without ▼: an EXR with only
+  RGBA, a shot with one version. The menu comes back as soon as there is a second choice.
 - Cryptomatte: the layers found in the EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) appear in the AOV
   menu after RGBA, marked `◆ CryptoObject`, and show the IDs in false colors (one color per ID, mixed by coverage),
   without color conversion; the ContactSheet has a tile for each. The raw layers making them up (`CryptoObject00`…)
@@ -165,7 +167,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`.
 | ← → (Shift: ×10) | previous / next frame |
 | Home / End | first / last frame |
 | I / O, Alt+X | loop in / out point, clear |
-| Mouse wheel | zoom under the cursor |
+| Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center, reached when it fits in the window) |
 | Middle click / Alt+click / drag | pan the image |
 | F, double-click | fit to window |
 | 1 / 2 | zoom 100 % / 200 % |

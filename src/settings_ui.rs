@@ -220,6 +220,17 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
                 ))
                 .color(egui::Color32::from_gray(185)),
             );
+            let mut on = app.settings.get_bool(crate::app::RECENTER_KEY, false);
+            if ui.checkbox(&mut on, crate::i18n::tr("Recentrer l'image en dézoomant")).changed() {
+                app.settings.set(crate::app::RECENTER_KEY, on);
+                app.settings.save();
+            }
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Coché : en dézoomant, l'image revient vers le centre et y arrive quand elle tient dans la fenêtre. Décoché (par défaut) : le dézoom suit la souris. Le zoom avant suit toujours la souris.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));

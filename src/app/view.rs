@@ -9,6 +9,8 @@ pub struct ViewState {
     pub need_fit: bool,
     pub fit_auto: bool,
     pub fit_vp: egui::Vec2,
+    /// zoom that would fit the image in the current viewport (updated by the viewer each frame)
+    pub fit_zoom: f32,
     pub size: egui::Vec2,
     /// channels shown in the viewer (R G B A bits, 0 = all), on A and B
     pub chan: u8,
@@ -103,13 +105,37 @@ impl App {
     }
 }
 
+/// Setting: zooming out brings the image back to the center (off by default).
+pub const RECENTER_KEY: &str = "view/recenter_zoom_out";
+
+/// Pan after a zoom from `z0` to `z1`, `pan` being the pan the zoom anchor gives. On a zoom out, the pan
+/// shrinks toward the center in proportion to the way left to the fit zoom: far from it the zoom
+/// still follows the mouse, it reaches the center at the fit zoom and stays centered below it.
+pub fn recentered_pan(pan: egui::Vec2, z0: f32, z1: f32, fit: f32) -> egui::Vec2 {
+    if z1 >= z0 {
+        pan
+    } else if z1 <= fit {
+        egui::Vec2::ZERO
+    } else {
+        pan * ((z1 - fit) / (z0 - fit))
+    }
+}
+
 impl App {
     /// Zoom `z` around the view's center: the center of the displayed image stays in the center.
     pub fn zoom_center(&mut self, z: f32) {
-        let k = z / self.view.zoom.max(1e-6);
-        self.view.pan *= k;
+        let z0 = self.view.zoom.max(1e-6);
+        self.view.pan *= z / z0;
+        self.recenter_after_zoom(z0, z);
         self.view.zoom = z;
         self.view.fit_auto = false;
+    }
+
+    /// With the setting on, a zoom out from `z0` to `z1` moves the pan toward the center.
+    pub fn recenter_after_zoom(&mut self, z0: f32, z1: f32) {
+        if z1 < z0 && self.settings.get_bool(RECENTER_KEY, false) {
+            self.view.pan = recentered_pan(self.view.pan, z0, z1, self.view.fit_zoom);
+        }
     }
 
     /// On-screen info: all -> frame number only -> nothing -> all.
@@ -156,3 +182,24 @@ pub const HK_ALPHA: Action =
     });
 
 pub(super) const ACTIONS: &[Action] = &[HK_FIT, HK_ZOOM_100, HK_ZOOM_200, HK_HUD, HK_ALPHA];
+
+#[cfg(test)]
+mod tests {
+    use super::recentered_pan;
+    use egui::vec2;
+
+    #[test]
+    fn zoom_out_reaches_the_center_at_the_fit_zoom() {
+        let pan = vec2(300.0, -120.0);
+        // zoom in: unchanged
+        assert_eq!(recentered_pan(pan, 1.0, 2.0, 0.5), pan);
+        // zoom out far from the fit zoom: barely moved
+        let far = recentered_pan(pan, 8.0, 7.0, 0.5);
+        assert!(far.x > 250.0 && far.x < 300.0);
+        // halfway to the fit zoom: halfway to the center
+        assert_eq!(recentered_pan(pan, 1.5, 1.0, 0.5), pan * 0.5);
+        // at or below the fit zoom: centered
+        assert_eq!(recentered_pan(pan, 1.0, 0.5, 0.5), egui::Vec2::ZERO);
+        assert_eq!(recentered_pan(pan, 0.4, 0.3, 0.5), egui::Vec2::ZERO);
+    }
+}
