@@ -1,12 +1,13 @@
 //! English translations — Playback bar, sound, timeline.
 
 pub const PAIRS: &[(&str, &str)] = &[
-    ("Pas de boucle", "No loop"),
+    ("Pas de boucle : s'arrêter à la fin", "No loop: stop at the end"),
+    ("Boucle : reprendre au début", "Loop: restart from the start"),
+    ("Ping-pong : aller-retour", "Ping-pong: back and forth"),
     ("Volume", "Volume"),
     ("Son du média : clic pour couper / remettre", "Media sound: click to mute / unmute"),
     ("\n⚠ Aucune sortie son disponible", "\n⚠ No sound output available"),
     ("Piste son jouée : celle de A ou celle de B", "Sound track played: A's or B's"),
-    ("Ping-pong", "Ping-pong"),
     ("Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour", "Playback mode: stop at the end, restart from the start, or back and forth"),
     ("Première frame (Début)", "First frame (Home)"),
     ("Frame précédente (←)", "Previous frame (←)"),
@@ -14,7 +15,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Frame suivante (→)", "Next frame (→)"),
     ("Dernière frame (Fin)", "Last frame (End)"),
     ("Numéro de frame", "Frame number"),
-    ("Boucle", "Loop"),
     ("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB"),
     ("  (attente)", "  (waiting)"),
     ("cache limité à {limit:.1} Go (mémoire de la machine, son)", "cache limited to {limit:.1} GB (machine memory, sound)"),

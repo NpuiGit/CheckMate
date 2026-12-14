@@ -11,6 +11,16 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- Playback bar: the "No loop / Loop / Ping-pong" drop-down is now an icon button showing the current mode; a click
+  opens the three icons (arrow, loop, back-and-forth arrows) to pick another.
+
+### Fixed
+
+- The border between the viewer and the annotation toolbar no longer shows a resize cursor or reacts to a drag
+  (#115).
+
 ## [0.7.5]
 
 ### Added

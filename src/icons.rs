@@ -410,6 +410,9 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 4.5,
             );
         }
+        "loop_once" => draw_svg(p, r, "ic_loop_once", include_str!("../assets/ic_loop_once.svg"), fg),
+        "loop" => draw_svg(p, r, "ic_loop", include_str!("../assets/ic_loop.svg"), fg),
+        "pingpong" => draw_svg(p, r, "ic_pingpong", include_str!("../assets/ic_pingpong.svg"), fg),
         "probe" => {
             // supplied icon, vector, rendered at the on-screen size
             draw_svg(p, r, "ic_pipette", include_str!("../assets/ic_pipette.svg"), fg);
@@ -629,7 +632,13 @@ mod tests {
 
     #[test]
     fn svg_icons_parse() {
-        for svg in [include_str!("../assets/ic_pipette.svg"), include_str!("../assets/ic_colorcorrection.svg")] {
+        for svg in [
+            include_str!("../assets/ic_pipette.svg"),
+            include_str!("../assets/ic_colorcorrection.svg"),
+            include_str!("../assets/ic_loop_once.svg"),
+            include_str!("../assets/ic_loop.svg"),
+            include_str!("../assets/ic_pingpong.svg"),
+        ] {
             let p = svg_path(svg).expect("path");
             let b = p.bounds();
             assert!(b.left() > 0.0 && b.right() < 100.0 && b.top() > 0.0 && b.bottom() < 100.0, "{b:?}");

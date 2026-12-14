@@ -186,6 +186,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if app.layout.show_annot_bar && !full {
             egui::Panel::right("annot_bar")
                 .exact_size(44.0)
+                .resizable(false)
                 .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
                 .show(ui, |ui| annot_bar(app, ui));
         }
