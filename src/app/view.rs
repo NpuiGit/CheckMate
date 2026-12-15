@@ -96,7 +96,12 @@ impl App {
         self.settings.save();
         self.view.need_fit = true;
     }
+    /// Pixel ratio remembered for the media; none while the Pxl menu is hidden (Settings > A-B bar).
     pub(super) fn restore_par(&self, c: &mut ClipState) {
+        if !self.slot_menu_shown(SlotMenu::Par) {
+            c.par_over = None;
+            return;
+        }
         let key = c.media_key();
         c.par_over = self
             .settings

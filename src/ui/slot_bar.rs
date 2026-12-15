@@ -1,0 +1,240 @@
+//! Settings > A-B bar tab: which menus the A and B headers show, picked on a clickable copy of the header,
+//! with a preview of both headers under it.
+
+use super::*;
+use egui::Margin;
+
+const ON: Color32 = Color32::from_rgb(95, 190, 120);
+const OFF: Color32 = Color32::from_rgb(220, 95, 95);
+
+/// Look of a toggle in the header copy.
+#[derive(Clone, Copy, PartialEq)]
+enum Chip {
+    /// always shown (version menu)
+    Locked,
+    On,
+    Off,
+}
+
+/// Header label (same text as in the real header) and tooltip name of each optional menu.
+fn menu_texts(m: SlotMenu) -> (Option<&'static str>, &'static str) {
+    match m {
+        SlotMenu::Seq => (None, crate::i18n::tr("Séquence (EXR, JPG…)")),
+        SlotMenu::Aov => (Some(crate::i18n::tr("AOV :")), crate::i18n::tr("AOV (calques de l'EXR)")),
+        SlotMenu::Par => (Some(crate::i18n::tr("Pxl :")), crate::i18n::tr("Pixel ratio (anamorphose)")),
+        SlotMenu::Input => (Some(crate::i18n::tr("Entrée :")), crate::i18n::tr("Colorspace d'entrée")),
+        SlotMenu::View => (Some(crate::i18n::tr("View :")), crate::i18n::tr("View OCIO")),
+    }
+}
+
+/// Texts of a slot's header: version, then the menus in `SlotMenu::ALL` order. The media open in the slot,
+/// otherwise an example.
+fn header_texts(app: &App, which: usize) -> (String, [String; 5]) {
+    match if which == 0 { app.a.as_ref() } else { app.b.as_ref() } {
+        Some(c) => (
+            if c.version.shot.is_empty() {
+                c.version.name.clone()
+            } else {
+                format!("{} · {}", c.version.dept, c.version.short())
+            },
+            [
+                c.seq.ext_upper(),
+                c.layer.clone().or_else(|| c.layers.first().cloned()).unwrap_or_else(|| "RGBA".into()),
+                hud::fmt_par(c.par_over.unwrap_or(c.par_auto)),
+                c.colorspace.clone(),
+                c.view.clone(),
+            ],
+        ),
+        None => (
+            if which == 0 { "animation · v012" } else { "animation · v011" }.into(),
+            ["EXR".into(), "beauty".into(), "1".into(), "ACEScg".into(), "ACES 1.0 - SDR Video".into()],
+        ),
+    }
+}
+
+/// Settings tab: the header copy (click = show / hide), the preview of A and B, then Cryptomatte.
+pub(crate) fn settings_tab(app: &mut App, ui: &mut egui::Ui) {
+    egui::Grid::new("slot_bar_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
+        crate::settings_ui::grid_label(ui, crate::i18n::tr("Menus affichés"));
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Cliquez sur un menu pour l'afficher ou le masquer, en A comme en B. Un menu masqué reste en automatique : la valeur détectée s'applique (colorspace d'après les métadonnées, pixel ratio du fichier, View par défaut) et un réglage fait à la main est abandonné.",
+                ))
+                .color(Color32::from_gray(185)),
+            );
+            ui.add_space(8.0);
+            editor(app, ui);
+            ui.add_space(14.0);
+            ui.label(RichText::new(crate::i18n::tr("Aperçu")).strong());
+            ui.add_space(2.0);
+            for which in 0..2 {
+                preview(app, ui, which);
+                ui.add_space(4.0);
+            }
+            ui.add_space(6.0);
+            let all = SlotMenu::ALL.iter().all(|m| app.slot_menu_shown(*m));
+            if ui.add_enabled(!all, egui::Button::new(crate::i18n::tr("Tout afficher"))).clicked() {
+                app.show_all_slot_menus();
+            }
+        });
+        ui.end_row();
+        crate::settings_ui::grid_label(ui, "Cryptomatte");
+        crate::settings_ui::cryptomatte_section(app, ui);
+        ui.end_row();
+    });
+}
+
+/// Copy of the A header where each optional menu is a toggle.
+fn editor(app: &mut App, ui: &mut egui::Ui) {
+    let (version, texts) = header_texts(app, 0);
+    let mut toggle = None;
+    egui::Frame::new()
+        .fill(Color32::from_gray(30))
+        .stroke(Stroke::new(1.0, Color32::from_gray(60)))
+        .corner_radius(5)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                chip(ui, "version", Chip::Locked, crate::i18n::tr("Version : toujours affichée"), |ui| {
+                    ui.label(RichText::new("A").color(A_C).strong());
+                    fake_menu(ui, &version);
+                });
+                for (m, text) in SlotMenu::ALL.into_iter().zip(&texts) {
+                    let on = app.slot_menu_shown(m);
+                    let (label, name) = menu_texts(m);
+                    let tip = format!(
+                        "{name}\n{}",
+                        if on { crate::i18n::tr("Clic : masquer") } else { crate::i18n::tr("Clic : afficher") }
+                    );
+                    let state = if on { Chip::On } else { Chip::Off };
+                    if chip(ui, m.key(), state, &tip, |ui| {
+                        if let Some(l) = label {
+                            ui.add(egui::Label::new(l).selectable(false));
+                        }
+                        fake_menu(ui, text);
+                    })
+                    .clicked()
+                    {
+                        toggle = Some((m, !on));
+                    }
+                }
+            });
+        });
+    if let Some((m, on)) = toggle {
+        app.set_slot_menu(m, on);
+    }
+}
+
+/// What the A or B header will show.
+fn preview(app: &App, ui: &mut egui::Ui, which: usize) {
+    let (version, texts) = header_texts(app, which);
+    let (tag, col) = if which == 0 { ("A", A_C) } else { ("B", B_C) };
+    slot_frame(col).show(ui, |ui| {
+        slot_row(ui, |ui| {
+            ui.label(RichText::new(tag).color(col).strong());
+            fake_menu(ui, &version);
+            for (m, text) in SlotMenu::ALL.into_iter().zip(&texts) {
+                if app.slot_menu_shown(m) {
+                    if let Some(l) = menu_texts(m).0 {
+                        ui.add(egui::Label::new(l).selectable(false));
+                    }
+                    fake_menu(ui, text);
+                }
+            }
+        });
+    });
+}
+
+/// Drawing of a closed menu (text and arrow), not clickable.
+fn fake_menu(ui: &mut egui::Ui, text: &str) {
+    let w = ui.visuals().widgets.inactive;
+    egui::Frame::new()
+        .fill(w.weak_bg_fill)
+        .stroke(w.bg_stroke)
+        .corner_radius(3)
+        .inner_margin(Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            ui.set_max_width(170.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.add(egui::Label::new(text).selectable(false).truncate());
+                let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                let c = w.fg_stroke.color;
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![r.left_top() + vec2(0.0, 1.5), r.right_top() + vec2(0.0, 1.5), r.center_bottom()],
+                    c,
+                    Stroke::NONE,
+                ));
+            });
+        });
+}
+
+/// Toggle around a header element: framed and ticked when shown, dashed and faded with a cross when hidden,
+/// grey with a padlock when it can't be hidden. Clicking anywhere on it toggles it.
+fn chip(ui: &mut egui::Ui, id: &str, state: Chip, tip: &str, add: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+    let fill = match state {
+        Chip::On => Color32::from_rgb(38, 54, 42),
+        Chip::Locked => Color32::from_gray(40),
+        Chip::Off => Color32::TRANSPARENT,
+    };
+    let inner = egui::Frame::new()
+        .fill(fill)
+        .corner_radius(5)
+        .inner_margin(Margin { left: 6, right: 8, top: 5, bottom: 5 })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                mark(ui.painter(), r, state);
+                if state == Chip::Off {
+                    ui.multiply_opacity(0.45);
+                }
+                add(ui);
+            });
+        });
+    let rect = inner.response.rect;
+    let p = ui.painter();
+    match state {
+        Chip::On => {
+            p.rect_stroke(rect, 5.0, Stroke::new(1.5, ON), egui::StrokeKind::Inside);
+        }
+        Chip::Locked => {
+            p.rect_stroke(rect, 5.0, Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Inside);
+        }
+        Chip::Off => {
+            let r = rect.shrink(0.5);
+            let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.0, Color32::from_gray(115)), 4.0, 3.0));
+        }
+    }
+    let sense = if state == Chip::Locked { Sense::hover() } else { Sense::click() };
+    let resp = ui.interact(rect, ui.scope_id().with(("slot_bar_chip", id)), sense).on_hover_text(tip);
+    if resp.hovered() && state != Chip::Locked {
+        ui.painter().rect_filled(rect, 5.0, Color32::from_white_alpha(10));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Tick (shown), cross (hidden) or padlock (always shown), drawn in `r`.
+fn mark(p: &egui::Painter, r: Rect, state: Chip) {
+    let c = r.center();
+    match state {
+        Chip::On => {
+            let pts = vec![c + vec2(-4.5, 0.0), c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)];
+            p.add(egui::Shape::line(pts, Stroke::new(2.0, ON)));
+        }
+        Chip::Off => {
+            let s = Stroke::new(2.0, OFF);
+            p.line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
+            p.line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
+        }
+        Chip::Locked => {
+            let col = Color32::from_gray(170);
+            p.circle_stroke(c + vec2(0.0, -1.5), 3.0, Stroke::new(1.5, col));
+            p.rect_filled(Rect::from_center_size(c + vec2(0.0, 2.5), vec2(9.0, 6.5)), 1.5, col);
+        }
+    }
+}

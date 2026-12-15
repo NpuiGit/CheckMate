@@ -117,6 +117,7 @@ defined alongside the `App` methods that handle it:
 | `diagnostic.rs` | — | speed diagnostic |
 | `scenes.rs` | `scenes: Scenes` | scene detection: movie analysed (A, else B), its notches, analysis job, edits from the timeline, saved with its notes |
 | `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |
+| `slot_bar.rs` | — (in `settings.json`) | menus shown in the A / B headers (`SlotMenu`); hiding one returns it to automatic (pixel ratio, input, view) |
 
 As in `ui/`, each file starts with `use super::*;`; internal methods are `pub(super)`.
 
@@ -169,6 +170,7 @@ own file:
 | `menus.rs` | menu bar, folder and file pickers |
 | `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
+| `slot_bar.rs` | Settings > A-B bar tab: clickable copy of the header, preview, Cryptomatte |
 | `compare.rs` | comparison bar |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
