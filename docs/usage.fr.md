@@ -56,8 +56,8 @@ ce choix restent en français.
   avec le pointeur sur la fenêtre déplie les groupes qui contiennent les objets sélectionnés et fait défiler la liste
   jusqu'au premier (ailleurs, F adapte toujours l'image au viewer). Un clic sur
   un groupe sélectionne tout ce qu'il contient. Le filtre garde les noms qui contiennent tous les mots tapés (sans
-  tenir compte de la casse) et les groupes qui y mènent. La fenêtre liste A (B en mode B) par défaut ; son menu **Image** choisit A, B ou A + B (les deux manifestes, la
-  sélection s'applique aux deux images). Quand le viewer montre une
+  tenir compte de la casse) et les groupes qui y mènent. La fenêtre liste A (B en mode B) par défaut ; avec A et B chargés, ses boutons **Image** (A, B, un seul à la fois,
+  comme la source de l'export ; cachés avec une seule image) choisissent l'image listée, à côté du menu **Calque**. Quand le viewer montre une
   vue Cryptomatte, le menu de calque de la fenêtre et le menu AOV sont liés (changer l'un change l'autre) ; sinon le
   menu de la fenêtre choisit le calque dont la sélection s'affiche sur le calque montré. Survoler une ligne surligne
   ses objets dans le viewer. Avec la pipette, les lignes sous le pointeur sont entourées, avec leur couverture. Les
@@ -137,7 +137,15 @@ révoqué sur GitHub.
 
 Réglages > Général > Écran : **Synchronisation verticale (VSync)**, activée par défaut (pas de déchirure).
 Désactivée, l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la
-lecture ; prise en compte au prochain lancement.
+lecture ; prise en compte au prochain lancement. Activée, l'interface n'attend déjà plus qu'une image hors
+lecture (deux pendant la lecture, pour la fluidité).
+
+Les fenêtres flottantes (Réglages, Export vidéo, Scopes, Cryptomatte, Raccourcis clavier, Mise à jour, Builds de
+dev, aperçu de la review, image de référence, messages comme À propos ou le diagnostic de vitesse, petites boîtes de
+dialogue) s'ouvrent dans des fenêtres à part : elles se déplacent hors de la fenêtre CheckMate (par exemple sur un
+second écran) par leur barre de titre, se redimensionnent par leurs bords (les boîtes de dialogue s'ajustent à leur
+contenu) et restent au-dessus de la fenêtre principale. Pendant la session, chacune se rouvre là où elle a été
+laissée (boîtes de dialogue : au centre).
 
 Réglages > Général > Mises à jour : recherche au lancement (activée par défaut) et **Proposer aussi les
 préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version finale).

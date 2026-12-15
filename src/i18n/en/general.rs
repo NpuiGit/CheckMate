@@ -16,6 +16,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Pipeline du projet…", "Project pipeline…"),
     ("Arborescence, départements, nomenclature des versions", "Folder tree, departments, version naming"),
     ("Quitter", "Quit"),
+    ("Fermer", "Close"),
+    ("Texte de l'annotation", "Annotation text"),
     ("Taille du cache…", "Cache size…"),
     ("Vider le cache", "Clear cache"),
     ("Cache 8 bits (moins de mémoire)", "8-bit cache (less memory)"),

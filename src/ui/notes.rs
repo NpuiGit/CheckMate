@@ -243,22 +243,21 @@ fn pick_note_images(app: &mut App, id: &str) {
 fn image_window(app: &mut App, ctx: &egui::Context) {
     let Some(name) = app.notes.images.viewing.clone() else { return };
     let tex = app.note_texture(&name);
-    let mut open = true;
-    egui::Window::new(crate::i18n::tr("Image de référence"))
-        .id(egui::Id::unique("note_image_view"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size(vec2(820.0, 520.0))
-        .show(ctx, |ui| match tex {
+    let mut escape = false;
+    let win =
+        OsWindow::new("note_image_view", crate::i18n::tr("Image de référence"), vec2(820.0, 520.0), vec2(240.0, 160.0));
+    let open = win.show(ctx, |ui| {
+        escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        match tex {
             Some(t) => {
-                ui.add(egui::Image::new(&t).shrink_to_fit());
+                ui.centered_and_justified(|ui| ui.add(egui::Image::new(&t).shrink_to_fit()));
             }
             None => {
                 ui.spinner();
             }
-        });
-    if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        }
+    });
+    if !open || escape {
         app.notes.images.viewing = None;
     }
 }

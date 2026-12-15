@@ -328,15 +328,13 @@ impl ExportWin {
 /// Draws the export window.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.export_win.take() else { return };
-    let mut open = true;
-    let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Export vidéo")))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .min_size(vec2(900.0, 560.0))
-        .default_size(vec2(960.0, 640.0))
-        .default_pos(ctx.content_rect().center() - vec2(480.0, 340.0));
-    crate::ui::show_win(ctx, win, |ui| body(app, &mut w, ui));
+    let win = crate::ui::OsWindow::new(
+        "export_window",
+        crate::i18n::tr("Export vidéo"),
+        vec2(960.0, 640.0),
+        vec2(900.0, 560.0),
+    );
+    let open = win.show(ctx, |ui| body(app, &mut w, ui));
     let busy = w.job.as_ref().map(|j| !j.finished.load(Ordering::SeqCst)).unwrap_or(false);
     if open || busy {
         app.export_win = Some(w);

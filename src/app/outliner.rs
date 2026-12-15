@@ -31,8 +31,6 @@ pub struct Outliner {
     pub mode: crate::cryptomatte::LookMode,
     /// images listed: A, B or both (None: A, or B in B mode, like the scopes)
     pub source: Option<OutlinerSource>,
-    /// window rectangle (last frame): F there finds the selection instead of fitting the image
-    pub rect: Option<egui::Rect>,
     /// F pressed over the window: unfold to the selection and scroll to it (done by the window)
     pub find: bool,
     /// row last clicked without Shift: start of a Shift + click range

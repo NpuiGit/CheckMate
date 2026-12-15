@@ -649,80 +649,70 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         }
     }
     let (signal, _) = display_signal(&app.display);
-    let mut open = true;
-    let title = crate::ui::win_title(crate::i18n::tr("Scopes"));
-    let resp = egui::Window::new(title)
-        .id(egui::Id::unique("scopes_win"))
-        .open(&mut open)
-        .default_size(vec2(780.0, 540.0))
-        .min_size(vec2(280.0, 200.0))
-        .resizable(true)
-        .show(ctx, |ui| {
-            if let Some(cb) = gpu_cb.take() {
-                ui.painter().add(eframe::egui_wgpu::Callback::new_paint_callback(ui.max_rect(), cb));
-            }
-            ui.horizontal(|ui| {
-                let src = if which == 1 { "B" } else { "A" };
-                let text = match signal {
-                    Signal::Pq => crate::tf!(
-                        "Image analysée : {src} (valeurs affichées, PQ, échelle en nits)",
-                        "Analysed image: {src} (displayed values, PQ, scale in nits)"
-                    ),
-                    Signal::Hlg => crate::tf!(
-                        "Image analysée : {src} (valeurs affichées, HLG, 0-1023)",
-                        "Analysed image: {src} (displayed values, HLG, 0-1023)"
-                    ),
-                    Signal::Sdr => crate::tf!(
-                        "Image analysée : {src} (valeurs affichées, 0-1023)",
-                        "Analysed image: {src} (displayed values, 0-1023)"
-                    ),
-                };
-                ui.label(egui::RichText::new(text).color(Color32::from_gray(160)));
-                // values outside the display range, clipped in the scopes
-                if w.range.0 > 0.0 || w.range.1 > 0.0 {
-                    let (o, u) = (w.range.0 * 100.0, w.range.1 * 100.0);
-                    ui.label(
-                        egui::RichText::new(crate::tf!(
-                            "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
-                            "outside the display: {o:.1} % above, {u:.1} % below"
-                        ))
-                        .color(Color32::from_rgb(230, 150, 60)),
-                    )
-                    .on_hover_text(crate::i18n::tr(OUT_OF_RANGE_HELP));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    for n in [4usize, 2, 1] {
-                        let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
-                        if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
-                            w.layout = n;
-                            app.settings.set("scopes/layout", n as i64);
-                        }
-                    }
-                });
-            });
-            let avail = ui.available_size();
-            let gap = 6.0;
-            let (cols, rows) = match w.layout {
-                1 => (1, 1),
-                2 => (2, 1),
-                _ => (2, 2),
+    let win = crate::ui::OsWindow::new("scopes_win", crate::i18n::tr("Scopes"), vec2(780.0, 540.0), vec2(280.0, 200.0));
+    let open = win.show(ctx, |ui| {
+        if let Some(cb) = gpu_cb.take() {
+            ui.painter().add(eframe::egui_wgpu::Callback::new_paint_callback(ui.max_rect(), cb));
+        }
+        ui.horizontal(|ui| {
+            let src = if which == 1 { "B" } else { "A" };
+            let text = match signal {
+                Signal::Pq => crate::tf!(
+                    "Image analysée : {src} (valeurs affichées, PQ, échelle en nits)",
+                    "Analysed image: {src} (displayed values, PQ, scale in nits)"
+                ),
+                Signal::Hlg => crate::tf!(
+                    "Image analysée : {src} (valeurs affichées, HLG, 0-1023)",
+                    "Analysed image: {src} (displayed values, HLG, 0-1023)"
+                ),
+                Signal::Sdr => crate::tf!(
+                    "Image analysée : {src} (valeurs affichées, 0-1023)",
+                    "Analysed image: {src} (displayed values, 0-1023)"
+                ),
             };
-            let cell = vec2(
-                (avail.x - gap * (cols - 1) as f32) / cols as f32,
-                (avail.y - gap * (rows - 1) as f32) / rows as f32,
-            );
-            let mut idx = 0;
-            ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for _ in 0..rows {
-                ui.horizontal(|ui| {
-                    for _ in 0..cols {
-                        w.panel(ui, idx, cell, &mut app.settings, signal);
-                        idx += 1;
-                    }
-                });
+            ui.label(egui::RichText::new(text).color(Color32::from_gray(160)));
+            // values outside the display range, clipped in the scopes
+            if w.range.0 > 0.0 || w.range.1 > 0.0 {
+                let (o, u) = (w.range.0 * 100.0, w.range.1 * 100.0);
+                ui.label(
+                    egui::RichText::new(crate::tf!(
+                        "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
+                        "outside the display: {o:.1} % above, {u:.1} % below"
+                    ))
+                    .color(Color32::from_rgb(230, 150, 60)),
+                )
+                .on_hover_text(crate::i18n::tr(OUT_OF_RANGE_HELP));
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for n in [4usize, 2, 1] {
+                    let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
+                    if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
+                        w.layout = n;
+                        app.settings.set("scopes/layout", n as i64);
+                    }
+                }
+            });
         });
-    let _ = resp;
+        let avail = ui.available_size();
+        let gap = 6.0;
+        let (cols, rows) = match w.layout {
+            1 => (1, 1),
+            2 => (2, 1),
+            _ => (2, 2),
+        };
+        let cell =
+            vec2((avail.x - gap * (cols - 1) as f32) / cols as f32, (avail.y - gap * (rows - 1) as f32) / rows as f32);
+        let mut idx = 0;
+        ui.spacing_mut().item_spacing = vec2(gap, gap);
+        for _ in 0..rows {
+            ui.horizontal(|ui| {
+                for _ in 0..cols {
+                    w.panel(ui, idx, cell, &mut app.settings, signal);
+                    idx += 1;
+                }
+            });
+        }
+    });
     if open {
         app.scopes_win = Some(w);
     }

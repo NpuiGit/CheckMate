@@ -25,6 +25,19 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Re-center the image when zooming out** is smoother: the image starts drifting toward the center gently as the
   zoom nears the window size and settles there without a jolt, instead of stopping on an edge and snapping back
   at the end of the zoom out.
+- All floating windows (Settings, Video export, Scopes, Cryptomatte, Keyboard shortcuts, Update, Dev builds, review
+  preview, reference image, messages, dialogs) open in windows of their own, with the same CheckMate title bar: they
+  can be moved outside the main window (e.g. on a second screen) and follow the mouse with no delay (#120).
+- Cryptomatte window: the **Layer** menu sits next to **Image**, which is now two buttons A / B (one at a time, like
+  the export source) shown only with A and B loaded; the A + B choice is gone (#120).
+
+### Fixed
+
+- Floating windows lagged behind the mouse when dragged, and stopped at the edges of the main window with the
+  mouse sliding off their title bar (#120). Outside playback the interface now waits for one frame instead of two
+  before display (vertical sync stays on; two frames are kept while playing).
+- Panning the image (hand tool, middle button, Alt + drag): the image now stays under the grabbed point; it lagged
+  a few points behind the mouse for the whole drag (#120).
 
 ## [0.7.6]
 
