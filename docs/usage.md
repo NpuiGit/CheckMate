@@ -11,6 +11,11 @@ From left to right: the project **browser**, the **viewer** (A / B, comparison m
 the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, export) and the
 **review notes** of the displayed version. Screenshots in this guide are taken on a demo project.
 
+**Side panels**: the browser and the review notes are separated from the viewer by a bar with a grip. Drag it to
+resize the panel; **double-click** it to fold the panel (the bar stays at the window edge) and double-click again
+to unfold it at the same width. Dragged past the panel's minimum width, the bar snaps the panel closed. The
+**View** menu shows which panels are open; checking one reopens it at its last width.
+
 **Language**: on first install, the interface follows the system language (French if Windows is in French,
 English otherwise). Change it in **Settings > General > Language**; installs from before this choice keep French.
 

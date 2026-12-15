@@ -36,6 +36,7 @@ mod scenes;
 mod scrub;
 mod shortcuts;
 pub(crate) mod slot_bar;
+pub(crate) mod splitter;
 mod toolbar;
 mod transport;
 mod viewer;
@@ -157,23 +158,38 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.data_mut(|d| d.insert_temp(lid, now));
         app.save_layout();
     }
-    if app.layout.show_browser && !full {
-        let bw = app.layout.browser_w;
-        let r = egui::Panel::left("browser")
-            .resizable(true)
-            .default_size(bw)
-            .min_size(220.0)
-            .show(ui, |ui| browser(app, ui));
-        app.layout.browser_w = r.response.rect.width();
-    }
-    if app.layout.show_notes && !full {
-        let nw = app.layout.notes_w;
-        let r = egui::Panel::right("notes")
-            .resizable(true)
-            .default_size(nw)
-            .min_size(180.0)
-            .show(ui, |ui| notes_panel(app, ui));
-        app.layout.notes_w = r.response.rect.width();
+    // side panels: each followed by its splitter bar, which stays at the window edge when the panel is folded
+    if !full {
+        use splitter::{Side, BROWSER_MIN, NOTES_MIN};
+        let screen_w = ui.ctx().content_rect().width();
+        let bar = |id: &'static str, left: bool| {
+            let p = if left { egui::Panel::left(id) } else { egui::Panel::right(id) };
+            p.exact_size(splitter::WIDTH).resizable(false).show_separator_line(false).frame(egui::Frame::NONE)
+        };
+        let max = splitter::max_width(screen_w, BROWSER_MIN);
+        if app.layout.show_browser {
+            egui::Panel::left("browser")
+                .exact_size(app.layout.browser_w.clamp(BROWSER_MIN, max))
+                .resizable(false)
+                .show_separator_line(false)
+                .show(ui, |ui| browser(app, ui));
+        }
+        bar("browser_splitter", true).show(ui, |ui| {
+            let l = &mut app.layout;
+            splitter::splitter(ui, "browser", Side::Left, &mut l.show_browser, &mut l.browser_w, BROWSER_MIN, max);
+        });
+        let max = splitter::max_width(screen_w, NOTES_MIN);
+        if app.layout.show_notes {
+            egui::Panel::right("notes")
+                .exact_size(app.layout.notes_w.clamp(NOTES_MIN, max))
+                .resizable(false)
+                .show_separator_line(false)
+                .show(ui, |ui| notes_panel(app, ui));
+        }
+        bar("notes_splitter", false).show(ui, |ui| {
+            let l = &mut app.layout;
+            splitter::splitter(ui, "notes", Side::Right, &mut l.show_notes, &mut l.notes_w, NOTES_MIN, max);
+        });
     }
     if !full {
         egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
