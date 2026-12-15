@@ -63,7 +63,8 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
   Explorer's right-click menu (ticked). On update, existing shortcuts are kept, and unticked ones are removed;
   the right-click menu choice is remembered (`HKCU\Software\CheckMate\ShellMenu`).
 - Right-click menu: per-user verbs `HKCU\Software\Classes\<type>\shell\CheckMate` for `Directory`,
-  `Directory\Background` and `SystemFileAssociations\.<ext>` (media extensions, list in the script); they don't
+  `Directory\Background` and `SystemFileAssociations\.<ext>` (media extensions, list in the script), plus
+  `CheckMate.A` / `CheckMate.B` ("Open as A / B in CheckMate", `--a` / `--b`) on media files; they don't
   change the files' default program. Uninstall removes only these keys. Settings > General > Explorer writes the
   same keys (`src/shell_menu.rs`, same extension list) and the same `ShellMenu` value.
 - `.mov` / `.mp4` association: not an installer component. Settings > General > Explorer registers CheckMate as a
