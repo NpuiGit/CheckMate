@@ -12,8 +12,8 @@ pub const WIDTH: f32 = 6.0;
 /// Magnet zone: dragged this far past its minimum width, the panel folds.
 pub const SNAP: f32 = 12.0;
 /// Smallest open width of the project browser / the review notes (points).
-pub const BROWSER_MIN: f32 = 220.0;
-pub const NOTES_MIN: f32 = 180.0;
+pub const BROWSER_MIN: f32 = 120.0;
+pub const NOTES_MIN: f32 = 120.0;
 /// An open panel never takes more than this share of the window width.
 pub const MAX_SHARE: f32 = 0.45;
 
