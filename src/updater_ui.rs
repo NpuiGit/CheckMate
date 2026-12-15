@@ -53,17 +53,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     if !app.updater.window_open {
         return;
     }
-    let mut open = true;
     let mut install_and_close = None;
-    let win = egui::Window::new(crate::ui::win_title(tr("Mise à jour")))
-        .id(egui::Id::unique("update_window"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(520.0)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center());
-    crate::ui::show_win(ctx, win, |ui| {
+    let open = crate::ui::OsWindow::dialog("update_window", tr("Mise à jour"), 560.0).show(ctx, |ui| {
         ui.label(crate::tf!("Version installée : {}", "Installed version: {}", crate::app::VERSION));
         ui.add_space(6.0);
         match app.updater.state() {

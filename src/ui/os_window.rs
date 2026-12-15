@@ -1,4 +1,4 @@
-//! Large floating windows (Settings, Export, Scopes, Dev builds) as real system windows.
+//! Floating windows (Settings, Export, Scopes, dialogs…) as real system windows.
 //!
 //! An `egui::Window` is drawn inside the main window: it can't leave it, stops at its edges and
 //! is moved by CheckMate at each repaint (one or two frames behind the mouse). These windows are
@@ -25,11 +25,28 @@ pub struct OsWindow<'a> {
     min_size: Vec2,
     /// content in a vertical scroll area (windows whose content has its own height)
     scroll: bool,
+    /// height follows the content, not resizable (dialogs); `size.y` is only the first guess
+    auto_height: bool,
+    /// opens centered on the main window each time, not where it was left (dialogs)
+    centered: bool,
 }
 
 impl<'a> OsWindow<'a> {
     pub fn new(key: &'static str, title: &'a str, size: Vec2, min_size: Vec2) -> Self {
-        Self { key, title, size, min_size, scroll: false }
+        Self { key, title, size, min_size, scroll: false, auto_height: false, centered: false }
+    }
+
+    /// Dialog: width `width`, height of its content, centered on the main window, not resizable.
+    pub fn dialog(key: &'static str, title: &'a str, width: f32) -> Self {
+        Self {
+            key,
+            title,
+            size: vec2(width, 140.0),
+            min_size: vec2(width.min(200.0), 60.0),
+            scroll: false,
+            auto_height: true,
+            centered: true,
+        }
     }
 
     pub fn scroll(mut self) -> Self {
@@ -48,7 +65,7 @@ impl<'a> OsWindow<'a> {
         let builder = egui::ViewportBuilder::default()
             .with_title(self.title)
             .with_decorations(false)
-            .with_resizable(true)
+            .with_resizable(!self.auto_height)
             .with_taskbar(false)
             .with_inner_size(self.size)
             .with_min_inner_size(self.min_size)
@@ -56,9 +73,10 @@ impl<'a> OsWindow<'a> {
         let key = self.key;
         let title = self.title;
         let scroll = self.scroll;
+        let auto = self.auto_height;
         let mut add = Some(add);
         let open = ctx.show_viewport_immediate(vid, builder, |ui, _class| {
-            let open = viewport_ui(ui, title, scroll, |ui| {
+            let open = viewport_ui(ui, title, scroll, auto, |ui| {
                 if let Some(add) = add.take() {
                     add(ui)
                 }
@@ -89,7 +107,11 @@ impl<'a> OsWindow<'a> {
                 return p;
             }
         }
-        let left = ctx.data(|d| d.get_temp::<Pos2>(egui::Id::unique(("os_window_pos", self.key))));
+        let left = if self.centered {
+            None
+        } else {
+            ctx.data(|d| d.get_temp::<Pos2>(egui::Id::unique(("os_window_pos", self.key))))
+        };
         let p = left.unwrap_or_else(|| {
             let main = ctx.input(|i| i.viewport().outer_rect).unwrap_or(Rect::from_min_size(Pos2::ZERO, self.size));
             let p = main.center() - self.size / 2.0;
@@ -108,7 +130,7 @@ impl<'a> OsWindow<'a> {
             .id(egui::Id::unique(("os_window_inside", self.key)))
             .open(&mut open)
             .collapsible(false)
-            .resizable(true)
+            .resizable(!self.auto_height)
             .default_size(size)
             .default_pos(screen.center() - size / 2.0)
             .min_size(self.min_size);
@@ -125,7 +147,8 @@ impl<'a> OsWindow<'a> {
 }
 
 /// Contents of the system window: CheckMate title bar, content, border, resize bands.
-fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, add: impl FnOnce(&mut egui::Ui)) -> bool {
+/// `auto`: the window height follows the content (dialogs).
+fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, auto: bool, add: impl FnOnce(&mut egui::Ui)) -> bool {
     let ctx = ui.ctx().clone();
     let mut open = !ui.input(|i| i.viewport().close_requested());
     let style = ctx.global_style();
@@ -153,13 +176,22 @@ fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, add: impl FnOnce(&m
         });
 
     let frame = egui::Frame::NONE.fill(style.visuals.window_fill).inner_margin(style.spacing.window_margin);
-    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+    let content = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         if scroll {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, add);
+            0.0
         } else {
-            add(ui)
+            ui.scope(add).response.rect.height()
         }
     });
+    if auto {
+        let m = style.spacing.window_margin;
+        let want = (TITLE_H + content.inner + (m.top + m.bottom) as f32).ceil();
+        if (want - full.height()).abs() > 1.0 {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(full.width(), want)));
+            ctx.request_repaint();
+        }
+    }
 
     // thin border: the system one is hidden with the title bar
     ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("os_window_border"))).rect_stroke(
@@ -168,7 +200,9 @@ fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, add: impl FnOnce(&m
         style.visuals.window_stroke,
         egui::StrokeKind::Inside,
     );
-    resize_bands(ui, full);
+    if !auto {
+        resize_bands(ui, full);
+    }
     if !open {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }

@@ -8,24 +8,18 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     if app.notes.preview.is_none() {
         return;
     }
-    let mut open = true;
+    let mut escape = false;
     let mut export = false;
     // the background changed: the pages are built again
     let mut refresh = false;
     // page background: the same setting as in Settings > Annotation
     let mut opt = crate::app::ReviewExport::from_settings(&app.settings);
     let before = opt;
-    let screen = ctx.content_rect();
-    let size = vec2(720.0f32.min(screen.width() - 40.0), (screen.height() - 60.0).max(300.0));
-    let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Aperçu de la review")))
-        .id(egui::Id::unique("review_preview"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size(size)
-        .default_pos(screen.center() - size / 2.0)
-        .min_size([360.0, 300.0]);
-    crate::ui::show_win(ctx, win, |ui| {
+    let size = vec2(720.0, 900.0);
+    let win =
+        crate::ui::OsWindow::new("review_preview", crate::i18n::tr("Aperçu de la review"), size, vec2(360.0, 300.0));
+    let open = win.show(ctx, |ui| {
+        escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let Some(pv) = app.notes.preview.as_mut() else { return };
         let bar = ui.horizontal(|ui| {
             let n = pv.review.pages.len();
@@ -130,7 +124,7 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     if refresh {
         app.preview_review();
     }
-    if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if !open || escape {
         app.notes.preview = None;
     }
 }
