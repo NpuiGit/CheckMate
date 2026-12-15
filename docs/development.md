@@ -174,6 +174,7 @@ own file:
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |
 | `overlays.rs` | info, metadata and color correction windows |
+| `os_window.rs` | large floating windows (Settings, Export, Scopes, Dev builds) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
 | `notes.rs` | notes panel (general note, Preview/Export PDF, one card per note with editable frames) |

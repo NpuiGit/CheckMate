@@ -54,8 +54,9 @@ struct CheckMate {
 }
 
 impl eframe::App for CheckMate {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         ui::draw(&mut self.app, ui);
+        set_frame_latency(frame, self.app.play.playing || self.app.play.waiting);
         if let Some(t) = self.started.take() {
             log::info!("startup: first frame at {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
         }
@@ -136,6 +137,19 @@ fn setup_style(ctx: &egui::Context) {
 /// Setting: vertical sync of the display (on by default), applied at launch.
 pub const VSYNC_KEY: &str = "display/vsync";
 
+/// Frames the GPU may queue before display. Playing: 2, so that a slower frame doesn't make one
+/// skip (smooth playback first). Otherwise: 1, so that the interface (dragging, drawing, panning)
+/// shows up one frame sooner. Vertical sync (Settings) stays as chosen: only the queue changes.
+/// The surfaces are reconfigured only when the value changes (start and end of playback).
+fn set_frame_latency(frame: &mut eframe::Frame, playing: bool) {
+    if let Some(cur) = frame.wgpu_surface_config() {
+        let latency = Some(if playing { 2 } else { 1 });
+        if cur.desired_maximum_frame_latency != latency {
+            frame.set_wgpu_surface_config(egui_wgpu::SurfaceConfig { desired_maximum_frame_latency: latency, ..cur });
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let started = std::time::Instant::now();
     if std::env::args().nth(1).as_deref() == Some("--perf") {
@@ -215,6 +229,7 @@ fn main() -> eframe::Result<()> {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
             cursor::install(cc);
+            ui::install_os_windows(cc);
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }

@@ -132,7 +132,13 @@ révoqué sur GitHub.
 
 Réglages > Général > Écran : **Synchronisation verticale (VSync)**, activée par défaut (pas de déchirure).
 Désactivée, l'interface et le trait à main levée réagissent plus vite, mais l'image peut se déchirer pendant la
-lecture ; prise en compte au prochain lancement.
+lecture ; prise en compte au prochain lancement. Activée, l'interface n'attend déjà plus qu'une image hors
+lecture (deux pendant la lecture, pour la fluidité).
+
+**Réglages**, **Export vidéo**, **Scopes** et **Builds de dev** s'ouvrent dans des fenêtres à part : elles se
+déplacent hors de la fenêtre CheckMate (par exemple sur un second écran) par leur barre de titre, se redimensionnent
+par leurs bords et restent au-dessus de la fenêtre principale. Pendant la session, chacune se rouvre là où elle a été
+laissée.
 
 Réglages > Général > Mises à jour : recherche au lancement (activée par défaut) et **Proposer aussi les
 préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version finale).

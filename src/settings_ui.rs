@@ -109,19 +109,14 @@ impl SettingsWin {
 /// Draws the window; returns false when it's closed.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.settings_win.take() else { return };
-    let mut open = true;
-    // floating window: movable, fixed size when opened, resizable by the user
-    let screen = ctx.content_rect();
-    let size = egui::vec2(1060.0f32.min(screen.width() - 40.0), 700.0f32.min(screen.height() - 40.0));
-    let win = egui::Window::new(crate::ui::win_title(crate::i18n::tr("Réglages")))
-        .id(egui::Id::unique("settings_window"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size(size)
-        .default_pos(screen.center() - size / 2.0)
-        .min_size([560.0, 360.0]);
-    crate::ui::show_win(ctx, win, |ui| {
+    // system window: movable anywhere, fixed size when opened, resizable by the user
+    let win = crate::ui::OsWindow::new(
+        "settings_window",
+        crate::i18n::tr("Réglages"),
+        egui::vec2(1060.0, 700.0),
+        egui::vec2(560.0, 360.0),
+    );
+    let open = win.show(ctx, |ui| {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
@@ -155,9 +150,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
             }
         });
+        // dialogs of the settings: inside its window
+        let ctx = ui.ctx().clone();
+        path_prompt(app, &mut w, &ctx);
+        clear_confirm(app, &mut w, &ctx);
     });
-    path_prompt(app, &mut w, ctx);
-    clear_confirm(app, &mut w, ctx);
     if open {
         app.settings_win = Some(w);
     }

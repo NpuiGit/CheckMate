@@ -11,6 +11,17 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- Settings, Video export, Scopes and Dev builds open in windows of their own, with the same CheckMate title bar: they
+  can be moved outside the main window (e.g. on a second screen) and follow the mouse with no delay (#120).
+
+### Fixed
+
+- Floating windows lagged behind the mouse when dragged, and stopped at the edges of the main window with the
+  mouse sliding off their title bar (#120). Outside playback the interface now waits for one frame instead of two
+  before display (vertical sync stays on; two frames are kept while playing).
+
 ## [0.7.6]
 
 ### Added

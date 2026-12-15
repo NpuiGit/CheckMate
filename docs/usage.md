@@ -126,7 +126,12 @@ for an hour ("GitHub is limiting requests…"): try again later. The token enter
 erased from the Windows Credential Manager at launch; it can also be revoked on GitHub.
 
 Settings > General > Display: **Vertical sync (VSync)**, on by default (no tearing). Off, the interface and
-freehand strokes respond faster but the image may tear during playback; applied at the next launch.
+freehand strokes respond faster but the image may tear during playback; applied at the next launch. With it on,
+the interface already waits for one frame only outside playback (two while playing, for smooth playback).
+
+**Settings**, **Video export**, **Scopes** and **Dev builds** open in windows of their own: they can be moved
+outside the CheckMate window (e.g. on a second screen) by their title bar and resized by their edges, and stay
+above the main window. During the session each one reopens where it was left.
 
 Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
 (`X.Y.Z-beta.N` versions, published before the final version).

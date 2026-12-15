@@ -40,19 +40,17 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     if !app.dev_builds.window_open {
         return;
     }
-    let mut open = true;
     let mut launch_local: Option<std::path::PathBuf> = None;
     let mut delete_local: Option<u64> = None;
     let mut download: Option<DevBuild> = None;
-    let win = egui::Window::new(crate::ui::win_title(tr("Builds de dev")))
-        .id(egui::Id::unique("dev_builds_window"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(760.0)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center());
-    crate::ui::show_win(ctx, win, |ui| {
+    let win = crate::ui::OsWindow::new(
+        "dev_builds_window",
+        tr("Builds de dev"),
+        egui::vec2(800.0, 400.0),
+        egui::vec2(520.0, 240.0),
+    )
+    .scroll();
+    let open = win.show(ctx, |ui| {
         match dev_builds::current_label() {
             Some(l) => ui.label(
                 RichText::new(crate::tf!(
