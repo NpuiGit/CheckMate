@@ -77,7 +77,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export (window and ffmpeg encoding) |
 | `dragout.rs` | dragging a media file to Windows Explorer |
-| `shell_menu.rs` | "Open with CheckMate" in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
+| `shell_menu.rs` | "Open with CheckMate" (and "Open as A / B" on media files) in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
+| `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | Dev builds of main and PRs: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
 | `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
@@ -98,7 +99,7 @@ defined alongside the `App` methods that handle it:
 |---|---|---|
 | `browser.rs` | `browser: BrowserState` | root scan, shots, expanded tree, selection, filters, validation |
 | `drag_out.rs` | `dragout: DragOutState` | dragging a version to Explorer |
-| `launch.rs` | — | paths given on the command line (Explorer's "Open with CheckMate"), opened like a drop |
+| `launch.rs` | `launch: LaunchQueue` | paths given on the command line (Explorer's "Open with CheckMate", `--a` / `--b`) or received from later launches, gathered for 400 ms (one process per selected file) and opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
 | `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline |

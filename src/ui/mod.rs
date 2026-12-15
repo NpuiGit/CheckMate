@@ -81,6 +81,7 @@ fn status_color(s: Status) -> Color32 {
 // ====================================================================== input
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
+    app.poll_launch();
     if app.restore_pending && !app.browser.shots.is_empty() {
         app.restore_session();
     }

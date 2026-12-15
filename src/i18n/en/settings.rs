@@ -19,6 +19,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Sur les médias (EXR, MOV…) et les dossiers, pour vous seul (sans droits administrateur) ;\nne change pas le programme qui ouvre les fichiers. Sous Windows 11 : « Afficher d'autres options ».", "On media files (EXR, MOV…) and folders, for you only (no admin rights);\ndoesn't change the program that opens the files. On Windows 11: \"Show more options\"."),
     ("Utiliser celui-ci", "Use this one"),
     ("Ouvrir avec CheckMate", "Open with CheckMate"),
+    ("Ouvrir en A dans CheckMate", "Open as A in CheckMate"),
+    ("Ouvrir en B dans CheckMate", "Open as B in CheckMate"),
     ("Ouvrir le dossier de cache des annotations", "Open the annotation cache folder"),
     ("Vider le cache des annotations…", "Clear the annotation cache…"),
     ("Vider le cache des annotations", "Clear the annotation cache"),
