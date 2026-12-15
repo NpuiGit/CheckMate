@@ -35,11 +35,16 @@ ce choix restent en français.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
   avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
+- **Réglages > Barre A-B** choisit les menus affichés dans les en-têtes de A et B : clic sur un menu de la copie de
+  l'en-tête pour l'afficher ou le masquer (séquence, AOV, Pxl, entrée, view ; le menu de version reste toujours) ;
+  les en-têtes de A et B changent aussitôt. **Tout afficher** remet tout. Pratique pour qui ne vérifie que des
+  QuickTime. Un menu masqué reste en automatique : la valeur détectée s'applique (colorspace d'après les
+  métadonnées, pixel ratio du fichier, view par défaut) et un réglage fait à la main est abandonné.
 - Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
   dans le menu AOV après RGBA, marqués `◆ CryptoObject`, et affichent les ID en fausses couleurs (une couleur par ID,
   mélangées selon leur couverture), sans conversion de couleur ; la ContactSheet a une vignette pour chacun. Les
   calques bruts qui les composent (`CryptoObject00`…) sont masqués, dans le menu et la ContactSheet ;
-  Réglages > Général > Cryptomatte les affiche de nouveau. Sur ces vues, la pipette (`P`) donne le nom des objets
+  Réglages > Barre A-B > Cryptomatte les affiche de nouveau. Sur ces vues, la pipette (`P`) donne le nom des objets
   sous le pointeur et leur couverture.
 - Views : ACES 2.0 (défaut), **ACES 1.0 - SDR Video** (même rendu que Nuke avec la config ACES 1.3), **sRGB** (écran sRGB : courbe sRGB directe sur les valeurs linéaires, comme la view sRGB de nuke-default), Un-tone-mapped, Video, Raw. Pour comparer avec Nuke, choisir la même Entrée et la même view des deux côtés.
 - Pipette (P) : valeur source flottante + valeur affichée.
@@ -180,7 +185,7 @@ Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\` ; le profil i
 | ← → (Maj : ×10) | frame précédente / suivante |
 | Début / Fin | première / dernière frame |
 | I / O, Alt+X | point d'entrée / sortie de la boucle, effacer |
-| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre, sans jamais glisser plus vite qu'elle ne rétrécit, atteint quand elle tient dans la fenêtre) |
+| Molette | zoom sous la souris (Réglages > Général > Écran > **Recentrer l'image en dézoomant** : le dézoom ramène l'image vers le centre en douceur : elle commence à glisser doucement à l'approche de la taille de la fenêtre et se pose au centre, sans à-coup, quand elle y tient) |
 | Clic milieu / Alt+clic / glisser | déplacer l'image |
 | F, double-clic | adapter à la fenêtre |
 | 1 / 2 | zoom 100 % / 200 % |

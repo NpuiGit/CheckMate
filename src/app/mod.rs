@@ -39,6 +39,7 @@ mod review_preview;
 mod scenes;
 mod scrub;
 mod session;
+mod slot_bar;
 mod sound;
 mod view;
 
@@ -60,6 +61,7 @@ pub use review::*;
 pub use review_preview::*;
 pub use scenes::Scenes;
 pub use session::*;
+pub use slot_bar::*;
 pub use sound::*;
 pub use view::*;
 

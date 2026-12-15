@@ -5,7 +5,7 @@
 
 use crate::annotations::{color_hex, parse_color, Shape};
 use crate::app::{
-    tool_hotkey, App, Group, Mode, Selection, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL, HK_COPY_VIEWPORT,
+    tool_hotkey, App, Group, Mode, Selection, SlotMenu, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL, HK_COPY_VIEWPORT,
     HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_B, HK_PREV_B, HK_PROBE, HK_SETTINGS, HK_SET_IN, HK_SET_OUT,
     HK_UNDO, MODES, OVERLAY_STYLES,
 };
@@ -35,6 +35,7 @@ mod review_preview;
 mod scenes;
 mod scrub;
 mod shortcuts;
+pub(crate) mod slot_bar;
 mod toolbar;
 mod transport;
 mod viewer;
