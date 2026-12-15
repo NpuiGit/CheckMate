@@ -174,7 +174,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in pr
 | ← → (Shift: ×10) | previous / next frame |
 | Home / End | first / last frame |
 | I / O, Alt+X | loop in / out point, clear |
-| Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center, never sliding faster than it shrinks, reached when it fits in the window) |
+| Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center gradually: it starts drifting gently as the zoom nears the window size and settles in the center, without a jolt, when it fits) |
 | Middle click / Alt+click / drag | pan the image |
 | F, double-click | fit to window |
 | 1 / 2 | zoom 100 % / 200 % |

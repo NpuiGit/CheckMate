@@ -22,6 +22,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 - The **Cryptomatte** setting (raw layers in the AOV menu) moved from Settings > General to Settings > Slot A-B
   (#118).
+- **Re-center the image when zooming out** is smoother: the image starts drifting toward the center gently as the
+  zoom nears the window size and settles there without a jolt, instead of stopping on an edge and snapping back
+  at the end of the zoom out.
 
 ## [0.7.6]
 

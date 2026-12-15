@@ -45,11 +45,12 @@ pub(super) fn set_zoom(app: &mut App, vp: Rect, c: Vec2, z: f32, anchor: Pos2) {
     app.view.fit_auto = false;
     let z = z.clamp(0.02, 64.0);
     let z0 = app.view.zoom;
+    let prev = app.view.pan;
     let before = to_image(app, vp, c, anchor);
     app.view.zoom = z;
     let after = to_screen(app, vp, c, before);
     app.view.pan += anchor - after;
-    app.recenter_after_zoom(z0, z);
+    app.recenter_after_zoom(prev, z0, z);
 }
 
 pub(super) fn wipe_dir(app: &App) -> (Vec2, Vec2) {
