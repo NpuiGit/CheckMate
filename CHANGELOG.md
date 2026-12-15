@@ -11,6 +11,18 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > Slot A-B** (new tab between Pipeline and Annotation): choose which menus the A and B headers show
+  (sequence, AOV, Pxl, input, view), by clicking them on a copy of the header. A
+  hidden menu stays on automatic (detected colorspace, file's pixel ratio, default view; values set by hand are
+  dropped). For reviewers who only check QuickTimes (#118).
+
+### Changed
+
+- The **Cryptomatte** setting (raw layers in the AOV menu) moved from Settings > General to Settings > Slot A-B
+  (#118).
+
 ## [0.7.6]
 
 ### Added
