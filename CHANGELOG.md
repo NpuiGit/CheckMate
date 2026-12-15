@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.8]
+
 ### Added
 
 - **Foldable side panels**: the browser and the review notes have a 6 px bar with a grip instead of a 1 px line.
