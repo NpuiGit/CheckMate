@@ -33,6 +33,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - Floating windows lagged behind the mouse when dragged, and stopped at the edges of the main window with the
   mouse sliding off their title bar (#120). Outside playback the interface now waits for one frame instead of two
   before display (vertical sync stays on; two frames are kept while playing).
+- Panning the image (hand tool, middle button, Alt + drag): the image now stays under the grabbed point; it lagged
+  a few points behind the mouse for the whole drag (#120).
 
 ## [0.7.6]
 
