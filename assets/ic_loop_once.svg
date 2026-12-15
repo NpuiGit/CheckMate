@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <style>
+      .cls-1{fill:#ffffff}
+    </style>
+  </defs>
+  <title>no loop</title>
+  <g>
+    <path d="M 8 41 C 8 39.34 9.34 38 11 38 L 57 38 L 57 23.95 C 57 21.32 60.14 19.96 62.06 21.77 L 89.68 47.82 C 90.94 49 90.94 51 89.68 52.18 L 62.06 78.23 C 60.14 80.04 57 78.68 57 76.05 L 57 62 L 11 62 C 9.34 62 8 60.66 8 59 Z" class="cls-1"/>
+  </g>
+</svg>

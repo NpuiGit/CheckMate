@@ -9,6 +9,9 @@ pub const MEDIA_EXTS: &[&str] =
 
 /// Verb key name, under `<type>\shell`.
 const VERB: &str = "CheckMate";
+/// Media files also get "Open as A / B in CheckMate" (key names sort after `VERB`: listed below it).
+const VERB_A: &str = "CheckMate.A";
+const VERB_B: &str = "CheckMate.B";
 const CLASSES: &str = r"Software\Classes";
 /// Where the installer remembers the choice (`ShellMenu` = 0 / 1), read on update.
 const APP_KEY: &str = r"Software\CheckMate";
@@ -24,17 +27,46 @@ fn targets() -> Vec<(String, &'static str)> {
 }
 
 fn verb_key(target: &str) -> String {
-    format!(r"{CLASSES}\{target}\shell\{VERB}")
+    verb_key_of(target, VERB)
+}
+
+fn verb_key_of(target: &str, verb: &str) -> String {
+    format!(r"{CLASSES}\{target}\shell\{verb}")
+}
+
+/// Every verb key written: (target, verb, option before the argument).
+fn verbs() -> Vec<(String, &'static str, &'static str, &'static str)> {
+    let mut out = vec![];
+    for (t, arg) in targets() {
+        out.push((t.clone(), VERB, "", arg));
+        if t.starts_with("SystemFileAssociations") {
+            out.push((t.clone(), VERB_A, "--a ", arg));
+            out.push((t, VERB_B, "--b ", arg));
+        }
+    }
+    out
+}
+
+/// Menu labels: (open, open as A, open as B).
+pub struct Labels<'a> {
+    pub open: &'a str,
+    pub a: &'a str,
+    pub b: &'a str,
 }
 
 /// String values to write: (key under HKCU, value name, "" = default value, data).
-fn entries(exe: &str, label: &str) -> Vec<(String, &'static str, String)> {
+fn entries(exe: &str, labels: &Labels) -> Vec<(String, &'static str, String)> {
     let mut out = vec![];
-    for (t, arg) in targets() {
-        let k = verb_key(&t);
+    for (t, verb, opt, arg) in verbs() {
+        let k = verb_key_of(&t, verb);
+        let label = match verb {
+            VERB_A => labels.a,
+            VERB_B => labels.b,
+            _ => labels.open,
+        };
         out.push((k.clone(), "", label.to_string()));
         out.push((k.clone(), "Icon", format!("\"{exe}\",0")));
-        out.push((format!(r"{k}\command"), "", format!("\"{exe}\" \"{arg}\"")));
+        out.push((format!(r"{k}\command"), "", format!("\"{exe}\" {opt}\"{arg}\"")));
     }
     out
 }
@@ -86,11 +118,14 @@ pub fn status() -> Status {
 pub fn set(on: bool) -> Result<(), String> {
     let r = if on {
         let exe = this_exe()?;
-        entries(&exe, crate::i18n::tr("Ouvrir avec CheckMate"))
-            .iter()
-            .try_for_each(|(k, name, data)| reg::set_str(k, name, data))
+        let labels = Labels {
+            open: crate::i18n::tr("Ouvrir avec CheckMate"),
+            a: crate::i18n::tr("Ouvrir en A dans CheckMate"),
+            b: crate::i18n::tr("Ouvrir en B dans CheckMate"),
+        };
+        entries(&exe, &labels).iter().try_for_each(|(k, name, data)| reg::set_str(k, name, data))
     } else {
-        targets().iter().try_for_each(|(t, _)| reg::delete_tree(&verb_key(t)))
+        verbs().iter().try_for_each(|(t, verb, _, _)| reg::delete_tree(&verb_key_of(t, verb)))
     };
     // remembered for the installer's next update
     let _ = reg::set_dword(APP_KEY, "ShellMenu", on as u32);
@@ -98,6 +133,18 @@ pub fn set(on: bool) -> Result<(), String> {
     *CACHE.lock() = None;
     log::info!("shell menu: {} ({:?})", if on { "on" } else { "off" }, r);
     r
+}
+
+/// Menu turned on by an older version (no "Open as A / B" yet) for this exe: written again, with them.
+pub fn upgrade() {
+    if !SUPPORTED {
+        return;
+    }
+    let st = status();
+    let probe = verb_key_of(r"SystemFileAssociations\.exr", VERB_A);
+    if st.on && st.other_exe.is_none() && reg::get_str(&format!(r"{probe}\command")).is_none() {
+        let _ = set(true);
+    }
 }
 
 /// Registry access under `HKEY_CURRENT_USER` (no-op stubs off Windows), shared with `file_assoc.rs`.
@@ -259,7 +306,10 @@ mod tests {
     #[test]
     fn entries_match_installer() {
         let exe = r"C:\Users\me\AppData\Local\Programs\CheckMate\CheckMate.exe";
-        let e = entries(exe, "Open with CheckMate");
+        let e = entries(
+            exe,
+            &Labels { open: "Open with CheckMate", a: "Open as A in CheckMate", b: "Open as B in CheckMate" },
+        );
         let get = |k: &str, n: &str| e.iter().find(|x| x.0 == k && x.1 == n).map(|x| x.2.clone());
         let dir = r"Software\Classes\Directory\shell\CheckMate";
         assert_eq!(get(dir, "").as_deref(), Some("Open with CheckMate"));
@@ -269,7 +319,13 @@ mod tests {
         assert_eq!(get(bg, ""), Some(format!("\"{exe}\" \"%V\"")));
         let exr = r"Software\Classes\SystemFileAssociations\.exr\shell\CheckMate\command";
         assert_eq!(get(exr, ""), Some(format!("\"{exe}\" \"%1\"")));
-        assert_eq!(e.len(), (2 + MEDIA_EXTS.len()) * 3);
+        let exr_b = r"Software\Classes\SystemFileAssociations\.exr\shell\CheckMate.B";
+        assert_eq!(get(exr_b, "").as_deref(), Some("Open as B in CheckMate"));
+        assert_eq!(get(&format!(r"{exr_b}\command"), ""), Some(format!("\"{exe}\" --b \"%1\"")));
+        let exr_a = r"Software\Classes\SystemFileAssociations\.exr\shell\CheckMate.A\command";
+        assert_eq!(get(exr_a, ""), Some(format!("\"{exe}\" --a \"%1\"")));
+        assert!(get(r"Software\Classes\Directory\shell\CheckMate.A", "").is_none());
+        assert_eq!(e.len(), (2 + MEDIA_EXTS.len() * 3) * 3);
     }
 
     #[test]

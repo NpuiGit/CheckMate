@@ -23,6 +23,7 @@ mod file_assoc;
 mod gpu;
 mod i18n;
 mod icons;
+mod instance;
 mod movie;
 mod ocio;
 mod pdf;
@@ -145,7 +146,15 @@ fn main() -> eframe::Result<()> {
         bench(std::env::args().nth(2).unwrap_or_default());
         return Ok(());
     }
-    let launch = app::launch_paths(std::env::args().skip(1));
+    let launch = instance::Request {
+        slot: app::launch_slot(std::env::args().skip(1)),
+        paths: app::launch_paths(std::env::args().skip(1)),
+    };
+    // CheckMate already open: the paths go to its window
+    let server = match instance::start(&launch) {
+        instance::Start::Forwarded => return Ok(()),
+        instance::Start::Primary(s) => s,
+    };
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     setup.device_descriptor = Arc::new(|adapter: &wgpu::Adapter| {
         let lim = adapter.limits();
@@ -176,6 +185,8 @@ fn main() -> eframe::Result<()> {
         // language and color config chosen in the settings, loaded before the first frame
         i18n::init(&mut st);
         color::init(color::Source::from_settings(&st));
+        // menu written by an older version: add "Open as A / B" (in the language just loaded)
+        shell_menu::upgrade();
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
         if w >= 900.0 && h >= 560.0 {
             viewport = viewport.with_inner_size([w, h]);
@@ -207,7 +218,8 @@ fn main() -> eframe::Result<()> {
             if let Some(rs) = &cc.wgpu_render_state {
                 gpu::GpuResources::install(rs);
             }
-            let app = app::App::new(cc.egui_ctx.clone(), None, launch);
+            let mut app = app::App::new(cc.egui_ctx.clone(), None, launch);
+            app.set_instance(server);
             log::info!("startup: window and app ready at {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             if app.cache.budget_mb() > 0 {
                 cc.egui_ctx.request_repaint();

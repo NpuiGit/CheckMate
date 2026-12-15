@@ -68,25 +68,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
-        let modes = [crate::i18n::tr("Pas de boucle"), crate::i18n::tr("Boucle"), crate::i18n::tr("Ping-pong")];
-        let mut lm = app.play.loop_mode as usize;
-        egui::ComboBox::from_id_salt("loop_mode")
-            .selected_text(modes[lm.min(2)])
-            .width(110.0)
-            .show_ui(ui, |ui| {
-                for (i, m) in modes.iter().enumerate() {
-                    ui.selectable_value(&mut lm, i, *m);
-                }
-            })
-            .response
-            .on_hover_text(crate::i18n::tr(
-                "Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour",
-            ));
-        if lm as u8 != app.play.loop_mode {
-            app.play.loop_mode = lm as u8;
-            app.play.dir = 1;
-            app.settings.set("play/loop_mode", lm as i64);
-        }
+        loop_mode_menu(app, ui);
         scenes_button(app, ui);
         audio_controls(app, ui);
         if app.play.inp.is_some() || app.play.out.is_some() {
@@ -118,6 +100,44 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// Playback mode (no loop, loop, ping-pong): an icon button showing the current mode; a click opens the three
+/// icons stacked, as a menu.
+fn loop_mode_menu(app: &mut App, ui: &mut egui::Ui) {
+    const ICONS: [&str; 3] = ["loop_once", "loop", "pingpong"];
+    let tips = [
+        crate::i18n::tr("Pas de boucle : s'arrêter à la fin"),
+        crate::i18n::tr("Boucle : reprendre au début"),
+        crate::i18n::tr("Ping-pong : aller-retour"),
+    ];
+    let cur = (app.play.loop_mode as usize).min(2);
+    let s = vec2(30.0, 24.0);
+    let resp = icons::button(
+        ui,
+        ICONS[cur],
+        s,
+        false,
+        crate::i18n::tr("Mode de lecture : s'arrêter à la fin, reprendre au début, ou aller-retour"),
+    );
+    let mut pick = None;
+    egui::Popup::menu(&resp)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(egui::RectAlign::TOP_START)
+        .show(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for (i, kind) in ICONS.iter().enumerate() {
+                if icons::button(ui, kind, s, i == cur, tips[i]).clicked() {
+                    pick = Some(i);
+                    ui.close();
+                }
+            }
+        });
+    if let Some(lm) = pick.filter(|&lm| lm != cur) {
+        app.play.loop_mode = lm as u8;
+        app.play.dir = 1;
+        app.settings.set("play/loop_mode", lm as i64);
+    }
 }
 
 /// Sound: on / off, A or B track, volume (only if a loaded media has sound).

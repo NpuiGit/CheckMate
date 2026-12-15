@@ -102,6 +102,10 @@ LangString SecShell ${LANG_ENGLISH} "$\"Open with CheckMate$\" in Explorer's rig
 LangString SecShell ${LANG_FRENCH} "$\"Ouvrir avec CheckMate$\" dans le menu clic droit de l'Explorateur"
 LangString OpenWith ${LANG_ENGLISH} "Open with CheckMate"
 LangString OpenWith ${LANG_FRENCH} "Ouvrir avec CheckMate"
+LangString OpenA ${LANG_ENGLISH} "Open as A in CheckMate"
+LangString OpenA ${LANG_FRENCH} "Ouvrir en A dans CheckMate"
+LangString OpenB ${LANG_ENGLISH} "Open as B in CheckMate"
+LangString OpenB ${LANG_FRENCH} "Ouvrir en B dans CheckMate"
 LangString RepoLink ${LANG_ENGLISH} "CheckMate on GitHub (documentation, new versions)"
 LangString RepoLink ${LANG_FRENCH} "CheckMate sur GitHub (documentation, nouvelles versions)"
 LangString Running ${LANG_ENGLISH} "CheckMate is running. Close it, then click Retry."
@@ -144,6 +148,16 @@ FunctionEnd
   WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}\command" "" '"$INSTDIR\${EXE}" "${ARG}"'
 !macroend
 
+; media files also get "Open as A / B in CheckMate" (verbs ${VERB}.A / ${VERB}.B, option --a / --b)
+!macro WriteVerbAB KEY
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.A" "" "$(OpenA)"
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.A" "Icon" '"$INSTDIR\${EXE}",0'
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.A\command" "" '"$INSTDIR\${EXE}" --a "%1"'
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.B" "" "$(OpenB)"
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.B" "Icon" '"$INSTDIR\${EXE}",0'
+  WriteRegStr HKCU "${CLASSES}\${KEY}\shell\${VERB}.B\command" "" '"$INSTDIR\${EXE}" --b "%1"'
+!macroend
+
 ; media extensions (src/pipeline.rs: image_ext, movie_ext; same list as MEDIA_EXTS in src/shell_menu.rs,
 ; which writes the same keys from Settings > General): runs macro M for each
 !macro ForEachExt M
@@ -165,11 +179,14 @@ FunctionEnd
 
 !macro WriteExtVerb EXT
   !insertmacro WriteVerb "SystemFileAssociations\.${EXT}" "%1"
+  !insertmacro WriteVerbAB "SystemFileAssociations\.${EXT}"
 !macroend
 
 ; only our verb: the file type's other keys stay (empty parents created by WriteExtVerb are removed)
 !macro RemoveExtVerb EXT
   DeleteRegKey HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell\${VERB}"
+  DeleteRegKey HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell\${VERB}.A"
+  DeleteRegKey HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell\${VERB}.B"
   DeleteRegKey /ifempty HKCU "${CLASSES}\SystemFileAssociations\.${EXT}\shell"
   DeleteRegKey /ifempty HKCU "${CLASSES}\SystemFileAssociations\.${EXT}"
 !macroend

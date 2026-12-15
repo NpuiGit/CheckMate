@@ -11,6 +11,26 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- Explorer, on a media file: **Open as A in CheckMate** (replaces A, keeps B) and **Open as B in CheckMate**
+  (compares it with A), with the right-click menu turned on (installer or Settings > General). A menu turned on by
+  an older version gets them at the next launch (#52).
+
+### Changed
+
+- "Open with CheckMate" and a double-click on a .mov / .mp4 open in the CheckMate window already open, brought to
+  the front, instead of a new window; two media files selected together open as A and B (#52). Launching CheckMate
+  without a file still opens a new window; another install or a dev build keeps its own window.
+
+- Playback bar: the "No loop / Loop / Ping-pong" drop-down is now an icon button showing the current mode; a click
+  opens the three icons (arrow, loop, back-and-forth arrows) to pick another.
+
+### Fixed
+
+- The border between the viewer and the annotation toolbar no longer shows a resize cursor or reacts to a drag
+  (#115).
+
 ## [0.7.5]
 
 ### Added

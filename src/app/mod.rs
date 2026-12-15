@@ -49,7 +49,7 @@ pub use colors::*;
 pub use compare::*;
 pub use drag_out::*;
 pub use hotkeys::*;
-pub use launch::launch_paths;
+pub use launch::{launch_paths, launch_slot};
 pub use media::*;
 pub use meta::*;
 pub use note_images::*;
@@ -240,6 +240,8 @@ pub struct App {
     pub hotkeys: Hotkeys,
     /// Scene detection: shot-change notches of the movie.
     pub scenes: Scenes,
+    /// command-line and Explorer launches to open (`launch.rs`)
+    launch: launch::LaunchQueue,
 }
 
 fn version_from_path(path: &Path) -> Version {
@@ -253,7 +255,7 @@ fn role(dept: &str) -> Role {
 impl App {
     /// `root`: project folder replacing the remembered one (perf benchmark).
     /// `launch`: paths of the command line (see `launch.rs`), opened instead of restoring the session.
-    pub fn new(ctx: egui::Context, root: Option<String>, launch: Vec<PathBuf>) -> Self {
+    pub fn new(ctx: egui::Context, root: Option<String>, launch: crate::instance::Request) -> Self {
         let mut settings = Settings::load();
         crate::i18n::init(&mut settings);
         let cache_8bit = settings.get_bool("cache/8bit", false);
@@ -496,15 +498,16 @@ impl App {
             },
             hotkeys: Hotkeys::default(),
             scenes: Scenes::default(),
+            launch: Default::default(),
         };
         app.select_pipeline(Path::new(""));
         crate::updater::forget_legacy_token();
         crate::updater_ui::check_at_startup(&app, &app.ctx);
         if !root.is_empty() {
             app.scan_root();
-            app.restore_pending = launch.is_empty();
+            app.restore_pending = launch.paths.is_empty();
         }
-        app.open_launch_paths(launch);
+        app.queue_launch(launch);
         app
     }
 

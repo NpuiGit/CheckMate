@@ -81,6 +81,7 @@ fn status_color(s: Status) -> Color32 {
 // ====================================================================== input
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
+    app.poll_launch();
     if app.restore_pending && !app.browser.shots.is_empty() {
         app.restore_session();
     }
@@ -186,6 +187,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if app.layout.show_annot_bar && !full {
             egui::Panel::right("annot_bar")
                 .exact_size(44.0)
+                .resizable(false)
                 .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
                 .show(ui, |ui| annot_bar(app, ui));
         }
