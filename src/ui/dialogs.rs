@@ -8,63 +8,51 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
     if let Some(d) = &app.dialog {
         let (title, body) = (d.title.clone(), d.body.clone());
         let mut close = false;
-        egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
-            &ctx,
-            |ui| {
-                ui.set_max_width(560.0);
-                ui.label(body);
-                ui.add_space(6.0);
-                if ui.button("  OK  ").clicked()
-                    || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
-                {
-                    close = true;
-                }
-            },
-        );
-        if close {
+        let open = OsWindow::dialog("message_dialog", &title, 480.0).show(&ctx, |ui| {
+            ui.label(body);
+            ui.add_space(6.0);
+            if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
+                close = true;
+            }
+        });
+        if close || !open {
             app.dialog = None;
         }
     }
     if app.cache_dialog.is_some() {
         let mut close = false;
         let mut ok = false;
-        egui::Window::new("Cache").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
-            &ctx,
-            |ui| {
-                ui.label(crate::tf!(
-                    "Taille du cache en Mo (RAM totale : {} Mo)",
-                    "Cache size in MB (total RAM: {} MB)",
-                    crate::cache::total_ram_mb()
-                ));
-                ui.add(egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
-                ui.horizontal(|ui| {
-                    if ui.button("OK").clicked() {
-                        ok = true;
-                    }
-                    if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                        close = true;
-                    }
-                });
-            },
-        );
+        let open = OsWindow::dialog("cache_dialog", crate::i18n::tr("Taille du cache"), 340.0).show(&ctx, |ui| {
+            ui.label(crate::tf!(
+                "Taille du cache en Mo (RAM totale : {} Mo)",
+                "Cache size in MB (total RAM: {} MB)",
+                crate::cache::total_ram_mb()
+            ));
+            ui.add(egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    ok = true;
+                }
+                if ui.button(crate::i18n::tr("Annuler")).clicked() {
+                    close = true;
+                }
+            });
+        });
         if ok {
             app.cache.set_budget_mb(app.cache_mb_edit);
             app.settings.set("cache_mb", app.cache_mb_edit as i64);
             app.settings.save();
             close = true;
         }
-        if close {
+        if close || !open {
             app.cache_dialog = None;
         }
     }
     if let Some((pt, mut text)) = app.annot.text_prompt.take() {
         let mut keep = true;
         let mut ok = false;
-        egui::Window::new("Annotation")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
+        let open =
+            OsWindow::dialog("annotation_text", crate::i18n::tr("Texte de l'annotation"), 340.0).show(&ctx, |ui| {
                 ui.label(crate::i18n::tr("Texte :"));
                 let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(300.0));
                 if text.is_empty() && !r.has_focus() {
@@ -82,6 +70,9 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             });
+        if !open {
+            keep = false;
+        }
         if ok {
             if !text.trim().is_empty() {
                 app.add_shape(Shape {
@@ -113,7 +104,8 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         ][kind];
         let mut keep = true;
         let mut ok = false;
-        egui::Window::new(title).collapsible(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
+        let key = ["prompt_root", "prompt_file", "prompt_export"][kind];
+        let open = OsWindow::dialog(key, title, 460.0).show(&ctx, |ui| {
             let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(420.0));
             if text.is_empty() && !r.has_focus() {
                 r.request_focus();
@@ -126,6 +118,9 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         });
+        if !open {
+            keep = false;
+        }
         if ok {
             let p = std::path::PathBuf::from(text.trim().trim_matches('"'));
             match kind {
@@ -145,18 +140,13 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if app.show_help {
-        let mut open = true;
-        // movable and resizable; position/size kept by egui
-        let c = ctx.content_rect().center();
-        let win = egui::Window::new(win_title(crate::i18n::tr("Raccourcis clavier")))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .movable(true)
-            .default_pos(c - vec2(330.0, 290.0))
-            .default_size(vec2(660.0, 580.0))
-            .min_size(vec2(320.0, 200.0));
-        show_win(&ctx, win, |ui| {
+        let win = OsWindow::new(
+            "shortcuts_window",
+            crate::i18n::tr("Raccourcis clavier"),
+            vec2(660.0, 580.0),
+            vec2(320.0, 200.0),
+        );
+        let open = win.show(&ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // keyboard: generated from the actions declared to the hotkey manager, by group
             let row = |ui: &mut egui::Ui, k: &str, t: &str| {

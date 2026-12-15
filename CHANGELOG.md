@@ -13,8 +13,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Changed
 
-- Settings, Video export, Scopes and Dev builds open in windows of their own, with the same CheckMate title bar: they
+- All floating windows (Settings, Video export, Scopes, Cryptomatte, Keyboard shortcuts, Update, Dev builds, review
+  preview, reference image, messages, dialogs) open in windows of their own, with the same CheckMate title bar: they
   can be moved outside the main window (e.g. on a second screen) and follow the mouse with no delay (#120).
+- Cryptomatte window: the **Layer** menu sits next to **Image**, which is now two buttons A / B (one at a time, like
+  the export source) shown only with A and B loaded; the A + B choice is gone (#120).
 
 ### Fixed
 

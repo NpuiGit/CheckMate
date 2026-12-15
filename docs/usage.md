@@ -48,8 +48,8 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   with the pointer over the window unfolds the groups holding the selected objects and scrolls to the first one
   (elsewhere, F still fits the image to the viewer). Clicking a group selects everything under
   it. The filter keeps the names containing all the typed words (case-insensitive) and the groups leading to them.
-  The window lists A (B in B mode) by default; its **Image** menu picks A, B or A + B (both manifests, the
-  selection applies to both images). When the viewer shows a Cryptomatte view, the window's layer menu and the AOV
+  The window lists A (B in B mode) by default; with A and B loaded, its **Image** buttons (A, B, one at a time, as
+  the export source; hidden with one image) pick the image listed, next to the **Layer** menu. When the viewer shows a Cryptomatte view, the window's layer menu and the AOV
   menu are linked (changing one changes the other); otherwise the window's menu picks the layer whose selection
   shows on the displayed layer. Hovering a row highlights its objects in the viewer. With the color picker on, the
   rows under the pointer are outlined with their coverage. Names come from the first frame's manifest.
@@ -129,9 +129,11 @@ Settings > General > Display: **Vertical sync (VSync)**, on by default (no teari
 freehand strokes respond faster but the image may tear during playback; applied at the next launch. With it on,
 the interface already waits for one frame only outside playback (two while playing, for smooth playback).
 
-**Settings**, **Video export**, **Scopes** and **Dev builds** open in windows of their own: they can be moved
-outside the CheckMate window (e.g. on a second screen) by their title bar and resized by their edges, and stay
-above the main window. During the session each one reopens where it was left.
+Floating windows (Settings, Video export, Scopes, Cryptomatte, Keyboard shortcuts, Update, Dev builds, review
+preview, reference image, messages such as About or the speed diagnostic, small dialogs) open as windows of their
+own: they can be moved outside the CheckMate window (e.g. on a second screen) by their title bar, resized by their
+edges (dialogs fit their content) and stay above the main window. During the session each one reopens where it was
+left (dialogs: centered).
 
 Settings > General > Updates: check at launch (on by default) and **Also offer pre-releases (beta)**
 (`X.Y.Z-beta.N` versions, published before the final version).

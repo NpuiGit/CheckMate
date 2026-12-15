@@ -98,11 +98,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
     let Some(c) = app.dragout.choice.take() else { return };
     let mut keep = true;
     let mut pick: Option<usize> = None;
-    let win = egui::Window::new(win_title(crate::i18n::tr("Média à copier")))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0]);
-    show_win(ctx, win, |ui| {
+    let open = OsWindow::dialog("drag_choice", crate::i18n::tr("Média à copier"), 380.0).show(ctx, |ui| {
         ui.label(RichText::new(c.version.name.clone()).strong());
         match &c.dest {
             Some(d) => ui.label(crate::tf!("Vers : {}", "To: {}", d.display())),
@@ -122,6 +118,9 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
             keep = false;
         }
     });
+    if !open {
+        keep = false;
+    }
     if let Some(i) = pick {
         #[cfg_attr(not(windows), allow(clippy::unnecessary_lazy_evaluations))]
         let dest = c.dest.clone().or_else(|| {

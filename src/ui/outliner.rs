@@ -9,49 +9,68 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
     if !app.outliner.open {
         return;
     }
-    let mut open = true;
     let (layers, cur) = app.outliner_layers();
+    // A + B was a choice of the old menu: one image at a time now
+    if app.outliner.source == Some(OutlinerSource::Both) {
+        app.outliner.source = Some(OutlinerSource::A);
+        app.sync_crypto_looks();
+    }
     let source = app.outliner_source();
-    let shown = egui::Window::new(win_title("Cryptomatte"))
-        .id(egui::Id::unique("crypto_outliner"))
-        .open(&mut open)
-        .default_size(vec2(400.0, 480.0))
-        .min_size(vec2(220.0, 160.0))
-        .resizable(true)
-        .show(ctx, |ui| {
+    let win = OsWindow::new("crypto_outliner", "Cryptomatte", vec2(420.0, 520.0), vec2(240.0, 180.0));
+    let open = win.show(ctx, |ui| {
             let grey = Color32::from_gray(160);
-            let src_label = |s: OutlinerSource| match s {
-                OutlinerSource::A => "A",
-                OutlinerSource::B => "B",
-                OutlinerSource::Both => "A + B",
-            };
+            // F over this window: find the selection in the list (elsewhere: fit the image)
+            if !ui.ctx().egui_wants_keyboard_input()
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F))
+            {
+                app.outliner.find = true;
+            }
             ui.horizontal(|ui| {
-                // images listed: A, B or both (when both have Cryptomatte layers)
-                ui.label(RichText::new(crate::i18n::tr("Image")).color(grey));
-                let sources = app.outliner_sources();
-                let mut chosen = None;
-                ui.add_enabled_ui(app.b.is_some(), |ui| {
-                    egui::ComboBox::from_id_salt("outliner_source")
-                        .selected_text(src_label(source))
-                        .width(56.0)
-                        .show_ui(ui, |ui| {
-                            for (s, ok) in sources {
-                                let r = ui.add_enabled(ok, egui::Button::selectable(s == source, src_label(s)));
-                                if r.clicked() {
-                                    chosen = Some(s);
+                // image listed, A or B, like the export source (one at a time); hidden with one image loaded
+                if app.b.is_some() {
+                    ui.label(RichText::new(crate::i18n::tr("Image")).color(grey));
+                    let mut chosen = None;
+                    for (s, ok) in app.outliner_sources() {
+                        let (t, col) = match s {
+                            OutlinerSource::A => ("A", A_C),
+                            OutlinerSource::B => ("B", B_C),
+                            OutlinerSource::Both => continue,
+                        };
+                        let tip = if ok {
+                            crate::tf!("Lister les noms de l'image {t}", "List the names of image {t}")
+                        } else {
+                            crate::tf!("Image {t} : pas de Cryptomatte", "Image {t}: no Cryptomatte")
+                        };
+                        let r = ui.add_enabled_ui(ok, |ui| crate::ui::ab_button(ui, t, s == source, col, &tip)).inner;
+                        if r.clicked() && s != source {
+                            chosen = Some(s);
+                        }
+                    }
+                    if let Some(s) = chosen {
+                        app.outliner.source = Some(s);
+                        app.sync_crypto_looks();
+                    }
+                    ui.add_space(10.0);
+                }
+                if let Some(cur) = &cur {
+                    ui.label(RichText::new(crate::i18n::tr("Calque")).color(grey));
+                    let mut pick = None;
+                    ui.add_enabled_ui(layers.len() > 1, |ui| {
+                        egui::ComboBox::from_id_salt("outliner_layer").selected_text(cur).show_ui(ui, |ui| {
+                            for l in &layers {
+                                if ui.selectable_label(l == cur, l).clicked() {
+                                    pick = Some(l.clone());
                                 }
                             }
-                        })
-                        .response
-                        .on_hover_text(crate::i18n::tr("Images listées : A, B ou les deux (même sélection)"));
-                });
-                if let Some(s) = chosen {
-                    app.outliner.source = Some(s);
-                    app.sync_crypto_looks();
+                        });
+                    });
+                    if let Some(l) = pick {
+                        app.outliner_set_layer(l);
+                    }
                 }
             });
-            let Some(cur) = cur else {
-                let src = src_label(source);
+            let Some(cur) = cur.clone() else {
+                let src = if source == OutlinerSource::B { "B" } else { "A" };
                 ui.label(RichText::new(crate::tf!(
                     "Image {src} : pas de Cryptomatte",
                     "Image {src}: no Cryptomatte"
@@ -59,22 +78,6 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 .color(grey));
                 return;
             };
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::i18n::tr("Calque")).color(grey));
-                let mut pick = None;
-                ui.add_enabled_ui(layers.len() > 1, |ui| {
-                    egui::ComboBox::from_id_salt("outliner_layer").selected_text(&cur).show_ui(ui, |ui| {
-                        for l in &layers {
-                            if ui.selectable_label(*l == cur, l).clicked() {
-                                pick = Some(l.clone());
-                            }
-                        }
-                    });
-                });
-                if let Some(l) = pick {
-                    app.outliner_set_layer(l);
-                }
-            });
             ui.add(
                 egui::TextEdit::singleline(&mut app.outliner.filter)
                     .hint_text(crate::i18n::tr("Filtrer les noms…"))
@@ -206,7 +209,6 @@ pub fn outliner_window(app: &mut App, ctx: &egui::Context) {
                 app.outliner_click(&cur, &rows, i, shift, ctrl);
             }
         });
-    app.outliner.rect = shown.map(|r| r.response.rect);
     if !open {
         app.outliner.open = false;
     }
