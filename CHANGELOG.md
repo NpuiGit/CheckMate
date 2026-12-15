@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.7]
+
 ### Added
 
 - **Settings > Slot A-B** (new tab between Pipeline and Annotation): choose which menus the A and B headers show
