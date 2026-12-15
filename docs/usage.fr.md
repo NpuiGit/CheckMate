@@ -12,6 +12,12 @@ et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipe
 les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
 démonstration.
 
+**Panneaux latéraux** : le navigateur et les notes de review sont séparés du viewer par une barre à poignée. La
+faire glisser redimensionne le panneau ; un **double-clic** le replie (la barre reste au bord de la fenêtre) et un
+nouveau double-clic le déplie à la même largeur. Tirée au-delà de la largeur minimale du panneau, la barre le
+referme d'un coup (aimantation). Le menu **Affichage** coche les panneaux ouverts ; cocher un panneau le rouvre à sa
+dernière largeur.
+
 **Langue** : à la première installation, l'interface suit la langue du système (français si Windows est en
 français, anglais sinon). Elle se change dans **Réglages > Général > Langue** ; les installations antérieures à
 ce choix restent en français.

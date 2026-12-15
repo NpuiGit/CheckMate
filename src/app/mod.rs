@@ -293,8 +293,8 @@ impl App {
         let root = root.unwrap_or_else(|| settings.get_str("root", ""));
         let l_show_browser = settings.get_bool("layout/browser", true);
         let l_show_notes = settings.get_bool("layout/notes", true);
-        let l_browser_w = settings.get_f64("layout/browser_w", 380.0) as f32;
-        let l_notes_w = settings.get_f64("layout/notes_w", 260.0) as f32;
+        let l_browser_w = (settings.get_f64("layout/browser_w", 380.0) as f32).max(crate::ui::splitter::BROWSER_MIN);
+        let l_notes_w = (settings.get_f64("layout/notes_w", 260.0) as f32).max(crate::ui::splitter::NOTES_MIN);
         let l_expanded = settings
             .get_value("layout/expanded")
             .and_then(|v| v.as_array().cloned())

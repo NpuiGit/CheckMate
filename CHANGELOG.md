@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Foldable side panels**: the browser and the review notes have a 6 px bar with a grip instead of a 1 px line.
+  Double-click it to fold the panel to the window edge and again to unfold it at the same width; dragged past the
+  panel's minimum width, it snaps the panel closed. The View menu follows the panels' state (#125).
+
 ## [0.7.7]
 
 ### Added
