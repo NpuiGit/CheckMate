@@ -13,7 +13,7 @@
 //! Not measured (no window, no GPU here): texture upload, wgpu rendering, presentation, audio.
 
 mod fixtures;
-mod headless;
+pub(crate) mod headless;
 mod report;
 mod scenarios;
 

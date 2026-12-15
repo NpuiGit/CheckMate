@@ -94,6 +94,8 @@ pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let natural =
         |t: &str| -> f32 { ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x + 34.0 };
+    // hidden menus (Settings > A-B bar) take no room
+    let shown = [SlotMenu::Input, SlotMenu::View].map(|m| app.slot_menu_shown(m));
     let mut nat = [[0f32; 2]; 2];
     for w in 0..2 {
         let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
@@ -112,7 +114,7 @@ pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
     let mut slack = 0.0;
     for w in 0..2 {
         if blocks[w] > 0.0 {
-            for k in 0..2 {
+            for k in (0..2).filter(|&k| shown[k]) {
                 used += nat[w][k] - cur[w][k];
                 slack += (nat[w][k] - MIN[k]).max(0.0);
             }
@@ -220,6 +222,8 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         )
     };
     ui.label(RichText::new(tag).color(col).strong());
+    // optional menus (Settings > A-B bar), in `SlotMenu::ALL` order
+    let [show_seq, show_aov, show_par, show_input, show_view] = SlotMenu::ALL.map(|m| app.slot_menu_shown(m));
     // version
     let items = app.version_items();
     let cur_key = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.version.key());
@@ -283,7 +287,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         (c.version.sequences.clone(), c.seq.clone())
     };
-    if seqs.len() > 1 {
+    if seqs.len() > 1 && show_seq {
         let mut ns = None;
         egui::ComboBox::from_id_salt(("seq", which))
             .selected_text(cur_seq.ext_upper())
@@ -315,7 +319,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     let (layers, cur_layer, is_exr) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         let mut layers = c.layers.clone();
-        // the layers making up a Cryptomatte are hidden behind its computed view (Settings > General)
+        // the layers making up a Cryptomatte are hidden behind its computed view (Settings > A-B bar)
         if !c.crypto.is_empty() && !show_raw {
             let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
             let cur = c.layer.as_deref();
@@ -328,7 +332,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         }
         (layers, c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
     };
-    if is_exr {
+    if is_exr && show_aov {
         let mut nl: Option<Option<String>> = None;
         ui.label(crate::i18n::tr("AOV :"));
         let aov_text = layer_text(cur_layer.as_deref().unwrap_or(""));
@@ -369,20 +373,32 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
         }
     }
     // pixel aspect ratio (anamorphic)
-    par_menu(app, ui, which);
+    if show_par {
+        par_menu(app, ui, which);
+    }
     // Input / View
     let (cs, auto, why, view) = {
         let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
         (c.colorspace.clone(), c.colorspace_auto.clone(), c.reason.clone(), c.view.clone())
     };
+    let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", which)))).unwrap_or([100.0, 110.0]);
+    if show_input {
+        input_menu(app, ui, which, mw[0], (cs, auto, why));
+    }
+    if show_view {
+        view_menu(app, ui, which, mw[1], view);
+    }
+}
+
+/// Input colorspace menu of a slot (`menu_w`: width given by `fit_menus`).
+fn input_menu(app: &mut App, ui: &mut egui::Ui, which: usize, menu_w: f32, (cs, auto, why): (String, String, String)) {
     ui.label(crate::i18n::tr("Entrée :"));
     let mut ncs = None;
-    let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", which)))).unwrap_or([100.0, 110.0]);
     let cs_tip =
         crate::tf!("{cs}\nDétecté automatiquement : {auto}\n({why})", "{cs}\nDetected automatically: {auto}\n({why})");
     let n_cs = config().colorspace_count();
-    narrow(ui, mw[0], |ui| {
-        let combo = || egui::ComboBox::from_id_salt(("cs", which)).selected_text(&cs).width(mw[0]).truncate();
+    narrow(ui, menu_w, |ui| {
+        let combo = || egui::ComboBox::from_id_salt(("cs", which)).selected_text(&cs).width(menu_w).truncate();
         if n_cs <= 1 {
             static_menu(ui, cs.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&cs_tip);
             return;
@@ -406,11 +422,15 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if let Some(n) = ncs {
         app.change_colorspace(which, n);
     }
+}
+
+/// View menu of a slot (`menu_w`: width given by `fit_menus`).
+fn view_menu(app: &mut App, ui: &mut egui::Ui, which: usize, menu_w: f32, view: String) {
     ui.label(crate::i18n::tr("View :"));
     let mut nv = None;
     let n_view = config().view_count(&app.display);
-    narrow(ui, mw[1], |ui| {
-        let combo = || egui::ComboBox::from_id_salt(("view", which)).selected_text(&view).width(mw[1]).truncate();
+    narrow(ui, menu_w, |ui| {
+        let combo = || egui::ComboBox::from_id_salt(("view", which)).selected_text(&view).width(menu_w).truncate();
         if n_view <= 1 {
             static_menu(ui, view.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&view);
             return;

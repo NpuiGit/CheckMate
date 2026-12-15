@@ -629,7 +629,7 @@ fn interleave<T: Copy + Send + Sync>(
 }
 
 /// Internal identifier of the "ContactSheet" AOV (mosaic of all layers), without the raw layers making up a
-/// Cryptomatte (`CryptoObject00`…; Settings > General > Cryptomatte).
+/// Cryptomatte (`CryptoObject00`…; Settings > A-B bar > Cryptomatte).
 pub const CONTACT: &str = "#ContactSheet";
 /// Same mosaic with the raw Cryptomatte layers (a distinct id: the cache keeps the two apart).
 pub const CONTACT_RAW: &str = "#ContactSheet+raw";

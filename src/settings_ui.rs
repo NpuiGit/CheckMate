@@ -1,5 +1,6 @@
-//! Settings window: General, Cache (size, 8-bit, annotations folder), Pipeline (folder tree / naming profiles)
-//! and Annotation (clipboard copies, review export).
+//! Settings window: General, Cache (size, 8-bit, annotations folder), Pipeline (folder tree / naming profiles),
+//! A-B bar (menus of the slot headers, Cryptomatte; drawn by `ui::slot_bar`) and Annotation (clipboard copies,
+//! review export).
 
 use crate::app::App;
 use crate::color::config;
@@ -121,6 +122,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
+            ui.selectable_value(&mut w.tab, 4, RichText::new(crate::i18n::tr("Barre A-B")).strong());
             ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
         });
         ui.separator();
@@ -136,6 +138,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .show(ui, |ui| cache_tab(app, &mut w, ui));
                 }
                 1 => pipeline_tab(app, &mut w, ui),
+                4 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("slot_bar_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| crate::ui::slot_bar::settings_tab(app, ui));
+                }
                 3 => {
                     egui::ScrollArea::vertical()
                         .id_salt("annot_scroll")
@@ -232,28 +240,6 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Config couleur"));
         ui.vertical(|ui| color_config(app, ui));
-        ui.end_row();
-        grid_label(ui, "Cryptomatte");
-        ui.vertical(|ui| {
-            let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
-            if ui.checkbox(&mut on, crate::i18n::tr("Afficher les calques bruts dans le menu AOV")).changed() {
-                app.settings.set(crate::cryptomatte::SHOW_RAW_KEY, on);
-                app.settings.save();
-                // a ContactSheet on screen follows (its id selects the mosaic's layers)
-                for which in 0..2 {
-                    let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-                    if c.and_then(|c| c.layer.as_deref()).is_some_and(crate::readers::is_contact) {
-                        app.change_aov(which, Some(crate::readers::contact_id(on).to_string()));
-                    }
-                }
-            }
-            ui.label(
-                RichText::new(crate::i18n::tr(
-                    "Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.",
-                ))
-                .color(egui::Color32::from_gray(185)),
-            );
-        });
         ui.end_row();
         if crate::shell_menu::SUPPORTED {
             grid_label(ui, crate::i18n::tr("Explorateur"));
@@ -363,6 +349,30 @@ fn file_assoc_section(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     }
+}
+
+/// Cryptomatte setting (A-B bar tab): raw layers in the AOV menu.
+pub(crate) fn cryptomatte_section(app: &mut App, ui: &mut egui::Ui) {
+    ui.vertical(|ui| {
+            let mut on = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
+            if ui.checkbox(&mut on, crate::i18n::tr("Afficher les calques bruts dans le menu AOV")).changed() {
+                app.settings.set(crate::cryptomatte::SHOW_RAW_KEY, on);
+                app.settings.save();
+                // a ContactSheet on screen follows (its id selects the mosaic's layers)
+                for which in 0..2 {
+                    let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
+                    if c.and_then(|c| c.layer.as_deref()).is_some_and(crate::readers::is_contact) {
+                        app.change_aov(which, Some(crate::readers::contact_id(on).to_string()));
+                    }
+                }
+            }
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "Décoché (par défaut) : seules les vues calculées (CryptoObject, CryptoMaterial…) sont proposées ; les calques qui les composent (CryptoObject00, CryptoObject01…) sont masqués, dans le menu AOV comme dans la ContactSheet.",
+                ))
+                .color(egui::Color32::from_gray(185)),
+            );
+    });
 }
 
 /// Annotation tab: clipboard copies and review export.

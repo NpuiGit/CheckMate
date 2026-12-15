@@ -33,10 +33,15 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
 - Header menus (version, AOV, input, view) with a single choice show it as plain text, without ▼: an EXR with only
   RGBA, a shot with one version. The menu comes back as soon as there is a second choice.
+- **Settings > Slot A-B** chooses which header menus A and B show: click a menu on the copy of the header to show or
+  hide it (sequence, AOV, Pxl, input, view; the version menu always stays); the A and B headers change at once.
+  **Show all** brings everything back. Handy for reviewers who only check QuickTimes. A hidden menu stays on
+  automatic: the detected value applies (colorspace from the metadata, the file's pixel ratio, default view) and a
+  value set by hand is dropped.
 - Cryptomatte: the layers found in the EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) appear in the AOV
   menu after RGBA, marked `◆ CryptoObject`, and show the IDs in false colors (one color per ID, mixed by coverage),
   without color conversion; the ContactSheet has a tile for each. The raw layers making them up (`CryptoObject00`…)
-  are hidden, in the menu and the ContactSheet; Settings > General > Cryptomatte lists them again.
+  are hidden, in the menu and the ContactSheet; Settings > Slot A-B > Cryptomatte lists them again.
   On these views the color picker (`P`) gives the names of the objects under the pointer and their coverage.
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
@@ -174,7 +179,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in pr
 | ← → (Shift: ×10) | previous / next frame |
 | Home / End | first / last frame |
 | I / O, Alt+X | loop in / out point, clear |
-| Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center, never sliding faster than it shrinks, reached when it fits in the window) |
+| Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center gradually: it starts drifting gently as the zoom nears the window size and settles in the center, without a jolt, when it fits) |
 | Middle click / Alt+click / drag | pan the image |
 | F, double-click | fit to window |
 | 1 / 2 | zoom 100 % / 200 % |
