@@ -76,16 +76,26 @@ impl<'a> OsWindow<'a> {
         open
     }
 
-    /// First opening: centered on the main window; later: where it was left.
+    /// Position given to the system window. It must not change while the window is open: egui would send
+    /// it to the system at each frame and fight the move done by the system (window shaking and moving
+    /// by jumps). So it is fixed at each opening: centered on the main window the first time, then where
+    /// the window was left. "Open" = shown at the previous pass of the main window.
     fn position(&self, ctx: &egui::Context) -> Pos2 {
-        let id = egui::Id::unique(("os_window_pos", self.key));
-        if let Some(p) = ctx.data(|d| d.get_temp::<Pos2>(id)) {
-            return p;
+        let open_id = egui::Id::unique(("os_window_open", self.key));
+        let pass = ctx.cumulative_pass_nr();
+        if let Some((p, last)) = ctx.data(|d| d.get_temp::<(Pos2, u64)>(open_id)) {
+            if pass <= last + 1 {
+                ctx.data_mut(|d| d.insert_temp(open_id, (p, pass)));
+                return p;
+            }
         }
-        let main = ctx.input(|i| i.viewport().outer_rect).unwrap_or(Rect::from_min_size(Pos2::ZERO, self.size));
-        let p = main.center() - self.size / 2.0;
-        let p = pos2(p.x.max(main.left()), p.y.max(main.top()));
-        ctx.data_mut(|d| d.insert_temp(id, p));
+        let left = ctx.data(|d| d.get_temp::<Pos2>(egui::Id::unique(("os_window_pos", self.key))));
+        let p = left.unwrap_or_else(|| {
+            let main = ctx.input(|i| i.viewport().outer_rect).unwrap_or(Rect::from_min_size(Pos2::ZERO, self.size));
+            let p = main.center() - self.size / 2.0;
+            pos2(p.x.max(main.left()), p.y.max(main.top()))
+        });
+        ctx.data_mut(|d| d.insert_temp(open_id, (p, pass)));
         p
     }
 

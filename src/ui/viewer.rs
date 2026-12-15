@@ -189,6 +189,13 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             match app.view.drag {
                 Some("pan") => {
                     app.view.pan += delta;
+                    // egui only starts the drag once the mouse has moved a few points (click or drag?):
+                    // catch up on that start, or the image stays behind the grabbed point for the whole drag
+                    if resp.drag_started() {
+                        if let Some(origin) = ctx.input(|i| i.pointer.press_origin()) {
+                            app.view.pan += (pos - origin) - delta;
+                        }
+                    }
                     app.view.fit_auto = false;
                 }
                 Some("draw") => {
