@@ -27,10 +27,11 @@ fn menu_texts(m: SlotMenu) -> (Option<&'static str>, &'static str) {
     }
 }
 
-/// Texts of a slot's header: version, then the menus in `SlotMenu::ALL` order. The media open in the slot,
-/// otherwise an example.
+/// Texts of a slot's header: version, then the menus in `SlotMenu::ALL` order. The media open in the slot (A's
+/// for an empty B), otherwise an example.
 fn header_texts(app: &App, which: usize) -> (String, [String; 5]) {
-    match if which == 0 { app.a.as_ref() } else { app.b.as_ref() } {
+    // no B: A's menus, so the preview still shows them
+    match if which == 0 { app.a.as_ref() } else { app.b.as_ref().or(app.a.as_ref()) } {
         Some(c) => (
             if c.version.shot.is_empty() {
                 c.version.name.clone()
@@ -39,7 +40,7 @@ fn header_texts(app: &App, which: usize) -> (String, [String; 5]) {
             },
             [
                 c.seq.ext_upper(),
-                c.layer.clone().or_else(|| c.layers.first().cloned()).unwrap_or_else(|| "RGBA".into()),
+                crate::readers::layer_label(c.layer.as_deref().unwrap_or("")).to_string(),
                 hud::fmt_par(c.par_over.unwrap_or(c.par_auto)),
                 c.colorspace.clone(),
                 c.view.clone(),
