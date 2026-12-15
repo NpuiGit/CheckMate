@@ -170,7 +170,7 @@ own file:
 | `menus.rs` | menu bar, folder and file pickers |
 | `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
-| `slot_bar.rs` | Settings > A-B bar tab: clickable copy of the header, preview, Cryptomatte |
+| `slot_bar.rs` | Settings > A-B bar tab: clickable copy of the header, Cryptomatte |
 | `compare.rs` | comparison bar |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |

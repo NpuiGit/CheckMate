@@ -34,7 +34,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Header menus (version, AOV, input, view) with a single choice show it as plain text, without ▼: an EXR with only
   RGBA, a shot with one version. The menu comes back as soon as there is a second choice.
 - **Settings > Slot A-B** chooses which header menus A and B show: click a menu on the copy of the header to show or
-  hide it (sequence, AOV, Pxl, input, view; the version menu always stays), the preview under it shows both headers,
+  hide it (sequence, AOV, Pxl, input, view; the version menu always stays); the A and B headers change at once.
   **Show all** brings everything back. Handy for reviewers who only check QuickTimes. A hidden menu stays on
   automatic: the detected value applies (colorspace from the metadata, the file's pixel ratio, default view) and a
   value set by hand is dropped.

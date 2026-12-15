@@ -1,5 +1,5 @@
-//! Settings > A-B bar tab: which menus the A and B headers show, picked on a clickable copy of the header,
-//! with a preview of both headers under it.
+//! Settings > A-B bar tab: which menus the A and B headers show, picked on a clickable copy of the header (the
+//! real headers above change at once).
 
 use super::*;
 use egui::Margin;
@@ -27,11 +27,10 @@ fn menu_texts(m: SlotMenu) -> (Option<&'static str>, &'static str) {
     }
 }
 
-/// Texts of a slot's header: version, then the menus in `SlotMenu::ALL` order. The media open in the slot (A's
-/// for an empty B), otherwise an example.
-fn header_texts(app: &App, which: usize) -> (String, [String; 5]) {
-    // no B: A's menus, so the preview still shows them
-    match if which == 0 { app.a.as_ref() } else { app.b.as_ref().or(app.a.as_ref()) } {
+/// Texts of A's header: version, then the menus in `SlotMenu::ALL` order. The media open in A, otherwise an
+/// example.
+fn header_texts(app: &App) -> (String, [String; 5]) {
+    match app.a.as_ref() {
         Some(c) => (
             if c.version.shot.is_empty() {
                 c.version.name.clone()
@@ -47,13 +46,13 @@ fn header_texts(app: &App, which: usize) -> (String, [String; 5]) {
             ],
         ),
         None => (
-            if which == 0 { "animation · v012" } else { "animation · v011" }.into(),
+            "animation · v012".into(),
             ["EXR".into(), "beauty".into(), "1".into(), "ACEScg".into(), "ACES 1.0 - SDR Video".into()],
         ),
     }
 }
 
-/// Settings tab: the header copy (click = show / hide), the preview of A and B, then Cryptomatte.
+/// Settings tab: the header copy (click = show / hide), then Cryptomatte.
 pub(crate) fn settings_tab(app: &mut App, ui: &mut egui::Ui) {
     egui::Grid::new("slot_bar_grid").num_columns(2).spacing([16.0, 22.0]).show(ui, |ui| {
         crate::settings_ui::grid_label(ui, crate::i18n::tr("Menus affichés"));
@@ -66,14 +65,7 @@ pub(crate) fn settings_tab(app: &mut App, ui: &mut egui::Ui) {
             );
             ui.add_space(8.0);
             editor(app, ui);
-            ui.add_space(14.0);
-            ui.label(RichText::new(crate::i18n::tr("Aperçu")).strong());
-            ui.add_space(2.0);
-            for which in 0..2 {
-                preview(app, ui, which);
-                ui.add_space(4.0);
-            }
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             let all = SlotMenu::ALL.iter().all(|m| app.slot_menu_shown(*m));
             if ui.add_enabled(!all, egui::Button::new(crate::i18n::tr("Tout afficher"))).clicked() {
                 app.show_all_slot_menus();
@@ -88,7 +80,7 @@ pub(crate) fn settings_tab(app: &mut App, ui: &mut egui::Ui) {
 
 /// Copy of the A header where each optional menu is a toggle.
 fn editor(app: &mut App, ui: &mut egui::Ui) {
-    let (version, texts) = header_texts(app, 0);
+    let (version, texts) = header_texts(app);
     let mut toggle = None;
     egui::Frame::new()
         .fill(Color32::from_gray(30))
@@ -126,26 +118,6 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     if let Some((m, on)) = toggle {
         app.set_slot_menu(m, on);
     }
-}
-
-/// What the A or B header will show.
-fn preview(app: &App, ui: &mut egui::Ui, which: usize) {
-    let (version, texts) = header_texts(app, which);
-    let (tag, col) = if which == 0 { ("A", A_C) } else { ("B", B_C) };
-    slot_frame(col).show(ui, |ui| {
-        slot_row(ui, |ui| {
-            ui.label(RichText::new(tag).color(col).strong());
-            fake_menu(ui, &version);
-            for (m, text) in SlotMenu::ALL.into_iter().zip(&texts) {
-                if app.slot_menu_shown(m) {
-                    if let Some(l) = menu_texts(m).0 {
-                        ui.add(egui::Label::new(l).selectable(false));
-                    }
-                    fake_menu(ui, text);
-                }
-            }
-        });
-    });
 }
 
 /// Drawing of a closed menu (text and arrow), not clickable.

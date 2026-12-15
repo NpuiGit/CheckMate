@@ -14,7 +14,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Barre A-B", "Slot A-B"),
     ("Menus affichés", "Shown menus"),
     ("Cliquez sur un menu pour l'afficher ou le masquer, en A comme en B. Un menu masqué reste en automatique : la valeur détectée s'applique (colorspace d'après les métadonnées, pixel ratio du fichier, View par défaut) et un réglage fait à la main est abandonné.", "Click a menu to show or hide it, in A and in B. A hidden menu stays on automatic: the detected value applies (colorspace from the metadata, the file's pixel ratio, default View) and a value set by hand is dropped."),
-    ("Aperçu", "Preview"),
     ("Tout afficher", "Show all"),
     ("Version : toujours affichée", "Version: always shown"),
     ("Clic : masquer", "Click: hide"),

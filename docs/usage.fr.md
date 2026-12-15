@@ -36,8 +36,8 @@ ce choix restent en français.
 - Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
   avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
 - **Réglages > Barre A-B** choisit les menus affichés dans les en-têtes de A et B : clic sur un menu de la copie de
-  l'en-tête pour l'afficher ou le masquer (séquence, AOV, Pxl, entrée, view ; le menu de version reste toujours),
-  l'aperçu dessous montre les deux en-têtes, **Tout afficher** remet tout. Pratique pour qui ne vérifie que des
+  l'en-tête pour l'afficher ou le masquer (séquence, AOV, Pxl, entrée, view ; le menu de version reste toujours) ;
+  les en-têtes de A et B changent aussitôt. **Tout afficher** remet tout. Pratique pour qui ne vérifie que des
   QuickTime. Un menu masqué reste en automatique : la valeur détectée s'applique (colorspace d'après les
   métadonnées, pixel ratio du fichier, view par défaut) et un réglage fait à la main est abandonné.
 - Cryptomatte : les calques trouvés dans l'EXR (`CryptoObject`, `CryptoMaterial`, `CryptoAsset`…) apparaissent
