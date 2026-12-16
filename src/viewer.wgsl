@@ -18,6 +18,13 @@ struct Slot {
     rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
     cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
     cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), zebras: clipped at or above this value
+    // levels and curves on the displayed values (tone.rs); components R, G, B, composite
+    tone_on: vec4<f32>, // x: levels on, y: curves on
+    lv_b: vec4<f32>,    // input black
+    lv_w: vec4<f32>,    // input white
+    lv_g: vec4<f32>,    // midtone gamma
+    lv_ob: vec4<f32>,   // output black
+    lv_ow: vec4<f32>,   // output white
 };
 
 struct Params {
@@ -43,6 +50,9 @@ struct Params {
     bg: vec4<f32>,
     zebra: u32,             // 0 none; bits 0-1: 1 animated zebras, 2 solid colours; bit 2 highlights, bit 3 blacks
     time: f32,              // seconds (zebra animation)
+    // curves of A then B, sampled over 0..1 (tone.rs TONE_LUT): R, G, B, composite. Here rather than in Slot,
+    // which the shader copies by value
+    crv: array<vec4<f32>, 256>,
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -163,7 +173,58 @@ fn grade(s: Slot, rgb: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(l) + (v - vec3<f32>(l)) * s.cc0.w;
 }
 
+// levels of one value (same math as tone::level)
+fn level(x: f32, b: f32, w: f32, g: f32, ob: f32, ow: f32) -> f32 {
+    // neutral: unchanged, not clamped to 0..1
+    if (b == 0.0 && w == 1.0 && g == 1.0 && ob == 0.0 && ow == 1.0) {
+        return x;
+    }
+    let t = pow(clamp((x - b) / max(w - b, 1e-12), 0.0, 1.0), 1.0 / max(g, 0.01));
+    return ob + t * (ow - ob);
+}
+
+// curve k at x (same math as Tone::curve_at): table over 0..1, parallel to the diagonal outside
+fn curve_at(which: u32, x: f32, k: u32) -> f32 {
+    let n = 127u;
+    let o = which * 128u;
+    if (x <= 0.0) {
+        return x + P.crv[o][k];
+    }
+    if (x >= 1.0) {
+        return x - 1.0 + P.crv[o + n][k];
+    }
+    let u = x * f32(n);
+    let i = min(u32(u), n - 1u);
+    let f = u - f32(i);
+    return mix(P.crv[o + i][k], P.crv[o + i + 1u][k], f);
+}
+
+// levels then curves on the displayed values (tone.rs)
+fn tone(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
+    if ((s.tone_on.x < 0.5 && s.tone_on.y < 0.5) || non_finite(rgb.r) || non_finite(rgb.g) || non_finite(rgb.b)) {
+        return rgb;
+    }
+    var v = rgb;
+    if (s.tone_on.x > 0.5) {
+        for (var k = 0u; k < 3u; k = k + 1u) {
+            let x = level(v[k], s.lv_b[k], s.lv_w[k], s.lv_g[k], s.lv_ob[k], s.lv_ow[k]);
+            v[k] = level(x, s.lv_b.w, s.lv_w.w, s.lv_g.w, s.lv_ob.w, s.lv_ow.w);
+        }
+    }
+    if (s.tone_on.y > 0.5) {
+        for (var k = 0u; k < 3u; k = k + 1u) {
+            v[k] = curve_at(which, curve_at(which, v[k], k), 3u);
+        }
+    }
+    return v;
+}
+
 fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
+    return tone(s, which, convert_view(s, which, rgb));
+}
+
+// input conversion, color correction and view
+fn convert_view(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     if (s.mode == 0u) {
         return grade(s, rgb);
     }

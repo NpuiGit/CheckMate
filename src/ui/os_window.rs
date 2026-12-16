@@ -49,6 +49,12 @@ impl<'a> OsWindow<'a> {
         }
     }
 
+    /// Height follows the content (not resizable), opened where it was left like the other windows.
+    pub fn fit(mut self) -> Self {
+        self.auto_height = true;
+        self
+    }
+
     pub fn scroll(mut self) -> Self {
         self.scroll = true;
         self

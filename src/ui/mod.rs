@@ -19,6 +19,7 @@ use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Ric
 use std::sync::Arc;
 
 mod browser;
+mod color_tools;
 mod compare;
 mod dialogs;
 mod drag_out;
@@ -220,6 +221,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     crate::settings_ui::show(app, &ui.ctx().clone());
     crate::export_ui::show(app, &ui.ctx().clone());
     crate::scopes::window(app, &ui.ctx().clone());
+    color_tools::color_windows(app, &ui.ctx().clone());
     outliner::outliner_window(app, &ui.ctx().clone());
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());

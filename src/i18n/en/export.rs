@@ -50,5 +50,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucun slot coché dans la fenêtre Correction couleur", "No slot ticked in the Colour correction window"),
     ("Aucune correction couleur réglée", "No colour correction set"),
     ("Couleur", "Colour"),
-    ("Réglages de la fenêtre Correction couleur, sur les slots qui y sont cochés", "Settings of the Colour correction window, on the slots ticked there"),
+    ("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés", "Settings of the Colour correction, Levels and Curves windows, on the slots ticked there"),
 ];

@@ -216,7 +216,13 @@ fn sample(app: &App, which: usize) -> Option<(String, Samples)> {
     let src = source(app, which)?;
     let (fr, t, grade) = (&src.frame, &src.transform, src.grade.as_ref());
     let cfg = config();
-    let s = cpu_samples(fr, grid(fr), src.wide, |p| if fr.baked { p } else { cfg.apply_graded(t, p, grade) });
+    let s = cpu_samples(fr, grid(fr), src.wide, |p| {
+        if fr.baked {
+            grade.map(|g| g.tone.apply(p)).unwrap_or(p)
+        } else {
+            cfg.apply_graded(t, p, grade)
+        }
+    });
     Some((src.key, s))
 }
 

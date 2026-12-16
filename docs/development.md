@@ -70,7 +70,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
-| `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
+| `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export); levels and curves after the view (`tone`, curves table in `Params.crv` so the per-pixel `Slot` copy stays small) |
+| `tone.rs` | levels and curves on the displayed values (`Tone`, carried in `Grade::tone`): CPU math, twin of `tone()` in `viewer.wgsl` |
 | `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range), shot-change notches (snapping, drag, add, delete) |
 | `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks |
 | `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
@@ -106,6 +107,7 @@ defined alongside the `App` methods that handle it:
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
+| `color_tools.rs` | (in `cc.tools`) | Levels and Curves state, their `Tone`, histograms of the displayed image, Auto, settings `cc/levels`, `cc/curves` |
 | `sound.rs` | `audio: AudioState` | sound tracks, source, volume |
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes, selection |
 | `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
@@ -183,7 +185,8 @@ own file:
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |
-| `overlays.rs` | info, metadata and color correction windows |
+| `overlays.rs` | info and metadata windows |
+| `color_tools.rs` | CC button (click on / off, right-click menu) and the Correction, Levels and Curves windows |
 | `os_window.rs` | floating windows and dialogs (`OsWindow`, `OsWindow::dialog`) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |

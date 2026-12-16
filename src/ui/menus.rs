@@ -53,7 +53,7 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
         ui.menu_button(crate::i18n::tr("Affichage"), |ui| {
             ui.checkbox(&mut app.layout.show_browser, crate::i18n::tr("Navigateur projet"));
             ui.checkbox(&mut app.layout.show_notes, crate::i18n::tr("Notes de review"));
-            if ui.checkbox(&mut app.layout.show_annot_bar, crate::i18n::tr("Outils d'annotation")).changed() {
+            if ui.checkbox(&mut app.layout.show_annot_bar, crate::i18n::tr("Outils")).changed() {
                 app.settings.set("view/annot_bar", app.layout.show_annot_bar);
             }
             let tip = app.hotkeys.tip(crate::i18n::tr("Infos à l'écran"), &HK_HUD);
