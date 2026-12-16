@@ -85,6 +85,8 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
 |---|---|
 | `CheckMate.exe` | `cargo build --release --target x86_64-pc-windows-gnu` |
 | `README.md`, `README.fr.md`, `CHANGELOG.md`, `docs\usage.md`, `docs\usage.fr.md` | repository |
+| `LICENSE.txt` | `LICENSE` (CheckMate's GPL-3.0-or-later) |
+| `third-party-licenses.txt` | `packaging/third-party-licenses.txt` |
 | `examples\` | `packaging/examples/` (example pipeline profile `example_other_studio.json`) |
 | `ffmpeg\` | ffmpeg.exe, ffprobe.exe and their DLLs, `LICENSE.txt` (not versioned here: heavy binaries) |
 | `Uninstall.exe` | created by the installer |

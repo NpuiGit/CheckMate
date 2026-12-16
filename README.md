@@ -76,6 +76,12 @@ More screenshots in the [user guide](docs/usage.md) (screenshots show the French
 | [docs/releasing.md](docs/releasing.md) | Publishing a version |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents (Claude Code, Codex…) |
 
+## License
+
+CheckMate is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes with
+no warranty.
+
 ## Third-party licenses
 
 The `ffmpeg\` folder shipped by the installer is a GPL build from [BtbN](https://github.com/BtbN/FFmpeg-Builds)
