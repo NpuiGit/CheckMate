@@ -19,8 +19,9 @@ permissions:
   contents: write
 
 env:
-  # BtbN FFmpeg GPL shared build (with libx264)
-  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
+  # FFmpeg GPL shared build (with libx264) from FFmpeg-Builds (formerly BtbN/FFmpeg-Builds). Its "latest"
+  # release can disappear (repository moved in 2026-12): the newest dated autobuild is used instead.
+  FFMPEG_REPO: FFmpeg-Builds/FFmpeg-Builds
 
 jobs:
   release:
@@ -73,9 +74,15 @@ jobs:
           WINDRES: x86_64-w64-mingw32-windres
         run: cargo build --release --target x86_64-pc-windows-gnu
 
-      - name: ffmpeg (BtbN build)
+      - name: ffmpeg (FFmpeg-Builds, newest autobuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -sSL -o ffmpeg.zip "$FFMPEG_URL"
+          URL=$(gh api "repos/$FFMPEG_REPO/releases?per_page=20" --jq '[.[] | select(.draft | not) | .assets[]
+            | select(.name | test("^ffmpeg-(master-latest|N-.+)-win64-gpl-shared\\.zip$")) | .browser_download_url][0] // empty')
+          [ -n "$URL" ] || { echo "::error::No win64-gpl-shared build found in $FFMPEG_REPO releases"; exit 1; }
+          echo "ffmpeg: $URL"
+          curl -fsSL -o ffmpeg.zip "$URL"
           unzip -q ffmpeg.zip -d ffmpeg_x
           F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
           cp "$F"/LICENSE.txt "$F"/bin/ 2>/dev/null || true
