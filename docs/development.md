@@ -116,7 +116,7 @@ defined alongside the `App` methods that handle it:
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
 | `scenes.rs` | `scenes: Scenes` | scene detection: movie analysed (A, else B), its notches, analysis job, edits from the timeline, saved with its notes |
-| `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts |
+| `hotkeys.rs` | `hotkeys: Hotkeys` | hotkey manager: gathers the actions the topics declare, dispatches keys, shortcut texts, custom shortcuts |
 | `slot_bar.rs` | — (in `settings.json`) | menus shown in the A / B headers (`SlotMenu`); hiding one returns it to automatic (pixel ratio, input, view) |
 
 As in `ui/`, each file starts with `use super::*;`; internal methods are `pub(super)`.
@@ -145,6 +145,14 @@ Tooltips, menus and the help window never spell a key: they ask the manager, `ap
 group. Labels go in `src/i18n/en/hotkeys.rs`. Tests check that ids are unique, that no two actions share a
 shortcut and that every label is translated.
 
+The user rebinds shortcuts in Settings > Shortcuts (`ui/shortcuts.rs`, `settings_tab`): `Hotkeys::set_keys` gives
+an action its new shortcuts, takes them from any other action and rebuilds the dispatch order. Only the actions that
+differ from their defaults are saved, in `settings.json` under `hotkeys`, keyed by id, with language-independent
+texts (`{"annot.undo": ["Ctrl+Shift+Z"], "view.hud": []}`, see `shortcut_id`); `Hotkeys::load` puts them on top of
+the defaults and ignores an unknown id or a text that isn't a shortcut. That's why an action's id must never change
+once released. `refusal` says which shortcuts an action can't take (Esc alone; a key without Ctrl / Alt for an
+`.always()` action).
+
 ### Adding a feature
 
 A new feature preferably goes in its own files rather than existing ones:
@@ -168,7 +176,7 @@ own file:
 | `drag_out.rs` | dragging a version to Explorer, media choice |
 | `drop.rs` | files dropped on the window |
 | `menus.rs` | menu bar, folder and file pickers |
-| `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
+| `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed; Settings > Shortcuts tab |
 | `header.rs` | A / B header (slot blocks) |
 | `slot_bar.rs` | Settings > A-B bar tab: clickable copy of the header, Cryptomatte |
 | `compare.rs` | comparison bar |

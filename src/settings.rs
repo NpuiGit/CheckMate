@@ -50,6 +50,11 @@ impl Settings {
             self.dirty = true;
         }
     }
+    pub fn remove(&mut self, k: &str) {
+        if self.map.remove(k).is_some() {
+            self.dirty = true;
+        }
+    }
     pub fn save(&mut self) {
         if !self.dirty {
             return;

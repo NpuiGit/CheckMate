@@ -1,6 +1,6 @@
 //! Settings window: General, Cache (size, 8-bit, annotations folder), Pipeline (folder tree / naming profiles),
-//! A-B bar (menus of the slot headers, Cryptomatte; drawn by `ui::slot_bar`) and Annotation (clipboard copies,
-//! review export).
+//! A-B bar (menus of the slot headers, Cryptomatte; drawn by `ui::slot_bar`), Annotation (clipboard copies,
+//! review export) and Shortcuts (keyboard shortcuts; drawn by `ui::shortcuts`).
 
 use crate::app::App;
 use crate::color::config;
@@ -32,6 +32,8 @@ pub struct SettingsWin {
     keep_open: bool,
     /// result of the last clearing, under the buttons
     annot_msg: String,
+    /// Shortcuts tab
+    pub shortcuts: crate::ui::shortcuts::ShortcutsTab,
 }
 
 fn join(v: &[String]) -> String {
@@ -69,6 +71,7 @@ impl SettingsWin {
             clear_plan: None,
             keep_open: true,
             annot_msg: String::new(),
+            shortcuts: Default::default(),
         };
         // the project profile (file at the root) isn't in the list: add it so it shows
         if (cur.name != w.profiles[sel].name || *cur != w.profiles[sel]) && !w.profiles.contains(&*cur) {
@@ -124,7 +127,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.selectable_value(&mut w.tab, 1, RichText::new("Pipeline").strong());
             ui.selectable_value(&mut w.tab, 4, RichText::new(crate::i18n::tr("Barre A-B")).strong());
             ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
+            ui.selectable_value(&mut w.tab, 5, RichText::new(crate::i18n::tr("Raccourcis")).strong());
         });
+        if w.tab != 5 {
+            w.shortcuts.recording = None;
+        }
         ui.separator();
         // the content always fills the window: switching tabs doesn't resize it
         let avail = ui.available_size();
@@ -149,6 +156,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .id_salt("annot_scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| annotation_tab(app, ui));
+                }
+                5 => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("shortcuts_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| crate::ui::shortcuts::settings_tab(app, &mut w.shortcuts, ui));
                 }
                 _ => {
                     egui::ScrollArea::vertical()

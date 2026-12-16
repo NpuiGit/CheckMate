@@ -11,6 +11,15 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > Shortcuts** (new tab): every keyboard shortcut, grouped like the help window, with a search field.
+  Click a shortcut and press the new key combination to change it (Esc cancels), + to add a second one, ✕ to
+  remove one. A shortcut already used by another action says so and offers to swap or cancel: two actions never
+  share a key. Changed shortcuts are shown in yellow, with a button to restore the default, and *Restore all
+  defaults* resets everything. Applied at once; tooltips, menus and the help window follow. Only the changed
+  shortcuts are saved, so the new defaults of later versions still apply to the others (#62).
+
 ## [0.7.8]
 
 ### Added

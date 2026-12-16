@@ -291,6 +291,7 @@ impl App {
         let l_cc_slots = [settings.get_bool("cc/a", true), settings.get_bool("cc/b", true)];
         let l_view_chan = 0u8;
         let root = root.unwrap_or_else(|| settings.get_str("root", ""));
+        let hotkeys = Hotkeys::load(&settings);
         let l_show_browser = settings.get_bool("layout/browser", true);
         let l_show_notes = settings.get_bool("layout/notes", true);
         let l_browser_w = (settings.get_f64("layout/browser_w", 380.0) as f32).max(crate::ui::splitter::BROWSER_MIN);
@@ -498,7 +499,7 @@ impl App {
                 a_drop_rect: None,
                 b_drop_rect: None,
             },
-            hotkeys: Hotkeys::default(),
+            hotkeys,
             scenes: Scenes::default(),
             launch: Default::default(),
         };

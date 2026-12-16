@@ -1,4 +1,5 @@
-//! English translations — keyboard shortcuts: action labels, help window groups, key names.
+//! English translations — keyboard shortcuts: action labels, help window groups, key names, Shortcuts tab
+//! of the settings.
 
 pub const PAIRS: &[(&str, &str)] = &[
     // groups ("Lecture", "Général", "Annotations": other tables)
@@ -44,4 +45,31 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Quitter l'outil d'annotation, puis le plein écran", "Leave the annotation tool, then full screen"),
     ("Copier le viewport tel qu'affiché (zoom compris)", "Copy the viewport as displayed (zoom included)"),
     ("Copier l'image affichée à 100 % (sans le zoom)", "Copy the displayed image at 100 % (without zoom)"),
+    // Settings > Shortcuts ("Annuler": general)
+    ("Raccourcis", "Shortcuts"),
+    (
+        "Cliquez un raccourci puis appuyez sur la nouvelle combinaison (Échap annule). + en ajoute un, ✕ le retire. Les raccourcis modifiés sont en jaune.",
+        "Click a shortcut, then press the new key combination (Esc cancels). + adds one, ✕ removes it. Changed shortcuts are shown in yellow.",
+    ),
+    ("Rechercher", "Search"),
+    ("Rétablir tous les raccourcis par défaut ?", "Restore every default shortcut?"),
+    ("Rétablir", "Restore"),
+    ("Tout rétablir par défaut", "Restore all defaults"),
+    ("est déjà utilisé par", "is already used by"),
+    ("Échanger", "Swap"),
+    ("Réattribuer", "Reassign"),
+    ("Appuyez sur une touche…", "Press a key…"),
+    ("Cliquez pour changer", "Click to change"),
+    ("Retirer ce raccourci", "Remove this shortcut"),
+    ("Ajouter un raccourci", "Add a shortcut"),
+    ("Rétablir le raccourci par défaut", "Restore the default shortcut"),
+    ("Touche réservée au presse-papiers", "Key reserved for the clipboard"),
+    (
+        "Échap seule ferme les fenêtres et annule : choisissez une autre touche",
+        "Esc alone closes windows and cancels: choose another key",
+    ),
+    (
+        "Ce raccourci reste actif pendant la saisie : il faut Ctrl ou Alt",
+        "This shortcut stays active while typing: it needs Ctrl or Alt",
+    ),
 ];
