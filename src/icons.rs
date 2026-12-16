@@ -456,6 +456,12 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 c += 11.0;
             }
         }
+        "depth" => {
+            // planes receding in depth: wide in front, narrower behind, the middle one filled (focus)
+            line(&[(6.0, 52.0), (58.0, 52.0)], 4.0);
+            p.rect_filled(Rect::from_min_max(map(r, 14.0, 32.0), map(r, 50.0, 40.0)), 2.0 * s, fg);
+            line(&[(22.0, 18.0), (42.0, 18.0)], 4.0);
+        }
         "grade" => {
             // supplied icon, vector, rendered at the on-screen size
             draw_svg(p, r, "ic_colorcorrection", include_str!("../assets/ic_colorcorrection.svg"), fg);

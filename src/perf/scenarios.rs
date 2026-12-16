@@ -49,6 +49,7 @@ pub const TABLE: &[Scenario] = &[
     s("color/bake-rgba", 0.15, "8-bit cache: ACES 2.0 SDR display conversion of an HD half RGBA frame"),
     s("color/bake-rgb", 0.15, "same, half RGB frame"),
     s("color/yuv-to-rgba", 0.15, "video frame HD YUV 4:2:0 to RGBA (copy, export)"),
+    s("color/depth-range", 0.20, "depth view: automatic near / far of an HD half frame (once per new frame)"),
     s("cache/fill", 0.25, "frame cache: 48 HD EXR ZIP frames from disk, all readers"),
     s("cache/fill-8bit", 0.25, "same, 8-bit cache (display conversion on load)"),
     s("cache/seek", 0.25, "frame cache: one uncached frame on demand (scrubbing)"),
@@ -153,6 +154,17 @@ fn color(r: &mut Runner, fx: &Fixtures) {
         readers::decode_image(bytes, Path::new("f.exr"), None, false).expect("decode")
     };
     let b = aces_baker();
+    let depth = decoded("zip");
+    r.measure(
+        find("color/depth-range"),
+        SHORT,
+        || {
+            timed(|| {
+                std::hint::black_box(crate::app::frame_range(&depth));
+            })
+        },
+        none,
+    );
     if let Pixels::F16(px) = decoded("zip").pixels {
         r.measure(find("color/bake-rgba"), SHORT, || timed(|| drop(b.bake(&px, false))), megapixels_per_s);
     }

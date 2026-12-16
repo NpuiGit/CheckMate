@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 mod browser;
 mod compare;
+mod depth;
 mod dialogs;
 mod drag_out;
 mod drop;
@@ -43,6 +44,7 @@ mod viewer;
 
 pub use browser::*;
 use compare::*;
+use depth::*;
 pub use dialogs::*;
 pub use drag_out::*;
 use drop::*;

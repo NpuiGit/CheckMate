@@ -378,6 +378,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             if resp.clicked() && app.annot.tool.is_none() {
                 let how = if mods.shift || mods.command { crate::app::Pick::Toggle } else { crate::app::Pick::Replace };
                 app.crypto_click(&pts, how);
+                // on a depth view: the depth under the pointer becomes the focus distance
+                app.depth_click(&pts);
             }
             if pts.is_empty() {
                 app.probe.text.clear();
@@ -396,6 +398,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         app.probe.loupe = None;
     }
     // ---------------------------------------------------------------- GPU rendering
+    let depth = [app.depth_draw(0), app.depth_draw(1)];
     let ppp = ctx.pixels_per_point();
     let tr = |which: usize| -> Arc<crate::color::ColorTransform> {
         let cl = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
@@ -411,6 +414,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         color: tr(which),
         rect: app.slot_rect(which),
         grade: app.grade_for(which),
+        depth: depth[which],
     };
     // style (1 animated, 2 solid) + bit 4 highlights, bit 8 blacks
     let zebra = if app.view.zebra_on && (app.view.zebra_high || app.view.zebra_low) {

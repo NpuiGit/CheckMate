@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub const SHADER: &str = include_str!("viewer.wgsl");
 pub const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
 /// size of a `Slot` in the parameter buffer (see viewer.wgsl)
-const SLOT_SIZE: usize = 192;
+const SLOT_SIZE: usize = 224;
 
 /// Settings of a slot (A or B) for one image.
 #[derive(Clone)]
@@ -21,6 +21,20 @@ pub struct SlotDraw {
     pub rect: [f32; 4],
     /// color correction (None = none)
     pub grade: Option<crate::color::Grade>,
+    /// depth view (None = off)
+    pub depth: Option<DepthDraw>,
+}
+
+/// Depth view of a slot: grey from `near` (white) to `far` (black), zones around `focus` (scene units).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DepthDraw {
+    pub near: f32,
+    pub far: f32,
+    pub focus: Option<f32>,
+    /// half depth of the focus zone
+    pub band: f32,
+    /// edge softness, 0..1 of `band`
+    pub soft: f32,
 }
 
 #[derive(Clone)]
@@ -431,6 +445,15 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
         }
         put_f32(b, o + 184, 1.0);
     }
+    if let Some(d) = s.depth {
+        // depth (192..208): near, far, focus, band; depth1 (208..224): soft, on, focus set
+        for (k, x) in [d.near, d.far, d.focus.unwrap_or(0.0), d.band, d.soft, 1.0, d.focus.is_some() as u32 as f32]
+            .into_iter()
+            .enumerate()
+        {
+            put_f32(b, o + 192 + k * 4, x);
+        }
+    }
     // zebra bounds written last: the colour correction must never change them (the zebras look at the
     // file's values, before any correction)
     put_f32(b, o + 140, z_lo);
@@ -573,6 +596,8 @@ mod layout_tests {
             ("rect", 144),
             ("cc0", 160),
             ("cc1", 176),
+            ("depth", 192),
+            ("depth1", 208),
         ];
         for (n, o) in want_slot {
             assert!(slot.contains(&(n.to_string(), o)), "Slot.{n} : {slot:?}");
@@ -607,6 +632,19 @@ mod layout_tests {
         }
         assert!(params_span as usize <= PARAMS_SIZE, "{params_span}");
     }
+
+    /// The viewer shader, and the scopes appended to it, are valid WGSL (the CI has no graphics card to
+    /// compile them).
+    #[test]
+    fn shaders_validate() {
+        let scopes = format!("{}\n{}", include_str!("viewer.wgsl"), include_str!("scopes.wgsl"));
+        for src in [include_str!("viewer.wgsl"), scopes.as_str()] {
+            let m = naga::front::wgsl::parse_str(src).unwrap();
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+                .validate(&m)
+                .unwrap();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -618,7 +656,7 @@ mod tests {
         let mut t = ColorTransform::passthrough();
         t.zebra_lo = -0.25;
         t.zebra_hi = 1234.0;
-        let s = SlotDraw { frame: None, missing: false, color: Arc::new(t), rect: [0.0; 4], grade };
+        let s = SlotDraw { frame: None, missing: false, color: Arc::new(t), rect: [0.0; 4], grade, depth: None };
         let mut b = vec![0u8; SLOT_SIZE];
         write_slot(&mut b, 0, &s, 2.0);
         b

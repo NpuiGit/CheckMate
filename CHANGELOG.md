@@ -14,6 +14,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Added
 
 - CheckMate is now licensed under the GNU GPL, version 3 or later (`LICENSE`, also installed as `LICENSE.txt`).
+- **Depth view** for Z / depth AOVs, in the menu of the Cryptomatte button (hold the click or right-click it):
+  the depth in greyscale, near white and far black, over the image's own range (infinite background left out) or a near / far typed in. With the color picker on,
+  a click sets the focus distance: the in-focus zone turns blue, what is in front green and what is behind red,
+  with a settable zone depth and soft edges. The color picker gives the depth under the pointer and its distance
+  to the focus. Works on A and B and in every compare mode (#53).
 
 ## [0.7.8]
 

@@ -27,6 +27,8 @@ pub struct ViewState {
     /// zebras on clipped highlights / clipped blacks (right-click menu)
     pub zebra_high: bool,
     pub zebra_low: bool,
+    /// AOV tools button: 0 Cryptomatte outliner, 1 depth view (long press / right-click)
+    pub aov_tool: u8,
     pub drag: Option<&'static str>,
     pub shown: [Option<Arc<Frame>>; 2],
     /// viewer area on screen (points), for the viewport copy

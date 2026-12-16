@@ -278,16 +278,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
                 meta_overlay(app, ui.ctx(), r.rect);
             }
         }
-        let has_crypto = [app.a.as_ref(), app.b.as_ref()].iter().flatten().any(|c| !c.crypto.is_empty());
-        let tip = if has_crypto {
-            crate::i18n::tr("Cryptomatte : liste des objets et matériaux de l'image, avec filtre")
-        } else {
-            crate::i18n::tr("Cryptomatte : pas de calque Cryptomatte dans A ou B")
-        };
-        let open = app.outliner.open;
-        if ui.add_enabled_ui(has_crypto || open, |ui| icons::button(ui, "outliner", s, open, tip)).inner.clicked() {
-            app.toggle_outliner();
-        }
+        aov_tools_button(app, ui, s);
         let tip = crate::i18n::tr("Timecode HH:MM:SS:FF à la place du n° de frame (celui du média s'il existe, sinon 00:00:00:00 au début du shot)");
         let r = icons::button(ui, "tc", s, app.view.show_tc, tip);
         if r.clicked() {
@@ -349,4 +340,50 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+/// AOV tools button: Cryptomatte outliner or depth view, chosen by long press or right-click (remembered); a
+/// click toggles the chosen tool. Picking a tool in the menu turns it on and the other off.
+fn aov_tools_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
+    let has_crypto = [app.a.as_ref(), app.b.as_ref()].iter().flatten().any(|c| !c.crypto.is_empty());
+    let has_depth = app.depth_layer(0) || app.depth_layer(1);
+    let depth = app.view.aov_tool == 1;
+    let (on, available) = if depth { (app.depth.on, has_depth) } else { (app.outliner.open, has_crypto) };
+    let tip = match (depth, available) {
+        (false, true) => crate::i18n::tr("Cryptomatte : liste des objets et matériaux de l'image, avec filtre — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur"),
+        (false, false) => crate::i18n::tr("Cryptomatte : pas de calque Cryptomatte dans A ou B — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur"),
+        (true, true) => crate::i18n::tr("Vue profondeur : calque Z / depth en niveaux de gris (proche blanc, loin noir) ; à la pipette, un clic place la mise au point : zone nette en bleu, devant en vert, derrière en rouge — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur"),
+        (true, false) => crate::i18n::tr("Vue profondeur : pas de calque Z / depth affiché en A ou B — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur"),
+    };
+    let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("aov_menu", "open")))).unwrap_or(false);
+    let icon = if depth { "depth" } else { "outliner" };
+    // usable as long as a tool can be picked from its menu, or the shown one is on
+    let enabled = has_crypto || has_depth || app.outliner.open || app.depth.on;
+    let r = ui.add_enabled_ui(enabled, |ui| icons::button(ui, icon, s, on, if busy { "" } else { tip })).inner;
+    menu_mark(ui, r.rect);
+    let (clicked, open) = hold_menu(ui, &r, "aov_menu");
+    if clicked && (available || on) {
+        if depth {
+            app.toggle_depth();
+        } else {
+            app.toggle_outliner();
+        }
+    }
+    if open {
+        let items = [("outliner", crate::i18n::tr("Cryptomatte")), ("depth", crate::i18n::tr("Vue profondeur"))];
+        if let Some(i) = popup_menu(ui, "aov_menu", r.rect, &items, app.view.aov_tool as usize) {
+            app.view.aov_tool = i as u8;
+            app.settings.set("view/aov_tool", i as i64);
+            let (crypto_on, depth_on) = (i == 0 && has_crypto, i == 1 && has_depth);
+            if app.outliner.open != crypto_on {
+                app.toggle_outliner();
+            }
+            if app.depth.on != depth_on {
+                app.toggle_depth();
+            }
+        }
+    }
+    if app.depth.on && has_depth && !open {
+        depth_overlay(app, ui.ctx(), r.rect);
+    }
 }

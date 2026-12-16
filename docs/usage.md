@@ -8,7 +8,7 @@ This guide describes CheckMate as of the latest version. Changes in each version
 ![Main window: browser on the left, A / B split viewer in the center, tools on the right, review notes](images/compare-split.png)
 
 From left to right: the project **browser**, the **viewer** (A / B, comparison mode, timeline and playback at
-the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, export) and the
+the bottom), the **tool** bar (annotations, color correction, color picker, zebras, info, Cryptomatte / depth view, export) and the
 **review notes** of the displayed version. Screenshots in this guide are taken on a demo project.
 
 **Side panels**: the browser and the review notes are separated from the viewer by a bar with a grip. Drag it to
@@ -51,7 +51,8 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Views: ACES 2.0 (default), **ACES 1.0 - SDR Video** (same look as Nuke with the ACES 1.3 config), **sRGB** (sRGB display: sRGB curve applied directly to linear values, like nuke-default's sRGB view), Un-tone-mapped, Video, Raw. To compare with Nuke, pick the same Input and the same view on both sides.
 - Color picker (P): floating-point source value + displayed value.
 - Scopes (button below the color picker): window with RGB parade, waveform, vectorscope and histogram (1, 2 or 4 panels, type chosen in each panel's menu, remembered). Displayed values (after view and color correction), 0-1023 scale, image A (B in B mode), recomputed for each new image on the graphics card (playback isn't slowed down). On a PQ display the scale is in nits, on an HLG display the 75 % reference white is marked, and the vectorscope uses BT.2020 coefficients on Rec.2020 / Rec.2100 displays. The share of the image outside the display range (HDR without tone mapping, out-of-gamut colors), clipped in the plots, is shown above them.
-- Cryptomatte outliner (button below the info button (i), active when A or B has Cryptomatte layers): window listing the
+- AOV tools button (below the info button (i)): Cryptomatte outliner or depth view. Hold the click or right-click it to choose one (remembered; choosing turns it on and the other off); a click toggles the chosen tool.
+- Cryptomatte outliner (AOV tools button, active when A or B has Cryptomatte layers): window listing the
   object / material names of the file's manifest as a collapsible hierarchy (paths split on `/` and `|`), with the
   color of each in the false-color view, sorted by name. Click a group's arrow (or double-click it) to fold it,
   Shift + click on the arrow to fold or unfold all its sub-groups too; above 300 names, groups start folded. **F**
@@ -74,6 +75,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   Isolate or Matte the view serves as the roto matte of the A / B overlay. **Copy** copies the selected names
   (comma-separated, like Nuke's matte list); **Deselect** clears the selection.
 - Zebras (button below the scopes): show where the image has lost information relative to its input color space, i.e. components clipped at its bounds (file values, before conversion): 0 and 1 for a video space (sRGB, Rec.709…) and for any 8-bit or video file; black (the code of linear 0) to 1 for a camera log; 0.0729 to 1.468 for ACEScct; 0 to the half-float maximum (65504) for a linear EXR (ACEScg, ACES2065-1…). Highlights get white stripes, blacks cyan stripes slanted the other way. The color correction doesn't change them. Right-click the button: "Clipped highlights" and "Clipped blacks" boxes (both on by default), and solid fuchsia (highlights) and cyan (blacks) instead of stripes. No effect in difference mode.
+- Depth view (AOV tools button, active when A or B shows a Z / depth layer, e.g. `Z`, `depth`, `zDepth`): the depth in greyscale, near white and far black. Automatic range (smallest and largest finite values of the image, infinite background left out, black) or near / far typed in the panel. With the color picker on, click the image: the depth under the pointer becomes the focus distance, and the image shows the in-focus zone in blue, what is in front in green, what is behind in red, still shaded by the depth. The panel sets the focus, the in-focus half depth (± in scene units, 5 % of the range at the first click) and the softness of the edges (0 hard, 1 as wide as the in-focus zone); "Clear the focus" goes back to grey. The color picker adds the depth under the pointer and its distance to the focus. Same settings on A and B, in every compare mode; the 8-bit cache is left aside for depth layers while the view is on (it needs the file's values). The scopes keep measuring the raw depth values. Range, softness and automatic mode are remembered.
 - Color correction (button above the color picker): saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform, on A, B or both. Button off = settings kept but not applied (off at each launch, values remembered). A button on each row resets that setting alone; "Reset all" resets everything. Followed by Ctrl+C; checkbox in the video export.
 
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)

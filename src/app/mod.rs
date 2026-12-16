@@ -24,6 +24,7 @@ mod browser;
 pub mod clipboard;
 mod colors;
 mod compare;
+mod depth;
 mod diagnostic;
 mod drag_out;
 mod hotkeys;
@@ -48,6 +49,7 @@ pub use annot::*;
 pub use browser::*;
 pub use colors::*;
 pub use compare::*;
+pub use depth::*;
 pub use drag_out::*;
 pub use hotkeys::*;
 pub use launch::{launch_paths, launch_slot};
@@ -226,6 +228,8 @@ pub struct App {
     pub cc: ColorCorrection,
     /// Color picker and loupe.
     pub probe: Probe,
+    /// Depth debug view (Z / depth AOVs).
+    pub depth: DepthView,
     /// Cryptomatte outliner window.
     pub outliner: Outliner,
     /// Annotation tools: chosen tool, color, width, shape in progress.
@@ -277,6 +281,7 @@ impl App {
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
+        let l_depth = DepthView::load(&settings);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
         let l_zebra_high = settings.get_bool("view/zebra_high", true);
         let l_zebra_low = settings.get_bool("view/zebra_low", true);
@@ -313,6 +318,7 @@ impl App {
         let l_hud_info = settings.get_bool("layout/hud_info", true);
         let l_show_tc = settings.get_bool("view/tc", false);
         let l_tc_zero = settings.get_bool("view/tc_zero", false);
+        let l_aov_tool = settings.get_i64("view/aov_tool", 0).clamp(0, 1) as u8;
         let l_info_kind = settings.get_i64("view/info_kind", 0).clamp(0, 1) as u8;
         let l_shape_kind = match settings.get_str("view/shape", "rect").as_str() {
             "ellipse" => "ellipse",
@@ -431,6 +437,7 @@ impl App {
                 zebra_style: l_zebra_style,
                 zebra_high: l_zebra_high,
                 zebra_low: l_zebra_low,
+                aov_tool: l_aov_tool,
                 drag: None,
                 shown: [None, None],
                 rect: egui::Rect::NOTHING,
@@ -439,6 +446,7 @@ impl App {
             },
             cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
             outliner: Outliner::default(),
+            depth: l_depth,
             probe: Probe {
                 on: false,
                 text: String::new(),
