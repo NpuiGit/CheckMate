@@ -1,8 +1,8 @@
 //! English translations — Right-hand toolbar, info / metadata / color correction windows, annotations, notes.
 
 pub const PAIRS: &[(&str, &str)] = &[
-    ("Cryptomatte : liste des objets et matériaux de l'image, avec filtre", "Cryptomatte: list of the image's objects and materials, with a filter"),
-    ("Cryptomatte : pas de calque Cryptomatte dans A ou B", "Cryptomatte: no Cryptomatte layer in A or B"),
+    ("Cryptomatte : liste des objets et matériaux de l'image, avec filtre — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur", "Cryptomatte: list of the image's objects and materials, with a filter — hold the click or right-click to choose Cryptomatte or Depth view"),
+    ("Cryptomatte : pas de calque Cryptomatte dans A ou B — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur", "Cryptomatte: no Cryptomatte layer in A or B — hold the click or right-click to choose Cryptomatte or Depth view"),
     ("Filtrer les noms…", "Filter names…"),
     ("Image", "Image"),
     ("Calque", "Layer"),
@@ -117,9 +117,10 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Pipette : valeurs du pixel sous la souris", "Colour picker: values of the pixel under the mouse"),
     ("Copier le viewport", "Copy the viewport"),
     ("Copier l'image à 100 %", "Copy the image at 100 %"),
-    ("Vue profondeur : calque Z / depth en niveaux de gris (proche blanc, loin noir) ; à la pipette, un clic place la mise au point : zone nette en bleu, devant en vert, derrière en rouge", "Depth view: Z / depth layer in greyscale (near white, far black); with the color picker, a click sets the focus: in-focus zone in blue, in front in green, behind in red"),
-    ("Vue profondeur : pas de calque Z / depth affiché en A ou B", "Depth view: no Z / depth layer shown in A or B"),
+    ("Vue profondeur : calque Z / depth en niveaux de gris (proche blanc, loin noir) ; à la pipette, un clic place la mise au point : zone nette en bleu, devant en vert, derrière en rouge — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur", "Depth view: Z / depth layer in greyscale (near white, far black); with the color picker, a click sets the focus: in-focus zone in blue, in front in green, behind in red — hold the click or right-click to choose Cryptomatte or Depth view"),
+    ("Vue profondeur : pas de calque Z / depth affiché en A ou B — maintenir le clic ou clic droit pour choisir Cryptomatte ou Vue profondeur", "Depth view: no Z / depth layer shown in A or B — hold the click or right-click to choose Cryptomatte or Depth view"),
     ("Vue profondeur", "Depth view"),
+    ("Cryptomatte", "Cryptomatte"),
     ("Plage automatique", "Automatic range"),
     ("Proche et loin pris dans l'image, sans le fond infini ; décoché : valeurs saisies", "Near and far taken from the image, without the infinite background; unticked: values entered"),
     ("Proche (blanc)", "Near (white)"),

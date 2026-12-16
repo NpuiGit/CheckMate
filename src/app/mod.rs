@@ -318,6 +318,7 @@ impl App {
         let l_hud_info = settings.get_bool("layout/hud_info", true);
         let l_show_tc = settings.get_bool("view/tc", false);
         let l_tc_zero = settings.get_bool("view/tc_zero", false);
+        let l_aov_tool = settings.get_i64("view/aov_tool", 0).clamp(0, 1) as u8;
         let l_info_kind = settings.get_i64("view/info_kind", 0).clamp(0, 1) as u8;
         let l_shape_kind = match settings.get_str("view/shape", "rect").as_str() {
             "ellipse" => "ellipse",
@@ -436,6 +437,7 @@ impl App {
                 zebra_style: l_zebra_style,
                 zebra_high: l_zebra_high,
                 zebra_low: l_zebra_low,
+                aov_tool: l_aov_tool,
                 drag: None,
                 shown: [None, None],
                 rect: egui::Rect::NOTHING,
