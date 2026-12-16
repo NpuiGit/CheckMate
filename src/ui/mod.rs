@@ -35,7 +35,7 @@ mod overlays;
 mod review_preview;
 mod scenes;
 mod scrub;
-mod shortcuts;
+pub(crate) mod shortcuts;
 pub(crate) mod slot_bar;
 pub(crate) mod splitter;
 mod toolbar;
