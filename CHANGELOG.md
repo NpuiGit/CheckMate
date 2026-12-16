@@ -13,6 +13,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Added
 
+- CheckMate is now licensed under the GNU GPL, version 3 or later (`LICENSE`, also installed as `LICENSE.txt`).
 - **Depth view** for Z / depth AOVs (button below the zebras): the depth in greyscale, near white and far black,
   over the image's own range (infinite background left out) or a near / far typed in. With the color picker on,
   a click sets the focus distance: the in-focus zone turns blue, what is in front green and what is behind red,
