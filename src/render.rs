@@ -33,7 +33,12 @@ fn display_rgba(
             }
             let sx = ((u * fr.w as f32) as u32).min(fr.w - 1);
             let p = fr.pixel(sx, sy);
-            let d = if fr.baked { [p[0], p[1], p[2]] } else { cfg.apply_graded(t, [p[0], p[1], p[2]], grade) };
+            let d = if fr.baked {
+                // 8-bit cache: already converted; levels and curves still apply (displayed values)
+                grade.map(|g| g.tone.apply([p[0], p[1], p[2]])).unwrap_or([p[0], p[1], p[2]])
+            } else {
+                cfg.apply_graded(t, [p[0], p[1], p[2]], grade)
+            };
             *o = [d[0].clamp(0.0, 1.0), d[1].clamp(0.0, 1.0), d[2].clamp(0.0, 1.0), p[3].clamp(0.0, 1.0)];
         }
     });

@@ -40,15 +40,20 @@ impl LevelsCh {
         self.gamma = (t.ln() / 0.5f32.ln()).clamp(0.1, 9.99);
     }
 
-    #[allow(dead_code)] // used by the shader side, next step of #130
-    pub fn apply(&self, x: f32) -> f32 {
-        if !x.is_finite() {
-            return x;
-        }
-        let span = (self.in_white - self.in_black).max(1e-12);
-        let t = ((x - self.in_black) / span).clamp(0.0, 1.0);
-        let t = t.powf(1.0 / self.gamma.max(0.01));
-        self.out_black + t * (self.out_white - self.out_black)
+    /// Order of `tone::LevelsGpu`: input black, input white, gamma, output black, output white.
+    pub fn gpu(&self) -> crate::tone::LevelsGpu {
+        [self.in_black, self.in_white, self.gamma, self.out_black, self.out_white]
+    }
+
+    fn from_gpu(v: &[f64]) -> Option<LevelsCh> {
+        let f = |i: usize| v.get(i).map(|x| *x as f32).filter(|x| x.is_finite());
+        Some(LevelsCh {
+            in_black: f(0)?,
+            in_white: f(1)?,
+            gamma: f(2)?.clamp(0.1, 9.99),
+            out_black: f(3)?,
+            out_white: f(4)?,
+        })
     }
 }
 
@@ -137,7 +142,26 @@ pub struct ColorTools {
     pub curves_ch: usize,
     /// selected curve point (index in the shown channel)
     pub curve_sel: Option<usize>,
+    /// histogram before the levels (Levels window) and after them, over 0..1 (Curves window)
     pub hist: Option<ToolHist>,
+    pub curves_hist: Option<ToolHist>,
+    /// last levels and curves turned into a `Tone` (rebuilt only when they change)
+    cache: std::sync::Mutex<Option<CachedTone>>,
+}
+
+struct CachedTone {
+    levels: [LevelsCh; CHANNELS],
+    curves: [CurvePoints; CHANNELS],
+    tone: crate::tone::Tone,
+}
+
+/// Tone index (R, G, B, composite) of a window channel (composite, R, G, B).
+fn tone_index(ch: usize) -> usize {
+    if ch == 0 {
+        3
+    } else {
+        ch - 1
+    }
 }
 
 impl Default for ColorTools {
@@ -150,6 +174,8 @@ impl Default for ColorTools {
             curves_ch: 0,
             curve_sel: None,
             hist: None,
+            curves_hist: None,
+            cache: std::sync::Mutex::new(None),
         }
     }
 }
@@ -170,6 +196,77 @@ impl ColorTools {
     pub fn reset_curves(&mut self) {
         self.curves = std::array::from_fn(|_| identity_curve());
         self.curve_sel = None;
+    }
+
+    /// Levels and curves for the viewer, export, scopes and color picker.
+    pub fn tone(&self) -> crate::tone::Tone {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = cache.as_ref() {
+            if c.levels == self.levels && c.curves == self.curves {
+                return c.tone;
+            }
+        }
+        let mut t = crate::tone::Tone {
+            levels_on: !self.levels_identity(),
+            curves_on: !self.curves_identity(),
+            ..Default::default()
+        };
+        for ch in 0..CHANNELS {
+            t.levels[tone_index(ch)] = self.levels[ch].gpu();
+        }
+        if t.curves_on {
+            let n = crate::tone::TONE_LUT - 1;
+            for (i, row) in t.curve.iter_mut().enumerate() {
+                let x = i as f32 / n as f32;
+                for ch in 0..CHANNELS {
+                    row[tone_index(ch)] = curve_eval(&self.curves[ch], x);
+                }
+            }
+        }
+        *cache = Some(CachedTone { levels: self.levels, curves: self.curves.clone(), tone: t });
+        t
+    }
+
+    /// Settings saved between launches: `cc/levels` (4 × 5 numbers), `cc/curves` (4 lists of [x, y]).
+    pub fn load(settings: &crate::settings::Settings) -> ColorTools {
+        let mut t = ColorTools::default();
+        if let Some(v) = settings.get_value("cc/levels").and_then(|v| v.as_array()) {
+            for (ch, l) in v.iter().take(CHANNELS).enumerate() {
+                let nums: Vec<f64> =
+                    l.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+                if let Some(l) = LevelsCh::from_gpu(&nums) {
+                    t.levels[ch] = l;
+                }
+            }
+        }
+        if let Some(v) = settings.get_value("cc/curves").and_then(|v| v.as_array()) {
+            for (ch, c) in v.iter().take(CHANNELS).enumerate() {
+                let pts: CurvePoints = c
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|p| {
+                                let p = p.as_array()?;
+                                Some([p.first()?.as_f64()? as f32, p.get(1)?.as_f64()? as f32])
+                            })
+                            .filter(|p| p.iter().all(|x| (0.0..=1.0).contains(x)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // at least the two ends, in order
+                if pts.len() >= 2 && pts.windows(2).all(|w| w[0][0] < w[1][0]) {
+                    t.curves[ch] = pts;
+                }
+            }
+        }
+        t
+    }
+
+    pub fn save(&self, settings: &mut crate::settings::Settings) {
+        let levels: Vec<serde_json::Value> = self.levels.iter().map(|l| serde_json::json!(l.gpu())).collect();
+        let curves: Vec<serde_json::Value> = self.curves.iter().map(|c| serde_json::json!(c)).collect();
+        settings.set("cc/levels", serde_json::Value::Array(levels));
+        settings.set("cc/curves", serde_json::Value::Array(curves));
     }
 
     /// Auto: black and white points of the shown channel at the ends of the histogram's covered range.
@@ -200,22 +297,27 @@ impl App {
     pub fn update_tools_hist(&mut self) {
         if !self.cc.tools.open[1] && !self.cc.tools.open[2] {
             self.cc.tools.hist = None;
+            self.cc.tools.curves_hist = None;
             return;
         }
         let which = self.tools_slot();
         let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else {
             self.cc.tools.hist = None;
+            self.cc.tools.curves_hist = None;
             return;
         };
         let Some(img) = self.view.shown[which].clone() else { return };
-        let grade = self.grade_for(which);
+        // histogram of the Levels window: before the levels (correction sliders only)
+        let sliders = (self.cc.on && self.cc.slots[which]).then_some(self.cc.grade).filter(|g| !g.is_identity());
+        let levels = self.cc.tools.tone().levels_only();
         let key = format!(
-            "{which}:{:p}:{:?}:{}:{}:{:?}",
+            "{which}:{:p}:{:?}:{}:{}:{:?}:{:?}",
             Arc::as_ptr(&img),
-            grade.map(|g| [g.saturation, g.contrast, g.gamma, g.gain, g.offset, g.tint]),
+            sliders.map(|g| [g.saturation, g.contrast, g.gamma, g.gain, g.offset, g.tint]),
             c.colorspace,
             c.view,
-            c.layer
+            c.layer,
+            levels
         );
         if self.cc.tools.hist.as_ref().map(|h| h.key == key).unwrap_or(false) {
             return;
@@ -232,19 +334,29 @@ impl App {
                 let d = if img.baked {
                     [p[0], p[1], p[2]]
                 } else {
-                    cfg.apply_graded(&c.transform, [p[0], p[1], p[2]], grade.as_ref())
+                    cfg.apply_graded(&c.transform, [p[0], p[1], p[2]], sliders.as_ref())
                 };
                 if d.iter().all(|v| v.is_finite()) {
                     vals.push(d);
                 }
             }
         }
+        // Curves window: after the levels, over 0..1 (the curves' range)
+        let on = self.cc.on && self.cc.slots[which];
+        let after: Vec<[f32; 3]> =
+            if on && levels.levels_on { vals.iter().map(|v| levels.apply(*v)).collect() } else { vals.clone() };
+        self.cc.tools.curves_hist = Some(build_hist_in(String::new(), &after, Some((0.0, 1.0))));
         self.cc.tools.hist = Some(build_hist(key, &vals));
     }
 }
 
 /// Histogram of displayed values: range 0..1 widened to the values' range, 0.1 % clipped at each end.
 pub fn build_hist(key: String, vals: &[[f32; 3]]) -> ToolHist {
+    build_hist_in(key, vals, None)
+}
+
+/// Histogram over a fixed range (`range`), or over 0..1 widened to the values.
+pub fn build_hist_in(key: String, vals: &[[f32; 3]], range: Option<(f32, f32)>) -> ToolHist {
     let comp = |p: &[f32; 3]| (p[0] + p[1] + p[2]) / 3.0;
     let mut per: [Vec<f32>; 4] = Default::default();
     for p in vals {
@@ -263,8 +375,9 @@ pub fn build_hist(key: String, vals: &[[f32; 3]]) -> ToolHist {
         let cut = n / 1000;
         covered[k] = (v[cut], v[n - 1 - cut]);
     }
-    let lo = covered.iter().map(|c| c.0).fold(0.0f32, f32::min);
-    let hi = covered.iter().map(|c| c.1).fold(1.0f32, f32::max);
+    let (lo, hi) = range.unwrap_or_else(|| {
+        (covered.iter().map(|c| c.0).fold(0.0f32, f32::min), covered.iter().map(|c| c.1).fold(1.0f32, f32::max))
+    });
     let span = (hi - lo).max(1e-9);
     let mut bins: [Vec<f32>; 4] = std::array::from_fn(|_| vec![0f32; HIST_BINS]);
     for (k, v) in per.iter().enumerate() {
@@ -292,13 +405,12 @@ mod tests {
     #[test]
     fn levels_identity_and_mid() {
         let l = LevelsCh::default();
-        assert!((l.apply(0.3) - 0.3).abs() < 1e-6);
+        assert!((crate::tone::level(0.3, &l.gpu()) - 0.3).abs() < 1e-6);
         assert!((l.mid_t() - 0.5).abs() < 1e-6);
         let mut l = LevelsCh { in_black: 0.0, in_white: 5000.0, ..Default::default() };
-        assert!((l.apply(2500.0) - 0.5).abs() < 1e-6);
+        assert!((crate::tone::level(2500.0, &l.gpu()) - 0.5).abs() < 1e-6);
         l.set_mid_t(0.25);
         assert!((l.gamma - 2.0).abs() < 1e-4);
-        assert!(l.apply(f32::INFINITY).is_infinite());
     }
 
     #[test]

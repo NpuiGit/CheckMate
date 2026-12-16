@@ -7,9 +7,11 @@ use half::f16;
 use std::sync::Arc;
 
 pub const SHADER: &str = include_str!("viewer.wgsl");
-pub const PARAMS_SIZE: usize = 2 * SLOT_SIZE + 128;
+pub const PARAMS_SIZE: usize = CURVES_AT + 2 * crate::tone::TONE_LUT * 16;
+/// offset of `crv` (curves of A then B) in Params
+const CURVES_AT: usize = 2 * SLOT_SIZE + 128;
 /// size of a `Slot` in the parameter buffer (see viewer.wgsl)
-const SLOT_SIZE: usize = 192;
+const SLOT_SIZE: usize = 192 + 6 * 16;
 
 /// Settings of a slot (A or B) for one image.
 #[derive(Clone)]
@@ -349,6 +351,7 @@ impl GpuResources {
         let lut = slot.color.lut.and_then(|l| self.luts[l].as_ref());
         let mut params = vec![0u8; PARAMS_SIZE];
         write_slot(&mut params, 0, slot, lut.map(|l| l.n as f32).unwrap_or(2.0));
+        write_curves(&mut params, 0, slot);
         let Some(img) = &self.slots[which] else { return };
         let src = crate::scopes_gpu::Source {
             params: &params,
@@ -424,17 +427,43 @@ fn write_slot(b: &mut [u8], o: usize, s: &SlotDraw, lut_n: f32) {
     for k in 0..4 {
         put_f32(b, o + 144 + k * 4, s.rect[k]);
     }
-    if let Some(g) = s.grade.filter(|g| !g.is_identity()) {
+    if let Some(g) = s.grade.filter(|g| !g.sliders_identity()) {
         // cc0 (160..176) and cc1.xy (176..184), then cc1.z = on
         for (k, x) in g.gpu().iter().enumerate() {
             put_f32(b, o + 160 + k * 4, *x);
         }
         put_f32(b, o + 184, 1.0);
     }
+    if let Some(t) = s.grade.map(|g| g.tone).filter(|t| !t.is_identity()) {
+        write_levels(b, o + 192, &t);
+    }
     // zebra bounds written last: the colour correction must never change them (the zebras look at the
     // file's values, before any correction)
     put_f32(b, o + 140, z_lo);
     put_f32(b, o + 188, z_hi);
+}
+
+/// Levels of a slot (tone_on, lv_* in viewer.wgsl's Slot), from `o`.
+fn write_levels(b: &mut [u8], o: usize, t: &crate::tone::Tone) {
+    put_f32(b, o, if t.levels_on { 1.0 } else { 0.0 });
+    put_f32(b, o + 4, if t.curves_on { 1.0 } else { 0.0 });
+    // lv_b, lv_w, lv_g, lv_ob, lv_ow: one vec4 each (R, G, B, composite)
+    for f in 0..5 {
+        for k in 0..4 {
+            put_f32(b, o + 16 + f * 16 + k * 4, t.levels[k][f]);
+        }
+    }
+}
+
+/// Curves table of slot `which` (Params.crv), when its curves are on.
+fn write_curves(b: &mut [u8], which: usize, s: &SlotDraw) {
+    let Some(t) = s.grade.map(|g| g.tone).filter(|t| t.curves_on) else { return };
+    let base = CURVES_AT + which * crate::tone::TONE_LUT * 16;
+    for (i, c) in t.curve.iter().enumerate() {
+        for k in 0..4 {
+            put_f32(b, base + i * 16 + k * 4, c[k]);
+        }
+    }
 }
 
 impl egui_wgpu::CallbackTrait for ViewerCallback {
@@ -462,6 +491,8 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
         let bn = lut_of(r, &self.b);
         write_slot(&mut b, 0, &self.a, an);
         write_slot(&mut b, SLOT_SIZE, &self.b, bn);
+        write_curves(&mut b, 0, &self.a);
+        write_curves(&mut b, 1, &self.b);
         // Params fields after the two Slots
         const P: usize = 2 * SLOT_SIZE;
         let p = &self.p;
@@ -573,6 +604,12 @@ mod layout_tests {
             ("rect", 144),
             ("cc0", 160),
             ("cc1", 176),
+            ("tone_on", 192),
+            ("lv_b", 208),
+            ("lv_w", 224),
+            ("lv_g", 240),
+            ("lv_ob", 256),
+            ("lv_ow", 272),
         ];
         for (n, o) in want_slot {
             assert!(slot.contains(&(n.to_string(), o)), "Slot.{n} : {slot:?}");
@@ -601,6 +638,7 @@ mod layout_tests {
             ("bg", p + 96),
             ("zebra", p + 112),
             ("time", p + 116),
+            ("crv", super::CURVES_AT as u32),
         ];
         for (n, o) in want {
             assert!(params.contains(&(n.to_string(), o)), "Params.{n} : {params:?}");

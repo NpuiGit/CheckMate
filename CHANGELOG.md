@@ -14,6 +14,20 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Added
 
 - CheckMate is now licensed under the GNU GPL, version 3 or later (`LICENSE`, also installed as `LICENSE.txt`).
+- **Levels and Curves** (#130): right-click the color correction button (it now has a menu notch) to open
+  Correction, Levels or Curves, each in its own floating window with an ON / OFF switch and "Reset all"; "Reset
+  everything" at the bottom of the menu resets the three. Levels: Photoshop-style histogram of the displayed
+  image, input black / midtones / white and output levels per channel (RGB, R, G, B), "Auto" button computed once
+  on click. Curves: smooth curve per channel over the histogram, points added by click, removed by dragging them
+  out or with Delete. Both work on the displayed values, after the view: an AOV shown in Raw keeps its real range,
+  so a depth pass at 0–5000 is levelled in one click with Auto. Applied to A, B or both like the correction, in
+  the viewer, scopes, color picker, copy and video export; settings remembered.
+
+### Changed
+
+- The color correction panel next to its button is now a floating window, opened from the button's right-click
+  menu; a left click still turns the correction on or off.
+- Color picker: the "displayed" line now includes the color correction, levels and curves, like the viewer.
 
 ## [0.7.8]
 

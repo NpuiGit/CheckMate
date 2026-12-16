@@ -158,6 +158,9 @@ pub(super) fn color_windows(app: &mut App, ctx: &egui::Context) {
         let win = OsWindow::new("cc_curves", crate::i18n::tr("Courbes"), vec2(440.0, 600.0), vec2(340.0, 300.0)).fit();
         app.cc.tools.open[2] = win.show(ctx, |ui| curves_body(app, ui));
     }
+    if app.cc.tools.open.iter().any(|o| *o) {
+        app.cc.tools.save(&mut app.settings);
+    }
 }
 
 /// Top row shared by the three windows: slots the correction applies to, and its on/off state.
@@ -517,7 +520,8 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     let bar = 12.0;
     let gap = 4.0;
     let side = (ui.available_width() - bar - gap).clamp(160.0, 520.0);
-    let (lo, hi) = t.hist.as_ref().map(|h| (h.lo, h.hi)).unwrap_or((0.0, 1.0));
+    // curves work over 0..1: the values after the levels (Auto in the Levels window brings a depth pass there)
+    let (lo, hi) = (0.0f32, 1.0f32);
     let span = (hi - lo).max(1e-9);
     // [vertical gradient][graph] then [horizontal gradient] under the graph
     let (outer, _) = ui.allocate_exact_size(vec2(bar + gap + side, side + gap + bar), Sense::hover());
@@ -527,7 +531,7 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     let resp = ui.interact(g, egui::Id::unique("curves_graph"), Sense::click_and_drag());
     let p = ui.painter_at(g.expand(6.0));
     p.rect_filled(g, 0.0, PANEL_BG);
-    if let Some(h) = t.hist.as_ref() {
+    if let Some(h) = t.curves_hist.as_ref() {
         let fill = if ch == 0 { Color32::from_gray(88) } else { CH_C[ch - 1].gamma_multiply(0.35) };
         draw_hist(&p, g, hist_bins(h, ch), fill);
     }
@@ -663,8 +667,13 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
         .color(Color32::from_gray(130))
         .small(),
     );
-    if let Some(h) = app.cc.tools.hist.as_ref() {
-        source_note(app, ui, h);
+    if app.cc.tools.curves_hist.is_some() {
+        let slot = if app.cmp.mode == Mode::B && app.b.is_some() { "B" } else { "A" };
+        let text = crate::tf!(
+            "Histogramme de {slot} après les niveaux · de 0 à 1",
+            "Histogram of {slot} after the levels · from 0 to 1"
+        );
+        ui.label(RichText::new(text).color(Color32::from_gray(130)).small());
     }
     let any = !app.cc.tools.curves_identity();
     if reset_row(ui, any, crate::i18n::tr("Remet les courbes des quatre canaux en diagonale")) {

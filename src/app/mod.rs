@@ -288,7 +288,9 @@ impl App {
             gain: settings.get_f64("cc/gain", 1.0) as f32,
             offset: settings.get_f64("cc/offset", 0.0) as f32,
             tint: settings.get_f64("cc/tint", 0.0) as f32,
+            tone: Default::default(),
         };
+        let l_cc_tools = color_tools::ColorTools::load(&settings);
         let l_cc_slots = [settings.get_bool("cc/a", true), settings.get_bool("cc/b", true)];
         let l_view_chan = 0u8;
         let root = root.unwrap_or_else(|| settings.get_str("root", ""));
@@ -438,7 +440,7 @@ impl App {
                 shot: None,
                 copy_full: l_copy_full,
             },
-            cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots, tools: Default::default() },
+            cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots, tools: l_cc_tools },
             outliner: Outliner::default(),
             probe: Probe {
                 on: false,

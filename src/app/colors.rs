@@ -179,7 +179,13 @@ impl App {
     // ============================================================ color correction
     /// Slot color correction (None = off, slot unticked or neutral values).
     pub fn grade_for(&self, which: usize) -> Option<crate::color::Grade> {
-        (self.cc.on && self.cc.slots[which.min(1)] && !self.cc.grade.is_identity()).then_some(self.cc.grade)
+        let g = self.cc_full();
+        (self.cc.on && self.cc.slots[which.min(1)] && !g.is_identity()).then_some(g)
+    }
+
+    /// Correction window's sliders with the levels and curves (whether the correction is on or not).
+    pub fn cc_full(&self) -> crate::color::Grade {
+        crate::color::Grade { tone: self.cc.tools.tone(), ..self.cc.grade }
     }
 
     pub fn save_cc(&mut self) {
