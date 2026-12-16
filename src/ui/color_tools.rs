@@ -49,70 +49,81 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
     let t = &app.cc.tools;
     let modified = [!app.cc.grade.is_identity(), !t.levels_identity(), !t.curves_identity()];
     let items = [
-        ("grade", crate::i18n::tr("Correction couleur…")),
+        ("grade", crate::i18n::tr("Correction…")),
         ("levels", crate::i18n::tr("Niveaux…")),
         ("curves", crate::i18n::tr("Courbes…")),
         ("reset", crate::i18n::tr("Tout réinitialiser")),
     ];
     let area = egui::Area::new(pid)
         .order(egui::Order::Foreground)
-        .pivot(Align2::RIGHT_CENTER)
-        .fixed_pos(pos2(r.rect.left() - 6.0, r.rect.center().y))
+        .pivot(Align2::RIGHT_TOP)
+        .fixed_pos(pos2(r.rect.left() - 6.0, r.rect.top()))
         .constrain(true)
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).inner_margin(4).show(ui, |ui| {
-                // icons only, in a row left of the button; the name is in the tooltip
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let any = modified.iter().any(|m| *m);
-                    for (i, (icon, label)) in items.iter().enumerate() {
-                        if i == 3 {
-                            ui.separator();
-                        }
-                        let enabled = i < 3 || any;
-                        let sense = if enabled { Sense::click() } else { Sense::hover() };
-                        let (b, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), sense);
-                        let open = i < 3 && app.cc.tools.open[i];
-                        let bg = if open {
-                            Color32::from_rgb(30, 123, 242)
-                        } else if resp.hovered() && enabled {
-                            Color32::from_gray(60)
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let fg = if enabled { icons::FG } else { Color32::from_gray(95) };
-                        ui.painter().rect_filled(b, 4.0, bg);
-                        icons::draw(ui.painter(), b.shrink(5.0), icon, fg);
-                        // tool whose settings aren't neutral: small dot in the top right corner
-                        if i < 3 && modified[i] {
-                            ui.painter().circle_filled(pos2(b.right() - 4.0, b.top() + 4.0), 3.0, A_C);
-                        }
-                        let name = label.trim_end_matches('…');
-                        let tip = if i == 3 {
-                            format!(
-                                "{name}{}{}",
-                                if crate::i18n::en() { ": " } else { " : " },
-                                crate::i18n::tr("remet à zéro la correction couleur, les niveaux et les courbes")
-                            )
-                        } else if modified[i] {
-                            format!("{name} ({})", crate::i18n::tr("réglages modifiés"))
-                        } else {
-                            name.to_string()
-                        };
-                        if resp.on_hover_text(tip).clicked() {
-                            if i < 3 {
-                                app.cc.tools.open[i] = true;
-                                app.cc.on = true;
-                            } else {
-                                app.cc.grade = crate::color::Grade::default();
-                                app.cc.tools.reset_levels();
-                                app.cc.tools.reset_curves();
-                                app.save_cc();
-                            }
-                            close = true;
-                        }
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                let font = FontId::proportional(14.0);
+                let w = items
+                    .iter()
+                    .map(|(_, l)| ui.painter().layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE).size().x)
+                    .fold(0.0, f32::max)
+                    + 60.0;
+                let any = modified.iter().any(|m| *m);
+                for (i, (icon, label)) in items.iter().enumerate() {
+                    if i == 3 {
+                        ui.separator();
                     }
-                });
+                    let enabled = i < 3 || any;
+                    let sense = if enabled { Sense::click() } else { Sense::hover() };
+                    let (row, resp) = ui.allocate_exact_size(vec2(w.max(150.0), 28.0), sense);
+                    let open = i < 3 && app.cc.tools.open[i];
+                    let bg = if open {
+                        Color32::from_rgb(30, 123, 242)
+                    } else if resp.hovered() && enabled {
+                        Color32::from_gray(60)
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let fg = if enabled { icons::FG } else { Color32::from_gray(95) };
+                    ui.painter().rect_filled(row, 4.0, bg);
+                    icons::draw(
+                        ui.painter(),
+                        Rect::from_min_size(row.min + vec2(4.0, 4.0), vec2(20.0, 20.0)),
+                        icon,
+                        fg,
+                    );
+                    ui.painter().text(
+                        pos2(row.left() + 32.0, row.center().y),
+                        Align2::LEFT_CENTER,
+                        *label,
+                        font.clone(),
+                        if enabled { Color32::WHITE } else { fg },
+                    );
+                    // tool whose settings aren't neutral: small dot at the right
+                    if i < 3 && modified[i] {
+                        ui.painter().circle_filled(pos2(row.right() - 10.0, row.center().y), 3.5, A_C);
+                    }
+                    let resp = if i == 3 {
+                        resp.on_hover_text(crate::i18n::tr(
+                            "Remet à zéro la correction couleur, les niveaux et les courbes",
+                        ))
+                    } else if modified[i] {
+                        resp.on_hover_text(crate::i18n::tr("Réglages modifiés"))
+                    } else {
+                        resp
+                    };
+                    if resp.clicked() {
+                        if i < 3 {
+                            app.cc.tools.open[i] = true;
+                            app.cc.on = true;
+                        } else {
+                            app.cc.grade = crate::color::Grade::default();
+                            app.cc.tools.reset_levels();
+                            app.cc.tools.reset_curves();
+                            app.save_cc();
+                        }
+                        close = true;
+                    }
+                }
             });
         });
     let outside = ui.input(|i| i.pointer.any_pressed())
@@ -161,14 +172,43 @@ fn header_row(app: &mut App, ui: &mut egui::Ui) {
             app.save_cc();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (text, col) =
-                if app.cc.on { (crate::i18n::tr("Activée"), A_C) } else { (crate::i18n::tr("Coupée"), WARN_C) };
-            ui.checkbox(&mut app.cc.on, RichText::new(text).color(col)).on_hover_text(crate::i18n::tr(
+            let tip = crate::i18n::tr(
                 "Correction couleur appliquée (même effet qu'un clic sur le bouton de la barre d'outils)",
-            ));
+            );
+            if on_off_switch(ui, app.cc.on).on_hover_text(tip).clicked() {
+                app.cc.on = !app.cc.on;
+            }
         });
     });
     ui.add_space(4.0);
+}
+
+/// ON / OFF switch: blue pill with the knob on the right when on, grey with the knob on the left when off.
+fn on_off_switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(58.0, 24.0), Sense::click());
+    let t = ui.ctx().animate_bool_with_time(resp.id, on, 0.12);
+    let p = ui.painter();
+    let off_bg = if resp.hovered() { Color32::from_gray(78) } else { Color32::from_gray(64) };
+    let on_bg = if resp.hovered() { Color32::from_rgb(52, 140, 250) } else { Color32::from_rgb(30, 123, 242) };
+    p.rect_filled(
+        r,
+        r.height() / 2.0,
+        egui::Color32::from(egui::lerp(egui::Rgba::from(off_bg)..=egui::Rgba::from(on_bg), t)),
+    );
+    let rad = r.height() / 2.0 - 3.0;
+    let x = egui::lerp(r.left() + 3.0 + rad..=r.right() - 3.0 - rad, t);
+    p.circle_filled(pos2(x, r.center().y), rad, Color32::WHITE);
+    // label on the side opposite the knob
+    let (text, pos, align, col) = if on {
+        ("ON", pos2(r.left() + 9.0, r.center().y), Align2::LEFT_CENTER, Color32::WHITE)
+    } else {
+        ("OFF", pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, Color32::from_gray(190))
+    };
+    p.text(pos, align, text, FontId::proportional(11.5), col);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 /// Bottom row: "Réinitialiser tout" for this tool.
