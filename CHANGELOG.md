@@ -16,7 +16,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - CheckMate is now licensed under the GNU GPL, version 3 or later (`LICENSE`, also installed as `LICENSE.txt`).
 - **Levels and Curves** (#130): right-click the color correction button (it now has a menu notch) to open
   Correction, Levels or Curves, each in its own floating window with its own ON / OFF switch and "Reset all";
-  "Reset everything" at the bottom of the menu resets the three. "Apply to A / B" only shows when a B media is
+  "Reset everything" at the bottom of the menu resets the three. The Levels and Curves windows are resizable. "Apply to A / B" only shows when a B media is
   loaded. Levels: Photoshop-style histogram of the displayed
   image, input black / midtones / white and output levels per channel (RGB, R, G, B), "Auto" button computed once
   on click. Curves: smooth curve per channel over the histogram, points added by click, removed by dragging them

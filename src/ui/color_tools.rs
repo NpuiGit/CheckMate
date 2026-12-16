@@ -38,7 +38,12 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
         "Correction couleur : ouvre Correction, Niveaux ou Courbes ; chaque fenêtre a son interrupteur ON / OFF",
     );
     let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("cc_menu", "open")))).unwrap_or(false);
-    let active = app.cc.on.iter().any(|o| *o);
+    // lit only while a tool is on and changes the image
+    let active = {
+        let t = &app.cc.tools;
+        let changes = [!app.cc.grade.is_identity(), !t.levels_identity(), !t.curves_identity()];
+        (0..3).any(|i| app.cc.on[i] && changes[i])
+    };
     let r = icons::button(ui, "grade", size, active, if busy { "" } else { tip });
     menu_mark(ui, r.rect);
     let (clicked, mut open) = hold_menu(ui, &r, "cc_menu");
@@ -147,6 +152,11 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
 // ====================================================================== windows
 /// The three windows, each shown while open.
 pub(super) fn color_windows(app: &mut App, ctx: &egui::Context) {
+    // a handle or a curve point dragged at the previous frame: nothing heavy until it's released (the
+    // Curves histogram and the saved settings follow at the release)
+    let drag_id = egui::Id::unique("cc_tools_dragging");
+    let dragging = ctx.data_mut(|d| d.remove_temp::<bool>(drag_id)).unwrap_or(false);
+    app.cc.tools.dragging = dragging;
     app.update_tools_hist();
     if app.cc.tools.open[0] {
         let win = OsWindow::new(
@@ -159,14 +169,14 @@ pub(super) fn color_windows(app: &mut App, ctx: &egui::Context) {
         app.cc.tools.open[0] = win.show(ctx, |ui| correction_body(app, ui));
     }
     if app.cc.tools.open[1] {
-        let win = OsWindow::new("cc_levels", crate::i18n::tr("Niveaux"), vec2(440.0, 470.0), vec2(340.0, 300.0)).fit();
+        let win = OsWindow::new("cc_levels", crate::i18n::tr("Niveaux"), vec2(440.0, 470.0), vec2(340.0, 400.0));
         app.cc.tools.open[1] = win.show(ctx, |ui| levels_body(app, ui));
     }
     if app.cc.tools.open[2] {
-        let win = OsWindow::new("cc_curves", crate::i18n::tr("Courbes"), vec2(440.0, 600.0), vec2(340.0, 300.0)).fit();
+        let win = OsWindow::new("cc_curves", crate::i18n::tr("Courbes"), vec2(440.0, 640.0), vec2(320.0, 460.0));
         app.cc.tools.open[2] = win.show(ctx, |ui| curves_body(app, ui));
     }
-    if app.cc.tools.open.iter().any(|o| *o) {
+    if app.cc.tools.open.iter().any(|o| *o) && !dragging {
         app.cc.tools.save(&mut app.settings);
     }
 }
@@ -225,9 +235,15 @@ fn on_off_switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
 
 /// Bottom row: "Réinitialiser tout" for this tool.
 fn reset_row(ui: &mut egui::Ui, enabled: bool, tip: &str) -> bool {
+    reset_row_with(ui, enabled, tip, |_| {})
+}
+
+/// Same, with other buttons on the left of the row (`left`).
+fn reset_row_with(ui: &mut egui::Ui, enabled: bool, tip: &str, left: impl FnOnce(&mut egui::Ui)) -> bool {
     ui.add_space(6.0);
     ui.separator();
     ui.horizontal(|ui| {
+        left(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_enabled(enabled, egui::Button::new(crate::i18n::tr("Réinitialiser tout")))
                 .on_hover_text(tip)
@@ -335,8 +351,20 @@ fn gradient(p: &egui::Painter, r: Rect, vertical: bool) {
 fn handle(p: &egui::Painter, x: f32, y: f32, fill: Color32, active: bool) {
     let (w, h) = (6.0, 10.0);
     let pts = vec![pos2(x, y), pos2(x + w, y + h), pos2(x - w, y + h)];
-    let stroke = Stroke::new(1.0, if active { Color32::from_rgb(30, 123, 242) } else { Color32::from_gray(20) });
-    p.add(egui::Shape::convex_polygon(pts, fill, stroke));
+    let _ = fill;
+    // all white (black and grey ones were hard to see), blue outline while dragged
+    let stroke = if active {
+        Stroke::new(1.5, Color32::from_rgb(30, 123, 242))
+    } else {
+        Stroke::new(1.0, Color32::from_gray(20))
+    };
+    p.add(egui::Shape::convex_polygon(pts, Color32::WHITE, stroke));
+}
+
+/// A handle or a curve point is being dragged: keeps frames coming and defers the heavy work (see `color_windows`).
+fn mark_dragging(ui: &egui::Ui) {
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("cc_tools_dragging"), true));
+    ui.ctx().request_repaint();
 }
 
 /// Track of draggable handles under a bar. `vals` in 0..1 of the track; returns the dragged one and its new value.
@@ -363,6 +391,7 @@ fn handle_track(ui: &mut egui::Ui, id: &str, width: f32, vals: &[(f32, Color32)]
     }
     let mut out = None;
     if resp.dragged() {
+        mark_dragging(ui);
         if let (Some(i), Some(pp)) = (dragging, resp.interact_pointer_pos()) {
             out = Some((i, ((pp.x - tr.left()) / tr.width()).clamp(0.0, 1.0)));
         }
@@ -428,30 +457,21 @@ fn source_note(app: &App, ui: &mut egui::Ui, h: &ToolHist) {
 fn levels_body(app: &mut App, ui: &mut egui::Ui) {
     header_row(app, ui, 1);
     let t = &mut app.cc.tools;
-    ui.horizontal(|ui| {
-        channel_combo(ui, "levels_ch", &mut t.levels_ch);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add_enabled(t.hist.is_some(), egui::Button::new(crate::i18n::tr("Auto")).min_size(vec2(64.0, 0.0)))
-                .on_hover_text(crate::i18n::tr("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite. Calculé une fois, au clic, sur la frame courante"))
-                .clicked()
-            {
-                t.auto_levels();
-            }
-        });
-    });
+    ui.horizontal(|ui| channel_combo(ui, "levels_ch", &mut t.levels_ch));
     ui.add_space(6.0);
     let w = ui.available_width();
     let ch = t.levels_ch;
     ui.label(RichText::new(crate::i18n::tr("Niveaux d'entrée")).color(LABEL_C));
+    // the histogram takes the height left by the rest (resizable window)
+    let hist_h = (ui.available_height() - 196.0).max(100.0);
     let Some(h) = t.hist.as_ref() else {
-        empty_box(ui, vec2(w, 150.0));
+        empty_box(ui, vec2(w, hist_h));
         return;
     };
     let (lo, hi) = (h.lo, h.hi);
     let span = (hi - lo).max(1e-9);
     // histogram
-    let (r, _) = ui.allocate_exact_size(vec2(w, 150.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(w, hist_h), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 2.0, PANEL_BG);
     let fill = if ch == 0 { HIST_FILL } else { CH_C[ch - 1].gamma_multiply(0.8) };
@@ -510,7 +530,17 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     source_note(app, ui, app.cc.tools.hist.as_ref().unwrap());
     let any = !app.cc.tools.levels_identity();
-    if reset_row(ui, any, crate::i18n::tr("Remet les niveaux des quatre canaux par défaut")) {
+    let t = &mut app.cc.tools;
+    let auto = |ui: &mut egui::Ui| {
+        if ui
+            .add(egui::Button::new(crate::i18n::tr("Auto")).min_size(vec2(64.0, 0.0)))
+            .on_hover_text(crate::i18n::tr("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite. Calculé une fois, au clic, sur la frame courante"))
+            .clicked()
+        {
+            t.auto_levels();
+        }
+    };
+    if reset_row_with(ui, any, crate::i18n::tr("Remet les niveaux des quatre canaux par défaut"), auto) {
         app.cc.tools.reset_levels();
     }
 }
@@ -528,7 +558,8 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     let ch = t.curves_ch;
     let bar = 12.0;
     let gap = 4.0;
-    let side = (ui.available_width() - bar - gap).clamp(160.0, 520.0);
+    // square graph: the largest the window allows (resizable), the rest below takes about 120 px
+    let side = (ui.available_width() - bar - gap).min(ui.available_height() - bar - gap - 122.0).max(160.0);
     // curves work over 0..1: the values after the levels (Auto in the Levels window brings a depth pass there)
     let (lo, hi) = (0.0f32, 1.0f32);
     let span = (hi - lo).max(1e-9);
@@ -594,6 +625,7 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if resp.dragged() {
+        mark_dragging(ui);
         if let (Some(i), Some(pp)) = (dragging, resp.interact_pointer_pos()) {
             let c = &mut t.curves[ch];
             let n = c.len();

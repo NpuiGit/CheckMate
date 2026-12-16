@@ -147,6 +147,8 @@ pub struct ColorTools {
     pub curves_hist: Option<ToolHist>,
     /// displayed values sampled from the image (key: image, slot, view, correction sliders)
     pub samples: Option<(String, Vec<[f32; 3]>)>,
+    /// a handle or a curve point is being dragged (Curves histogram updated at the release)
+    pub dragging: bool,
     /// last levels and curves turned into a `Tone` (rebuilt only when they change)
     cache: std::sync::Mutex<Option<CachedTone>>,
 }
@@ -178,6 +180,7 @@ impl Default for ColorTools {
             hist: None,
             curves_hist: None,
             samples: None,
+            dragging: false,
             cache: std::sync::Mutex::new(None),
         }
     }
@@ -357,7 +360,9 @@ impl App {
         let mut levels = self.cc.tools.tone().levels_only();
         levels.levels_on &= on[1] && slot_on;
         let ckey = format!("{key}:{levels:?}");
-        if self.cc.tools.open[2] && self.cc.tools.curves_hist.as_ref().map(|h| h.key != ckey).unwrap_or(true) {
+        let stale = self.cc.tools.curves_hist.as_ref().map(|h| h.key != ckey).unwrap_or(true);
+        let have = self.cc.tools.curves_hist.is_some();
+        if self.cc.tools.open[2] && stale && !(have && self.cc.tools.dragging) {
             if let Some((_, vals)) = self.cc.tools.samples.as_ref() {
                 let after: Vec<[f32; 3]> =
                     if levels.levels_on { vals.iter().map(|v| levels.apply(*v)).collect() } else { vals.clone() };
