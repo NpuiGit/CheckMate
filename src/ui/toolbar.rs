@@ -255,6 +255,19 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.settings.set("view/zebra_low", app.view.zebra_low);
             }
         });
+        let has_depth = app.depth_layer(0) || app.depth_layer(1);
+        let tip = if has_depth {
+            crate::i18n::tr("Vue profondeur : calque Z / depth en niveaux de gris (proche blanc, loin noir) ; à la pipette, un clic place la mise au point : zone nette en bleu, devant en vert, derrière en rouge")
+        } else {
+            crate::i18n::tr("Vue profondeur : pas de calque Z / depth affiché en A ou B")
+        };
+        let r = ui.add_enabled_ui(has_depth || app.depth.on, |ui| icons::button(ui, "depth", s, app.depth.on, tip)).inner;
+        if r.clicked() {
+            app.toggle_depth();
+        }
+        if app.depth.on && has_depth {
+            depth_overlay(app, ui.ctx(), r.rect);
+        }
         let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
         let r = icons::button(ui, "info", s, app.meta.open, if busy { "" } else { tip });

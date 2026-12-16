@@ -70,7 +70,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
-| `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
+| `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras, depth view (`depth_view`); color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export) |
 | `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range), shot-change notches (snapping, drag, add, delete) |
 | `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks |
 | `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
@@ -110,6 +110,7 @@ defined alongside the `App` methods that handle it:
 | `annot.rs` | `annot: AnnotTools`, `notes: NotesState` | annotation tools, shapes, notes, selection |
 | `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
+| `depth.rs` | `depth: DepthView` | depth view of Z / depth AOVs: range (automatic per frame or manual), focus set by a picker click, zone depth and softness; reference maths of the shader's `depth_view` (`depth::shade`) |
 | `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner and selection: listed layer, filter, sorted manifest names, IDs under the picker, selected IDs per layer and display mode, synced into each clip's cache variant (`ClipState::crypto_look`) |
 | `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF built in memory, `ReviewExport` settings) |
 | `review_preview.rs` | (in `notes.preview`) | review PDF preview before export (window in `ui/review_preview.rs`) |
@@ -181,6 +182,7 @@ own file:
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
 | `notes.rs` | notes panel (general note, Preview/Export PDF, one card per note with editable frames) |
 | `outliner.rs` | Cryptomatte outliner window |
+| `depth.rs` | depth view panel (range, focus, softness, legend) |
 | `review_preview.rs` | review PDF preview window |
 | `dialogs.rs` | dialogs, toast, floating windows (`show_win`) |
 

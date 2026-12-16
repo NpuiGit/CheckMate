@@ -71,7 +71,9 @@ impl App {
         }
         c.transform = cfg.transform(&c.colorspace, &self.display, &c.view);
         // 8-bit cache: only float images (EXR, float TIFF) are converted on load
-        c.bake = if self.cache_8bit && matches!(c.kind, FileKind::Exr | FileKind::Hdr) {
+        // the depth view needs the file's values: no 8-bit cache on a depth layer while it's on
+        let depth = self.depth.on && c.layer.as_deref().is_some_and(is_depth_aov);
+        c.bake = if self.cache_8bit && !depth && matches!(c.kind, FileKind::Exr | FileKind::Hdr) {
             Some(color::Baker::get(&c.transform))
         } else {
             None

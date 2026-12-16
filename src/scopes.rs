@@ -626,6 +626,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 color,
                 rect: [0.0; 4],
                 grade: src.grade,
+                // the scopes measure the file's values (raw depth), not the depth view's colors
+                depth: None,
             };
             gpu_cb = Some(crate::scopes_gpu::ScopesCallback { which, slot, grid: g, wide: src.wide, key: src.key });
         }

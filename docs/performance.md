@@ -41,7 +41,7 @@ values (images/s, megapixels/s).
 | `startup/` | a process started like CheckMate (fonts, style, `App::new`, first frame), alone and with a project root until the shot list is read |
 | `scan/` | shot list, scan of every shot (departments, versions), a 2000-file folder grouped into sequences, media opening (headers) |
 | `decode/` | one HD frame per format, **one core** (what each cache reader does); `exr-zip-mt` uses all cores (frame displayed on demand); `exr-crypto` / `exr-crypto-select` decode a Cryptomatte view, without and with a selection |
-| `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA |
+| `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA, automatic range of the depth view |
 | `cache/` | the real `FrameCache` and its readers: 48 EXR frames from disk (float and 8-bit cache), one frame on demand (scrubbing) |
 | `ui/` | interface frame (empty, browser with 8 shots expanded, clip shown, next frame, playing), opening a sequence until its first frame is ready |
 

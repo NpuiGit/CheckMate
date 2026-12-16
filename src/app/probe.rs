@@ -54,6 +54,7 @@ impl App {
             let ids = self.crypto_probe(which, name.to_string(), frame, xi as u32, yi as u32);
             return format!("{tag}  x {xi}  y {yi}\n{ids}\n{disp}");
         }
+        let depth = self.depth_probe(which, x, y).map(|t| format!("\n{t}")).unwrap_or_default();
         // objects under the pointer when the outliner's selection shows on this layer
         let objects = match self.crypto_active(which) {
             Some(name) => format!("\n{}", self.crypto_probe(which, name, frame, xi as u32, yi as u32)),
@@ -149,7 +150,7 @@ impl App {
                 g = if crate::i18n::en() { "G" } else { "V" }
             );
         }
-        format!("{tag}  x {xi}  y {yi}{objects}\n{src}\n{disp}")
+        format!("{tag}  x {xi}  y {yi}{objects}{depth}\n{src}\n{disp}")
     }
 }
 

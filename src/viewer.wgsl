@@ -18,6 +18,8 @@ struct Slot {
     rect: vec4<f32>,   // place of the image in display space: origin (xy), size (zw)
     cc0: vec4<f32>,    // color correction: gain, offset, gamma, saturation
     cc1: vec4<f32>,    // contrast, tint, on (1) or off (0), zebras: clipped at or above this value
+    depth: vec4<f32>,  // depth view: near, far, focus, half depth of the focus zone (scene units)
+    depth1: vec4<f32>, // depth view: edge softness (0..1), on (1), focus set (1)
 };
 
 struct Params {
@@ -181,6 +183,38 @@ fn convert(s: Slot, which: u32, rgb: vec3<f32>) -> vec3<f32> {
     return lut_eval(which, s.lut_n, vec3<f32>(acescct(r.r), acescct(r.g), acescct(r.b)));
 }
 
+// Depth view (Z / depth AOV, first channel): grey from near (white) to far (black). With a focus, tinted
+// green in front of the focus zone, blue inside it, red behind, the edges blended over the softness
+// (same maths as depth::shade in app/depth.rs).
+fn depth_view(s: Slot, d: f32) -> vec3<f32> {
+    // infinite background
+    if (non_finite(d)) {
+        return vec3<f32>(0.0);
+    }
+    var span = s.depth.y - s.depth.x;
+    if (abs(span) < 1e-12) {
+        span = 1e-12;
+    }
+    let g = 1.0 - clamp((d - s.depth.x) / span, 0.0, 1.0);
+    if (s.depth1.z < 0.5) {
+        return vec3<f32>(g);
+    }
+    let band = max(s.depth.w, 0.0);
+    let e = band * clamp(s.depth1.x, 0.0, 1.0);
+    let t = abs(d - s.depth.z);
+    var in_focus = select(0.0, 1.0, t < band);
+    if (e > 0.0) {
+        in_focus = 1.0 - smoothstep(band - e, band + e, t);
+    }
+    var side = vec3<f32>(1.0, 0.2, 0.15);   // behind: red
+    if (d < s.depth.z) {
+        side = vec3<f32>(0.15, 0.85, 0.25);  // in front: green
+    }
+    let col = mix(side, vec3<f32>(0.2, 0.45, 1.0), in_focus);
+    // the grey still gives the shapes' relief under the colors
+    return col * (0.4 + 0.6 * g);
+}
+
 // displayed pixel (0..1) of a slot in A's coordinates
 fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     var s: Slot;
@@ -201,6 +235,9 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
         if (which == 0u) { raw = textureLoad(tex_a, ip, 0); } else { raw = textureLoad(tex_b, ip, 0); }
     } else {
         if (which == 0u) { raw = textureSampleLevel(tex_a, samp, uv, 0.0); } else { raw = textureSampleLevel(tex_b, samp, uv, 0.0); }
+    }
+    if (s.depth1.y > 0.5) {
+        return vec4<f32>(depth_view(s, raw.r), 1.0);
     }
     let c = clamp(convert(s, which, raw.rgb), vec3<f32>(0.0), vec3<f32>(1.0));
     // zebras: a component on a bound of the input color space (the file's values, before any conversion)
