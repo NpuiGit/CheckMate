@@ -22,6 +22,7 @@ use std::time::Instant;
 mod annot;
 mod browser;
 pub mod clipboard;
+pub mod color_tools;
 mod colors;
 mod compare;
 mod diagnostic;
@@ -437,7 +438,7 @@ impl App {
                 shot: None,
                 copy_full: l_copy_full,
             },
-            cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots },
+            cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots, tools: Default::default() },
             outliner: Outliner::default(),
             probe: Probe {
                 on: false,

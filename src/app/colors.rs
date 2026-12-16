@@ -9,6 +9,8 @@ pub struct ColorCorrection {
     pub grade: crate::color::Grade,
     /// corrected slots: A, B
     pub slots: [bool; 2],
+    /// windows of the CC button's menu, Levels and Curves
+    pub tools: super::color_tools::ColorTools,
 }
 
 impl App {
