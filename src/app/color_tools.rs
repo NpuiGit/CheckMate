@@ -145,6 +145,8 @@ pub struct ColorTools {
     /// histogram before the levels (Levels window) and after them, over 0..1 (Curves window)
     pub hist: Option<ToolHist>,
     pub curves_hist: Option<ToolHist>,
+    /// displayed values sampled from the image (key: image, slot, view, correction sliders)
+    pub samples: Option<(String, Vec<[f32; 3]>)>,
     /// last levels and curves turned into a `Tone` (rebuilt only when they change)
     cache: std::sync::Mutex<Option<CachedTone>>,
 }
@@ -175,6 +177,7 @@ impl Default for ColorTools {
             curve_sel: None,
             hist: None,
             curves_hist: None,
+            samples: None,
             cache: std::sync::Mutex::new(None),
         }
     }
@@ -293,60 +296,74 @@ impl App {
         }
     }
 
-    /// Recomputes the tools' histogram when the displayed image changed (only while a window that shows it is open).
+    /// Recomputes the tools' histograms when the displayed image changed (only while a window that shows them
+    /// is open, and not during playback: the windows keep the last ones, the image itself is corrected on the GPU).
+    /// The displayed values are sampled once per image; moving the levels only rebins the Curves histogram.
     pub fn update_tools_hist(&mut self) {
         if !self.cc.tools.open[1] && !self.cc.tools.open[2] {
             self.cc.tools.hist = None;
             self.cc.tools.curves_hist = None;
+            self.cc.tools.samples = None;
+            return;
+        }
+        if self.play.playing && self.cc.tools.hist.is_some() {
             return;
         }
         let which = self.tools_slot();
         let Some(c) = (if which == 0 { self.a.as_ref() } else { self.b.as_ref() }) else {
             self.cc.tools.hist = None;
             self.cc.tools.curves_hist = None;
+            self.cc.tools.samples = None;
             return;
         };
         let Some(img) = self.view.shown[which].clone() else { return };
+        let on = self.cc.on;
+        let slot_on = self.cc_slot(which);
         // histogram of the Levels window: before the levels (correction sliders only)
-        let sliders = (self.cc.on && self.cc.slots[which]).then_some(self.cc.grade).filter(|g| !g.is_identity());
-        let levels = self.cc.tools.tone().levels_only();
+        let sliders = (on[0] && slot_on).then_some(self.cc.grade).filter(|g| !g.is_identity());
         let key = format!(
-            "{which}:{:p}:{:?}:{}:{}:{:?}:{:?}",
+            "{which}:{:p}:{:?}:{}:{}:{:?}",
             Arc::as_ptr(&img),
             sliders.map(|g| [g.saturation, g.contrast, g.gamma, g.gain, g.offset, g.tint]),
             c.colorspace,
             c.view,
-            c.layer,
-            levels
+            c.layer
         );
-        if self.cc.tools.hist.as_ref().map(|h| h.key == key).unwrap_or(false) {
-            return;
-        }
-        let cfg = config();
-        // sample grid: enough for a 256-bin histogram, cheap on a 4K frame
-        let (cols, rows) = (img.w.clamp(1, 320), img.h.clamp(1, 180));
-        let mut vals: Vec<[f32; 3]> = Vec::with_capacity((cols * rows) as usize);
-        for j in 0..rows {
-            let y = ((j as f32 + 0.5) * img.h as f32 / rows as f32) as u32;
-            for i in 0..cols {
-                let x = ((i as f32 + 0.5) * img.w as f32 / cols as f32) as u32;
-                let p = img.pixel(x, y);
-                let d = if img.baked {
-                    [p[0], p[1], p[2]]
-                } else {
-                    cfg.apply_graded(&c.transform, [p[0], p[1], p[2]], sliders.as_ref())
-                };
-                if d.iter().all(|v| v.is_finite()) {
-                    vals.push(d);
+        if self.cc.tools.samples.as_ref().map(|s| s.0 != key).unwrap_or(true) {
+            let cfg = config();
+            // sample grid: enough for a 256-bin histogram, cheap on a 4K frame
+            let (cols, rows) = (img.w.clamp(1, 320), img.h.clamp(1, 180));
+            let mut vals: Vec<[f32; 3]> = Vec::with_capacity((cols * rows) as usize);
+            for j in 0..rows {
+                let y = ((j as f32 + 0.5) * img.h as f32 / rows as f32) as u32;
+                for i in 0..cols {
+                    let x = ((i as f32 + 0.5) * img.w as f32 / cols as f32) as u32;
+                    let p = img.pixel(x, y);
+                    let d = if img.baked {
+                        [p[0], p[1], p[2]]
+                    } else {
+                        cfg.apply_graded(&c.transform, [p[0], p[1], p[2]], sliders.as_ref())
+                    };
+                    if d.iter().all(|v| v.is_finite()) {
+                        vals.push(d);
+                    }
                 }
             }
+            self.cc.tools.hist = Some(build_hist(key.clone(), &vals));
+            self.cc.tools.samples = Some((key.clone(), vals));
+            self.cc.tools.curves_hist = None;
         }
         // Curves window: after the levels, over 0..1 (the curves' range)
-        let on = self.cc.on && self.cc.slots[which];
-        let after: Vec<[f32; 3]> =
-            if on && levels.levels_on { vals.iter().map(|v| levels.apply(*v)).collect() } else { vals.clone() };
-        self.cc.tools.curves_hist = Some(build_hist_in(String::new(), &after, Some((0.0, 1.0))));
-        self.cc.tools.hist = Some(build_hist(key, &vals));
+        let mut levels = self.cc.tools.tone().levels_only();
+        levels.levels_on &= on[1] && slot_on;
+        let ckey = format!("{key}:{levels:?}");
+        if self.cc.tools.open[2] && self.cc.tools.curves_hist.as_ref().map(|h| h.key != ckey).unwrap_or(true) {
+            if let Some((_, vals)) = self.cc.tools.samples.as_ref() {
+                let after: Vec<[f32; 3]> =
+                    if levels.levels_on { vals.iter().map(|v| levels.apply(*v)).collect() } else { vals.clone() };
+                self.cc.tools.curves_hist = Some(build_hist_in(ckey, &after, Some((0.0, 1.0))));
+            }
+        }
     }
 }
 
@@ -367,7 +384,8 @@ pub fn build_hist_in(key: String, vals: &[[f32; 3]], range: Option<(f32, f32)>) 
     }
     let mut covered = [(0.0f32, 1.0f32); 4];
     for (k, v) in per.iter_mut().enumerate() {
-        if v.is_empty() {
+        // fixed range (Curves window): the covered range isn't used, no sort
+        if v.is_empty() || range.is_some() {
             continue;
         }
         v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));

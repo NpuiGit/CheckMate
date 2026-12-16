@@ -182,7 +182,7 @@ impl ExportWin {
             yuv444: false,
             burn_annot: app.settings.get_bool("export/burn_annot", true),
             burn_frame: app.settings.get_bool("export/burn_frame", false),
-            apply_cc: app.cc.on && !app.cc_full().is_identity(),
+            apply_cc: !app.cc_full().is_identity(),
             r_in,
             r_out,
             preview_f: app.play.frame.clamp(r_in, r_out),
@@ -219,7 +219,7 @@ impl ExportWin {
     fn snap(&self, app: &App) -> Snap {
         let mut s = app.snap(self.mode());
         let g = app.cc_full();
-        s.grade = [0, 1].map(|i| (self.apply_cc && app.cc.slots[i] && !g.is_identity()).then_some(g));
+        s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slot(i) && !g.is_identity()).then_some(g));
         s
     }
 

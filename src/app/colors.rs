@@ -4,8 +4,8 @@ use super::*;
 
 /// Color correction (CC button).
 pub struct ColorCorrection {
-    /// color correction applied (button); settings are kept when it's off
-    pub on: bool,
+    /// tools applied (ON / OFF switch of each window): Correction, Levels, Curves; settings are kept when off
+    pub on: [bool; 3],
     pub grade: crate::color::Grade,
     /// corrected slots: A, B
     pub slots: [bool; 2],
@@ -180,12 +180,26 @@ impl App {
     /// Slot color correction (None = off, slot unticked or neutral values).
     pub fn grade_for(&self, which: usize) -> Option<crate::color::Grade> {
         let g = self.cc_full();
-        (self.cc.on && self.cc.slots[which.min(1)] && !g.is_identity()).then_some(g)
+        (self.cc_slot(which) && !g.is_identity()).then_some(g)
     }
 
-    /// Correction window's sliders with the levels and curves (whether the correction is on or not).
+    /// The correction applies to this slot: ticked in "Appliquer à", or A when there is no B (the row is hidden).
+    pub fn cc_slot(&self, which: usize) -> bool {
+        if self.b.is_none() {
+            which == 0
+        } else {
+            self.cc.slots[which.min(1)]
+        }
+    }
+
+    /// Correction sliders, levels and curves of the tools that are on.
     pub fn cc_full(&self) -> crate::color::Grade {
-        crate::color::Grade { tone: self.cc.tools.tone(), ..self.cc.grade }
+        let on = self.cc.on;
+        let mut tone = self.cc.tools.tone();
+        tone.levels_on &= on[1];
+        tone.curves_on &= on[2];
+        let sliders = if on[0] { self.cc.grade } else { crate::color::Grade::default() };
+        crate::color::Grade { tone, ..sliders }
     }
 
     pub fn save_cc(&mut self) {

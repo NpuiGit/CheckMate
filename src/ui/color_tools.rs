@@ -31,15 +31,21 @@ fn ch_color(ch: usize) -> Color32 {
 }
 
 // ====================================================================== toolbar button
-/// CC button: click = correction on / off, right-click (or long press) = menu of the three windows.
+/// CC button: click, right-click or long press = menu of the three windows and "Tout réinitialiser".
+/// Lit while at least one tool is on.
 pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
-    let tip = crate::i18n::tr("Correction couleur : clic pour l'activer ou la couper (les réglages sont gardés) — clic droit pour ouvrir Correction couleur, Niveaux ou Courbes");
+    let tip = crate::i18n::tr(
+        "Correction couleur : ouvre Correction, Niveaux ou Courbes ; chaque fenêtre a son interrupteur ON / OFF",
+    );
     let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("cc_menu", "open")))).unwrap_or(false);
-    let r = icons::button(ui, "grade", size, app.cc.on, if busy { "" } else { tip });
+    let active = app.cc.on.iter().any(|o| *o);
+    let r = icons::button(ui, "grade", size, active, if busy { "" } else { tip });
     menu_mark(ui, r.rect);
-    let (clicked, open) = hold_menu(ui, &r, "cc_menu");
+    let (clicked, mut open) = hold_menu(ui, &r, "cc_menu");
     if clicked {
-        app.cc.on = !app.cc.on;
+        // a left click opens the menu too (toggles it)
+        open = !busy;
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(("cc_menu", "open")), open));
     }
     if !open {
         return;
@@ -47,7 +53,9 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
     let pid = egui::Id::unique("cc_menu_popup");
     let mut close = false;
     let t = &app.cc.tools;
-    let modified = [!app.cc.grade.is_identity(), !t.levels_identity(), !t.curves_identity()];
+    // tool that changes the image: on and not neutral (green dot)
+    let neutral = [app.cc.grade.is_identity(), t.levels_identity(), t.curves_identity()];
+    let modified: [bool; 3] = std::array::from_fn(|i| app.cc.on[i] && !neutral[i]);
     let items = [
         ("grade", crate::i18n::tr("Correction…")),
         ("levels", crate::i18n::tr("Niveaux…")),
@@ -67,7 +75,7 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
                     .map(|(_, l)| ui.painter().layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE).size().x)
                     .fold(0.0, f32::max)
                     + 60.0;
-                let any = modified.iter().any(|m| *m);
+                let any = neutral.iter().any(|n| !*n);
                 for (i, (icon, label)) in items.iter().enumerate() {
                     if i == 3 {
                         ui.separator();
@@ -107,14 +115,14 @@ pub(super) fn cc_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
                             "Remet à zéro la correction couleur, les niveaux et les courbes",
                         ))
                     } else if modified[i] {
-                        resp.on_hover_text(crate::i18n::tr("Réglages modifiés"))
+                        resp.on_hover_text(crate::i18n::tr("Activé, réglages modifiés"))
                     } else {
                         resp
                     };
                     if resp.clicked() {
                         if i < 3 {
                             app.cc.tools.open[i] = true;
-                            app.cc.on = true;
+                            app.cc.on[i] = true;
                         } else {
                             app.cc.grade = crate::color::Grade::default();
                             app.cc.tools.reset_levels();
@@ -163,23 +171,24 @@ pub(super) fn color_windows(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// Top row shared by the three windows: slots the correction applies to, and its on/off state.
-fn header_row(app: &mut App, ui: &mut egui::Ui) {
+/// Top row shared by the three windows: slots the correction applies to (only with a B media), and the
+/// ON / OFF switch of this tool (`tool`: 0 Correction, 1 Levels, 2 Curves).
+fn header_row(app: &mut App, ui: &mut egui::Ui, tool: usize) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(crate::i18n::tr("Appliquer à")).color(LABEL_C));
-        let mut changed = false;
-        for (w, tag, col) in [(0usize, "A", A_C), (1, "B", B_C)] {
-            changed |= ui.checkbox(&mut app.cc.slots[w], RichText::new(tag).color(col).strong()).changed();
-        }
-        if changed {
-            app.save_cc();
+        if app.b.is_some() {
+            ui.label(RichText::new(crate::i18n::tr("Appliquer à")).color(LABEL_C));
+            let mut changed = false;
+            for (w, tag, col) in [(0usize, "A", A_C), (1, "B", B_C)] {
+                changed |= ui.checkbox(&mut app.cc.slots[w], RichText::new(tag).color(col).strong()).changed();
+            }
+            if changed {
+                app.save_cc();
+            }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let tip = crate::i18n::tr(
-                "Correction couleur appliquée (même effet qu'un clic sur le bouton de la barre d'outils)",
-            );
-            if on_off_switch(ui, app.cc.on).on_hover_text(tip).clicked() {
-                app.cc.on = !app.cc.on;
+            let tip = crate::i18n::tr("Applique cet outil ou le coupe (les réglages sont gardés)");
+            if on_off_switch(ui, app.cc.on[tool]).on_hover_text(tip).clicked() {
+                app.cc.on[tool] = !app.cc.on[tool];
             }
         });
     });
@@ -241,7 +250,7 @@ fn channel_combo(ui: &mut egui::Ui, id: &str, ch: &mut usize) {
 
 // ---------------------------------------------------------------------- Correction
 fn correction_body(app: &mut App, ui: &mut egui::Ui) {
-    header_row(app, ui);
+    header_row(app, ui, 0);
     let mut changed = false;
     let g = &mut app.cc.grade;
     let def = crate::color::Grade::default();
@@ -417,7 +426,7 @@ fn source_note(app: &App, ui: &mut egui::Ui, h: &ToolHist) {
 
 // ---------------------------------------------------------------------- Levels
 fn levels_body(app: &mut App, ui: &mut egui::Ui) {
-    header_row(app, ui);
+    header_row(app, ui, 1);
     let t = &mut app.cc.tools;
     ui.horizontal(|ui| {
         channel_combo(ui, "levels_ch", &mut t.levels_ch);
@@ -508,7 +517,7 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
 
 // ---------------------------------------------------------------------- Curves
 fn curves_body(app: &mut App, ui: &mut egui::Ui) {
-    header_row(app, ui);
+    header_row(app, ui, 2);
     let t = &mut app.cc.tools;
     let before = t.curves_ch;
     ui.horizontal(|ui| channel_combo(ui, "curves_ch", &mut t.curves_ch));

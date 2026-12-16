@@ -440,7 +440,7 @@ impl App {
                 shot: None,
                 copy_full: l_copy_full,
             },
-            cc: ColorCorrection { on: false, grade: l_cc, slots: l_cc_slots, tools: l_cc_tools },
+            cc: ColorCorrection { on: [false; 3], grade: l_cc, slots: l_cc_slots, tools: l_cc_tools },
             outliner: Outliner::default(),
             probe: Probe {
                 on: false,
