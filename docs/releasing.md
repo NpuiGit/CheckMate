@@ -43,7 +43,8 @@ The `.github/workflows/release.yml` workflow:
 
 - checks that the commit is on `main` and that the `Cargo.toml` version matches the tag;
 - builds `CheckMate.exe` for Windows (`x86_64-pc-windows-gnu`, embedded icon);
-- downloads ffmpeg (BtbN **GPL shared** build, with libx264);
+- downloads ffmpeg (**GPL shared** build with libx264, newest autobuild of
+  [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), formerly BtbN/FFmpeg-Builds);
 - assembles the installer with `packaging/assemble.sh` (NSIS) and publishes the `CheckMate X.Y.Z` Release, with
   the `## [X.Y.Z]` section of `CHANGELOG.md` as notes. Re-run on an existing tag, it replaces the installer and
   the notes. A tag with a suffix (`vX.Y.Z-beta.N`) is published as a *pre-release*.
