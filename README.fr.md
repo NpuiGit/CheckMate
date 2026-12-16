@@ -72,6 +72,12 @@ Le guide d'utilisation existe en français ; la documentation technique est en a
 | [CHANGELOG.md](CHANGELOG.md) | Nouveautés de chaque version (en anglais) |
 | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/](docs/) | Contribuer, compiler, CI, publication (en anglais) |
 
+## Licence
+
+CheckMate est un logiciel libre : vous pouvez le redistribuer et/ou le modifier selon les termes de la
+[licence publique générale GNU](LICENSE) (GPL), version 3 ou (à votre choix) toute version ultérieure. Il est
+fourni sans aucune garantie.
+
 ## Licences tierces
 
 Le dossier `ffmpeg\` livré par l'installateur est une build GPL de [BtbN](https://github.com/BtbN/FFmpeg-Builds)

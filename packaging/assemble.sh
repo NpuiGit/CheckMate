@@ -30,6 +30,7 @@ rm -rf dist
 mkdir -p "$D/ffmpeg"
 cp "$EXE" "$D/CheckMate.exe"
 cp README.md README.fr.md CHANGELOG.md "$D/"
+cp LICENSE "$D/LICENSE.txt"
 # licenses of OpenColorIO and its dependencies, statically linked into the exe
 cp packaging/third-party-licenses.txt "$D/"
 mkdir -p "$D/docs"

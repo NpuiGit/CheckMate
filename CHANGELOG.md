@@ -19,6 +19,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   share a key. Changed shortcuts are shown in yellow, with a button to restore the default, and *Restore all
   defaults* resets everything. Applied at once; tooltips, menus and the help window follow. Only the changed
   shortcuts are saved, so the new defaults of later versions still apply to the others (#62).
+- CheckMate is now licensed under the GNU GPL, version 3 or later (`LICENSE`, also installed as `LICENSE.txt`).
 
 ## [0.7.8]
 
