@@ -59,10 +59,28 @@ pub fn frame_range(f: &Frame) -> Option<(f32, f32)> {
         return None;
     }
     let n = f.w as u64 * f.h as u64;
-    let step = ((n as f64 / RANGE_SAMPLES as f64).sqrt().ceil() as u32).max(1);
+    let step = ((n as f64 / RANGE_SAMPLES as f64).sqrt().ceil() as u32).max(1) as usize;
+    // half floats (the usual case): compared on their bits, mapped to an order-preserving integer
+    if let crate::readers::Pixels::F16(v) = &f.pixels {
+        let key = |b: u16| if b & 0x8000 != 0 { !b } else { b | 0x8000 };
+        let unkey = |k: u16| half::f16::from_bits(if k & 0x8000 != 0 { k & 0x7fff } else { !k }).to_f32();
+        let (mut lo, mut hi) = (u16::MAX, 0u16);
+        for y in (0..f.h as usize).step_by(step) {
+            let row = &v[y * f.w as usize * 4..(y + 1) * f.w as usize * 4];
+            for px in row.chunks_exact(4).step_by(step) {
+                // exponent all ones: infinite or NaN
+                if px[0] & 0x7c00 != 0x7c00 {
+                    let k = key(px[0]);
+                    lo = lo.min(k);
+                    hi = hi.max(k);
+                }
+            }
+        }
+        return (lo <= hi).then(|| (unkey(lo), unkey(hi)));
+    }
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
-    for y in (0..f.h).step_by(step as usize) {
-        for x in (0..f.w).step_by(step as usize) {
+    for y in (0..f.h).step_by(step) {
+        for x in (0..f.w).step_by(step) {
             let v = f.pixel(x, y)[0];
             if v.is_finite() {
                 lo = lo.min(v);
@@ -274,6 +292,17 @@ mod tests {
         let f = frame(&[f32::INFINITY, 2.5, 40.0, 1e10, f32::NAN, 7.0], 3);
         assert_eq!(frame_range(&f), Some((2.5, 40.0)));
         assert_eq!(frame_range(&frame(&[f32::INFINITY; 4], 2)), None);
+        // negative and zero depths keep their order (half floats compared on their bits)
+        assert_eq!(frame_range(&frame(&[-3.0, 0.0, -0.5, 2.0, f32::NEG_INFINITY, 0.25], 3)), Some((-3.0, 2.0)));
+        // other pixel formats: through `Frame::pixel`
+        let u8f = Frame {
+            w: 2,
+            h: 1,
+            pixels: Pixels::U8(vec![51, 0, 0, 255, 204, 0, 0, 255]),
+            alpha_varies: false,
+            baked: false,
+        };
+        assert_eq!(frame_range(&u8f), Some((0.2, 0.8)));
     }
 
     #[test]

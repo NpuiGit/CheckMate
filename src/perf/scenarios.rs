@@ -155,7 +155,16 @@ fn color(r: &mut Runner, fx: &Fixtures) {
     };
     let b = aces_baker();
     let depth = decoded("zip");
-    r.measure(find("color/depth-range"), SHORT, || timed(|| drop(crate::app::frame_range(&depth))), none);
+    r.measure(
+        find("color/depth-range"),
+        SHORT,
+        || {
+            timed(|| {
+                std::hint::black_box(crate::app::frame_range(&depth));
+            })
+        },
+        none,
+    );
     if let Pixels::F16(px) = decoded("zip").pixels {
         r.measure(find("color/bake-rgba"), SHORT, || timed(|| drop(b.bake(&px, false))), megapixels_per_s);
     }
