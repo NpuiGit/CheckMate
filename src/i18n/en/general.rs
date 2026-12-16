@@ -26,7 +26,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Affichage", "View"),
     ("Navigateur projet", "Project browser"),
     ("Notes de review", "Review notes"),
-    ("Outils d'annotation", "Annotation tools"),
+    ("Outils", "Tools"),
     ("Aide", "Help"),
     ("Raccourcis clavier", "Keyboard shortcuts"),
     ("À propos de {APP_NAME}", "About {APP_NAME}"),

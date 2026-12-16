@@ -516,7 +516,17 @@ impl ColorConfig {
     }
 
     /// Like `apply`, with a color correction applied to the linear input values (like the shader).
+    /// Levels and curves (`grade.tone`) are applied to the displayed values, at the end.
     pub fn apply_graded(&self, t: &ColorTransform, rgb: [f32; 3], grade: Option<&Grade>) -> [f32; 3] {
+        let d = self.apply_view(t, rgb, grade);
+        match grade {
+            Some(g) => g.tone.apply(d),
+            None => d,
+        }
+    }
+
+    /// Input conversion, color correction (`grade`, without its levels and curves) and view.
+    fn apply_view(&self, t: &ColorTransform, rgb: [f32; 3], grade: Option<&Grade>) -> [f32; 3] {
         if t.mode == 0 {
             return grade.map(|g| g.apply(rgb)).unwrap_or(rgb);
         }
@@ -942,7 +952,8 @@ mod bake_tests {
 }
 
 /// Color correction of a slot ("Color correction" window): applied to the linear input values, before
-/// the display conversion. Same math as `grade()` in viewer.wgsl.
+/// the display conversion. Same math as `grade()` in viewer.wgsl. `tone` (Levels and Curves windows) is
+/// applied after the display conversion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grade {
     pub saturation: f32,
@@ -952,11 +963,21 @@ pub struct Grade {
     pub offset: f32,
     /// green (negative) ↔ magenta (positive)
     pub tint: f32,
+    /// levels and curves, on the displayed values
+    pub tone: crate::tone::Tone,
 }
 
 impl Default for Grade {
     fn default() -> Self {
-        Grade { saturation: 1.0, contrast: 1.0, gamma: 1.0, gain: 1.0, offset: 0.0, tint: 0.0 }
+        Grade {
+            saturation: 1.0,
+            contrast: 1.0,
+            gamma: 1.0,
+            gain: 1.0,
+            offset: 0.0,
+            tint: 0.0,
+            tone: crate::tone::Tone::default(),
+        }
     }
 }
 
@@ -967,7 +988,12 @@ pub const GRADE_LIMIT: f32 = 1e18;
 
 impl Grade {
     pub fn is_identity(&self) -> bool {
-        *self == Grade::default()
+        self.sliders_identity() && self.tone.is_identity()
+    }
+
+    /// The six sliders of the Correction window are neutral (levels and curves aside).
+    pub fn sliders_identity(&self) -> bool {
+        Grade { tone: crate::tone::Tone::default(), ..*self } == Grade::default()
     }
 
     /// Values passed to the shader: cc0 = [gain, offset, gamma, saturation], cc1.xy = [contrast, tint].
@@ -1036,7 +1062,10 @@ mod grade_tests {
         grades.extend(steps(-0.5, 0.5).map(|v| ("offset", Grade { offset: v, ..d })));
         grades.extend(steps(-1.0, 1.0).map(|v| ("tint", Grade { tint: v, ..d })));
         // the extremes all together
-        grades.push(("all", Grade { saturation: 3.0, contrast: 3.0, gamma: 0.2, gain: 8.0, offset: 0.5, tint: 1.0 }));
+        grades.push((
+            "all",
+            Grade { saturation: 3.0, contrast: 3.0, gamma: 0.2, gain: 8.0, offset: 0.5, tint: 1.0, ..Grade::default() },
+        ));
         let finite: [[f32; 3]; 7] = [
             [0.0; 3],
             [-0.0; 3],

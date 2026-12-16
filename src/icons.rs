@@ -456,6 +456,36 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
                 c += 11.0;
             }
         }
+        "levels" => {
+            // Levels: histogram bars, black / grey / white sliders under them
+            for (x, h) in [(14.0f32, 12.0f32), (23.0, 26.0), (32.0, 32.0), (41.0, 20.0), (50.0, 10.0)] {
+                p.rect_filled(Rect::from_min_max(map(r, x - 3.5, 40.0 - h), map(r, x + 3.5, 40.0)), 0.0, fg);
+            }
+            for (x, filled) in [(12.0f32, true), (32.0, false), (52.0, true)] {
+                let tri = vec![map(r, x, 45.0), map(r, x + 7.0, 56.0), map(r, x - 7.0, 56.0)];
+                let stroke = Stroke::new(2.5 * s, fg);
+                p.add(Shape::convex_polygon(tri, if filled { fg } else { Color32::TRANSPARENT }, stroke));
+            }
+        }
+        "curves" => {
+            // Curves: frame, faint diagonal, S curve with two points
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 8.0, 8.0), map(r, 56.0, 56.0)),
+                3.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            let pts: Vec<(f32, f32)> = (0..=24)
+                .map(|i| {
+                    let t = i as f32 / 24.0;
+                    let y = t - 0.18 * (std::f32::consts::TAU * t).sin();
+                    (10.0 + 44.0 * t, 54.0 - 44.0 * y)
+                })
+                .collect();
+            line(&pts, 3.5);
+            p.circle_filled(map(r, 21.0, 50.9), 4.0 * s, fg);
+            p.circle_filled(map(r, 43.0, 13.1), 4.0 * s, fg);
+        }
         "grade" => {
             // supplied icon, vector, rendered at the on-screen size
             draw_svg(p, r, "ic_colorcorrection", include_str!("../assets/ic_colorcorrection.svg"), fg);

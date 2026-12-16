@@ -39,6 +39,7 @@ mod settings;
 mod settings_ui;
 mod shell_menu;
 mod timeline;
+mod tone;
 mod ui;
 mod unpack;
 mod updater;

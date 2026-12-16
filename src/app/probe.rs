@@ -41,7 +41,13 @@ impl App {
         }
         let px = img.pixel(xi as u32, yi as u32);
         // 8-bit cache: the image is already converted for the display
-        let d = if img.baked { [px[0], px[1], px[2]] } else { config().apply(&c.transform, [px[0], px[1], px[2]]) };
+        // displayed value: with the color correction, levels and curves, like the viewer
+        let g = self.grade_for(which);
+        let d = if img.baked {
+            g.map(|g| g.tone.apply([px[0], px[1], px[2]])).unwrap_or([px[0], px[1], px[2]])
+        } else {
+            config().apply_graded(&c.transform, [px[0], px[1], px[2]], g.as_ref())
+        };
         let disp = crate::tf!(
             "affiché {:3} {:3} {:3}",
             "displayed {:3} {:3} {:3}",

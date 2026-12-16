@@ -207,14 +207,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         bar_sep(ui);
-        let tip = crate::i18n::tr("Correction couleur : saturation, contraste, gamma, gain, offset, teinte sur A, B ou les deux. Bouton éteint : les réglages sont gardés mais pas appliqués");
-        let r = icons::button(ui, "grade", s, app.cc.on, tip);
-        if r.clicked() {
-            app.cc.on = !app.cc.on;
-        }
-        if app.cc.on {
-            cc_overlay(app, ui.ctx(), r.rect);
-        }
+        color_tools::cc_button(app, ui, s);
         let tip = app.hotkeys.tip(crate::i18n::tr("Pipette : valeurs du pixel sous la souris"), &HK_PROBE);
         if icons::button(ui, "probe", s, app.probe.on, &tip).clicked() {
             app.toggle_probe();
