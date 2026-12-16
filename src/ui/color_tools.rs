@@ -254,6 +254,22 @@ fn reset_row_with(ui: &mut egui::Ui, enabled: bool, tip: &str, left: impl FnOnce
     .inner
 }
 
+/// Height taken under the flexible part (histogram, graph) at the previous frame: the flexible part gets the
+/// rest of the window, so the bottom row is never cut whatever the fonts and the scale.
+fn rest_below(ui: &egui::Ui, key: &str, guess: f32) -> f32 {
+    ui.data(|d| d.get_temp::<f32>(egui::Id::unique(("cc_rest_below", key)))).unwrap_or(guess)
+}
+
+/// Measures what was laid out under the flexible part (`from`: its bottom), for the next frame.
+fn store_rest_below(ui: &egui::Ui, key: &str, from: f32) {
+    let h = ui.min_rect().bottom() - from;
+    let id = egui::Id::unique(("cc_rest_below", key));
+    if ui.data(|d| d.get_temp::<f32>(id)).map(|o| (o - h).abs() > 0.5).unwrap_or(true) {
+        ui.data_mut(|d| d.insert_temp(id, h));
+        ui.ctx().request_repaint();
+    }
+}
+
 fn channel_combo(ui: &mut egui::Ui, id: &str, ch: &mut usize) {
     ui.label(RichText::new(crate::i18n::tr("Canal")).color(LABEL_C));
     let names = channel_names();
@@ -374,7 +390,7 @@ fn handle_track(ui: &mut egui::Ui, id: &str, width: f32, vals: &[(f32, Color32)]
     let key = egui::Id::unique((id, "drag"));
     let tr = r.shrink2(vec2(PAD, 0.0));
     let x_of = |t: f32| tr.left() + t.clamp(0.0, 1.0) * tr.width();
-    let mut dragging: Option<usize> = ui.data(|d| d.get_temp(key));
+    let mut dragging: Option<usize> = ui.data(|d| d.get_temp::<Option<usize>>(key)).flatten();
     if resp.drag_started() {
         if let Some(pp) = resp.interact_pointer_pos() {
             // nearest handle; on a tie (handles on top of each other) the last one, so the white point can leave the right end
@@ -463,7 +479,7 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
     let ch = t.levels_ch;
     ui.label(RichText::new(crate::i18n::tr("Niveaux d'entrée")).color(LABEL_C));
     // the histogram takes the height left by the rest (resizable window)
-    let hist_h = (ui.available_height() - 196.0).max(100.0);
+    let hist_h = (ui.available_height() - rest_below(ui, "levels", 196.0)).max(100.0);
     let Some(h) = t.hist.as_ref() else {
         empty_box(ui, vec2(w, hist_h));
         return;
@@ -472,6 +488,7 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
     let span = (hi - lo).max(1e-9);
     // histogram
     let (r, _) = ui.allocate_exact_size(vec2(w, hist_h), Sense::hover());
+    let hist_bottom = r.bottom();
     let p = ui.painter();
     p.rect_filled(r, 2.0, PANEL_BG);
     let fill = if ch == 0 { HIST_FILL } else { CH_C[ch - 1].gamma_multiply(0.8) };
@@ -543,6 +560,7 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
     if reset_row_with(ui, any, crate::i18n::tr("Remet les niveaux des quatre canaux par défaut"), auto) {
         app.cc.tools.reset_levels();
     }
+    store_rest_below(ui, "levels", hist_bottom);
 }
 
 // ---------------------------------------------------------------------- Curves
@@ -558,16 +576,18 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     let ch = t.curves_ch;
     let bar = 12.0;
     let gap = 4.0;
-    // square graph: the largest the window allows (resizable), the rest below takes about 120 px
-    let side = (ui.available_width() - bar - gap).min(ui.available_height() - bar - gap - 122.0).max(160.0);
+    // the graph fills the window (resizable), square or not
+    let gw = (ui.available_width() - bar - gap).max(160.0);
+    let gh = (ui.available_height() - bar - gap - rest_below(ui, "curves", 122.0)).max(160.0);
     // curves work over 0..1: the values after the levels (Auto in the Levels window brings a depth pass there)
     let (lo, hi) = (0.0f32, 1.0f32);
     let span = (hi - lo).max(1e-9);
     // [vertical gradient][graph] then [horizontal gradient] under the graph
-    let (outer, _) = ui.allocate_exact_size(vec2(bar + gap + side, side + gap + bar), Sense::hover());
-    let g = Rect::from_min_size(pos2(outer.left() + bar + gap, outer.top()), vec2(side, side));
-    gradient(ui.painter(), Rect::from_min_size(outer.min, vec2(bar, side)), true);
-    gradient(ui.painter(), Rect::from_min_size(pos2(g.left(), g.bottom() + gap), vec2(side, bar)), false);
+    let (outer, _) = ui.allocate_exact_size(vec2(bar + gap + gw, gh + gap + bar), Sense::hover());
+    let g = Rect::from_min_size(pos2(outer.left() + bar + gap, outer.top()), vec2(gw, gh));
+    let graph_bottom = outer.bottom();
+    gradient(ui.painter(), Rect::from_min_size(outer.min, vec2(bar, gh)), true);
+    gradient(ui.painter(), Rect::from_min_size(pos2(g.left(), g.bottom() + gap), vec2(gw, bar)), false);
     let resp = ui.interact(g, egui::Id::unique("curves_graph"), Sense::click_and_drag());
     let p = ui.painter_at(g.expand(6.0));
     p.rect_filled(g, 0.0, PANEL_BG);
@@ -577,13 +597,13 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     }
     for i in 1..4 {
         let f = i as f32 / 4.0;
-        p.vline(g.left() + f * side, g.y_range(), Stroke::new(1.0, GRID_C));
-        p.hline(g.x_range(), g.bottom() - f * side, Stroke::new(1.0, GRID_C));
+        p.vline(g.left() + f * gw, g.y_range(), Stroke::new(1.0, GRID_C));
+        p.hline(g.x_range(), g.bottom() - f * gh, Stroke::new(1.0, GRID_C));
     }
     p.rect_stroke(g, 0.0, Stroke::new(1.0, Color32::from_gray(75)), egui::StrokeKind::Inside);
     p.line_segment([g.left_bottom(), g.right_top()], Stroke::new(1.0, Color32::from_gray(105)));
-    let to_screen = |q: [f32; 2]| pos2(g.left() + q[0] * side, g.bottom() - q[1] * side);
-    let to_curve = |s: Pos2| [((s.x - g.left()) / side).clamp(0.0, 1.0), ((g.bottom() - s.y) / side).clamp(0.0, 1.0)];
+    let to_screen = |q: [f32; 2]| pos2(g.left() + q[0] * gw, g.bottom() - q[1] * gh);
+    let to_curve = |s: Pos2| [((s.x - g.left()) / gw).clamp(0.0, 1.0), ((g.bottom() - s.y) / gh).clamp(0.0, 1.0)];
     let poly = |c: &[[f32; 2]]| -> Vec<Pos2> {
         (0..=160).map(|i| i as f32 / 160.0).map(|x| to_screen([x, curve_eval(c, x).clamp(0.0, 1.0)])).collect()
     };
@@ -720,4 +740,5 @@ fn curves_body(app: &mut App, ui: &mut egui::Ui) {
     if reset_row(ui, any, crate::i18n::tr("Remet les courbes des quatre canaux en diagonale")) {
         app.cc.tools.reset_curves();
     }
+    store_rest_below(ui, "curves", graph_bottom);
 }
