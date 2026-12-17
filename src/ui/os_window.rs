@@ -55,6 +55,7 @@ impl<'a> OsWindow<'a> {
         self
     }
 
+    #[cfg_attr(not(feature = "online"), allow(dead_code))] // only the dev builds window scrolls
     pub fn scroll(mut self) -> Self {
         self.scroll = true;
         self

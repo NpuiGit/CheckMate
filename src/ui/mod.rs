@@ -109,7 +109,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let title = if app.last_title.is_empty() {
-        format!("{APP_NAME} {}", crate::dev_builds_ui::version_label())
+        format!("{APP_NAME} {}", crate::version_label())
     } else {
         app.last_title.clone()
     };
@@ -223,7 +223,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     crate::scopes::window(app, &ui.ctx().clone());
     color_tools::color_windows(app, &ui.ctx().clone());
     outliner::outliner_window(app, &ui.ctx().clone());
+    #[cfg(feature = "online")]
     crate::updater_ui::window(app, &ui.ctx().clone());
+    #[cfg(feature = "online")]
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
     if app.play.playing || app.play.waiting {

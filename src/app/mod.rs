@@ -206,8 +206,10 @@ pub struct App {
     pub root_prompt: Option<String>,
     pub settings_win: Option<crate::settings_ui::SettingsWin>,
     /// updates from GitHub (check and download in the background)
+    #[cfg(feature = "online")]
     pub updater: crate::updater::Updater,
     /// PR dev builds (list, download, side-by-side launch)
+    #[cfg(feature = "online")]
     pub dev_builds: crate::dev_builds::DevBuilds,
     /// pipeline profile in use and its origin (shown in settings)
     pub pipe_source: String,
@@ -359,7 +361,9 @@ impl App {
             cache_mb_edit: 0,
             root_prompt: None,
             settings_win: None,
+            #[cfg(feature = "online")]
             updater: Default::default(),
+            #[cfg(feature = "online")]
             dev_builds: Default::default(),
             pipe_source: String::new(),
             file_prompt: None,
@@ -506,8 +510,11 @@ impl App {
             launch: Default::default(),
         };
         app.select_pipeline(Path::new(""));
-        crate::updater::forget_legacy_token();
-        crate::updater_ui::check_at_startup(&app, &app.ctx);
+        #[cfg(feature = "online")]
+        {
+            crate::updater::forget_legacy_token();
+            crate::updater_ui::check_at_startup(&app, &app.ctx);
+        }
         if !root.is_empty() {
             app.scan_root();
             app.restore_pending = launch.paths.is_empty();

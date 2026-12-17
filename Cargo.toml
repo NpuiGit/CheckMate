@@ -6,6 +6,12 @@ description = "CheckMate: review player for each department's output"
 license = "GPL-3.0-or-later"
 build = "build.rs"
 
+[features]
+# "online": update check and dev builds (GitHub). Build with --no-default-features for an
+# offline exe that contains no network code at all (isolated machines).
+default = ["online"]
+online = ["dep:ureq"]
+
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland", "clipboard", "links"] }
 egui = "0.38"
@@ -31,7 +37,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 env_logger = { version = "0.11", default-features = false }
 log = "0.4"
 # updates from GitHub: system TLS (SChannel on Windows, OpenSSL elsewhere)
-ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"], optional = true }
 sha2 = "0.11"
 # dev builds: GitHub Actions artifacts (zip), pure-Rust deflate decompression
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -45,7 +51,7 @@ mimalloc = { version = "0.1", default-features = false }
 rfd = "0.18"
 cpal = "0.18"
 # proxy configured in Windows (studios)
-ureq = { version = "3", default-features = false, features = ["win-system-proxy"] }
+ureq = { version = "3", default-features = false, features = ["win-system-proxy"], optional = true }
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Console", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
 
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_DataExchange", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Variant", "Win32_System_Threading", "Win32_Security_Credentials"] }

@@ -15,7 +15,9 @@ mod cache;
 mod color;
 mod cryptomatte;
 mod cursor;
+#[cfg(feature = "online")]
 mod dev_builds;
+#[cfg(feature = "online")]
 mod dev_builds_ui;
 mod dragout;
 mod export_ui;
@@ -42,11 +44,22 @@ mod timeline;
 mod tone;
 mod ui;
 mod unpack;
+#[cfg(feature = "online")]
 mod updater;
+#[cfg(feature = "online")]
 mod updater_ui;
 
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
+
+/// Version shown in the title bar and About: "0.7.9", "0.7.9-dev PR 42 ab12cd3", or "0.7.9-offline" for a build
+/// without network code (`--no-default-features`).
+pub fn version_label() -> String {
+    #[cfg(feature = "online")]
+    return dev_builds_ui::version_label();
+    #[cfg(not(feature = "online"))]
+    format!("{}-offline", app::VERSION)
+}
 
 struct CheckMate {
     app: app::App,

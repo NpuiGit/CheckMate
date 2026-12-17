@@ -65,9 +65,11 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             if ui.button(crate::i18n::tr("Raccourcis clavier")).clicked() {
                 app.show_help = true;
             }
+            #[cfg(feature = "online")]
             if ui.button(crate::i18n::tr("Rechercher une mise à jour…")).clicked() {
                 crate::updater_ui::check_from_menu(app, &ui.ctx().clone());
             }
+            #[cfg(feature = "online")]
             if ui.button(crate::i18n::tr("Builds de dev…")).on_hover_text(crate::i18n::tr("Essayer la version d'une PR en cours, à côté de la version installée")).clicked() {
                 crate::dev_builds_ui::open(app, &ui.ctx().clone());
             }
@@ -75,13 +77,14 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.dialog = Some(crate::app::Dialog {
                     title: APP_NAME.into(),
                     body: crate::tf!("{APP_NAME} {}\nRevue des sorties par département.\n\nCouleur : {} (ACES 2.0, précalculé)\nRendu : carte graphique (wgpu)\nVidéo : ffmpeg {}", "{APP_NAME} {}\nReview of department outputs.\n\nColour: {} (ACES 2.0, pre-baked)\nRendering: graphics card (wgpu)\nVideo: ffmpeg {}",
-                        crate::dev_builds_ui::version_label(),
+                        crate::version_label(),
                         config().config_name,
                         if crate::movie::tool("ffmpeg").is_some() { crate::i18n::tr("trouvé") } else { "introuvable" }
                     ),
                 });
             }
         });
+        #[cfg(feature = "online")]
         crate::updater_ui::menu_bar_button(app, ui);
     });
 }

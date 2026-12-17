@@ -28,6 +28,10 @@ WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-wind
 `WINDRES` embeds the `assets/checkmate.ico` icon; the MinGW linker is set in `.cargo/config.toml`.
 `build.rs` also raises the main thread's stack to 16 MB on Windows.
 
+Offline exe (isolated machines with no internet): `--no-default-features` drops the `online` feature, so the
+update check, the dev builds window and the HTTP client (`ureq`) are not compiled in at all. The title bar and About
+show `<version>-offline`.
+
 Code quality (blocking in CI, see [ci-cd.md](ci-cd.md)):
 
 ```bash

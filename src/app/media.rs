@@ -276,7 +276,7 @@ impl App {
         if !(self.play.first..=self.play.last).contains(&self.play.frame) {
             self.play.frame = self.play.first;
         }
-        self.last_title = format!("{APP_NAME} {} — {title}", crate::dev_builds_ui::version_label());
+        self.last_title = format!("{APP_NAME} {} — {title}", crate::version_label());
         if auto_b {
             self.auto_pair(v);
         }

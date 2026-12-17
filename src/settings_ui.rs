@@ -250,6 +250,7 @@ fn general_tab(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.end_row();
         }
+        #[cfg(feature = "online")]
         crate::updater_ui::settings_section(app, ui);
     });
 }
