@@ -515,7 +515,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_screen(app, *vp, c, [r[0], r[1]]),
                 to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
             );
-            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, &app.crop.label());
+            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.label());
         }
         let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()
@@ -618,9 +618,11 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Crop mask: the image outside the frame `fr` darkened by `opacity`, a thin line around the frame and its ratio.
-fn draw_crop_mask(p: &egui::Painter, img: Rect, fr: Rect, opacity: f32, label: &str) {
-    let fill = Color32::from_black_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8);
+/// Crop mask: the image outside the frame `fr` covered with `color` at `opacity`, a thin line around the frame and its
+/// ratio.
+fn draw_crop_mask(p: &egui::Painter, img: Rect, fr: Rect, opacity: f32, color: [u8; 3], label: &str) {
+    let a = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let fill = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], a);
     if fill.a() > 0 {
         for r in [
             Rect::from_min_max(img.min, pos2(img.max.x, fr.min.y)),
