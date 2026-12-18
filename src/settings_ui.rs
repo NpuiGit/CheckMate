@@ -611,6 +611,7 @@ fn review_export_section(app: &mut App, ui: &mut egui::Ui) {
             ui.radio_value(&mut o.dark, true, crate::i18n::tr("Sombre"));
         });
         ui.checkbox(&mut o.images, crate::i18n::tr("Exporter aussi les images à côté du PDF"));
+        ui.checkbox(&mut o.crop_mask, crate::i18n::tr("Appliquer le masque de recadrage aux captures (s'il est affiché)"));
         if o != before {
             o.save(&mut app.settings);
             app.settings.save();

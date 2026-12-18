@@ -131,4 +131,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("pas de rôle scene_linear dans la config", "no scene_linear role in the config"),
     ("aucun écran ou aucun color space dans la config", "no display or no color space in the config"),
     ("erreur OCIO", "OCIO error"),
+    ("Masque de recadrage", "Crop mask"),
+    ("Appliquer le masque de recadrage aux captures", "Apply the crop mask to the captures"),
 ];
