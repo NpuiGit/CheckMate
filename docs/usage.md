@@ -36,6 +36,8 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 - Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
+- ContactSheet (AOV menu): every AOV side by side at the image size; each thumbnail keeps the image ratio, the grid
+  is centered and the unused space stays black.
 - Header menus (version, AOV, input, view) with a single choice show it as plain text, without ▼: an EXR with only
   RGBA, a shot with one version. The menu comes back as soon as there is a second choice.
 - **Settings > Slot A-B** chooses which header menus A and B show: click a menu on the copy of the header to show or

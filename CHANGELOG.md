@@ -11,6 +11,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- ContactSheet (#135): thumbnails are no longer stretched when the grid is not square (2, 5–6, 10–12… AOVs);
+  each one keeps the image ratio and the grid is centered on the mosaic, with black bands around it.
+
 ## [0.7.9]
 
 ### Added
