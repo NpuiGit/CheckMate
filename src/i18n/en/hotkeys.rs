@@ -26,6 +26,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Zoom 200 %", "Zoom 200 %"),
     ("Infos à l'écran : tout → n° de frame → rien", "On-screen info: all → frame number → none"),
     ("Alterner RVB → A → damier", "Cycle RGB → A → checkerboard"),
+    ("Afficher / masquer le masque de recadrage", "Show / hide the crop mask"),
     ("Pipette (valeurs du pixel)", "Colour picker (pixel values)"),
     // comparison (mode labels: general, from `MODES`)
     ("Version B suivante", "Next B version"),

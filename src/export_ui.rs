@@ -110,6 +110,8 @@ pub struct ExportWin {
     preset: usize,
     yuv444: bool,
     burn_annot: bool,
+    /// crop mask burned in (when shown in the viewer)
+    burn_crop: bool,
     burn_frame: bool,
     /// apply the player's color correction (slots ticked in its window)
     apply_cc: bool,
@@ -181,6 +183,7 @@ impl ExportWin {
             preset: app.settings.get_i64("export/preset", 5).clamp(0, 8) as usize,
             yuv444: false,
             burn_annot: app.settings.get_bool("export/burn_annot", true),
+            burn_crop: app.settings.get_bool("export/burn_crop", true),
             burn_frame: app.settings.get_bool("export/burn_frame", false),
             apply_cc: !app.cc_full().is_identity(),
             r_in,
@@ -220,6 +223,9 @@ impl ExportWin {
         let mut s = app.snap(self.mode());
         let g = app.cc_full();
         s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slot(i) && !g.is_identity()).then_some(g));
+        if !self.burn_crop {
+            s.crop = None;
+        }
         s
     }
 
@@ -605,6 +611,9 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
         label(ui, crate::i18n::tr("Incrustations"));
         ui.vertical(|ui| {
             ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
+            if app.crop_burn(w.mode()).is_some() {
+                ui.checkbox(&mut w.burn_crop, crate::i18n::tr("Masque de recadrage"));
+            }
             ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
         });
         ui.end_row();
@@ -703,8 +712,9 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
     let key = format!(
-        "{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
+        "{:?}|{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
         w.snap(app).grade,
+        w.snap(app).crop,
         w.source,
         w.cmp,
         w.preview_f,
@@ -1025,6 +1035,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
         app.settings.set(k, v);
     }
     app.settings.set("export/burn_annot", w.burn_annot);
+    app.settings.set("export/burn_crop", w.burn_crop);
     app.settings.set("export/burn_frame", w.burn_frame);
     app.settings.save();
     let snap = w.snap(app);

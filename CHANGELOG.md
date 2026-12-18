@@ -11,6 +11,14 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Crop mask** (#136): a new toolbar button (shortcut M) darkens the image outside a delivery ratio to preview
+  the shot reframed: 16:9, 9:16, 1:1, 4:5, 4:3, 2.39:1, 1.85:1 or a free ratio, adjustable opacity, chosen with a
+  right-click. Shift+drag moves the frame, Shift+double-click recenters it; the position is kept per shot and per
+  ratio (every version and format of the shot). Shown in A, B, split, difference and overlay, not side by side;
+  included in clipboard copies, and in the video export and review PDF unless their new box is unticked.
+
 ## [0.7.9]
 
 ### Added

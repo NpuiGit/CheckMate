@@ -248,6 +248,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.settings.set("view/zebra_low", app.view.zebra_low);
             }
         });
+        crop_mask_button(app, ui, s);
         let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
         let r = icons::button(ui, "info", s, app.meta.open, if busy { "" } else { tip });
@@ -340,6 +341,68 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 app.export_win = Some(crate::export_ui::ExportWin::open(app));
             }
+        }
+    });
+}
+
+/// Crop mask button: click shows / hides it, right-click chooses the ratio, the darkness and recenters the frame.
+fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
+    let label = app.crop.label();
+    let tip = app.hotkeys.tip(
+        &crate::tf!(
+            "Masque de recadrage ({}) : aperçu du plan recadré à un autre format — clic droit pour choisir le ratio et l'opacité. Maj + glisser dans l'image déplace le cadre, Maj + double-clic le recentre",
+            "Crop mask ({}): preview of the shot reframed to another format — right-click to choose the ratio and the opacity. Shift + drag in the image moves the frame, Shift + double-click recenters it",
+            label
+        ),
+        &crate::app::HK_CROP,
+    );
+    let r = icons::button(ui, "crop_mask", s, app.crop.on, &tip);
+    if r.clicked() {
+        app.crop.on = !app.crop.on;
+    }
+    menu_mark(ui, r.rect);
+    r.context_menu(|ui| {
+        ui.label(RichText::new(crate::i18n::tr("Ratio")).color(Color32::from_gray(170)));
+        let mut pick = None;
+        for (i, (l, _)) in crate::app::CROP_RATIOS.iter().enumerate() {
+            if ui.radio(app.crop.ratio == i, *l).clicked() {
+                pick = Some(i);
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.radio(app.crop.ratio == crate::app::CROP_CUSTOM, crate::i18n::tr("Libre")).clicked() {
+                pick = Some(crate::app::CROP_CUSTOM);
+            }
+            let [mut w, mut h] = app.crop.custom;
+            let a = ui.add(egui::DragValue::new(&mut w).range(0.1..=100.0).speed(0.05).max_decimals(2));
+            ui.label(":");
+            let b = ui.add(egui::DragValue::new(&mut h).range(0.1..=100.0).speed(0.05).max_decimals(2));
+            if a.changed() || b.changed() {
+                app.crop_set_custom(w, h);
+                pick = Some(crate::app::CROP_CUSTOM);
+            }
+        });
+        if let Some(i) = pick {
+            app.crop_set_ratio(i);
+        }
+        ui.separator();
+        ui.label(RichText::new(crate::i18n::tr("Opacité du masque")).color(Color32::from_gray(170)));
+        let mut pct = (app.crop.opacity * 100.0).round();
+        if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").max_decimals(0)).changed() {
+            app.crop_set_opacity(pct / 100.0);
+            app.crop.on = true;
+        }
+        ui.separator();
+        if ui.button(crate::i18n::tr("Recentrer le cadre")).clicked() {
+            app.crop_recenter();
+        }
+        ui.label(
+            RichText::new(crate::i18n::tr("Maj + glisser : déplacer le cadre\nMaj + double-clic : recentrer"))
+                .color(Color32::from_gray(150))
+                .small(),
+        );
+        if app.cmp.mode == Mode::Side {
+            ui.label(RichText::new(crate::i18n::tr("Pas de masque en côte à côte")).color(WARN_C).small());
         }
     });
 }

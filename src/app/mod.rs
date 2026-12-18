@@ -25,6 +25,7 @@ pub mod clipboard;
 pub mod color_tools;
 mod colors;
 mod compare;
+mod crop_mask;
 mod diagnostic;
 mod drag_out;
 mod hotkeys;
@@ -49,6 +50,7 @@ pub use annot::*;
 pub use browser::*;
 pub use colors::*;
 pub use compare::*;
+pub use crop_mask::*;
 pub use drag_out::*;
 pub use hotkeys::*;
 pub use launch::{launch_paths, launch_slot};
@@ -227,6 +229,8 @@ pub struct App {
     pub cc: ColorCorrection,
     /// Color picker and loupe.
     pub probe: Probe,
+    /// Crop mask by aspect ratio (preview of a reframe).
+    pub crop: CropMask,
     /// Cryptomatte outliner window.
     pub outliner: Outliner,
     /// Annotation tools: chosen tool, color, width, shape in progress.
@@ -278,6 +282,7 @@ impl App {
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
+        let l_crop = CropMask::from_settings(&settings);
         let l_zebra_style = settings.get_i64("view/zebra_style", 1).clamp(1, 2) as u8;
         let l_zebra_high = settings.get_bool("view/zebra_high", true);
         let l_zebra_low = settings.get_bool("view/zebra_low", true);
@@ -442,6 +447,7 @@ impl App {
             },
             cc: ColorCorrection { on: [false; 3], grade: l_cc, slots: l_cc_slots, tools: l_cc_tools },
             outliner: Outliner::default(),
+            crop: l_crop,
             probe: Probe {
                 on: false,
                 text: String::new(),

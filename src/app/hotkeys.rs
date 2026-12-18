@@ -17,6 +17,7 @@ use egui::{Event, Key, KeyboardShortcut, Modifiers};
 const DECLARED: &[&[Action]] = &[
     playback::ACTIONS,
     view::ACTIONS,
+    crop_mask::ACTIONS,
     probe::ACTIONS,
     compare::ACTIONS,
     annot::ACTIONS,

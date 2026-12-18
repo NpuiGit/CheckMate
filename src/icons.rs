@@ -438,6 +438,24 @@ pub fn draw(p: &Painter, r: Rect, kind: &str, fg: Color32) {
             p.circle_filled(map(r, 26.0, 36.0), 12.0 * s, fg);
             p.circle_stroke(map(r, 42.0, 26.0), 9.0 * s, Stroke::new(3.5 * s, fg));
         }
+        "crop_mask" => {
+            // wide image, its sides darkened, a portrait frame kept in the middle
+            let dim = Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 90);
+            p.rect_filled(Rect::from_min_max(map(r, 6.0, 14.0), map(r, 22.0, 50.0)), 0.0, dim);
+            p.rect_filled(Rect::from_min_max(map(r, 42.0, 14.0), map(r, 58.0, 50.0)), 0.0, dim);
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 6.0, 14.0), map(r, 58.0, 50.0)),
+                2.0 * s,
+                Stroke::new(2.5 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+            p.rect_stroke(
+                Rect::from_min_max(map(r, 22.0, 14.0), map(r, 42.0, 50.0)),
+                2.0 * s,
+                Stroke::new(4.0 * s, fg),
+                egui::StrokeKind::Middle,
+            );
+        }
         "zebra" => {
             // frame and diagonal stripes (camera zebras)
             let (a, b) = (10.0f32, 54.0f32);
