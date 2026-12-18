@@ -31,8 +31,10 @@ pub struct CropMask {
     pub ratio: usize,
     /// custom ratio, width and height (e.g. 21 × 9)
     pub custom: [f32; 2],
-    /// darkness of the area outside the frame, 0 (frame line only) to 1 (black)
+    /// opacity of the area outside the frame, 0 (frame line only) to 1 (solid color)
     pub opacity: f32,
+    /// mask color (black by default)
+    pub color: [u8; 3],
     /// offsets of the current shot: ratio key -> [x, y] in -1..1 (loaded with the shot, see `crop_shot_key`)
     offsets: HashMap<String, [f32; 2]>,
     /// shot the offsets belong to
@@ -50,7 +52,8 @@ impl CropMask {
             on: false,
             ratio,
             custom: [cw.clamp(0.01, 1000.0), ch.clamp(0.01, 1000.0)],
-            opacity: s.get_f64("crop/opacity", 0.75).clamp(0.0, 1.0) as f32,
+            opacity: s.get_f64("crop/opacity", 0.33).clamp(0.0, 1.0) as f32,
+            color: crate::annotations::parse_color(&s.get_str("crop/color", "#000000")),
             offsets: HashMap::new(),
             shot: String::new(),
             src: None,
@@ -167,15 +170,15 @@ impl App {
     /// Frame of the mask in display space (A desqueezed) when it is shown in the current mode; None otherwise
     /// (mask off, nothing loaded, side by side where A and B are not at the same place).
     pub fn crop_frame(&self) -> Option<[f32; 4]> {
-        self.crop_burn(self.cmp.mode).map(|(r, _)| r)
+        self.crop_burn(self.cmp.mode).map(|(r, _, _)| r)
     }
 
-    /// Mask to burn into an off-screen render in `mode` (`Snap::crop`): frame and darkness.
-    pub fn crop_burn(&self, mode: Mode) -> Option<([f32; 4], f32)> {
+    /// Mask to burn into an off-screen render in `mode` (`Snap::crop`): frame, opacity and color.
+    pub fn crop_burn(&self, mode: Mode) -> Option<([f32; 4], f32, [u8; 3])> {
         if !self.crop.on || self.a.is_none() || mode == Mode::Side {
             return None;
         }
-        Some((crop_rect(self.base_size(), self.crop.aspect(), self.crop.offset()), self.crop.opacity))
+        Some((crop_rect(self.base_size(), self.crop.aspect(), self.crop.offset()), self.crop.opacity, self.crop.color))
     }
 
     /// Moves the frame by `delta` display-space units (only its free axis moves).
@@ -230,6 +233,11 @@ impl App {
         self.crop.custom = [w.clamp(0.01, 1000.0), h.clamp(0.01, 1000.0)];
         self.settings.set("crop/custom_w", self.crop.custom[0] as f64);
         self.settings.set("crop/custom_h", self.crop.custom[1] as f64);
+    }
+
+    pub fn crop_set_color(&mut self, c: [u8; 3]) {
+        self.crop.color = c;
+        self.settings.set("crop/color", crate::annotations::color_hex(c));
     }
 
     pub fn crop_set_opacity(&mut self, v: f32) {

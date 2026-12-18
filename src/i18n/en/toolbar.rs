@@ -140,6 +140,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Remet les courbes des quatre canaux en diagonale", "Resets the curves of the four channels to the diagonal"),
     ("Ratio", "Ratio"),
     ("Opacité du masque", "Mask opacity"),
+    ("Couleur du masque", "Mask colour"),
     ("Recentrer le cadre", "Recenter the frame"),
     ("Maj + glisser : déplacer le cadre\nMaj + double-clic : recentrer", "Shift + drag: move the frame\nShift + double-click: recenter"),
     ("Pas de masque en côte à côte", "No mask in side by side"),
