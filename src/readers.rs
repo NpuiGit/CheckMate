@@ -684,6 +684,43 @@ pub fn contact_grid(n: usize) -> (usize, usize) {
     (cols, n.div_ceil(cols))
 }
 
+/// Placement of the ContactSheet thumbnails on a `w`×`h` mosaic (the image size): every thumbnail keeps the image
+/// ratio (never stretched), the thumbnails touch each other and the whole grid is centered, the rest stays black.
+/// The mosaic has the image ratio, so the square-ish `contact_grid` already gives the largest thumbnails.
+/// Shared by `contact_f32` (pixels) and the viewer (AOV names, tile borders) so both always match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContactLayout {
+    pub cols: usize,
+    pub rows: usize,
+    /// Thumbnail size, in mosaic pixels.
+    pub tw: usize,
+    pub th: usize,
+    /// Top left corner of the grid.
+    pub x0: usize,
+    pub y0: usize,
+}
+
+impl ContactLayout {
+    pub fn new(n: usize, w: usize, h: usize) -> Self {
+        let (cols, rows) = contact_grid(n);
+        let (w, h) = (w.max(1), h.max(1));
+        let (cw, ch) = ((w / cols).max(1), (h / rows).max(1));
+        // fit the image ratio in a cell: limited by the cell width or by its height
+        let (tw, th) = if cw * h <= ch * w {
+            (cw, ((cw * h + w / 2) / w).clamp(1, ch))
+        } else {
+            (((ch * w + h / 2) / h).clamp(1, cw), ch)
+        };
+        let (x0, y0) = (w.saturating_sub(cols * tw) / 2, h.saturating_sub(rows * th) / 2);
+        Self { cols, rows, tw, th, x0, y0 }
+    }
+
+    /// Top left corner of thumbnail `k` (left to right, then top to bottom).
+    pub fn tile(&self, k: usize) -> (usize, usize) {
+        (self.x0 + (k % self.cols) * self.tw, self.y0 + (k / self.cols) * self.th)
+    }
+}
+
 /// Mosaic of all layers at the image size (like Nuke's LayerContactSheet),
 /// in `contact_layers` order, left to right then top to bottom.
 /// Channels are decoded in batches to limit memory.
@@ -707,8 +744,8 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         (sw0.x_max as i64 - sw0.x_min as i64 + 1).max(1) as usize,
         (sw0.y_max as i64 - sw0.y_min as i64 + 1).max(1) as usize,
     );
-    let (cols, rows) = contact_grid(sels.len());
-    let (tw, th) = ((w / cols).max(1), (h / rows).max(1));
+    let lay = ContactLayout::new(sels.len(), w, h);
+    let (tw, th) = (lay.tw, lay.th);
     let mut out = vec![0f32; w * h * 4];
     for px in out.as_chunks_mut::<4>().0.iter_mut() {
         px[3] = 1.0;
@@ -786,8 +823,7 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
             };
             for &k in &batch {
                 let Some(sel) = &sels[k] else { continue };
-                let (col, row) = (k % cols, k / cols);
-                let (ox, oy) = (col * tw, row * th);
+                let (ox, oy) = lay.tile(k);
                 out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
                     let ty = y - oy;
                     let py = ((ty as f64 + 0.5) * ph_all / th as f64) as i64 + sy0 - dy0;
@@ -833,8 +869,7 @@ fn contact_f32(bytes: &[u8], threads: bool, show_raw: bool) -> ReadResult<(u32, 
         let Pixels::U8(px) = &f.pixels else { continue };
         let (fw, fh) = (f.w as usize, f.h as usize);
         let lut: Vec<f32> = (0..256).map(|v| crate::cryptomatte::srgb_to_linear(v as f32 / 255.0)).collect();
-        let (col, row) = (k % cols, k / cols);
-        let (ox, oy) = (col * tw, row * th);
+        let (ox, oy) = lay.tile(k);
         out.par_chunks_mut(w * 4).enumerate().skip(oy).take(th.min(h - oy)).for_each(|(y, line)| {
             let sy = (((y - oy) as f64 + 0.5) * fh as f64 / th as f64) as usize;
             for tx in 0..tw.min(w - ox) {
@@ -1253,5 +1288,42 @@ mod tests {
             _ => panic!("8-bit WebP read as float"),
         }
         assert!(crate::pipeline::Pipeline::default().is_image_ext("WEBP"));
+    }
+}
+
+#[cfg(test)]
+mod contact_layout_tests {
+    use super::ContactLayout;
+
+    #[test]
+    fn thumbnails_keep_the_image_ratio() {
+        let sizes = [(1920, 1080), (1344, 756), (1000, 1000), (2048, 858), (1080, 1920), (4096, 2160), (97, 41)];
+        for (w, h) in sizes {
+            for n in 1..=20 {
+                let l = ContactLayout::new(n, w, h);
+                assert!(l.cols * l.rows >= n, "{n} AOVs on {w}x{h}: too few cells");
+                assert!(l.tw >= 1 && l.th >= 1);
+                // same ratio as the image, within one pixel of the thumbnail
+                let err = (l.tw * h).abs_diff(l.th * w);
+                assert!(err <= w.max(h), "{n} AOVs on {w}x{h}: thumbnail {}x{} is stretched", l.tw, l.th);
+                // the whole grid fits in the mosaic
+                let (x, y) = l.tile(l.cols * l.rows - 1);
+                assert!(x + l.tw <= w && y + l.th <= h, "{n} AOVs on {w}x{h}: grid out of the mosaic");
+            }
+        }
+    }
+
+    #[test]
+    fn grid_is_centered_and_fills_one_side() {
+        // 2 AOVs, 16:9: side by side at half size, black bands above and below
+        let l = ContactLayout::new(2, 1344, 756);
+        assert_eq!((l.cols, l.rows, l.tw, l.th, l.x0, l.y0), (2, 1, 672, 378, 0, 189));
+        // 5 AOVs (issue #135): 3x2 grid of 448x252, centered vertically
+        let l = ContactLayout::new(5, 1344, 756);
+        assert_eq!((l.cols, l.rows, l.tw, l.th, l.x0, l.y0), (3, 2, 448, 252, 0, 126));
+        assert_eq!(l.tile(4), (448, 126 + 252));
+        // square grid: unchanged, fills the mosaic
+        let l = ContactLayout::new(4, 1920, 1080);
+        assert_eq!((l.tw, l.th, l.x0, l.y0), (960, 540, 0, 0));
     }
 }

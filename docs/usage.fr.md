@@ -39,6 +39,8 @@ ce choix restent en français.
 
 - Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
+- ContactSheet (menu AOV) : toutes les AOV côte à côte à la taille de l'image ; chaque vignette garde le ratio de
+  l'image, la grille est centrée et la place restante reste noire.
 - Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
   avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
 - **Réglages > Barre A-B** choisit les menus affichés dans les en-têtes de A et B : clic sur un menu de la copie de

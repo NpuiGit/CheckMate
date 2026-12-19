@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.10]
+
 ### Added
 
 - **Full screen hides the cursor**: in the full-screen viewer (Ctrl+F) the mouse cursor fades out after 1 s
@@ -21,6 +23,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   Shift+drag moves the frame, Shift+wheel zooms it, Shift+double-click recenters it; position and zoom are kept per
   shot and per ratio (every version and format of the shot). Shown in A, B, split, difference and overlay, not side by side;
   included in clipboard copies, and in the video export and review PDF unless their new box is unticked.
+
+### Fixed
+
+- ContactSheet (#135): thumbnails are no longer stretched when the grid is not square (2, 5–6, 10–12… AOVs);
+  each one keeps the image ratio and the grid is centered on the mosaic, with black bands around it.
 
 ## [0.7.9]
 
