@@ -163,4 +163,47 @@ mod tests {
         h.app.set_frame(to);
         assert!(h.until(Duration::from_secs(10), |a| a.play.frame > to + 10), "playback stuck at {to}");
     }
+
+    /// In and out points on a long movie: only that range is decoded, nothing past the out point.
+    #[test]
+    fn in_out_range_alone_is_decoded() {
+        let Ok(p) = std::env::var("CM_TEST_LONG_MOV") else { return };
+        let mut h = Headless::new(None);
+        h.app.cache.set_budget_mb(16);
+        h.app.open_file(p.into());
+        assert!(h.until(Duration::from_secs(30), Headless::a_ready), "first frame not decoded");
+        h.app.play.inp = Some(1000);
+        h.app.play.out = Some(1400);
+        h.app.set_frame(1000);
+        let range = |a: &App| {
+            let c = a.a.as_ref().unwrap();
+            let got = a.cache.cached_frames(&c.shared, &c.var());
+            (1000..=1400).all(|f| got.contains(&f))
+        };
+        assert!(h.until(Duration::from_secs(30), range), "in / out range not cached");
+        h.until(Duration::from_millis(500), |_| false);
+        let c = h.app.a.as_ref().unwrap();
+        let past: Vec<i64> = h.app.cache.cached_list(&c.shared, &c.var()).into_iter().filter(|&f| f > 1400).collect();
+        assert!(past.is_empty(), "decoded past the out point: {} images from {:?}", past.len(), past.first());
+    }
+
+    /// Looped playback of a range longer than the cache: the in point is decoded before the playhead reaches the
+    /// out point, so the loop doesn't wait (it looked like playback stopped instead of looping).
+    #[test]
+    fn loop_start_is_decoded_before_the_out_point() {
+        let Ok(p) = std::env::var("CM_TEST_LONG_MOV") else { return };
+        let mut h = Headless::new(None);
+        h.app.cache.set_budget_mb(16);
+        h.app.open_file(p.into());
+        assert!(h.until(Duration::from_secs(30), Headless::a_ready), "first frame not decoded");
+        h.app.play.loop_mode = 1;
+        h.app.play.inp = Some(1000);
+        h.app.play.out = Some(3000);
+        h.app.set_frame(2850);
+        h.app.toggle_play();
+        assert!(h.until(Duration::from_secs(20), |a| a.play.frame >= 2990), "playback didn't reach the out point");
+        let c = h.app.a.as_ref().unwrap();
+        assert!(h.app.cache.contains(&c.shared, &c.var(), 1000), "in point not decoded before the loop");
+        assert!(h.until(Duration::from_secs(5), |a| (1010..2000).contains(&a.play.frame)), "playback didn't loop");
+    }
 }

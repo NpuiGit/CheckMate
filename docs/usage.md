@@ -190,7 +190,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in pr
 | Space | play / pause |
 | ← → (Shift: ×10) | previous / next frame |
 | Home / End | first / last frame |
-| I / O, Alt+X | loop in / out point, clear |
+| I / O, Alt+X | loop in / out point, clear (a movie longer than the cache is only cached between them) |
 | Mouse wheel | zoom under the cursor (Settings > General > Display > **Re-center the image when zooming out**: zooming out brings the image back to the center gradually: it starts drifting gently as the zoom nears the window size and settles in the center, without a jolt, when it fits) |
 | Middle click / Alt+click / drag | pan the image |
 | F, double-click | fit to window |
