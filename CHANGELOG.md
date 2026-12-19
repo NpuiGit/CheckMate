@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Movies longer than the cache (#141): looped playback now loops (the in point, or the first frame, is decoded
+  before the playhead reaches the end, so playback no longer waits there), and with in / out points (I / O) the
+  cache stays within them instead of decoding the rest of the movie.
+
 ## [0.7.10]
 
 ### Added
