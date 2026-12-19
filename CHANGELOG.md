@@ -20,6 +20,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   shot and per ratio (every version and format of the shot). Shown in A, B, split, difference and overlay, not side by side;
   included in clipboard copies, and in the video export and review PDF unless their new box is unticked.
 
+### Fixed
+
+- ContactSheet (#135): thumbnails are no longer stretched when the grid is not square (2, 5–6, 10–12… AOVs);
+  each one keeps the image ratio and the grid is centered on the mosaic, with black bands around it.
+
 ## [0.7.9]
 
 ### Added
