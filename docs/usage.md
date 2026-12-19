@@ -206,7 +206,7 @@ This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in pr
 | [ / ] | previous / next annotated frame |
 | P | color picker |
 | H | on-screen info: without plate info → all hidden → all shown |
-| Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit |
+| Ctrl+F | full-screen viewer: only the image remains, shortcuts active; Ctrl+F, Esc or the top-right button to exit; the mouse cursor fades out after 1 s without moving and fades back in when the mouse moves |
 | Ctrl+drag (full screen) | scrub through the shot left / right, stopping at the first and last frames (no loop); a mini timeline fades in at the bottom centre and fades out after 1 s without moving or when playback resumes |
 | Ctrl+, | settings |
 

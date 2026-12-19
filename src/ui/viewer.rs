@@ -360,7 +360,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // own crosshair, white over a dark outline: visible on black as on white images (the system crosshair
     // disappears on dark frames). A system cursor on Windows (no lag), drawn here elsewhere.
     let erasing = app.annot.tool == Some("erase");
-    let annot_hover = if app.annot.tool.is_some() && resp.hovered() { resp.hover_pos() } else { None };
+    // (none while the cursor is hidden in full screen)
+    let annot_hover = if app.annot.tool.is_some() && resp.hovered() && app.layout.idle_cursor.shown() {
+        resp.hover_pos()
+    } else {
+        None
+    };
     if erasing {
         // eraser: a ring of its size, white over a dark outline
         if crate::cursor::native() {

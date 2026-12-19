@@ -26,6 +26,7 @@ mod drag_out;
 mod drop;
 mod header;
 mod hud;
+mod idle_cursor;
 mod loupe;
 mod menus;
 mod notes;
@@ -226,6 +227,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
     toast(app, ui.ctx());
+    idle_cursor::idle_cursor(app, ui.ctx());
     if app.play.playing || app.play.waiting {
         ui.ctx().request_repaint();
     } else if app.a.is_some() && app.loading {

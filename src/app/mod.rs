@@ -29,6 +29,7 @@ mod crop_mask;
 mod diagnostic;
 mod drag_out;
 mod hotkeys;
+mod idle_cursor;
 mod launch;
 mod media;
 mod meta;
@@ -53,6 +54,7 @@ pub use compare::*;
 pub use crop_mask::*;
 pub use drag_out::*;
 pub use hotkeys::*;
+pub use idle_cursor::*;
 pub use launch::{launch_paths, launch_slot};
 pub use media::*;
 pub use meta::*;
@@ -506,6 +508,7 @@ impl App {
                 win_geom: None,
                 a_drop_rect: None,
                 b_drop_rect: None,
+                idle_cursor: Default::default(),
             },
             hotkeys: Hotkeys::default(),
             scenes: Scenes::default(),
