@@ -102,6 +102,9 @@ pub struct Snap {
     pub opacity: f32,
     pub ov_style: usize,
     pub diff_gain: f32,
+    /// crop mask to burn in: frame [x, y, w, h] in the reference display space, opacity 0..1 and color
+    /// (None = no mask; never side by side)
+    pub crop: Option<([f32; 4], f32, [u8; 3])>,
 }
 
 impl Snap {
@@ -267,6 +270,13 @@ impl Snap {
             }
         }
         if !side {
+            if let Some((r, op, col)) = self.crop {
+                // output pixels -> reference space: B alone fills the output (its place in the reference)
+                let o = if self.mode == Mode::B || fa.is_none() { self.slot_b } else { [0.0, 0.0, bw, bh] };
+                let (kx, ky) = (w as f32 / o[2].max(1e-3), h as f32 / o[3].max(1e-3));
+                let px = [(r[0] - o[0]) * kx, (r[1] - o[1]) * ky, r[2] * kx, r[3] * ky];
+                burn_crop(&mut rgb, w, h, px, op, col);
+            }
             return Some((w, h, rgb));
         }
         // side by side: A on the left, B on the right (same place as in the viewer)
@@ -295,6 +305,29 @@ impl Snap {
         }
         Some((ow, h, out))
     }
+}
+
+/// Covers what lies outside the crop frame `r` ([x, y, w, h] in output pixels) with `color` at `opacity`, with a thin
+/// light line around the frame (visible even at 0 %). The inside is left untouched.
+pub fn burn_crop(rgba: &mut [u8], w: u32, h: u32, r: [f32; 4], opacity: f32, color: [u8; 3]) {
+    let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
+    let op = opacity.clamp(0.0, 1.0);
+    let keep = 1.0 - op;
+    // line width: 1 px in HD, 2 in 4K
+    let lw = (w.max(h) as f32 / 1920.0).round().max(1.0);
+    rgba.par_chunks_mut(4).enumerate().for_each(|(i, o)| {
+        let x = (i as u32 % w) as f32 + 0.5;
+        let y = (i as u32 / w) as f32 + 0.5;
+        if x >= x0 && x < x1 && y >= y0 && y < y1 {
+            return;
+        }
+        let near = x >= x0 - lw && x < x1 + lw && y >= y0 - lw && y < y1 + lw;
+        for (c, m) in o.iter_mut().take(3).zip(color) {
+            let v = *c as f32 * keep + m as f32 * op;
+            // line: 60 % white over the darkened pixel
+            *c = if near { (v * 0.4 + 255.0 * 0.6).round() as u8 } else { v.round() as u8 };
+        }
+    });
 }
 
 /// Frame number label at the top left (like the viewer): large text + counter below.
@@ -520,5 +553,33 @@ mod annot_tests {
         assert_eq!(halves(&[rect(0), rect(1)], &side), (true, true));
         // one panel (A, B, split…): only the A shapes
         assert_eq!(halves(&[rect(1)], &side[..1]), (false, false));
+    }
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::*;
+
+    #[test]
+    fn crop_darkens_outside_only() {
+        let (w, h) = (100u32, 50u32);
+        let mut px = [200u8, 200, 200, 255].repeat((w * h) as usize);
+        // 1:1 frame, centered: x 25..75
+        burn_crop(&mut px, w, h, [25.0, 0.0, 50.0, 50.0], 0.5, [0, 0, 0]);
+        let at = |x: u32, y: u32| px[((y * w + x) * 4) as usize];
+        assert_eq!(at(50, 25), 200, "inside untouched");
+        assert_eq!(at(26, 10), 200, "inside edge untouched");
+        assert_eq!(at(5, 25), 100, "outside darkened by half");
+        assert!(at(24, 25) > 100, "line just outside the frame");
+        // opacity 1: black outside
+        let mut px = [200u8, 200, 200, 255].repeat((w * h) as usize);
+        burn_crop(&mut px, w, h, [25.0, 0.0, 50.0, 50.0], 1.0, [0, 0, 0]);
+        assert_eq!(px[((25 * w + 90) * 4) as usize], 0);
+        assert_eq!(px[((25 * w + 90) * 4 + 3) as usize], 255, "alpha kept");
+        // colored mask: blend toward the color
+        let mut px = [200u8, 200, 200, 255].repeat((w * h) as usize);
+        burn_crop(&mut px, w, h, [25.0, 0.0, 50.0, 50.0], 0.5, [0, 0, 255]);
+        let j = ((25 * w + 5) * 4) as usize;
+        assert_eq!(&px[j..j + 3], &[100, 100, 228]);
     }
 }

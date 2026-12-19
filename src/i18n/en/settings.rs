@@ -168,4 +168,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Sombre", "Dark"),
     ("qualité", "quality"),
     ("Exporter aussi les images à côté du PDF", "Also export the images next to the PDF"),
+    ("Appliquer le masque de recadrage aux captures (s'il est affiché)", "Apply the crop mask to the captures (when shown)"),
 ];

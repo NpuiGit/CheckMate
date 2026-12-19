@@ -57,6 +57,7 @@ impl App {
             opacity: self.cmp.opacity,
             ov_style: self.cmp.ov_style,
             diff_gain: self.cmp.diff_gain,
+            crop: self.crop_burn(mode),
         }
     }
 
@@ -67,9 +68,12 @@ impl App {
         (fa, fb)
     }
 
-    /// Renders frame `f` in the current comparison mode, at the original size.
-    fn render_frame(&self, f: i64) -> Option<(u32, u32, Vec<u8>)> {
-        let snap = self.snap(self.cmp.mode);
+    /// Renders frame `f` in the current comparison mode, at the original size (`crop`: with the crop mask if shown).
+    fn render_frame(&self, f: i64, crop: bool) -> Option<(u32, u32, Vec<u8>)> {
+        let mut snap = self.snap(self.cmp.mode);
+        if !crop {
+            snap.crop = None;
+        }
         let (fa, fb) = self.frames_at(f);
         let (w, h) = snap.native_size();
         snap.render(fa.as_deref(), fb.as_deref(), w, h)
@@ -227,7 +231,7 @@ impl App {
         for nt in &notes {
             let f = nt.frame_in;
             // capture: the frame as shown (current view), with the note's drawings
-            let capture = self.render_frame(f).and_then(|(w, h, rgba)| {
+            let capture = self.render_frame(f, opt.crop_mask).and_then(|(w, h, rgba)| {
                 let mut pix = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)?;
                 // same place as in the viewer: B alone is reframed, side by side draws on both halves
                 let maps = self.snap(self.cmp.mode).shape_maps(w, h);
@@ -835,6 +839,8 @@ pub struct ReviewExport {
     pub images: bool,
     /// dark pages (dark grey, light text) instead of white ones
     pub dark: bool,
+    /// captures with the crop mask, when it is shown
+    pub crop_mask: bool,
 }
 
 impl ReviewExport {
@@ -844,6 +850,7 @@ impl ReviewExport {
             jpeg_quality: s.get_i64("review/jpeg_quality", 90).clamp(50, 100) as u8,
             images: s.get_bool("review/images", false),
             dark: s.get_str("review/background", "light") == "dark",
+            crop_mask: s.get_bool("review/crop_mask", true),
         }
     }
     pub fn save(&self, s: &mut crate::settings::Settings) {
@@ -851,5 +858,6 @@ impl ReviewExport {
         s.set("review/jpeg_quality", self.jpeg_quality as i64);
         s.set("review/images", self.images);
         s.set("review/background", if self.dark { "dark" } else { "light" });
+        s.set("review/crop_mask", self.crop_mask);
     }
 }

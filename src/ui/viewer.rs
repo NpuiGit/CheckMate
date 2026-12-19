@@ -77,6 +77,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // Cryptomatte selection into the cache variants (after an AOV change, a click…)
     app.sync_crypto_looks();
+    // crop mask offsets of A's shot
+    app.crop_sync_shot();
     // outliner row under the pointer: its objects highlighted over the image
     let hover = app.outliner_hover_overlays(ui.ctx());
     // current frame images
@@ -123,8 +125,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // ---------------------------------------------------------------- mouse
     let ctx = ui.ctx().clone();
     if resp.hovered() {
-        let (scroll, zd, hover) = ctx.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
-        if let Some(hp) = hover {
+        let (scroll, zd, hover, sd, shift) = ctx.input(|i| {
+            (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos(), i.smooth_scroll_delta, i.modifiers.shift)
+        });
+        if shift && app.crop_frame().is_some() {
+            // Shift + wheel: zooms the crop frame (tighter reframe), not the view; egui turns a Shift + wheel into a
+            // horizontal scroll, so both axes count
+            let d = sd.x + sd.y;
+            if d.abs() > 0.0 {
+                let k = (1.0f32 + 0.0030 * d).clamp(0.5, 2.0);
+                app.crop_set_zoom(app.crop.zoom() * k);
+            }
+        } else if let Some(hp) = hover {
             let (_, vp) = vp_at(hp);
             if scroll.abs() > 0.0 {
                 let k = (1.0f32 + 0.0030 * scroll).clamp(0.5, 2.0);
@@ -139,7 +151,19 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if resp.drag_started() {
         let pos = ctx.input(|i| i.pointer.press_origin()).or(pointer).unwrap_or(rect.center());
         let (vi, vp) = vp_at(pos);
-        if app.layout.viewer_full && mods.command && !middle_down && resp.dragged_by(egui::PointerButton::Primary) {
+        let crop_grab = mods.shift
+            && !mods.command
+            && !middle_down
+            && resp.dragged_by(egui::PointerButton::Primary)
+            && app.crop_frame().is_some();
+        if crop_grab {
+            // Shift + drag: moves the crop mask frame along its free axis
+            app.view.drag = Some("crop");
+        } else if app.layout.viewer_full
+            && mods.command
+            && !middle_down
+            && resp.dragged_by(egui::PointerButton::Primary)
+        {
             // full screen: Ctrl + drag scrubs through the shot
             app.view.drag = Some("scrub");
             app.scrub_start();
@@ -257,6 +281,10 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
                     app.scrub_by(delta.x as f64 * k);
                 }
+                Some("crop") => {
+                    let d = delta / app.view.zoom.max(1e-3);
+                    app.crop_move([d.x, d.y]);
+                }
                 Some("wipe_move") => app.cmp.wipe_pos = Some(to_image(app, vp, c, pos)),
                 Some("wipe_rot") => {
                     let cs = to_screen(app, vp, c, wipe_c);
@@ -310,8 +338,14 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
         }
     }
-    if resp.double_clicked() && app.annot.tool.is_none() {
+    if resp.double_clicked() && mods.shift && app.crop_frame().is_some() {
+        // Shift + double-click: crop frame back to the center
+        app.crop_recenter();
+    } else if resp.double_clicked() && app.annot.tool.is_none() {
         app.view.need_fit = true;
+    }
+    if app.view.drag == Some("crop") || (mods.shift && resp.hovered() && app.crop_frame().is_some()) {
+        ctx.set_cursor_icon(egui::CursorIcon::Move);
     }
     let _ = primary_pressed;
     if app.cmp.mode == Mode::Wipe && app.annot.tool.is_none() {
@@ -482,9 +516,17 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     } else {
         vec![]
     };
+    let crop = app.crop_frame();
     for (i, vp) in vps.iter().enumerate() {
         let p = painter.with_clip_rect(*vp);
         let img_rect = Rect::from_min_max(to_screen(app, *vp, c, [0.0, 0.0]), to_screen(app, *vp, c, [c.x, c.y]));
+        if let Some(r) = crop {
+            let fr = Rect::from_min_max(
+                to_screen(app, *vp, c, [r[0], r[1]]),
+                to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
+            );
+            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.frame_label());
+        }
         let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()
         } else {
@@ -584,6 +626,34 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if app.probe.on {
         draw_loupe(app, &painter, rect);
     }
+}
+
+/// Crop mask: the image outside the frame `fr` covered with `color` at `opacity`, a thin line around the frame and its
+/// ratio.
+fn draw_crop_mask(p: &egui::Painter, img: Rect, fr: Rect, opacity: f32, color: [u8; 3], label: &str) {
+    let a = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let fill = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], a);
+    if fill.a() > 0 {
+        for r in [
+            Rect::from_min_max(img.min, pos2(img.max.x, fr.min.y)),
+            Rect::from_min_max(pos2(img.min.x, fr.max.y), img.max),
+            Rect::from_min_max(pos2(img.min.x, fr.min.y), pos2(fr.min.x, fr.max.y)),
+            Rect::from_min_max(pos2(fr.max.x, fr.min.y), pos2(img.max.x, fr.max.y)),
+        ] {
+            if r.width() > 0.0 && r.height() > 0.0 {
+                p.rect_filled(r, 0.0, fill);
+            }
+        }
+    }
+    p.rect_stroke(fr, 0.0, Stroke::new(1.0, Color32::from_white_alpha(170)), egui::StrokeKind::Outside);
+    let g = p.layout_no_wrap(label.to_string(), FontId::proportional(12.0), Color32::from_white_alpha(220));
+    let at = pos2(fr.right() - g.size().x - 6.0, fr.bottom() - g.size().y - 4.0);
+    p.rect_filled(
+        Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)),
+        3.0,
+        Color32::from_black_alpha(140),
+    );
+    p.galley(at, g, Color32::WHITE);
 }
 
 /// Name of each AOV at the top left of its thumbnail (same grid as `readers::contact_f32`).

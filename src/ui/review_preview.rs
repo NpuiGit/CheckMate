@@ -15,6 +15,8 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     // page background: the same setting as in Settings > Annotation
     let mut opt = crate::app::ReviewExport::from_settings(&app.settings);
     let before = opt;
+    // crop mask shown in the viewer: the captures can include it or not
+    let crop_shown = app.crop_frame().is_some();
     let size = vec2(720.0, 900.0);
     let win =
         crate::ui::OsWindow::new("review_preview", crate::i18n::tr("Aperçu de la review"), size, vec2(360.0, 300.0));
@@ -43,6 +45,10 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
                     })
                     .response
                     .on_hover_text(crate::i18n::tr("Fond des pages"));
+                if crop_shown {
+                    ui.checkbox(&mut opt.crop_mask, crate::i18n::tr("Masque de recadrage"))
+                        .on_hover_text(crate::i18n::tr("Appliquer le masque de recadrage aux captures"));
+                }
             });
         });
         // zoom, centered on the window: − / percentage (click: 100 %) / +
