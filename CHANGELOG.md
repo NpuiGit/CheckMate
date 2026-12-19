@@ -11,6 +11,13 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.11]
+
+### Added
+
+- **Full screen hides the cursor**: in the full-screen viewer (Ctrl+F) the mouse cursor fades out after 1 s
+  without moving and fades back in as soon as the mouse moves.
+
 ### Fixed
 
 - Movies longer than the cache (#141): looped playback now loops (the in point, or the first frame, is decoded
@@ -21,8 +28,6 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Added
 
-- **Full screen hides the cursor**: in the full-screen viewer (Ctrl+F) the mouse cursor fades out after 1 s
-  without moving and fades back in as soon as the mouse moves.
 - **Crop mask** (#136): a new toolbar button (shortcut M) covers the image outside a delivery ratio to preview
   the shot reframed: 16:9, 9:16, 1:1, 4:5, 4:3, 2.39:1, 1.85:1 or a free ratio, opacity (50 % by default) and mask
   color (black by default), chosen with a right-click, and a frame zoom up to 400 % for a tighter reframe.
