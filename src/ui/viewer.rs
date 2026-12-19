@@ -125,8 +125,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // ---------------------------------------------------------------- mouse
     let ctx = ui.ctx().clone();
     if resp.hovered() {
-        let (scroll, zd, hover) = ctx.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
-        if let Some(hp) = hover {
+        let (scroll, zd, hover, sd, shift) = ctx.input(|i| {
+            (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos(), i.smooth_scroll_delta, i.modifiers.shift)
+        });
+        if shift && app.crop_frame().is_some() {
+            // Shift + wheel: zooms the crop frame (tighter reframe), not the view; egui turns a Shift + wheel into a
+            // horizontal scroll, so both axes count
+            let d = sd.x + sd.y;
+            if d.abs() > 0.0 {
+                let k = (1.0f32 + 0.0030 * d).clamp(0.5, 2.0);
+                app.crop_set_zoom(app.crop.zoom() * k);
+            }
+        } else if let Some(hp) = hover {
             let (_, vp) = vp_at(hp);
             if scroll.abs() > 0.0 {
                 let k = (1.0f32 + 0.0030 * scroll).clamp(0.5, 2.0);
@@ -515,7 +525,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_screen(app, *vp, c, [r[0], r[1]]),
                 to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
             );
-            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.label());
+            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.frame_label());
         }
         let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()

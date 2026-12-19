@@ -14,9 +14,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Added
 
 - **Crop mask** (#136): a new toolbar button (shortcut M) covers the image outside a delivery ratio to preview
-  the shot reframed: 16:9, 9:16, 1:1, 4:5, 4:3, 2.39:1, 1.85:1 or a free ratio, opacity (33 % by default) and mask
-  color (black by default), chosen with a right-click. Shift+drag moves the frame, Shift+double-click recenters it; the position is kept per shot and per
-  ratio (every version and format of the shot). Shown in A, B, split, difference and overlay, not side by side;
+  the shot reframed: 16:9, 9:16, 1:1, 4:5, 4:3, 2.39:1, 1.85:1 or a free ratio, opacity (50 % by default) and mask
+  color (black by default), chosen with a right-click, and a frame zoom up to 400 % for a tighter reframe.
+  Shift+drag moves the frame, Shift+wheel zooms it, Shift+double-click recenters it; position and zoom are kept per
+  shot and per ratio (every version and format of the shot). Shown in A, B, split, difference and overlay, not side by side;
   included in clipboard copies, and in the video export and review PDF unless their new box is unticked.
 
 ## [0.7.9]
