@@ -141,7 +141,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Ratio", "Ratio"),
     ("Recentrer le cadre", "Recenter the frame"),
     ("Maj + glisser : déplacer le cadre\nMaj + molette : zoomer le cadre\nMaj + double-clic : recentrer", "Shift + drag: move the frame\nShift + wheel: zoom the frame\nShift + double-click: recenter"),
-    ("Autre couleur…", "Other colour…"),
+    ("Couleur personnalisée", "Custom colour"),
     ("Cadre", "Frame"),
     ("Masque", "Mask"),
     ("Opacité", "Opacity"),

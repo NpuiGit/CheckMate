@@ -35,6 +35,8 @@ pub struct CropMask {
     pub opacity: f32,
     /// mask color (black by default)
     pub color: [u8; 3],
+    /// custom color of the menu (last swatch), kept apart from the presets
+    pub custom_color: [u8; 3],
     /// placement of the current shot: ratio key -> [x, y, zoom], offset in -1..1, zoom in 1..`CROP_ZOOM_MAX`
     /// (loaded with the shot, see `crop_shot_key`)
     offsets: HashMap<String, [f32; 3]>,
@@ -55,6 +57,7 @@ impl CropMask {
             custom: [cw.clamp(0.01, 1000.0), ch.clamp(0.01, 1000.0)],
             opacity: s.get_f64("crop/opacity", 0.5).clamp(0.0, 1.0) as f32,
             color: crate::annotations::parse_color(&s.get_str("crop/color", "#000000")),
+            custom_color: crate::annotations::parse_color(&s.get_str("crop/custom_color", "#ff8c00")),
             offsets: HashMap::new(),
             shot: String::new(),
             src: None,
@@ -269,6 +272,13 @@ impl App {
     pub fn crop_set_color(&mut self, c: [u8; 3]) {
         self.crop.color = c;
         self.settings.set("crop/color", crate::annotations::color_hex(c));
+    }
+
+    /// Custom color picked in the menu: becomes the mask color too.
+    pub fn crop_set_custom_color(&mut self, c: [u8; 3]) {
+        self.crop.custom_color = c;
+        self.settings.set("crop/custom_color", crate::annotations::color_hex(c));
+        self.crop_set_color(c);
     }
 
     pub fn crop_set_opacity(&mut self, v: f32) {

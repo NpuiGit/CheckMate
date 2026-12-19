@@ -391,14 +391,16 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
         }
         ui.separator();
         ui.label(RichText::new(crate::i18n::tr("Masque")).color(Color32::from_gray(170)));
-        // color: preset swatches, then a full picker drawn in the menu (a color button's popup would close the menu)
+        // color: preset swatches, then the custom color on the right; a click on it shows a picker under the row
+        // (drawn in the menu: a separate popup would close it)
+        let k_pick = egui::Id::unique("crop_color_picker_open");
+        let mut picking: bool = ui.data(|d| d.get_temp(k_pick)).unwrap_or(false);
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Couleur"));
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.x = 4.0;
-            for c in CROP_SWATCHES {
+            let swatch = |ui: &mut egui::Ui, c: [u8; 3], cur: bool| {
                 let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-                let cur = app.crop.color == c;
                 ui.painter().rect_filled(r, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
                 let edge = if cur {
                     Color32::WHITE
@@ -413,21 +415,39 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
                     Stroke::new(if cur { 2.0 } else { 1.0 }, edge),
                     egui::StrokeKind::Outside,
                 );
-                if resp.clicked() {
+                (r, resp)
+            };
+            for c in CROP_SWATCHES {
+                if swatch(ui, c, app.crop.color == c && !picking).1.clicked() {
                     app.crop_set_color(c);
                     app.crop.on = true;
+                    picking = false;
                 }
             }
-        });
-        egui::CollapsingHeader::new(crate::i18n::tr("Autre couleur…")).id_salt("crop_color_more").show(ui, |ui| {
-            let [r, g, b] = app.crop.color;
-            let mut c = Color32::from_rgb(r, g, b);
-            if egui::widgets::color_picker::color_picker_color32(ui, &mut c, egui::widgets::color_picker::Alpha::Opaque)
-            {
-                app.crop_set_color([c.r(), c.g(), c.b()]);
+            ui.add_space(6.0);
+            // custom color: its own swatch with a small "+" corner
+            let custom = app.crop.custom_color;
+            let is_cur = picking || (app.crop.color == custom && !CROP_SWATCHES.contains(&custom));
+            let (r, resp) = swatch(ui, custom, is_cur);
+            let lum = custom[0] as u32 * 3 + custom[1] as u32 * 6 + custom[2] as u32;
+            let ink = if lum > 1280 { Color32::BLACK } else { Color32::WHITE };
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), ink);
+            if resp.on_hover_text(crate::i18n::tr("Couleur personnalisée")).clicked() {
+                picking = !picking;
+                app.crop_set_color(custom);
                 app.crop.on = true;
             }
         });
+        if picking {
+            let [r, g, b] = app.crop.custom_color;
+            let mut c = Color32::from_rgb(r, g, b);
+            if egui::widgets::color_picker::color_picker_color32(ui, &mut c, egui::widgets::color_picker::Alpha::Opaque)
+            {
+                app.crop_set_custom_color([c.r(), c.g(), c.b()]);
+                app.crop.on = true;
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(k_pick, picking));
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Opacité"));
             let mut pct = (app.crop.opacity * 100.0).round();
