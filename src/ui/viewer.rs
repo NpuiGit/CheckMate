@@ -125,8 +125,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // ---------------------------------------------------------------- mouse
     let ctx = ui.ctx().clone();
     if resp.hovered() {
-        let (scroll, zd, hover) = ctx.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
-        if let Some(hp) = hover {
+        let (scroll, zd, hover, sd, shift) = ctx.input(|i| {
+            (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos(), i.smooth_scroll_delta, i.modifiers.shift)
+        });
+        if shift && app.crop_frame().is_some() {
+            // Shift + wheel: zooms the crop frame (tighter reframe), not the view; egui turns a Shift + wheel into a
+            // horizontal scroll, so both axes count
+            let d = sd.x + sd.y;
+            if d.abs() > 0.0 {
+                let k = (1.0f32 + 0.0030 * d).clamp(0.5, 2.0);
+                app.crop_set_zoom(app.crop.zoom() * k);
+            }
+        } else if let Some(hp) = hover {
             let (_, vp) = vp_at(hp);
             if scroll.abs() > 0.0 {
                 let k = (1.0f32 + 0.0030 * scroll).clamp(0.5, 2.0);
@@ -350,7 +360,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     // own crosshair, white over a dark outline: visible on black as on white images (the system crosshair
     // disappears on dark frames). A system cursor on Windows (no lag), drawn here elsewhere.
     let erasing = app.annot.tool == Some("erase");
-    let annot_hover = if app.annot.tool.is_some() && resp.hovered() { resp.hover_pos() } else { None };
+    // (none while the cursor is hidden in full screen)
+    let annot_hover = if app.annot.tool.is_some() && resp.hovered() && app.layout.idle_cursor.shown() {
+        resp.hover_pos()
+    } else {
+        None
+    };
     if erasing {
         // eraser: a ring of its size, white over a dark outline
         if crate::cursor::native() {
@@ -515,7 +530,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_screen(app, *vp, c, [r[0], r[1]]),
                 to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
             );
-            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.label());
+            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.frame_label());
         }
         let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()
@@ -664,12 +679,18 @@ pub(super) fn contact_labels(app: &App, p: &egui::Painter, which: usize, map: im
     if n == 0 {
         return;
     }
-    let (cols, rows) = crate::readers::contact_grid(n);
     let r = app.slot_rect(which);
-    let (fw, fh) = app.view.shown[which].as_ref().map(|f| (f.w as f32, f.h as f32)).unwrap_or((r[2], r[3]));
-    let (tw, th) = ((fw / cols as f32).floor().max(1.0) * r[2] / fw, (fh / rows as f32).floor().max(1.0) * r[3] / fh);
+    let (fw, fh) = app.view.shown[which]
+        .as_ref()
+        .map(|f| (f.w as usize, f.h as usize))
+        .unwrap_or((r[2].round() as usize, r[3].round() as usize));
+    let lay = crate::readers::ContactLayout::new(n, fw, fh);
+    // mosaic pixels to slot units
+    let (sx, sy) = (r[2] / fw.max(1) as f32, r[3] / fh.max(1) as f32);
+    let (tw, th) = (lay.tw as f32 * sx, lay.th as f32 * sy);
     for (k, l) in layers.into_iter().enumerate() {
-        let (x, y) = (r[0] + (k % cols) as f32 * tw, r[1] + (k / cols) as f32 * th);
+        let (tx, ty) = lay.tile(k);
+        let (x, y) = (r[0] + tx as f32 * sx, r[1] + ty as f32 * sy);
         let a = map([x, y]);
         let b = map([x + tw, y + th]);
         let tile = Rect::from_min_max(a, b);
