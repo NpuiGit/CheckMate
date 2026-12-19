@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.10]
+
 ### Added
 
 - **Crop mask** (#136): a new toolbar button (shortcut M) covers the image outside a delivery ratio to preview
