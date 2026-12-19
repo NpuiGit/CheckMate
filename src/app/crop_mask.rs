@@ -1,8 +1,8 @@
 //! Crop mask: darkens what lies outside a delivery aspect ratio (16:9, 9:16, 1:1, 4:5…) to preview a reframe.
 //!
-//! The frame is the largest rectangle of the chosen ratio inside the image, centered, then moved along its free axis
-//! by an offset. Offsets are kept per shot and per ratio, as a fraction of the free travel (-1 = left / top edge,
-//! 1 = right / bottom edge), so they hold for every version and format of the shot (EXR, JPG, MP4…) whatever its
+//! The frame is the largest rectangle of the chosen ratio inside the image, shrunk by its zoom (a tighter reframe:
+//! ×2 keeps half the width and height), centered, then moved by an offset. Offsets and zoom are kept per shot and per
+//! ratio, the offset as a fraction of the free travel (-1 = left / top edge, 1 = right / bottom edge), so they hold for every version and format of the shot (EXR, JPG, MP4…) whatever its
 //! resolution. Display only: the mask is drawn over the viewer and burned into the off-screen renders that ask for it
 //! (`Snap::crop`).
 
@@ -35,8 +35,9 @@ pub struct CropMask {
     pub opacity: f32,
     /// mask color (black by default)
     pub color: [u8; 3],
-    /// offsets of the current shot: ratio key -> [x, y] in -1..1 (loaded with the shot, see `crop_shot_key`)
-    offsets: HashMap<String, [f32; 2]>,
+    /// placement of the current shot: ratio key -> [x, y, zoom], offset in -1..1, zoom in 1..`CROP_ZOOM_MAX`
+    /// (loaded with the shot, see `crop_shot_key`)
+    offsets: HashMap<String, [f32; 3]>,
     /// shot the offsets belong to
     shot: String,
     /// A's version path when `shot` was computed: the key is only rebuilt when A changes
@@ -52,7 +53,7 @@ impl CropMask {
             on: false,
             ratio,
             custom: [cw.clamp(0.01, 1000.0), ch.clamp(0.01, 1000.0)],
-            opacity: s.get_f64("crop/opacity", 0.33).clamp(0.0, 1.0) as f32,
+            opacity: s.get_f64("crop/opacity", 0.5).clamp(0.0, 1.0) as f32,
             color: crate::annotations::parse_color(&s.get_str("crop/color", "#000000")),
             offsets: HashMap::new(),
             shot: String::new(),
@@ -81,9 +82,24 @@ impl CropMask {
         self.label()
     }
 
-    /// Offset of the chosen ratio for the current shot (0, 0 = centered).
-    pub fn offset(&self) -> [f32; 2] {
-        self.offsets.get(&self.ratio_key()).copied().unwrap_or([0.0, 0.0])
+    /// Placement of the chosen ratio for the current shot: offset x, y (0, 0 = centered) and zoom (1 = largest frame).
+    pub fn place(&self) -> [f32; 3] {
+        self.offsets.get(&self.ratio_key()).copied().unwrap_or([0.0, 0.0, 1.0])
+    }
+
+    /// Zoom of the frame for the current shot and ratio (1 = largest frame).
+    pub fn zoom(&self) -> f32 {
+        self.place()[2]
+    }
+
+    /// Label shown in the frame: the ratio, and its zoom when tighter than the largest frame ("4:5 ×1.5").
+    pub fn frame_label(&self) -> String {
+        let z = self.zoom();
+        if z > 1.001 {
+            format!("{} ×{}", self.label(), num((z * 100.0).round() / 100.0))
+        } else {
+            self.label()
+        }
     }
 }
 
@@ -93,22 +109,20 @@ fn num(v: f32) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Frame of ratio `aspect` inside an image of `size` (display space), moved by `offset` along its free axis:
-/// [x, y, w, h].
-pub fn crop_rect(size: (f32, f32), aspect: f32, offset: [f32; 2]) -> [f32; 4] {
+/// Largest zoom of the frame (it then keeps a quarter of the width and height).
+pub const CROP_ZOOM_MAX: f32 = 4.0;
+
+/// Frame of ratio `aspect` inside an image of `size` (display space), shrunk by `place[2]` (zoom, 1 = largest
+/// frame) and moved by `place[0..2]` (fraction of the free travel on each axis): [x, y, w, h].
+pub fn crop_rect(size: (f32, f32), aspect: f32, place: [f32; 3]) -> [f32; 4] {
     let (w, h) = (size.0.max(1e-3), size.1.max(1e-3));
     let aspect = aspect.max(1e-3);
-    if aspect < w / h {
-        // narrower than the image: full height, moves horizontally
-        let cw = h * aspect;
-        let free = (w - cw) / 2.0;
-        [free * (1.0 + offset[0].clamp(-1.0, 1.0)), 0.0, cw, h]
-    } else {
-        // wider (or same): full width, moves vertically
-        let ch = w / aspect;
-        let free = (h - ch) / 2.0;
-        [0.0, free * (1.0 + offset[1].clamp(-1.0, 1.0)), w, ch]
-    }
+    // largest frame: full height when narrower than the image, full width otherwise
+    let (cw, ch) = if aspect < w / h { (h * aspect, h) } else { (w, w / aspect) };
+    let z = place[2].clamp(1.0, CROP_ZOOM_MAX);
+    let (cw, ch) = (cw / z, ch / z);
+    let (fx, fy) = ((w - cw) / 2.0, (h - ch) / 2.0);
+    [fx * (1.0 + place[0].clamp(-1.0, 1.0)), fy * (1.0 + place[1].clamp(-1.0, 1.0)), cw, ch]
 }
 
 /// Shot the crop offsets are kept for: the shot of the pipeline tree, otherwise the file name without its version,
@@ -159,7 +173,9 @@ impl App {
                 m.iter()
                     .filter_map(|(k, v)| {
                         let a = v.as_array()?;
-                        Some((k.clone(), [a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32]))
+                        // [x, y] before the frame zoom: zoom 1
+                        let z = a.get(2).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+                        Some((k.clone(), [a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, z]))
                     })
                     .collect()
             })
@@ -178,14 +194,14 @@ impl App {
         if !self.crop.on || self.a.is_none() || mode == Mode::Side {
             return None;
         }
-        Some((crop_rect(self.base_size(), self.crop.aspect(), self.crop.offset()), self.crop.opacity, self.crop.color))
+        Some((crop_rect(self.base_size(), self.crop.aspect(), self.crop.place()), self.crop.opacity, self.crop.color))
     }
 
-    /// Moves the frame by `delta` display-space units (only its free axis moves).
+    /// Moves the frame by `delta` display-space units (on the axes where it has room).
     pub fn crop_move(&mut self, delta: [f32; 2]) {
         let (w, h) = self.base_size();
-        let [_, _, cw, ch] = crop_rect((w, h), self.crop.aspect(), [0.0, 0.0]);
-        let mut o = self.crop.offset();
+        let mut o = self.crop.place();
+        let [_, _, cw, ch] = crop_rect((w, h), self.crop.aspect(), [0.0, 0.0, o[2]]);
         let (fx, fy) = ((w - cw) / 2.0, (h - ch) / 2.0);
         if fx > 1e-3 {
             o[0] = (o[0] + delta[0] / fx).clamp(-1.0, 1.0);
@@ -196,14 +212,29 @@ impl App {
         self.crop_set_offset(o);
     }
 
-    /// Back to the center for the chosen ratio.
-    pub fn crop_recenter(&mut self) {
-        self.crop_set_offset([0.0, 0.0]);
+    /// Sets the frame zoom (1 = largest frame) keeping the frame's center where it is.
+    pub fn crop_set_zoom(&mut self, z: f32) {
+        let (w, h) = self.base_size();
+        let p = self.crop.place();
+        let z = z.clamp(1.0, CROP_ZOOM_MAX);
+        let r = crop_rect((w, h), self.crop.aspect(), p);
+        let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let [_, _, cw, ch] = crop_rect((w, h), self.crop.aspect(), [0.0, 0.0, z]);
+        let (fx, fy) = ((w - cw) / 2.0, (h - ch) / 2.0);
+        let off =
+            |c: f32, half: f32, free: f32| if free > 1e-3 { ((c - half) / free - 1.0).clamp(-1.0, 1.0) } else { 0.0 };
+        let o = [off(cx, cw / 2.0, fx), off(cy, ch / 2.0, fy), z];
+        self.crop_set_offset(o);
     }
 
-    fn crop_set_offset(&mut self, o: [f32; 2]) {
+    /// Back to the center and the largest frame for the chosen ratio.
+    pub fn crop_recenter(&mut self) {
+        self.crop_set_offset([0.0, 0.0, 1.0]);
+    }
+
+    fn crop_set_offset(&mut self, o: [f32; 3]) {
         let rk = self.crop.ratio_key();
-        if o == [0.0, 0.0] {
+        if o == [0.0, 0.0, 1.0] {
             self.crop.offsets.remove(&rk);
         } else {
             self.crop.offsets.insert(rk, o);
@@ -216,7 +247,7 @@ impl App {
             all.remove(&self.crop.shot);
         } else {
             let m: serde_json::Map<String, serde_json::Value> =
-                self.crop.offsets.iter().map(|(k, v)| (k.clone(), serde_json::json!([v[0], v[1]]))).collect();
+                self.crop.offsets.iter().map(|(k, v)| (k.clone(), serde_json::json!([v[0], v[1], v[2]]))).collect();
             all.insert(self.crop.shot.clone(), serde_json::Value::Object(m));
         }
         self.settings.set("crop/offsets", serde_json::Value::Object(all));
@@ -267,24 +298,34 @@ mod tests {
     #[test]
     fn frame_fits_and_moves_on_its_free_axis() {
         // 9:16 in a 16:9 HD image: full height, centered, then to the left and right edges
-        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [0.0, 0.0]), [656.25, 0.0, 607.5, 1080.0]));
-        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [-1.0, 0.7]), [0.0, 0.0, 607.5, 1080.0]));
-        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [1.0, 0.0]), [1312.5, 0.0, 607.5, 1080.0]));
+        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [0.0, 0.0, 1.0]), [656.25, 0.0, 607.5, 1080.0]));
+        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [-1.0, 0.7, 1.0]), [0.0, 0.0, 607.5, 1080.0]));
+        assert!(close(crop_rect((1920.0, 1080.0), 9.0 / 16.0, [1.0, 0.0, 1.0]), [1312.5, 0.0, 607.5, 1080.0]));
         // 2.39 in the same image: full width, moves vertically only
-        let r = crop_rect((1920.0, 1080.0), 2.39, [0.5, 1.0]);
+        let r = crop_rect((1920.0, 1080.0), 2.39, [0.5, 1.0, 1.0]);
         assert!((r[0]).abs() < 1e-3 && (r[2] - 1920.0).abs() < 1e-3);
         assert!((r[1] + r[3] - 1080.0).abs() < 1e-3);
         // same ratio as the image: the whole image
-        assert!(close(crop_rect((1920.0, 1080.0), 16.0 / 9.0, [0.3, 0.3]), [0.0, 0.0, 1920.0, 1080.0]));
+        assert!(close(crop_rect((1920.0, 1080.0), 16.0 / 9.0, [0.3, 0.3, 1.0]), [0.0, 0.0, 1920.0, 1080.0]));
         // out-of-range offsets stay on the image
-        assert!(close(crop_rect((1000.0, 1000.0), 0.5, [5.0, 0.0]), [500.0, 0.0, 500.0, 1000.0]));
+        assert!(close(crop_rect((1000.0, 1000.0), 0.5, [5.0, 0.0, 1.0]), [500.0, 0.0, 500.0, 1000.0]));
+    }
+
+    #[test]
+    fn zoomed_frame_is_smaller_and_moves_on_both_axes() {
+        // 1:1 ×2 in HD: 540 square, centered, then to the top-left corner
+        assert!(close(crop_rect((1920.0, 1080.0), 1.0, [0.0, 0.0, 2.0]), [690.0, 270.0, 540.0, 540.0]));
+        assert!(close(crop_rect((1920.0, 1080.0), 1.0, [-1.0, -1.0, 2.0]), [0.0, 0.0, 540.0, 540.0]));
+        // zoom kept within 1..max
+        assert!(close(crop_rect((1000.0, 1000.0), 1.0, [0.0, 0.0, 0.2]), [0.0, 0.0, 1000.0, 1000.0]));
+        assert!(close(crop_rect((1000.0, 1000.0), 1.0, [0.0, 0.0, 99.0]), [375.0, 375.0, 250.0, 250.0]));
     }
 
     #[test]
     fn offset_is_shared_across_resolutions() {
         // the same fraction gives the same place, relative to the image, in 4K and in HD
-        let hd = crop_rect((1920.0, 1080.0), 1.0, [0.4, 0.0]);
-        let uhd = crop_rect((3840.0, 2160.0), 1.0, [0.4, 0.0]);
+        let hd = crop_rect((1920.0, 1080.0), 1.0, [0.4, 0.0, 1.0]);
+        let uhd = crop_rect((3840.0, 2160.0), 1.0, [0.4, 0.0, 1.0]);
         assert!(close(uhd, hd.map(|v| v * 2.0)));
     }
 

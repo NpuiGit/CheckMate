@@ -350,8 +350,8 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
     let label = app.crop.label();
     let tip = app.hotkeys.tip(
         &crate::tf!(
-            "Masque de recadrage ({}) : aperçu du plan recadré à un autre format — clic droit pour choisir le ratio, l'opacité et la couleur. Maj + glisser dans l'image déplace le cadre, Maj + double-clic le recentre",
-            "Crop mask ({}): preview of the shot reframed to another format — right-click to choose the ratio, the opacity and the colour. Shift + drag in the image moves the frame, Shift + double-click recenters it",
+            "Masque de recadrage ({}) : aperçu du plan recadré à un autre format — clic droit pour choisir le ratio, la couleur et l'opacité. Maj + glisser dans l'image déplace le cadre, Maj + molette le zoome, Maj + double-clic le recentre",
+            "Crop mask ({}): preview of the shot reframed to another format — right-click to choose the ratio, the colour and the opacity. Shift + drag in the image moves the frame, Shift + wheel zooms it, Shift + double-click recenters it",
             label
         ),
         &crate::app::HK_CROP,
@@ -361,7 +361,8 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
         app.crop.on = !app.crop.on;
     }
     menu_mark(ui, r.rect);
-    r.context_menu(|ui| {
+    // stays open while choosing (swatches, color picker, sliders): closes on a click outside or Escape
+    egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         // 50 % wider than its content alone (user's request): room for the slider and the color
         ui.set_min_width(240.0);
         ui.spacing_mut().slider_width = 170.0;
@@ -389,31 +390,79 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
             app.crop_set_ratio(i);
         }
         ui.separator();
-        ui.label(RichText::new(crate::i18n::tr("Opacité du masque")).color(Color32::from_gray(170)));
-        let mut pct = (app.crop.opacity * 100.0).round();
-        if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").max_decimals(0)).changed() {
-            app.crop_set_opacity(pct / 100.0);
-            app.crop.on = true;
-        }
+        ui.label(RichText::new(crate::i18n::tr("Masque")).color(Color32::from_gray(170)));
+        // color: preset swatches, then a full picker drawn in the menu (a color button's popup would close the menu)
         ui.horizontal(|ui| {
-            let mut c = app.crop.color;
-            if ui.color_edit_button_srgb(&mut c).changed() {
-                app.crop_set_color(c);
+            ui.label(crate::i18n::tr("Couleur"));
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for c in CROP_SWATCHES {
+                let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+                let cur = app.crop.color == c;
+                ui.painter().rect_filled(r, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
+                let edge = if cur {
+                    Color32::WHITE
+                } else if resp.hovered() {
+                    Color32::from_gray(160)
+                } else {
+                    Color32::from_gray(80)
+                };
+                ui.painter().rect_stroke(
+                    r,
+                    3.0,
+                    Stroke::new(if cur { 2.0 } else { 1.0 }, edge),
+                    egui::StrokeKind::Outside,
+                );
+                if resp.clicked() {
+                    app.crop_set_color(c);
+                    app.crop.on = true;
+                }
+            }
+        });
+        egui::CollapsingHeader::new(crate::i18n::tr("Autre couleur…")).id_salt("crop_color_more").show(ui, |ui| {
+            let [r, g, b] = app.crop.color;
+            let mut c = Color32::from_rgb(r, g, b);
+            if egui::widgets::color_picker::color_picker_color32(ui, &mut c, egui::widgets::color_picker::Alpha::Opaque)
+            {
+                app.crop_set_color([c.r(), c.g(), c.b()]);
                 app.crop.on = true;
             }
-            ui.label(crate::i18n::tr("Couleur du masque"));
+        });
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Opacité"));
+            let mut pct = (app.crop.opacity * 100.0).round();
+            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").max_decimals(0)).changed() {
+                app.crop_set_opacity(pct / 100.0);
+                app.crop.on = true;
+            }
         });
         ui.separator();
+        ui.label(RichText::new(crate::i18n::tr("Cadre")).color(Color32::from_gray(170)));
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Zoom"));
+            let mut z = (app.crop.zoom() * 100.0).round();
+            let max = crate::app::CROP_ZOOM_MAX * 100.0;
+            if ui.add(egui::Slider::new(&mut z, 100.0..=max).suffix(" %").max_decimals(0)).changed() {
+                app.crop_set_zoom(z / 100.0);
+                app.crop.on = true;
+            }
+        });
         if ui.button(crate::i18n::tr("Recentrer le cadre")).clicked() {
             app.crop_recenter();
         }
         ui.label(
-            RichText::new(crate::i18n::tr("Maj + glisser : déplacer le cadre\nMaj + double-clic : recentrer"))
-                .color(Color32::from_gray(150))
-                .small(),
+            RichText::new(crate::i18n::tr(
+                "Maj + glisser : déplacer le cadre\nMaj + molette : zoomer le cadre\nMaj + double-clic : recentrer",
+            ))
+            .color(Color32::from_gray(200))
+            .size(13.0),
         );
         if app.cmp.mode == Mode::Side {
-            ui.label(RichText::new(crate::i18n::tr("Pas de masque en côte à côte")).color(WARN_C).small());
+            ui.label(RichText::new(crate::i18n::tr("Pas de masque en côte à côte")).color(WARN_C).size(13.0));
         }
     });
 }
+
+/// Mask color swatches: black, dark grey, mid grey, white, then a few saturated colors easy to tell from the image.
+const CROP_SWATCHES: [[u8; 3]; 7] =
+    [[0, 0, 0], [40, 40, 40], [128, 128, 128], [255, 255, 255], [255, 40, 60], [30, 123, 242], [0, 200, 90]];
