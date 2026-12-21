@@ -21,6 +21,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Supprimer les bandes noires en haut et en bas", "Remove black bars at top and bottom"),
     ("Ignorer", "Ignore"),
     ("Incruster le masque", "Burn the mask in"),
+    ("Chroma", "Chroma"),
+    ("4:2:0 : couleur en demi-résolution, lu par tous les lecteurs.\n4:4:4 : couleur en pleine résolution, bords colorés plus nets, mais non lu par beaucoup de lecteurs (QuickTime, navigateurs, téléphones).", "4:2:0: color at half resolution, plays everywhere.\n4:4:4: color at full resolution, sharper colored edges, but many players (QuickTime, browsers, phones) can't play it."),
     ("Image entière, sans le masque", "Full frame, without the mask"),
     ("Image entière, hors cadre assombri avec la couleur et l'opacité du masque", "Full frame, outside the frame darkened with the mask's color and opacity"),
     ("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution.", "The file only contains the frame, with the viewer's offset and zoom.\nHalf and Custom sizes follow the new resolution."),

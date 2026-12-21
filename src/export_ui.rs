@@ -650,10 +650,16 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                     })
                     .response
                     .on_hover_text(crate::i18n::tr("Vitesse d'encodage : plus lent = fichier plus petit à qualité égale"));
-                    ui.vertical(|ui| {
-                        ui.radio_value(&mut w.yuv444, false, crate::i18n::tr("4:2:0 (compatible partout)"));
-                        ui.radio_value(&mut w.yuv444, true, crate::i18n::tr("4:4:4 (couleurs plus fines)"));
-                    });
+                    ui.horizontal(|ui| {
+                        ui.label(crate::i18n::tr("Chroma"));
+                        let names = [crate::i18n::tr("4:2:0 (compatible partout)"), crate::i18n::tr("4:4:4 (couleurs plus fines)")];
+                        egui::ComboBox::from_id_salt("exp_chroma").selected_text(names[w.yuv444 as usize]).width(180.0).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut w.yuv444, false, names[0]);
+                            ui.selectable_value(&mut w.yuv444, true, names[1]);
+                        });
+                    })
+                    .response
+                    .on_hover_text(crate::i18n::tr("4:2:0 : couleur en demi-résolution, lu par tous les lecteurs.\n4:4:4 : couleur en pleine résolution, bords colorés plus nets, mais non lu par beaucoup de lecteurs (QuickTime, navigateurs, téléphones)."));
                 }
                 1 => hint(ui, crate::i18n::tr("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD")),
                 _ => hint(ui, crate::i18n::tr("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD")),
