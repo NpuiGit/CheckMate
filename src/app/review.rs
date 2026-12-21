@@ -58,6 +58,7 @@ impl App {
             ov_style: self.cmp.ov_style,
             diff_gain: self.cmp.diff_gain,
             crop: self.crop_burn(mode),
+            window: None,
         }
     }
 

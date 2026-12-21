@@ -105,18 +105,37 @@ pub struct Snap {
     /// crop mask to burn in: frame [x, y, w, h] in the reference display space, opacity 0..1 and color
     /// (None = no mask; never side by side)
     pub crop: Option<([f32; 4], f32, [u8; 3])>,
+    /// part of the reference display space the output shows [x, y, w, h] (export cropped to the crop mask's
+    /// frame); None = the whole view. Never side by side.
+    pub window: Option<[f32; 4]>,
 }
 
 impl Snap {
     /// "Original" output size: display space (doubled in width in side by side).
     pub fn native_size(&self) -> (u32, u32) {
         let (w, h) = (self.base.0.round().max(1.0) as u32, self.base.1.round().max(1.0) as u32);
-        if self.mode == Mode::B {
+        if let Some(r) = self.window() {
+            (r[2].round().max(1.0) as u32, r[3].round().max(1.0) as u32)
+        } else if self.mode == Mode::B {
             ((self.slot_b[2].round().max(1.0)) as u32, (self.slot_b[3].round().max(1.0)) as u32)
         } else if self.mode == Mode::Side {
             (w * 2, h)
         } else {
             (w, h)
+        }
+    }
+
+    /// Window shown by the output, when cropped (never side by side).
+    fn window(&self) -> Option<[f32; 4]> {
+        self.window.filter(|r| self.mode != Mode::Side && r[2] > 0.0 && r[3] > 0.0)
+    }
+
+    /// Part of the reference space the output covers: the crop window, B's place for B alone, else everything.
+    fn region(&self, b_alone: bool) -> [f32; 4] {
+        match self.window() {
+            Some(r) => r,
+            None if b_alone => self.slot_b,
+            None => [0.0, 0.0, self.base.0, self.base.1],
         }
     }
 
@@ -134,17 +153,10 @@ impl Snap {
     /// Reference image -> output factor and offset of the annotations (side by side: A panel).
     fn shape_map(&self, out_w: u32, out_h: u32) -> (f32, f32, f32, f32) {
         let pw = if self.mode == Mode::Side { out_w as f32 / 2.0 } else { out_w as f32 };
-        if self.mode == Mode::B {
-            // B alone: the reference image is B's place
-            let k = pw / self.slot_b[2];
-            return (
-                k,
-                out_h as f32 / self.slot_b[3],
-                -self.slot_b[0] * k,
-                -self.slot_b[1] * out_h as f32 / self.slot_b[3],
-            );
-        }
-        (pw / self.base.0, out_h as f32 / self.base.1, 0.0, 0.0)
+        // B alone: the reference image is B's place; cropped: the window
+        let o = self.region(self.mode == Mode::B);
+        let (kx, ky) = (pw / o[2].max(1e-3), out_h as f32 / o[3].max(1e-3));
+        (kx, ky, -o[0] * kx, -o[1] * ky)
     }
 
     /// Renders the view at w×h (opaque 8-bit RGBA). `fa` / `fb`: A and B images for this frame.
@@ -164,10 +176,13 @@ impl Snap {
         let (w, h) = (if side { (out_w / 2).max(1) } else { out_w.max(1) }, out_h.max(1));
         let n = (w * h) as usize;
         let (bw, bh) = self.base;
-        let scale_rect =
-            |r: [f32; 4]| [r[0] * w as f32 / bw, r[1] * h as f32 / bh, r[2] * w as f32 / bw, r[3] * h as f32 / bh];
-        let full = [0.0, 0.0, w as f32, h as f32];
-        let rb = if self.mode == Mode::B || fa.is_none() { full } else { scale_rect(self.slot_b) };
+        // reference space -> output pixels (B alone fills the output: its place in the reference)
+        let b_alone = self.mode == Mode::B || fa.is_none();
+        let o = if side { [0.0, 0.0, bw, bh] } else { self.region(b_alone) };
+        let (kx, ky) = (w as f32 / o[2].max(1e-3), h as f32 / o[3].max(1e-3));
+        let to_out = |r: [f32; 4]| [(r[0] - o[0]) * kx, (r[1] - o[1]) * ky, r[2] * kx, r[3] * ky];
+        let full = to_out([0.0, 0.0, bw, bh]);
+        let rb = if side && b_alone { [0.0, 0.0, w as f32, h as f32] } else { to_out(self.slot_b) };
         let pa = fa.map(|fr| display_rgba(self.tr[0].as_ref().unwrap(), self.grade[0].as_ref(), fr, w, h, full));
         let pb = fb.map(|fr| display_rgba(self.tr[1].as_ref().unwrap(), self.grade[1].as_ref(), fr, w, h, rb));
         let black = [0f32, 0.0, 0.0, 1.0];
@@ -180,9 +195,10 @@ impl Snap {
             fa.map(|f| f.alpha_varies).unwrap_or(false)
         };
         let tint = self.tint.map(|v| v as f32 / 255.0);
-        let kx = w as f32 / bw;
-        let wipe_c =
-            self.wipe_pos.map(|p| [p[0] * kx, p[1] * h as f32 / bh]).unwrap_or([w as f32 / 2.0, h as f32 / 2.0]);
+        let wipe_c = self
+            .wipe_pos
+            .map(|p| [(p[0] - o[0]) * kx, (p[1] - o[1]) * ky])
+            .unwrap_or([(bw / 2.0 - o[0]) * kx, (bh / 2.0 - o[1]) * ky]);
         let ang = self.wipe_angle.to_radians();
         let nrm = [-ang.sin(), ang.cos()];
         let mode = if pb.is_none() && self.mode != Mode::B {
@@ -271,11 +287,7 @@ impl Snap {
         }
         if !side {
             if let Some((r, op, col)) = self.crop {
-                // output pixels -> reference space: B alone fills the output (its place in the reference)
-                let o = if self.mode == Mode::B || fa.is_none() { self.slot_b } else { [0.0, 0.0, bw, bh] };
-                let (kx, ky) = (w as f32 / o[2].max(1e-3), h as f32 / o[3].max(1e-3));
-                let px = [(r[0] - o[0]) * kx, (r[1] - o[1]) * ky, r[2] * kx, r[3] * ky];
-                burn_crop(&mut rgb, w, h, px, op, col);
+                burn_crop(&mut rgb, w, h, to_out(r), op, col);
             }
             return Some((w, h, rgb));
         }
@@ -559,6 +571,61 @@ mod annot_tests {
 #[cfg(test)]
 mod crop_tests {
     use super::*;
+    use crate::readers::Pixels;
+
+    /// 8-bit (already converted) frame whose red is the column and green the row.
+    fn ramp(w: u32, h: u32) -> Frame {
+        let mut v = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                v.extend([x as u8, y as u8, 0, 255]);
+            }
+        }
+        Frame { w, h, pixels: Pixels::U8(v), alpha_varies: false, baked: true }
+    }
+
+    fn snap(mode: Mode, window: Option<[f32; 4]>) -> Snap {
+        let t = config().transform("ACEScg", "sRGB - Display", "Un-tone-mapped");
+        Snap {
+            tr: [Some(t.clone()), Some(t)],
+            grade: [None, None],
+            mode,
+            base: (200.0, 100.0),
+            slot_b: [0.0, 0.0, 200.0, 100.0],
+            mask: 0,
+            from_b: false,
+            tint: [0, 0, 0],
+            wipe_pos: None,
+            wipe_angle: 0.0,
+            opacity: 1.0,
+            ov_style: 0,
+            diff_gain: 1.0,
+            crop: None,
+            window,
+        }
+    }
+
+    #[test]
+    fn window_renders_only_the_frame_at_its_native_size() {
+        let fr = ramp(200, 100);
+        // 1:2 frame at x 120..170, y 0..100
+        let s = snap(Mode::A, Some([120.0, 0.0, 50.0, 100.0]));
+        assert_eq!(s.native_size(), (50, 100));
+        let (w, h, px) = s.render(Some(&fr), None, 50, 100).unwrap();
+        assert_eq!((w, h), (50, 100));
+        let at = |x: u32, y: u32| [px[((y * w + x) * 4) as usize], px[((y * w + x) * 4 + 1) as usize]];
+        assert_eq!(at(0, 0), [120, 0], "top-left = frame corner");
+        assert_eq!(at(49, 99), [169, 99]);
+        // B alone and the split see the same window
+        let (_, _, pb) = snap(Mode::B, Some([120.0, 0.0, 50.0, 100.0])).render(None, Some(&fr), 50, 100).unwrap();
+        assert_eq!(pb[0], 120);
+        // annotations follow: reference (120, 0) lands on the output's corner
+        let m = s.shape_map(50, 100);
+        assert!((120.0 * m.0 + m.2).abs() < 1e-3 && (m.1 - 1.0).abs() < 1e-3);
+        // side by side ignores the window
+        assert_eq!(snap(Mode::Side, Some([120.0, 0.0, 50.0, 100.0])).native_size(), (400, 100));
+        assert_eq!(snap(Mode::A, None).native_size(), (200, 100));
+    }
 
     #[test]
     fn crop_darkens_outside_only() {
