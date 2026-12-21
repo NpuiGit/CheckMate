@@ -1,6 +1,6 @@
 [package]
 name = "checkmate"
-version = "0.7.11"
+version = "0.7.12"
 edition = "2021"
 description = "CheckMate: review player for each department's output"
 license = "GPL-3.0-or-later"
