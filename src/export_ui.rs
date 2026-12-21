@@ -84,6 +84,20 @@ fn compose(
     Some((w, rows, burn(snap, w, rows, px, &[], labels)))
 }
 
+/// Crop mask in the export: left out, burnt into the full frame, or the output cropped to its frame.
+const CROP_IGNORE: u8 = 0;
+const CROP_BURN: u8 = 1;
+const CROP_TO_RATIO: u8 = 2;
+
+/// Crop mask choice saved in the settings; before the crop-to-ratio choice, a box: ticked = burnt in.
+fn crop_mode_setting(s: &crate::settings::Settings) -> u8 {
+    match s.get_value("export/crop_mode").and_then(|v| v.as_i64()) {
+        Some(m) => m.clamp(0, CROP_TO_RATIO as i64) as u8,
+        None if s.get_bool("export/burn_crop", true) => CROP_BURN,
+        None => CROP_IGNORE,
+    }
+}
+
 /// Export progress (shared with the encoding thread).
 pub struct Job {
     pub done: AtomicUsize,
@@ -110,8 +124,8 @@ pub struct ExportWin {
     preset: usize,
     yuv444: bool,
     burn_annot: bool,
-    /// crop mask burned in (when shown in the viewer)
-    burn_crop: bool,
+    /// crop mask (when shown in the viewer): `CROP_IGNORE`, `CROP_BURN` or `CROP_TO_RATIO`
+    crop_mode: u8,
     burn_frame: bool,
     /// apply the player's color correction (slots ticked in its window)
     apply_cc: bool,
@@ -183,7 +197,7 @@ impl ExportWin {
             preset: app.settings.get_i64("export/preset", 5).clamp(0, 8) as usize,
             yuv444: false,
             burn_annot: app.settings.get_bool("export/burn_annot", true),
-            burn_crop: app.settings.get_bool("export/burn_crop", true),
+            crop_mode: crop_mode_setting(&app.settings),
             burn_frame: app.settings.get_bool("export/burn_frame", false),
             apply_cc: !app.cc_full().is_identity(),
             r_in,
@@ -223,10 +237,17 @@ impl ExportWin {
         let mut s = app.snap(self.mode());
         let g = app.cc_full();
         s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slot(i) && !g.is_identity()).then_some(g));
-        if !self.burn_crop {
+        if self.cropping(app) {
+            s.window = s.crop.take().map(|c| c.0);
+        } else if self.crop_mode != CROP_BURN {
             s.crop = None;
         }
         s
+    }
+
+    /// Output cropped to the crop mask's frame: chosen, and the mask applies to the exported mode.
+    fn cropping(&self, app: &App) -> bool {
+        self.crop_mode == CROP_TO_RATIO && app.crop_burn(self.mode()).is_some()
     }
 
     fn ext(&self) -> &'static str {
@@ -254,7 +275,7 @@ impl ExportWin {
 
     /// Active crop: (top fraction, bottom fraction).
     fn crop(&self) -> Option<(f32, f32)> {
-        self.bars.filter(|b| self.crop_bars && b.0 + b.1 > 0.0)
+        self.bars.filter(|b| self.crop_bars && self.crop_mode != CROP_TO_RATIO && b.0 + b.1 > 0.0)
     }
 
     /// "Original" size: the player's, minus black bars if the box is ticked.
@@ -503,8 +524,38 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             }
         }
         ui.end_row();
+        // crop mask: ignored, burnt in, or the output cropped to its frame
+        if app.crop_burn(w.mode()).is_some() {
+            label(ui, crate::i18n::tr("Masque de recadrage"));
+            ui.vertical(|ui| {
+                let was = w.crop_mode;
+                let ratio = app.crop.frame_label();
+                let names = [
+                    crate::i18n::tr("Ignorer").to_string(),
+                    crate::i18n::tr("Incruster le masque").to_string(),
+                    crate::tf!("Recadrer au ratio ({})", "Crop to the ratio ({})", ratio),
+                ];
+                let tips = [
+                    crate::i18n::tr("Image entière, sans le masque"),
+                    crate::i18n::tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"),
+                    crate::i18n::tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."),
+                ];
+                let i = (w.crop_mode as usize).min(2);
+                egui::ComboBox::from_id_salt("exp_crop_mode").selected_text(names[i].clone()).width(220.0).show_ui(ui, |ui| {
+                    for (k, n) in names.iter().enumerate() {
+                        ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).on_hover_text(tips[k]);
+                    }
+                }).response.on_hover_text(tips[i]);
+                if w.crop_mode != was {
+                    let (bw, bh) = w.base_size(app);
+                    w.cw = bw;
+                    w.ch = bh;
+                }
+            });
+            ui.end_row();
+        }
         // size
-        if w.crop_bars {
+        if w.crop_bars && !w.cropping(app) {
             w.detect_bars(app);
         }
         let (nw, nh) = w.base_size(app);
@@ -530,7 +581,9 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                 });
             }
             let was = w.crop_bars;
-            ui.checkbox(&mut w.crop_bars, crate::i18n::tr("Supprimer les bandes noires en haut et en bas"))
+            let cropping = w.cropping(app);
+            ui.add_enabled(!cropping, egui::Checkbox::new(&mut w.crop_bars, crate::i18n::tr("Supprimer les bandes noires en haut et en bas")))
+                .on_disabled_hover_text(crate::i18n::tr("Sans effet quand la sortie est recadrée au ratio du masque"))
                 .on_hover_text(crate::i18n::tr("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
             if w.crop_bars != was {
                 w.detect_bars(app);
@@ -538,7 +591,7 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                 w.cw = bw;
                 w.ch = bh;
             }
-            if w.crop_bars {
+            if w.crop_bars && !cropping {
                 let full = w.snap(app).native_size().1;
                 match w.crop() {
                     Some((t, b)) => hint(ui, &crate::tf!(
@@ -597,10 +650,16 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                     })
                     .response
                     .on_hover_text(crate::i18n::tr("Vitesse d'encodage : plus lent = fichier plus petit à qualité égale"));
-                    ui.vertical(|ui| {
-                        ui.radio_value(&mut w.yuv444, false, crate::i18n::tr("4:2:0 (compatible partout)"));
-                        ui.radio_value(&mut w.yuv444, true, crate::i18n::tr("4:4:4 (couleurs plus fines)"));
-                    });
+                    ui.horizontal(|ui| {
+                        ui.label(crate::i18n::tr("Chroma"));
+                        let names = [crate::i18n::tr("4:2:0 (compatible partout)"), crate::i18n::tr("4:4:4 (couleurs plus fines)")];
+                        egui::ComboBox::from_id_salt("exp_chroma").selected_text(names[w.yuv444 as usize]).width(180.0).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut w.yuv444, false, names[0]);
+                            ui.selectable_value(&mut w.yuv444, true, names[1]);
+                        });
+                    })
+                    .response
+                    .on_hover_text(crate::i18n::tr("4:2:0 : couleur en demi-résolution, lu par tous les lecteurs.\n4:4:4 : couleur en pleine résolution, bords colorés plus nets, mais non lu par beaucoup de lecteurs (QuickTime, navigateurs, téléphones)."));
                 }
                 1 => hint(ui, crate::i18n::tr("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD")),
                 _ => hint(ui, crate::i18n::tr("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD")),
@@ -610,39 +669,35 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
         // burn-ins
         label(ui, crate::i18n::tr("Incrustations"));
         ui.vertical(|ui| {
-            ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
-            if app.crop_burn(w.mode()).is_some() {
-                ui.checkbox(&mut w.burn_crop, crate::i18n::tr("Masque de recadrage"));
+            // only when the exported version has drawings
+            if app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()) {
+                ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
             }
             ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
         });
         ui.end_row();
-        // color correction
-        label(ui, crate::i18n::tr("Couleur"));
-        ui.vertical(|ui| {
-            let neutral = app.cc_full().is_identity();
-            ui.add_enabled(!neutral, egui::Checkbox::new(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur")))
-                .on_hover_text(crate::i18n::tr("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés"));
-            if neutral {
-                hint(ui, crate::i18n::tr("Aucune correction couleur réglée"));
-            } else {
+        // color correction: only when one is set in the player
+        if !app.cc_full().is_identity() {
+            label(ui, crate::i18n::tr("Couleur"));
+            ui.vertical(|ui| {
+                ui.checkbox(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur"))
+                    .on_hover_text(crate::i18n::tr("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés"));
                 let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc.slots[*i]).map(|(_, t)| t).collect();
                 if on.is_empty() {
                     hint(ui, crate::i18n::tr("Aucun slot coché dans la fenêtre Correction couleur"));
                 } else {
                     hint(ui, &crate::tf!("Sur {}", "On {}", on.join(" + ")));
                 }
-            }
-        });
-        ui.end_row();
-        // sound
+            });
+            ui.end_row();
+        }
+        // sound: only when the source has a track
+        let ac = w.audio_clip(app);
+        if ac.is_none() {
+            return;
+        }
         label(ui, crate::i18n::tr("Son"));
         ui.vertical(|ui| {
-            let ac = w.audio_clip(app);
-            if ac.is_none() {
-                hint(ui, crate::i18n::tr("Pas de piste son dans la source"));
-                return;
-            }
             let has = |k: usize| (if k == 0 { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
             let both = w.source == 2 && has(0) && has(1);
             if both {
@@ -712,9 +767,10 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
     let key = format!(
-        "{:?}|{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
+        "{:?}|{:?}|{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
         w.snap(app).grade,
         w.snap(app).crop,
+        w.snap(app).window,
         w.source,
         w.cmp,
         w.preview_f,
@@ -1035,7 +1091,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
         app.settings.set(k, v);
     }
     app.settings.set("export/burn_annot", w.burn_annot);
-    app.settings.set("export/burn_crop", w.burn_crop);
+    app.settings.set("export/crop_mode", w.crop_mode as i64);
     app.settings.set("export/burn_frame", w.burn_frame);
     app.settings.save();
     let snap = w.snap(app);

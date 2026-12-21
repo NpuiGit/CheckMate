@@ -97,12 +97,16 @@ impl CropMask {
 
     /// Label shown in the frame: the ratio, and its zoom when tighter than the largest frame ("4:5 ×1.5").
     pub fn frame_label(&self) -> String {
-        let z = self.zoom();
-        if z > 1.001 {
-            format!("{} ×{}", self.label(), num((z * 100.0).round() / 100.0))
-        } else {
-            self.label()
+        match self.zoom_label() {
+            Some(z) => format!("{} {z}", self.label()),
+            None => self.label(),
         }
+    }
+
+    /// Zoom part of the frame label ("×1.5"), None at the largest frame.
+    pub fn zoom_label(&self) -> Option<String> {
+        let z = self.zoom();
+        (z > 1.001).then(|| format!("×{}", num((z * 100.0).round() / 100.0)))
     }
 }
 

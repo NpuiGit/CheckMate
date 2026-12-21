@@ -11,6 +11,21 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Export cropped to the crop mask** (#149): under "Crop mask", the video export now offers Ignore, Burn the mask
+  in (full frame, as before) or Crop to the ratio: the file only contains the frame (e.g. a real 9:16 movie from
+  a 16:9 shot), with the viewer's offset and zoom, at its native size; annotations and the frame number are
+  drawn inside it. The previous "Crop mask" box is migrated (ticked = burn in).
+
+### Changed
+
+- Export window: the Crop mask, Color, Annotations and Sound settings only show when they apply (mask shown,
+  a color correction set, drawings on the version, a sound track in the source); the crop mask choice and the
+  H.264 chroma (4:2:0 / 4:4:4) are drop-down menus.
+- Crop mask label (#147): the frame zoom ("×1.5") is drawn in amber next to the white ratio, so it no longer
+  reads as part of it.
+
 ## [0.7.11]
 
 ### Added

@@ -530,7 +530,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 to_screen(app, *vp, c, [r[0], r[1]]),
                 to_screen(app, *vp, c, [r[0] + r[2], r[1] + r[3]]),
             );
-            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.frame_label());
+            let zoom = app.crop.zoom_label();
+            draw_crop_mask(&p, img_rect, fr, app.crop.opacity, app.crop.color, &app.crop.label(), zoom.as_deref());
         }
         let which_missing: Option<String> = if app.cmp.mode == Mode::Side {
             app.missing[i].clone()
@@ -633,9 +634,21 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Crop mask: the image outside the frame `fr` covered with `color` at `opacity`, a thin line around the frame and its
-/// ratio.
-fn draw_crop_mask(p: &egui::Painter, img: Rect, fr: Rect, opacity: f32, color: [u8; 3], label: &str) {
+/// Color of the frame zoom ("×1.5") in the crop mask's label: light amber, apart from the white ratio and the orange
+/// of warnings.
+const CROP_ZOOM_C: Color32 = Color32::from_rgb(255, 214, 90);
+
+/// Crop mask: the image outside the frame `fr` covered with `color` at `opacity`, a thin line around the frame, its
+/// ratio and, when the frame is zoomed, the zoom (`CROP_ZOOM_C`).
+fn draw_crop_mask(
+    p: &egui::Painter,
+    img: Rect,
+    fr: Rect,
+    opacity: f32,
+    color: [u8; 3],
+    ratio: &str,
+    zoom: Option<&str>,
+) {
     let a = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let fill = Color32::from_rgba_unmultiplied(color[0], color[1], color[2], a);
     if fill.a() > 0 {
@@ -651,7 +664,13 @@ fn draw_crop_mask(p: &egui::Painter, img: Rect, fr: Rect, opacity: f32, color: [
         }
     }
     p.rect_stroke(fr, 0.0, Stroke::new(1.0, Color32::from_white_alpha(170)), egui::StrokeKind::Outside);
-    let g = p.layout_no_wrap(label.to_string(), FontId::proportional(12.0), Color32::from_white_alpha(220));
+    let font = FontId::proportional(12.0);
+    let mut job = egui::text::LayoutJob::default();
+    job.append(ratio, 0.0, egui::TextFormat::simple(font.clone(), Color32::from_white_alpha(220)));
+    if let Some(z) = zoom {
+        job.append(z, 4.0, egui::TextFormat::simple(font, CROP_ZOOM_C));
+    }
+    let g = p.layout_job(job);
     let at = pos2(fr.right() - g.size().x - 6.0, fr.bottom() - g.size().y - 4.0);
     p.rect_filled(
         Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)),
