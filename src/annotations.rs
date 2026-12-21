@@ -228,6 +228,10 @@ impl VersionNotes {
         let s: BTreeSet<i64> = self.notes.iter().map(|n| n.frame_in).collect();
         s.into_iter().collect()
     }
+    /// At least one note has drawings (something to burn into an export).
+    pub fn has_shapes(&self) -> bool {
+        self.notes.iter().any(|n| !n.shapes.is_empty())
+    }
     /// Shapes per frame, ranges expanded (burnt into exported movies).
     pub fn shapes_by_frame(&self) -> HashMap<i64, Vec<Shape>> {
         let mut m: HashMap<i64, Vec<Shape>> = HashMap::new();

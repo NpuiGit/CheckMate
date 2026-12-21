@@ -41,7 +41,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("In / Out du lecteur", "Player in / out"),
     ("Incrustations", "Burn-in"),
     ("N° de frame / timecode (comme le viewer)", "Frame number / timecode (as in the viewer)"),
-    ("Pas de piste son dans la source", "No sound track in the source"),
     ("Personnalisée", "Custom"),
     ("Plus petit = meilleure qualité, fichier plus gros. 18 : quasi sans perte visible ; 23 : défaut ; 28 : léger.", "Lower = better quality, bigger file. 18: visually near lossless; 23: default; 28: light."),
     ("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD", "ProRes 422 HQ, 10 bit, ~220 Mb/s in HD"),
@@ -54,7 +53,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("proportions", "keep ratio"),
     ("Appliquer la correction couleur", "Apply colour correction"),
     ("Aucun slot coché dans la fenêtre Correction couleur", "No slot ticked in the Colour correction window"),
-    ("Aucune correction couleur réglée", "No colour correction set"),
     ("Couleur", "Colour"),
     ("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés", "Settings of the Colour correction, Levels and Curves windows, on the slots ticked there"),
 ];

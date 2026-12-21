@@ -663,36 +663,35 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
         // burn-ins
         label(ui, crate::i18n::tr("Incrustations"));
         ui.vertical(|ui| {
-            ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
+            // only when the exported version has drawings
+            if app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()) {
+                ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
+            }
             ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
         });
         ui.end_row();
-        // color correction
-        label(ui, crate::i18n::tr("Couleur"));
-        ui.vertical(|ui| {
-            let neutral = app.cc_full().is_identity();
-            ui.add_enabled(!neutral, egui::Checkbox::new(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur")))
-                .on_hover_text(crate::i18n::tr("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés"));
-            if neutral {
-                hint(ui, crate::i18n::tr("Aucune correction couleur réglée"));
-            } else {
+        // color correction: only when one is set in the player
+        if !app.cc_full().is_identity() {
+            label(ui, crate::i18n::tr("Couleur"));
+            ui.vertical(|ui| {
+                ui.checkbox(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur"))
+                    .on_hover_text(crate::i18n::tr("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés"));
                 let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc.slots[*i]).map(|(_, t)| t).collect();
                 if on.is_empty() {
                     hint(ui, crate::i18n::tr("Aucun slot coché dans la fenêtre Correction couleur"));
                 } else {
                     hint(ui, &crate::tf!("Sur {}", "On {}", on.join(" + ")));
                 }
-            }
-        });
-        ui.end_row();
-        // sound
+            });
+            ui.end_row();
+        }
+        // sound: only when the source has a track
+        let ac = w.audio_clip(app);
+        if ac.is_none() {
+            return;
+        }
         label(ui, crate::i18n::tr("Son"));
         ui.vertical(|ui| {
-            let ac = w.audio_clip(app);
-            if ac.is_none() {
-                hint(ui, crate::i18n::tr("Pas de piste son dans la source"));
-                return;
-            }
             let has = |k: usize| (if k == 0 { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
             let both = w.source == 2 && has(0) && has(1);
             if both {

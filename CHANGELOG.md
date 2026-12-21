@@ -20,6 +20,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Changed
 
+- Export window: the Crop mask, Color, Annotations and Sound settings only show when they apply (mask shown,
+  a color correction set, drawings on the version, a sound track in the source); the crop mask choice is a
+  drop-down menu.
 - Crop mask label (#147): the frame zoom ("×1.5") is drawn in amber next to the white ratio, so it no longer
   reads as part of it.
 
