@@ -21,6 +21,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Supprimer les bandes noires en haut et en bas", "Remove black bars at top and bottom"),
     ("Ignorer", "Ignore"),
     ("Incruster le masque", "Burn the mask in"),
+    ("Image entière, sans le masque", "Full frame, without the mask"),
     ("Image entière, hors cadre assombri avec la couleur et l'opacité du masque", "Full frame, outside the frame darkened with the mask's color and opacity"),
     ("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution.", "The file only contains the frame, with the viewer's offset and zoom.\nHalf and Custom sizes follow the new resolution."),
     ("Sans effet quand la sortie est recadrée au ratio du masque", "No effect when the output is cropped to the mask's ratio"),

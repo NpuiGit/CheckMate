@@ -530,11 +530,22 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
             ui.vertical(|ui| {
                 let was = w.crop_mode;
                 let ratio = app.crop.frame_label();
-                ui.radio_value(&mut w.crop_mode, CROP_IGNORE, crate::i18n::tr("Ignorer"));
-                ui.radio_value(&mut w.crop_mode, CROP_BURN, crate::i18n::tr("Incruster le masque"))
-                    .on_hover_text(crate::i18n::tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"));
-                ui.radio_value(&mut w.crop_mode, CROP_TO_RATIO, crate::tf!("Recadrer au ratio ({})", "Crop to the ratio ({})", ratio))
-                    .on_hover_text(crate::i18n::tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
+                let names = [
+                    crate::i18n::tr("Ignorer").to_string(),
+                    crate::i18n::tr("Incruster le masque").to_string(),
+                    crate::tf!("Recadrer au ratio ({})", "Crop to the ratio ({})", ratio),
+                ];
+                let tips = [
+                    crate::i18n::tr("Image entière, sans le masque"),
+                    crate::i18n::tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"),
+                    crate::i18n::tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."),
+                ];
+                let i = (w.crop_mode as usize).min(2);
+                egui::ComboBox::from_id_salt("exp_crop_mode").selected_text(names[i].clone()).width(220.0).show_ui(ui, |ui| {
+                    for (k, n) in names.iter().enumerate() {
+                        ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).on_hover_text(tips[k]);
+                    }
+                }).response.on_hover_text(tips[i]);
                 if w.crop_mode != was {
                     let (bw, bh) = w.base_size(app);
                     w.cw = bw;
