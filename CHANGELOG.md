@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.7.12]
+
 ### Added
 
 - **Export cropped to the crop mask** (#149): under "Crop mask", the video export now offers Ignore, Burn the mask
