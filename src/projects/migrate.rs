@@ -104,6 +104,7 @@ pub fn from_settings(st: &Settings, dir: &Path) -> Store {
         depts: (st.get_str("filter/depts", "__all__") != "__all__").then(|| split("filter/depts")),
         known,
         filter_active: st.get_bool("filter/active", false),
+        ..Default::default()
     };
     p.views.insert(p.folder.clone(), view);
     log::info!("projects: first project \"{}\" from the former settings", p.name);

@@ -91,6 +91,35 @@ impl DeptDef {
     }
 }
 
+/// Free sub-folder (deliveries: OUT, IN…): folders without any naming, typically dates, holding media at any level.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FreeTree {
+    /// false: the sub-folder is organized by departments (what follows is kept, in case it is turned on again)
+    pub on: bool,
+    /// folder from the project root ("OUT"): each folder in it is a row of the browser
+    pub path: String,
+    /// latest dates first, from the folder names; otherwise A to Z
+    pub recent_first: bool,
+    /// levels of folders read below a row
+    pub depth: usize,
+}
+
+impl Default for FreeTree {
+    fn default() -> Self {
+        FreeTree { on: false, path: String::new(), recent_first: true, depth: 6 }
+    }
+}
+
+impl FreeTree {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Media kinds of the format filter of a free sub-folder.
+pub const FORMATS: [&str; 5] = ["exr", "images", "mov", "mp4", "videos"];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pipeline {
     /// name of the sub-folder in the browser's second menu
@@ -111,6 +140,9 @@ pub struct Pipeline {
     pub movie_ext: Vec<String>,
     /// preferred format when a version contains several sequences
     pub format_order: Vec<String>,
+    /// without departments nor naming: `tree`, `version_name` and `departments` are then ignored
+    #[serde(default, skip_serializing_if = "FreeTree::is_default")]
+    pub free: FreeTree,
 }
 
 /// Departments of the shots that assets don't have.
@@ -150,6 +182,7 @@ impl Default for Pipeline {
             image_ext: ["exr", "jpg", "jpeg", "png", "tif", "tiff", "hdr", "webp"].map(String::from).to_vec(),
             movie_ext: ["mov", "mp4", "m4v", "avi", "mkv", "mxf"].map(String::from).to_vec(),
             format_order: ["exr", "hdr", "jpg", "png", "tif", "webp"].map(String::from).to_vec(),
+            free: FreeTree::default(),
         }
     }
 }
@@ -230,15 +263,44 @@ impl Pipeline {
         p.departments.retain(|d| !NOT_IN_ASSETS.contains(&d.folder().to_lowercase().as_str()));
         p
     }
+    /// New free sub-folder, on the folder of the same name.
+    pub fn free_from(shots: &Pipeline, name: &str) -> Pipeline {
+        Pipeline {
+            name: name.into(),
+            // in case it is organized by departments later
+            tree: format!("{name}/{{shot}}/{{dept}}"),
+            free: FreeTree { on: true, path: name.into(), ..Default::default() },
+            ..shots.clone()
+        }
+    }
+    pub fn is_free(&self) -> bool {
+        self.free.on
+    }
+    /// Departments read (none in a free sub-folder).
+    pub fn depts(&self) -> &[DeptDef] {
+        if self.is_free() {
+            &[]
+        } else {
+            &self.departments
+        }
+    }
     pub fn dept(&self, name: &str) -> Option<&DeptDef> {
-        self.departments.iter().find(|d| d.name == name)
+        self.depts().iter().find(|d| d.name == name)
     }
     pub fn dept_names(&self) -> Vec<String> {
-        self.departments.iter().map(|d| d.name.clone()).collect()
+        self.depts().iter().map(|d| d.name.clone()).collect()
+    }
+    /// What the browser's filter ticks: the departments, or the formats of a free sub-folder.
+    pub fn filter_names(&self) -> Vec<String> {
+        if self.is_free() {
+            FORMATS.map(String::from).to_vec()
+        } else {
+            self.dept_names()
+        }
     }
     /// plates department (first department with the "plate" role)
     pub fn plate_dept(&self) -> String {
-        self.departments.iter().find(|d| d.role == Role::Plate).map(|d| d.name.clone()).unwrap_or_default()
+        self.depts().iter().find(|d| d.role == Role::Plate).map(|d| d.name.clone()).unwrap_or_default()
     }
     pub fn role(&self, dept: &str) -> Role {
         self.dept(dept).map(|d| d.role).unwrap_or_default()
@@ -264,6 +326,10 @@ impl Pipeline {
     }
 
     fn tree_parts(&self) -> (Vec<String>, Vec<String>) {
+        if self.is_free() {
+            let parts = self.free.path.split(['/', '\\']).map(str::trim).filter(|s| !s.is_empty());
+            return (parts.map(String::from).collect(), vec![]);
+        }
         // "WORK/shots/{shot}/images/{dept}" -> (["WORK","shots"], ["images"])
         let parts: Vec<&str> = self.tree.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
         let si = parts.iter().position(|p| *p == "{shot}");
@@ -446,6 +512,18 @@ mod tests {
         let a = Pipeline::assets_from(&Pipeline::default());
         assert_eq!(a.shots_dir(Path::new("/p")), PathBuf::from("/p/WORK/assets"));
         assert_eq!(a.dept_names(), ["animation", "compositing", "flame", "fx", "ia", "lighting", "motion"]);
+    }
+
+    #[test]
+    fn free_folder_has_no_departments() {
+        let p = Pipeline::free_from(&Pipeline::default(), "OUT");
+        assert_eq!(p.shots_dir(Path::new("/p")), PathBuf::from("/p/OUT"));
+        assert!(p.dept_names().is_empty() && p.plate_dept().is_empty() && p.dept("roto").is_none());
+        assert_eq!(p.filter_names(), FORMATS);
+        let text = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<Pipeline>(&text).unwrap(), p);
+        // nothing new in the file of a sub-folder organized by departments
+        assert!(!serde_json::to_string(&Pipeline::default()).unwrap().contains("\"free\":{"));
     }
 
     #[test]

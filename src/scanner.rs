@@ -5,6 +5,7 @@
 //!   * `scan_version`: files of a version and sequence detection (in the background).
 
 use regex::Regex;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -30,6 +31,11 @@ fn ver_tail() -> &'static Regex {
 fn seq_frame() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"^(?P<prefix>.*?[._])(?P<frame>\d{3,})(?P<ext>\.[A-Za-z0-9]+)$").unwrap())
+}
+/// Frame number of a free sub-folder: also stuck to the name (IMG0001.jpg) or alone (1001.exr).
+fn free_frame() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"^(?P<prefix>(?:.*\D)?)(?P<frame>\d{3,})(?P<ext>\.[A-Za-z0-9]+)$").unwrap())
 }
 fn loose_regex(shot: &str) -> Regex {
     Regex::new(&format!(r"(?i)^{}(?:[_-](?P<take>.+?))??(?:[_-]v(?P<ver>\d+))?$", regex::escape(shot))).unwrap()
@@ -198,9 +204,46 @@ impl Version {
     pub fn key(&self) -> String {
         norm_key(&self.path)
     }
+    /// Media of a free sub-folder: `shot` is the row of the browser (a date…), `group` the folders below it, and
+    /// there is no department.
+    pub fn in_free_tree(&self) -> bool {
+        self.dept.is_empty() && !self.shot.is_empty()
+    }
+    /// Name in the headers: "lighting · work_v003".
+    pub fn label(&self) -> String {
+        if self.shot.is_empty() || self.dept.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} · {}", self.dept, self.short())
+        }
+    }
+    /// Name in the tree of a free sub-folder, without the extension (shown at the end of the row).
+    pub fn stem(&self) -> &str {
+        let ext = self.path.extension().map(|e| e.len() + 1).unwrap_or(0);
+        match self.name.len().checked_sub(ext).and_then(|i| self.name.split_at_checked(i)) {
+            Some((stem, e)) if !stem.is_empty() && self.path.to_string_lossy().ends_with(e) && e.starts_with('.') => {
+                stem
+            }
+            _ => &self.name,
+        }
+    }
+    /// Kind of a media of a free sub-folder, for the format filter (`pipeline::FORMATS`).
+    pub fn format(&self) -> &'static str {
+        let Some(s) = self.sequences.first() else { return "images" };
+        match (s.kind, s.ext_upper().as_str()) {
+            (SeqKind::Images, "EXR") => "exr",
+            (SeqKind::Images, _) => "images",
+            (SeqKind::Movie, "MOV") => "mov",
+            (SeqKind::Movie, "MP4") => "mp4",
+            (SeqKind::Movie, _) => "videos",
+        }
+    }
     /// Short name for the interface: work_v003, graded/A_V2…
     pub fn short(&self) -> String {
         let mut n = self.name.clone();
+        if self.in_free_tree() {
+            return if self.group.is_empty() { n } else { format!("{}/{n}", self.group) };
+        }
         let lower = n.to_lowercase();
         let pres = [format!("{}-{}-", self.shot, self.dept), format!("{}_", self.shot), format!("{}-", self.shot)];
         let mut done = false;
@@ -265,12 +308,26 @@ pub struct Department {
     pub ignored: Vec<String>,
 }
 
+/// Is the folder `group` of a free tree inside `parent` ("exr/v001" in "exr")?
+pub fn in_folder(group: &str, parent: &str) -> bool {
+    group.strip_prefix(parent).is_some_and(|r| r.starts_with('/'))
+}
+
+impl Department {
+    /// Does this folder of a free tree hold something, itself or below?
+    pub fn has_folder(&self, group: &str) -> bool {
+        self.versions.iter().any(|v| v.group == group || in_folder(&v.group, group))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Shot {
     pub name: String,
     pub path: PathBuf,
     pub departments: Vec<Department>,
     pub scanned: bool,
+    /// row of a free sub-folder that couldn't be read
+    pub error: String,
 }
 
 impl Shot {
@@ -287,6 +344,9 @@ impl Shot {
     /// If a roto/paint carries a plate's name (…_A_V2_roto_output_v001 -> …_A_V2), that one is taken.
     pub fn plate(&self, for_version: Option<&Version>) -> Option<&Version> {
         let pipe = pipeline::of(&self.path);
+        if pipe.is_free() {
+            return None;
+        }
         let d = self.dept(&pipe.plate_dept())?;
         if d.versions.is_empty() {
             return None;
@@ -346,18 +406,121 @@ fn subdirs(path: &Path) -> Vec<Entry> {
     list_dir(path).unwrap_or_default().into_iter().filter(|e| e.is_dir).collect()
 }
 
-/// Shots (or assets…) of a sub-folder of a project (`Pipeline::shots_dir`).
-pub fn scan_shot_list(dir: &Path) -> Vec<Shot> {
-    subdirs(dir)
+/// Shots (or assets, dates…) of a sub-folder of a project (`Pipeline::shots_dir`), with its settings.
+pub fn scan_shot_list(dir: &Path, pipe: &Pipeline) -> Vec<Shot> {
+    let mut l: Vec<Shot> = subdirs(dir)
         .into_iter()
         .filter(|e| !e.name.starts_with('.'))
         .map(|e| Shot { name: e.name, path: e.path, ..Default::default() })
-        .collect()
+        .collect();
+    if pipe.is_free() {
+        l.sort_by(|a, b| free_order(&a.name, &b.name, pipe.free.recent_first));
+    }
+    l
+}
+
+/// Names compared with their numbers as numbers: "v2" before "v10".
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (la, lb) = (a.to_lowercase(), b.to_lowercase());
+    let (mut x, mut y) = (la.as_str(), lb.as_str());
+    loop {
+        let (nx, ny) = (digits(x), digits(y));
+        if nx > 0 && ny > 0 {
+            let (p, q) = (x[..nx].trim_start_matches('0'), y[..ny].trim_start_matches('0'));
+            match p.len().cmp(&q.len()).then(p.cmp(q)) {
+                Ordering::Equal => (x, y) = (&x[nx..], &y[ny..]),
+                o => return o,
+            }
+            continue;
+        }
+        match (x.chars().next(), y.chars().next()) {
+            (Some(p), Some(q)) if p == q => (x, y) = (&x[p.len_utf8()..], &y[p.len_utf8()..]),
+            (p, q) => return p.cmp(&q).then_with(|| a.cmp(b)),
+        }
+    }
+}
+
+/// Order of the rows of a free sub-folder. Latest first: the folders starting with a number (dates), from the
+/// highest, then the others from A to Z.
+fn free_order(a: &str, b: &str, recent_first: bool) -> Ordering {
+    let dated = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    match (recent_first, dated(a), dated(b)) {
+        (true, true, true) => natural_cmp(b, a),
+        (true, true, false) => Ordering::Less,
+        (true, false, true) => Ordering::Greater,
+        _ => natural_cmp(a, b),
+    }
+}
+
+/// Order of the folders of a free tree ("exr/v001"): each one right before what it contains.
+fn group_cmp(a: &str, b: &str) -> Ordering {
+    let (mut x, mut y) = (a.split('/').filter(|s| !s.is_empty()), b.split('/').filter(|s| !s.is_empty()));
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, _) => return Ordering::Less,
+            (_, None) => return Ordering::Greater,
+            (Some(p), Some(q)) => match natural_cmp(p, q) {
+                Ordering::Equal => {}
+                o => return o,
+            },
+        }
+    }
+}
+
+/// Everything below a row of a free sub-folder, in one department without a name: each media is a version, its
+/// `group` is the folder it is in.
+fn scan_tree(pipe: &Pipeline, shot: &Shot) -> Result<Department, String> {
+    fn walk(pipe: &Pipeline, shot: &str, d: &mut Department, folder: &Path, group: &str, depth: usize, l: Vec<Entry>) {
+        let mut files = vec![];
+        for en in l.into_iter().filter(|e| !e.name.starts_with('.')) {
+            if en.is_dir {
+                let sub = if group.is_empty() { en.name.clone() } else { format!("{group}/{}", en.name) };
+                if depth >= pipe.free.depth {
+                    d.ignored.push(sub);
+                } else if let Ok(l) = list_dir(&en.path) {
+                    walk(pipe, shot, d, &en.path, &sub, depth + 1, l);
+                }
+            } else {
+                let x = ext_of(&en.name);
+                if pipe.is_image_ext(&x) || pipe.is_movie_ext(&x) {
+                    files.push(en);
+                }
+            }
+        }
+        let mut l = media_versions(pipe, shot, "", folder, group, files, true);
+        l.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+        // the same sequence in EXR and in JPG: two names
+        let names: Vec<String> = l.iter().map(|v| v.name.clone()).collect();
+        for i in 1..l.len() {
+            if names[i] == names[i - 1] {
+                l[i].name = format!("{} ({})", names[i], l[i].sequences[0].ext_upper());
+            }
+        }
+        d.versions.extend(l);
+    }
+    let mut d = Department { path: shot.path.clone(), ..Default::default() };
+    walk(pipe, &shot.name, &mut d, &shot.path, "", 0, list_dir(&shot.path)?);
+    d.versions.sort_by(|a, b| group_cmp(&a.group, &b.group));
+    Ok(d)
 }
 
 /// Departments and version folders of a shot, with the settings of the sub-folder it is in.
 pub fn scan_shot(shot: &mut Shot) {
     let pipe = pipeline::of(&shot.path);
+    if pipe.is_free() {
+        shot.error.clear();
+        shot.departments = match scan_tree(&pipe, shot) {
+            Ok(d) => vec![d],
+            Err(e) => {
+                shot.error = e;
+                vec![]
+            }
+        };
+        shot.scanned = true;
+        return;
+    }
     let images = pipe.depts_dir(&shot.path);
     let present: HashMap<String, Entry> = subdirs(&images).into_iter().map(|e| (e.name.to_lowercase(), e)).collect();
     shot.departments.clear();
@@ -481,10 +644,96 @@ fn loose_parts(shot: &str, stem: &str) -> (String, i64) {
     (if b.is_empty() { stem.to_string() } else { b }, ver)
 }
 
+/// Media files of a folder with free naming, one version each: an image sequence, a movie or a single image.
+/// `any_name`: free sub-folder, without any convention (`free_frame`).
+fn media_versions(
+    pipe: &Pipeline,
+    shot: &str,
+    dept: &str,
+    folder: &Path,
+    group: &str,
+    files: Vec<Entry>,
+    any_name: bool,
+) -> Vec<Version> {
+    let mut out = vec![];
+    let frame = if any_name { free_frame() } else { seq_frame() };
+    // numbered images (sketch.0001.png…) = one sequence; the rest = one file per version
+    let mut seqs: BTreeMap<(String, String), Vec<(i64, Entry)>> = BTreeMap::new();
+    let mut singles = vec![];
+    for en in files {
+        let x = ext_of(&en.name);
+        let m = if pipe.is_image_ext(&x) { frame.captures(&en.name) } else { None };
+        match m {
+            Some(m) if !m["prefix"].to_lowercase().ends_with("_v") && !m["prefix"].to_lowercase().ends_with("-v") => {
+                let key = (m["prefix"].to_string(), m["ext"].to_string());
+                let fr: i64 = m["frame"].parse().unwrap_or(0);
+                seqs.entry(key).or_default().push((fr, en));
+            }
+            _ => singles.push(en),
+        }
+    }
+    for ((prefix, ext), items) in seqs {
+        // shot_0010.jpg, shot_0020.jpg…: stills of several shots, not a sequence
+        let shots = any_name && items.iter().all(|(f, _)| f % 10 == 0);
+        if items.len() < 2 || shots {
+            singles.extend(items.into_iter().map(|(_, e)| e));
+            continue;
+        }
+        let stem = match prefix.trim_end_matches(['.', '_']) {
+            "" => format!("{}{ext}", "#".repeat(4)),
+            s => s.to_string(),
+        };
+        let (take, ver) = loose_parts(shot, &stem);
+        let pad = frame.captures(&items[0].1.name).map(|m| m["frame"].len()).unwrap_or(4);
+        let mut seq = Sequence::images(folder.to_path_buf(), prefix.clone(), ext.clone(), pad);
+        let mtime = items[0].1.mtime;
+        for (fr, en) in items {
+            seq.frames.insert(fr, en.path.clone());
+            seq.sizes.insert(fr, en.size);
+        }
+        seq.finalize();
+        let mut v = Version::new(shot, dept, &stem, folder.join(format!("{}{}{}", prefix, "#".repeat(pad), ext)));
+        v.branch = take;
+        v.number = ver;
+        v.group = group.into();
+        v.loose = true;
+        v.mtime = mtime;
+        v.sequences = vec![Arc::new(seq)];
+        v.scanned = true;
+        out.push(v);
+    }
+    for en in singles {
+        let p = Path::new(&en.name);
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+        let (take, ver) = loose_parts(shot, &stem);
+        let mut seq = if pipe.is_movie_ext(&ext_of(&en.name)) {
+            Sequence::movie(folder.to_path_buf(), en.path.clone())
+        } else {
+            let mut s = Sequence::images(folder.to_path_buf(), stem.clone(), ext, 0);
+            s.frames.insert(1, en.path.clone());
+            s.sizes.insert(1, en.size);
+            s
+        };
+        seq.finalize();
+        let mut v = Version::new(shot, dept, &en.name, en.path.clone());
+        v.branch = take;
+        v.number = ver;
+        v.group = group.into();
+        v.loose = true;
+        v.mtime = en.mtime;
+        v.sequences = vec![Arc::new(seq)];
+        v.scanned = true;
+        out.push(v);
+    }
+    out
+}
+
 /// Free-tree department (e.g. ia: images/ and videos/ sub-folders, bg/, topaz_upscale/…).
 fn scan_free(pipe: &Pipeline, shot: &str, dept: &str, path: &Path) -> Department {
     let mut d = Department { name: dept.into(), path: path.to_path_buf(), ..Default::default() };
     fn walk(pipe: &Pipeline, shot: &str, d: &mut Department, folder: &Path, group: &str, depth: usize) {
+        let dept = d.name.clone();
         let Ok(entries) = list_dir(folder) else { return };
         let mut files = vec![];
         for en in entries {
@@ -516,77 +765,7 @@ fn scan_free(pipe: &Pipeline, shot: &str, dept: &str, path: &Path) -> Department
                 }
             }
         }
-        // numbered images (sketch.0001.png…) = one sequence; the rest = one file per version
-        let mut seqs: BTreeMap<(String, String), Vec<(i64, Entry)>> = BTreeMap::new();
-        let mut singles = vec![];
-        for en in files {
-            let x = ext_of(&en.name);
-            let m = if pipe.is_image_ext(&x) { seq_frame().captures(&en.name) } else { None };
-            match m {
-                Some(m)
-                    if !m["prefix"].to_lowercase().ends_with("_v") && !m["prefix"].to_lowercase().ends_with("-v") =>
-                {
-                    let key = (m["prefix"].to_string(), m["ext"].to_string());
-                    let fr: i64 = m["frame"].parse().unwrap_or(0);
-                    seqs.entry(key).or_default().push((fr, en));
-                }
-                _ => singles.push(en),
-            }
-        }
-        for ((prefix, ext), items) in seqs {
-            if items.len() < 2 {
-                singles.extend(items.into_iter().map(|(_, e)| e));
-                continue;
-            }
-            let stem = prefix.trim_end_matches(['.', '_']).to_string();
-            let (take, ver) = loose_parts(shot, &stem);
-            let pad = seq_frame().captures(&items[0].1.name).map(|m| m["frame"].len()).unwrap_or(4);
-            let mut seq = Sequence::images(folder.to_path_buf(), prefix.clone(), ext.clone(), pad);
-            let mtime = items[0].1.mtime;
-            for (fr, en) in items {
-                seq.frames.insert(fr, en.path.clone());
-                seq.sizes.insert(fr, en.size);
-            }
-            seq.finalize();
-            let mut v = Version::new(
-                shot,
-                &d.name.clone(),
-                &stem,
-                folder.join(format!("{}{}{}", prefix, "#".repeat(pad), ext)),
-            );
-            v.branch = take;
-            v.number = ver;
-            v.group = group.into();
-            v.loose = true;
-            v.mtime = mtime;
-            v.sequences = vec![Arc::new(seq)];
-            v.scanned = true;
-            d.versions.push(v);
-        }
-        for en in singles {
-            let p = Path::new(&en.name);
-            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
-            let (take, ver) = loose_parts(shot, &stem);
-            let mut seq = if pipe.is_movie_ext(&ext_of(&en.name)) {
-                Sequence::movie(folder.to_path_buf(), en.path.clone())
-            } else {
-                let mut s = Sequence::images(folder.to_path_buf(), stem.clone(), ext, 0);
-                s.frames.insert(1, en.path.clone());
-                s.sizes.insert(1, en.size);
-                s
-            };
-            seq.finalize();
-            let mut v = Version::new(shot, &d.name.clone(), &en.name, en.path.clone());
-            v.branch = take;
-            v.number = ver;
-            v.group = group.into();
-            v.loose = true;
-            v.mtime = en.mtime;
-            v.sequences = vec![Arc::new(seq)];
-            v.scanned = true;
-            d.versions.push(v);
-        }
+        d.versions.extend(media_versions(pipe, shot, &dept, folder, group, files, false));
     }
     walk(pipe, shot, &mut d, path, "", 0);
     d.versions.sort_by(|a, b| {
@@ -722,9 +901,80 @@ pub fn shot_matches(name: &str, text: &str) -> bool {
     false
 }
 
+/// Name filter of a free sub-folder: the text is searched in the name (terms separated by space/comma = OR).
+pub fn free_matches(name: &str, text: &str) -> bool {
+    let name = name.to_lowercase();
+    let text = text.to_lowercase();
+    let mut terms = text.split([' ', ',', ';', '\t']).filter(|t| !t.is_empty()).peekable();
+    terms.peek().is_none() || terms.any(|t| name.contains(t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sorted(l: &[&str], recent_first: bool) -> Vec<String> {
+        let mut l: Vec<String> = l.iter().map(|s| s.to_string()).collect();
+        l.sort_by(|a, b| free_order(a, b, recent_first));
+        l
+    }
+
+    #[test]
+    fn dates_of_a_free_folder() {
+        let l = ["261204", "_old", "261210 retours", "261205 - send agence", "archive"];
+        assert_eq!(sorted(&l, true), ["261210 retours", "261205 - send agence", "261204", "_old", "archive"]);
+        assert_eq!(sorted(&["take 10", "Take 2", "a"], false), ["a", "Take 2", "take 10"]);
+        assert_eq!(sorted(&["2026-12-05", "2026-12-11", "2026-1-30"], true), ["2026-12-11", "2026-12-05", "2026-1-30"]);
+    }
+
+    #[test]
+    fn free_tree_reads_every_level() {
+        let dir = std::env::temp_dir().join(format!("checkmate_free_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut files: Vec<String> =
+            ["edit v01.mov", "MOV/HD/finish.mp4", "stills/sh_0010.jpg", "stills/sh_0020.jpg", "notes/read.txt"]
+                .map(String::from)
+                .to_vec();
+        for f in [1001, 1002, 1004] {
+            files.push(format!("EXR/ACES/v001/comp.{f}.exr"));
+            files.push(format!("EXR/ACES/v001/comp.{f}.jpg"));
+            files.push(format!("raw/IMG{f}.png"));
+        }
+        files.push("a/b/c/deep.mov".into());
+        for f in &files {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let mut pipe = Pipeline::free_from(&Pipeline::default(), "OUT");
+        let shot = Shot { name: "261204".into(), path: dir.clone(), ..Default::default() };
+        let d = scan_tree(&pipe, &shot).unwrap();
+        let got: Vec<(&str, &str, &str)> =
+            d.versions.iter().map(|v| (v.group.as_str(), v.stem(), v.format())).collect();
+        let want = [
+            ("", "edit v01", "mov"),
+            ("a/b/c", "deep", "mov"),
+            ("EXR/ACES/v001", "comp", "exr"),
+            ("EXR/ACES/v001", "comp (JPG)", "images"),
+            ("MOV/HD", "finish", "mp4"),
+            ("raw", "IMG", "images"),
+            ("stills", "sh_0010", "images"),
+            ("stills", "sh_0020", "images"),
+        ];
+        assert_eq!(got, want);
+        assert_eq!(d.versions[2].sequences[0].missing, [1003]);
+        assert_eq!(d.versions[2].short(), "EXR/ACES/v001/comp");
+        assert!(d.versions.iter().all(|v| v.in_free_tree() && v.scanned));
+        pipe.free.depth = 2;
+        let d = scan_tree(&pipe, &shot).unwrap();
+        assert_eq!(d.ignored, ["a/b/c", "EXR/ACES/v001"]);
+        assert_eq!(d.versions.len(), 5);
+        assert!(scan_tree(&pipe, &Shot { path: dir.join("gone"), ..shot }).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(free_matches("261205 - send agence", "agence, client"));
+        assert!(!free_matches("261205", "0512"));
+    }
+
     #[test]
     fn loose() {
         let r = loose_regex("demo_intro_0030");

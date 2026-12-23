@@ -21,7 +21,9 @@ pub struct View {
     pub expanded: Vec<String>,
     /// (shot, department)
     pub collapsed_depts: Vec<(String, String)>,
-    /// ticked departments (None: all)
+    /// (shot, department, storage sub-folder), or (date, "", folder) in a free sub-folder
+    pub collapsed_groups: Vec<(String, String, String)>,
+    /// ticked departments, or formats in a free sub-folder (None: all)
     pub depts: Option<Vec<String>>,
     /// departments that existed when the filter was saved: the ones added since arrive ticked
     pub known: Vec<String>,
@@ -40,7 +42,7 @@ impl View {
     }
 }
 
-/// Bookmark on a shot (or an asset), a department or a version.
+/// Bookmark on a shot (or an asset), a department or a version; in a free sub-folder, on a date, a folder or a media.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Bookmark {
@@ -49,7 +51,7 @@ pub struct Bookmark {
     pub shot: String,
     /// empty: the shot itself
     pub dept: String,
-    /// storage sub-folder of the version (labo: graded, flat…)
+    /// storage sub-folder of the version (labo: graded, flat…), or folder below the date
     pub group: String,
     /// empty: the department, which plays its latest version
     pub version: String,

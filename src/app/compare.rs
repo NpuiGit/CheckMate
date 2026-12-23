@@ -187,8 +187,8 @@ impl App {
         let filter = self.browser.filter_active && self.browser.shots.iter().any(|s| s.path == shot.path);
         let plate = pipe.plate_dept();
         let names = pipe.dept_names();
-        let mut order: Vec<&str> = vec![a.version.dept.as_str(), plate.as_str()];
-        for d in names.iter() {
+        let mut order: Vec<&str> = vec![a.version.dept.as_str()];
+        for d in std::iter::once(&plate).chain(&names) {
             if !order.contains(&d.as_str()) {
                 order.push(d);
             }
@@ -201,7 +201,9 @@ impl App {
             }
             if let Some(d) = shot.dept(dn) {
                 for v in &d.versions {
-                    out.push((format!("{} · {}", dn, v.short()), v.clone()));
+                    // the menu of a free sub-folder shows the folders, the header only the name
+                    let label = if v.in_free_tree() { v.short() } else { v.label() };
+                    out.push((label, v.clone()));
                 }
             }
         }

@@ -32,11 +32,7 @@ fn menu_texts(m: SlotMenu) -> (Option<&'static str>, &'static str) {
 fn header_texts(app: &App) -> (String, [String; 5]) {
     match app.a.as_ref() {
         Some(c) => (
-            if c.version.shot.is_empty() {
-                c.version.name.clone()
-            } else {
-                format!("{} · {}", c.version.dept, c.version.short())
-            },
+            c.version.label(),
             [
                 c.seq.ext_upper(),
                 crate::readers::layer_label(c.layer.as_deref().unwrap_or("")).to_string(),

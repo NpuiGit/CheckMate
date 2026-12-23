@@ -158,8 +158,13 @@ impl App {
         let reveal = shown.as_deref() == a_shot.path.parent();
         let Some(v) = v else {
             if reveal {
-                self.browser.reveal =
-                    Some(Reveal { shot: a_shot.name, dept: String::new(), key: None, unfilter: false });
+                self.browser.reveal = Some(Reveal {
+                    shot: a_shot.name,
+                    dept: String::new(),
+                    group: String::new(),
+                    key: None,
+                    unfilter: false,
+                });
                 self.apply_reveal();
             }
             return;
@@ -187,8 +192,13 @@ impl App {
         }
         self.set_frame(frame);
         if reveal {
-            self.browser.reveal =
-                Some(Reveal { shot: v.shot.clone(), dept: v.dept.clone(), key: Some(v.key()), unfilter: false });
+            self.browser.reveal = Some(Reveal {
+                shot: v.shot.clone(),
+                dept: v.dept.clone(),
+                group: String::new(),
+                key: Some(v.key()),
+                unfilter: false,
+            });
             self.apply_reveal();
         }
     }

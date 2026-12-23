@@ -25,6 +25,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 - Browser: menu of the **project** and menu of its **sub-folder** (shots, assets…), shot filter ("20" → 0020, 0120), department filter (funnel: click = on / off, right-click = choose), status badges (green OK, orange missing frames or range different from the previous version, red unreadable), folders outside the naming convention.
 - Switching project or sub-folder keeps A and B displayed, to compare a shot and an asset for example. Each project comes back to its last sub-folder, expanded rows and filter. A project whose server doesn't answer stays in the list, greyed.
+- **Free sub-folder** (deliveries: OUT, IN…): each folder, usually a date, shows its real sub-folders and all their media. The latest are at the top; a chain of folders that only hold one other folder is shown on one row. A date is only read when expanded: its number of media then appears, and the text filter also searches its folders and media. The funnel filters by format (EXR, other images, MOV, MP4, other videos). The version menus of A and B list the media of the same date.
 - **Bookmarks**: the star shown when hovering a shot, an asset, a department or a version (or the right-click menu) adds it to the Bookmarks section, above the tree, shared by the whole project. Click: show it in the tree; double-click: play it in A. A department always plays its latest version (labo: the default plate). The section folds, and disappears when empty.
 - Double-click: play in A. **Ctrl+double-click**: play in B. Right-click: play in A / B, open folder, copy path.
 - **Open with CheckMate** (Explorer right-click, on a media file or a folder, or inside a folder): a media file or a folder of images opens in A, as if dropped on the window. Two media files selected together open as A and B. On a media file, **Open as A in CheckMate** replaces A and keeps B, **Open as B in CheckMate** compares it with A (as a drop on the A or B frame). If CheckMate is already open, the file opens in that window, brought to the front (another install or a dev build has its own window; launching CheckMate without a file still opens a new window). The same works from a command line: `CheckMate.exe [--a | --b] <path> [<second path>]` (two paths: A and B). On Windows 11 the entry is under **Show more options**. Turned on or off by the installer or in Settings > General > **Explorer**.
@@ -178,8 +179,15 @@ Everything is managed in **Settings > Projects**; the browser only chooses. A pr
 
 ![Settings > Projects: project, template, sub-folder tabs, naming and departments](images/project-settings.png)
 
+A sub-folder can also be **Free** (**Layout**), without naming nor departments, like an `OUT` folder organized by dates:
+
+- **Path** from the root (`OUT`): each folder in it becomes a row of the browser, with the media found at every level. A media directly in `OUT`, outside a folder, isn't shown.
+- **Order**: latest dates first, from the folder names (`261205`, `2026-12-05`…; those that don't start with a digit come after), or A to Z.
+- **Levels read**: depth of the sub-folders read in each row (6 by default).
+- Images named after shots (`sh_0010.jpg`, `sh_0020.jpg`…, always ten by ten) are single images, not a sequence.
+
 - **New project…** asks for the root, the name and a template to start from. **Duplicate…** copies a project's settings: only the name and the root are left to change. **Delete** removes the project from the list, never its files.
-- **+**, at the right of the tabs, creates a sub-folder with the settings of an existing one; **✕** removes a sub-folder, after a confirmation (its bookmarks go with it, never its files). Dragging a tab changes the order in the browser menu.
+- **+**, at the right of the tabs, creates a sub-folder with the settings of an existing one, or a **Free** sub-folder; **✕** removes a sub-folder, after a confirmation (its bookmarks go with it, never its files). Dragging a tab changes the order in the browser menu.
 - **Apply** saves the changes and reads the project again.
 - A **template** keeps the settings of every sub-folder, without a name nor a root, to create other projects: **Save as template…**, and the **Templates** menu to apply, export, rename, delete or import one (former pipeline profiles are accepted). Changing a template doesn't change the projects already created.
 - The built-in template, "CheckMate", is read-only: shots with animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto; assets without edit_cut, labo, paint and roto.

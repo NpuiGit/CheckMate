@@ -281,6 +281,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Free sub-folder: dates, then the real folders (chains on one row); filter by format, bookmarked folder, media
+    /// in A with the other media of the date in its menu, and everything back in place at the next launch.
+    #[test]
+    fn free_sub_folder() {
+        use crate::app::{Deferred, Marked, Selection};
+        use crate::pipeline::Pipeline;
+        let (dir, mut store) = two_projects("free");
+        let out = dir.join("one/OUT");
+        let img = image::RgbImage::new(4, 2);
+        for d in ["2026-12-05", "2026-12-07 - Send Client/shots/jpg/v001", "2026-12-07 - Send Client/stills"] {
+            std::fs::create_dir_all(out.join(d)).unwrap();
+        }
+        for f in [1001, 1002] {
+            img.save(out.join(format!("2026-12-07 - Send Client/shots/jpg/v001/comp.{f}.png"))).unwrap();
+        }
+        img.save(out.join("2026-12-07 - Send Client/stills/lamp.png")).unwrap();
+        std::fs::write(out.join("2026-12-07 - Send Client/edit.mov"), "x").unwrap();
+        let p = store.active_mut().unwrap();
+        p.folders.push(Pipeline::free_from(&Pipeline::default(), "OUT"));
+        let day = "2026-12-07 - Send Client";
+        let mut h = with_store(&dir, store);
+        h.app.show_folder("OUT");
+        assert!(h.until(WAIT, |a| a.shot(day).is_some()));
+        assert_eq!(h.app.browser.shots[0].name, day);
+        // nothing is read before the date is expanded
+        assert!(!h.app.shot(day).unwrap().scanned);
+        h.app.expand_shot(day);
+        assert!(h.until(WAIT, |a| a.shot(day).is_some_and(|s| s.scanned)));
+        let shapes = drawn(&mut h);
+        let y = |t: &str| text_top(&shapes, t);
+        assert!(y("edit") < y("shots / jpg / v001") && y("shots / jpg / v001") < y("comp") && y("comp") < y("stills"));
+        assert!(y("edit").is_some());
+        // formats
+        h.app.browser.dept_filter.remove("mov");
+        h.app.browser.filter_active = true;
+        let shapes = drawn(&mut h);
+        assert!(text_top(&shapes, "edit").is_none() && text_top(&shapes, "comp").is_some());
+        // a bookmarked folder goes back to its place, unfolded
+        let b = h.app.bookmark_folder(day, "shots/jpg/v001");
+        h.app.toggle_bookmark(b.clone());
+        assert!(matches!(h.app.marked(&b), Marked::Shot));
+        h.app.browser.collapsed_groups.insert((day.into(), String::new(), "stills".into()));
+        h.app.open_bookmark(&b);
+        assert!(matches!(&h.app.browser.selected, Some(Selection::Folder(_, g)) if g == "shots/jpg/v001"));
+        // A, and the other media of the date
+        let v = h.app.shot(day).unwrap().departments[0].versions[1].clone();
+        assert_eq!((v.label().as_str(), v.short().as_str()), ("comp", "shots/jpg/v001/comp"));
+        h.app.defer(Deferred::LoadA(v.clone(), None, true));
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        assert_eq!(h.app.version_items().len(), 3);
+        h.app.save_session();
+        h.app.store_view();
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let mut h = with_store(&dir, store);
+        h.app.read_session();
+        assert!(h.until(WAIT, |a| a.a.is_some() && a.shot(day).is_some_and(|s| s.scanned)));
+        assert_eq!(h.app.a.as_ref().unwrap().version.path, v.path);
+        assert!(matches!(&h.app.browser.selected, Some(Selection::Version(s, _)) if s == day));
+        assert!(h.app.browser.collapsed_groups.iter().any(|g| g.2 == "stills"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Without a project, the browser only offers to add one.
     #[test]
     fn browser_without_project() {

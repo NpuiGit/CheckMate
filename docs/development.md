@@ -61,7 +61,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
 | `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
 | `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
-| `scanner.rs` | reads the project tree and detects sequences (in the background) |
+| `scanner.rs` | reads the project tree and detects sequences (in the background); free sub-folders (`scan_tree`): a date is a `Shot` with one department without a name, `Version::group` is the folder |
 | `pipeline.rs` | pipeline settings of a sub-folder (folder tree, departments, naming); `current()`: the one shown in the browser, `of(path)`: the one a media is in (A and B can come from another project) |
 | `projects/` | projects and their file (`projects.json`), templates (`templates.rs`), first project from the former settings (`migrate.rs`) |
 | `project_settings_ui.rs` | Settings > Projects tab |

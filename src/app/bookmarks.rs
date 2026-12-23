@@ -11,6 +11,8 @@ pub struct Reveal {
     pub shot: String,
     /// empty: the shot itself
     pub dept: String,
+    /// folder of a free sub-folder, below the shot (a date)
+    pub group: String,
     /// key of the version to select (None: the shot, or the latest version of the department)
     pub key: Option<String>,
     /// false: leave the filters as they are, even if they hide the element
@@ -65,6 +67,11 @@ impl App {
         }
     }
 
+    /// Bookmark of a folder of a free sub-folder.
+    pub fn bookmark_folder(&self, shot: &str, group: &str) -> Bookmark {
+        Bookmark { group: group.into(), ..self.bookmark_for(shot, "", None) }
+    }
+
     /// Adds a bookmark, or removes it if it is there.
     pub fn toggle_bookmark(&mut self, b: Bookmark) {
         let Some(p) = self.projects.active_mut() else { return };
@@ -110,8 +117,9 @@ impl App {
         if !s.scanned {
             return Marked::Reading;
         }
-        if b.dept.is_empty() {
-            return if self.browser.gone.contains(&path) { Marked::Missing } else { Marked::Shot };
+        if b.dept.is_empty() && b.version.is_empty() {
+            let there = b.group.is_empty() || s.departments.iter().any(|d| d.has_folder(&b.group));
+            return if self.browser.gone.contains(&path) || !there { Marked::Missing } else { Marked::Shot };
         }
         let v = if b.version.is_empty() {
             latest(s, &b.dept)
@@ -164,7 +172,13 @@ impl App {
             _ => None,
         };
         self.show_folder(&b.folder);
-        self.browser.reveal = Some(Reveal { shot: b.shot.clone(), dept: b.dept.clone(), key, unfilter: true });
+        self.browser.reveal = Some(Reveal {
+            shot: b.shot.clone(),
+            dept: b.dept.clone(),
+            group: if b.version.is_empty() { b.group.clone() } else { String::new() },
+            key,
+            unfilter: true,
+        });
         self.apply_reveal();
     }
 
@@ -179,11 +193,12 @@ impl App {
             return;
         };
         let scanned = s.scanned;
-        if r.unfilter && !scanner::shot_matches(&r.shot, &self.browser.filter_text) {
+        let free = pipeline::current().is_free();
+        if r.unfilter && (free || !scanner::shot_matches(&r.shot, &self.browser.filter_text)) {
             self.browser.filter_text.clear();
         }
         self.expand_shot(&r.shot);
-        if r.dept.is_empty() {
+        if r.dept.is_empty() && r.group.is_empty() && r.key.is_none() {
             self.browser.selected = Some(Selection::Shot(r.shot));
         } else {
             if !scanned {
@@ -192,18 +207,25 @@ impl App {
             let s = self.shot(&r.shot);
             let v = s.and_then(|s| match &r.key {
                 Some(k) => s.find_version(k),
+                None if r.dept.is_empty() => None,
                 None => latest(s, &r.dept),
             });
+            // in a free sub-folder the filter ticks formats
+            let ticks = v.filter(|_| free).map(|v| v.format()).unwrap_or(&r.dept);
+            let hidden = !ticks.is_empty() && !self.browser.dept_filter.contains(ticks);
             let v = v.map(|v| (v.key(), v.group.clone()));
-            if r.unfilter && self.browser.filter_active && !self.browser.dept_filter.contains(&r.dept) {
+            if r.unfilter && self.browser.filter_active && (hidden || (free && !r.group.is_empty())) {
                 self.browser.filter_active = false;
             }
             self.browser.collapsed_depts.remove(&(r.shot.clone(), r.dept.clone()));
+            let group = v.as_ref().map_or(&r.group, |v| &v.1).clone();
+            // a folder is shown when none of those above it is folded
+            self.browser.collapsed_groups.retain(|(s, d, g)| {
+                !(*s == r.shot && *d == r.dept && (*g == group || (free && scanner::in_folder(&group, g))))
+            });
             self.browser.selected = Some(match v {
-                Some((key, group)) => {
-                    self.browser.collapsed_groups.remove(&(r.shot.clone(), r.dept, group));
-                    Selection::Version(r.shot, key)
-                }
+                Some((key, _)) => Selection::Version(r.shot, key),
+                None if !r.group.is_empty() => Selection::Folder(r.shot, r.group),
                 None => Selection::Shot(r.shot),
             });
         }

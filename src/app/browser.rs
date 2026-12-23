@@ -6,6 +6,8 @@ use super::*;
 pub enum Selection {
     Shot(String),
     Version(String, String),
+    /// folder of a free sub-folder: (date, path below it)
+    Folder(String, String),
 }
 
 /// Browser: shots of the project's sub-folder, expanded tree, selection, filters.
@@ -102,7 +104,6 @@ impl App {
         self.browser.reveal = None;
         self.browser.selected = None;
         self.browser.filter_text.clear();
-        self.browser.collapsed_groups.clear();
         self.browser.expanded_ignored.clear();
         self.scan_root();
     }
@@ -119,11 +120,12 @@ impl App {
         let act = self.projects.active();
         let pipe = act.and_then(|p| p.active()).cloned().unwrap_or_default();
         let view = act.and_then(|p| p.views.get(&pipe.name)).cloned().unwrap_or_default();
-        let (depts, active) = view.filter(&pipe.dept_names());
+        let (depts, active) = view.filter(&pipe.filter_names());
         self.browser.dept_filter = depts.into_iter().collect();
         self.browser.filter_active = active;
         self.browser.expanded = view.expanded.into_iter().collect();
         self.browser.collapsed_depts = view.collapsed_depts.into_iter().collect();
+        self.browser.collapsed_groups = view.collapsed_groups.into_iter().collect();
         pipeline::set_current(pipe);
     }
 
@@ -131,16 +133,24 @@ impl App {
     pub fn store_view(&mut self) {
         let Some(p) = self.projects.active_mut() else { return };
         let Some(f) = p.active() else { return };
-        let (folder, names) = (f.name.clone(), f.dept_names());
+        let (folder, names) = (f.name.clone(), f.filter_names());
         let b = &self.browser;
         let mut expanded: Vec<String> = b.expanded.iter().cloned().collect();
         expanded.sort();
         let mut collapsed_depts: Vec<_> = b.collapsed_depts.iter().cloned().collect();
         collapsed_depts.sort();
+        let mut collapsed_groups: Vec<_> = b.collapsed_groups.iter().cloned().collect();
+        collapsed_groups.sort();
         let all = names.iter().all(|d| b.dept_filter.contains(d));
         let depts = (!all).then(|| names.iter().filter(|d| b.dept_filter.contains(*d)).cloned().collect());
-        let view =
-            crate::projects::View { expanded, collapsed_depts, depts, known: names, filter_active: b.filter_active };
+        let view = crate::projects::View {
+            expanded,
+            collapsed_depts,
+            collapsed_groups,
+            depts,
+            known: names,
+            filter_active: b.filter_active,
+        };
         p.folder = folder.clone();
         p.views.insert(folder, view);
     }
@@ -157,7 +167,12 @@ impl App {
         } else if !root_ok {
             crate::tf!("Projet injoignable\n{}\n\nVérifiez l'accès au serveur, puis rescannez (⟳). Le chemin du projet se change dans Réglages > Projets.", "Project unreachable\n{}\n\nCheck the access to the server, then rescan (⟳). The project path can be changed in Settings > Projects.", p.root)
         } else {
-            let tree = pipe.shown(&pipe.tree).replace('/', "\\");
+            let tree = if pipe.is_free() {
+                format!("{}\\{}", pipe.free.path.trim_matches(['/', '\\']), crate::i18n::tr("<un dossier par envoi>"))
+            } else {
+                pipe.shown(&pipe.tree)
+            };
+            let tree = tree.replace('/', "\\");
             crate::tf!("Rien trouvé dans « {} »\n{dir}\n\nAttendu : <racine>\\{tree}\n\nRéglages > Projets pour adapter l'arborescence.", "Nothing found in “{}”\n{dir}\n\nExpected: <root>\\{tree}\n\nSettings > Projects to adapt the folder tree.", pipe.name)
         };
     }
@@ -193,13 +208,14 @@ impl App {
             return;
         };
         let (id, root) = (p.id.clone(), p.root_path());
-        let dir = pipeline::current().shots_dir(&root);
+        let pipe = pipeline::current();
+        let dir = pipe.shots_dir(&root);
         self.browser.listing = true;
         self.browser.shots_msg = crate::tf!("Lecture de\n{}…", "Reading\n{}…", dir.display());
         // read in the background: the interface doesn't freeze on a slow server
         let (gen, tx, ctx) = (self.browser.scan_gen, self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let shots = scanner::scan_shot_list(&dir);
+            let shots = scanner::scan_shot_list(&dir, &pipe);
             let root_ok = !shots.is_empty() || root.is_dir();
             let _ = tx.send(BgMsg::Reachable(id, root_ok));
             let _ = tx.send(BgMsg::ShotList(gen, shots, root_ok));
@@ -374,7 +390,8 @@ impl App {
     pub(super) fn check_range(&mut self, shot: &str, key: &str) -> bool {
         let Some(v) = self.version(shot, key) else { return false };
         let Some(s) = self.shot_of(v) else { return false };
-        let (prev, _) = Self::dept_neighbours(s, v);
+        // no naming, no expected range: only the missing frames are flagged
+        let prev = if v.in_free_tree() { None } else { Self::dept_neighbours(s, v).0 };
         let mut warn = String::new();
         if let Some(p) = prev {
             if v.scanned && p.scanned {

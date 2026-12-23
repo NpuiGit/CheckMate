@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::color::config;
-use crate::pipeline::{canonical, compile_pattern, DeptDef, Item, Layout, Pipeline, Role};
+use crate::pipeline::{canonical, compile_pattern, DeptDef, FreeTree, Item, Layout, Pipeline, Role};
 use crate::projects::templates::{self, Template};
 use crate::projects::{clean_path, Project};
 use crate::settings_ui::grid_label;
@@ -253,8 +253,10 @@ impl ProjectTab {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             section(ui, |ui| changed |= general_section(self, ui));
-                            ui.add_space(4.0);
-                            section(ui, |ui| changed |= dept_section(self, ui));
+                            if !self.pipe.is_free() {
+                                ui.add_space(4.0);
+                                section(ui, |ui| changed |= dept_section(self, ui));
+                            }
                             ui.add_space(4.0);
                             section(ui, |ui| changed |= formats_section(self, ui));
                         });
@@ -409,7 +411,7 @@ impl ProjectTab {
     fn folder_tabs(&mut self, ui: &mut egui::Ui) -> Option<egui::Rect> {
         const H: f32 = 28.0;
         let n = self.edit.folders.len();
-        let (mut pick, mut copy, mut remove) = (None, None, None);
+        let (mut pick, mut copy, mut remove, mut free) = (None, None, None, false);
         let mut rects = Vec::with_capacity(n);
         let mut dragged = None;
         ui.horizontal(|ui| {
@@ -477,6 +479,11 @@ impl ProjectTab {
                         copy = Some(i);
                     }
                 }
+                ui.separator();
+                free = ui
+                    .button(crate::i18n::tr("Libre, sans nomenclature (ex. OUT, IN)"))
+                    .on_hover_text(crate::i18n::tr(FREE_TIP))
+                    .clicked();
             })
             .response
             .on_hover_text(crate::i18n::tr("Ajouter un sous-dossier"));
@@ -496,6 +503,11 @@ impl ProjectTab {
         }
         if let Some(i) = copy {
             self.add_folder(i);
+        }
+        if free {
+            let name = self.free_name("OUT");
+            let p = Pipeline::free_from(&self.edit.folders[0], &name);
+            self.push_folder(p);
         }
         rects.get(self.folder).copied()
     }
@@ -533,18 +545,27 @@ impl ProjectTab {
     /// New sub-folder with the settings of the sub-folder `from`; its path follows its name until it is applied.
     fn add_folder(&mut self, from: usize) {
         let mut p = self.edit.folders[from].clone();
-        let base = crate::i18n::tr("nouveau");
-        let mut name = base.to_string();
-        let mut k = 2;
-        while self.edit.folders.iter().any(|f| f.name == name) {
-            name = format!("{base}{k}");
-            k += 1;
+        let name = self.free_name(crate::i18n::tr("nouveau"));
+        if p.is_free() {
+            self.push_folder(Pipeline { free: FreeTree { path: name.clone(), ..p.free.clone() }, name, ..p });
+            return;
         }
         let last = p.shots_dir(Path::new("")).file_name().map(|n| n.to_string_lossy().to_string());
         if let Some(l) = last {
             p.tree = rename_shots_dir(&p.tree, &l, &name);
         }
         p.name = name;
+        self.push_folder(p);
+    }
+
+    /// `base`, or `base2`… if a sub-folder already has this name.
+    fn free_name(&self, base: &str) -> String {
+        let taken = |n: &str| self.edit.folders.iter().any(|f| f.name == n);
+        let next = (2..).map(|k| format!("{base}{k}")).find(|n| !taken(n));
+        Some(base.to_string()).filter(|n| !taken(n)).or(next).unwrap_or_default()
+    }
+
+    fn push_folder(&mut self, p: Pipeline) {
         self.edit.folders.push(p);
         self.was.push(None);
         self.show_folder(self.edit.folders.len() - 1);
@@ -1053,6 +1074,10 @@ fn validate(p: &Pipeline) -> Option<String> {
     if p.name.trim().is_empty() {
         return Some(crate::i18n::tr("Donnez un nom au sous-dossier.").into());
     }
+    if p.is_free() {
+        let empty = p.free.path.split(['/', '\\']).all(|s| s.trim().is_empty());
+        return empty.then(|| crate::i18n::tr("Donnez le chemin du sous-dossier.").into());
+    }
     if !(p.tree.contains("{shot}") && p.tree.contains("{dept}")) {
         let (t, d) = (p.token(), "{dept}");
         return Some(crate::tf!(
@@ -1110,7 +1135,8 @@ fn pattern_field(
 /// Where the versions are and how they are named, with the test of the naming.
 fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
-    title(ui, crate::i18n::tr("Dossiers et versions"));
+    let free = w.pipe.is_free();
+    title(ui, if free { crate::i18n::tr("Dossiers") } else { crate::i18n::tr("Dossiers et versions") });
     let mono = |s: &mut String, ui: &mut egui::Ui| {
         ui.add(egui::TextEdit::singleline(s).desired_width(360.0).font(egui::TextStyle::Monospace)).changed()
     };
@@ -1121,6 +1147,9 @@ fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
             if ui.add(egui::TextEdit::singleline(&mut w.pipe.name).desired_width(180.0)).changed() {
                 // a sub-folder just added is usually named like its folder
                 if w.was[w.folder].is_none() {
+                    if w.pipe.free.path == old.name {
+                        w.pipe.free.path = w.pipe.name.clone();
+                    }
                     w.pipe.tree = rename_shots_dir(&w.pipe.tree, &old.name, &w.pipe.name);
                 }
                 if w.pipe.item() != old.item() {
@@ -1128,12 +1157,46 @@ fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                 }
                 c = true;
             }
+            if free {
+                return;
+            }
             ui.add_space(8.0);
             ui.label(crate::i18n::tr("Sous-dossiers lus dans une version"));
             c |= ui.add(egui::DragValue::new(&mut w.pipe.version_depth).range(0..=4)).changed();
             hint(ui, crate::i18n::tr("ex. 1 pour lire v003/jpg/"));
         });
         ui.end_row();
+        grid_label(ui, crate::i18n::tr("Organisation"));
+        ui.horizontal(|ui| {
+            let by_dept = crate::i18n::tr("Par départements");
+            let tip = crate::i18n::tr("Un dossier par shot ou asset, avec des départements et des versions nommées");
+            c |= ui.radio_value(&mut w.pipe.free.on, false, by_dept).on_hover_text(tip).changed();
+            let r = ui.radio_value(&mut w.pipe.free.on, true, crate::i18n::tr("Libre"));
+            if r.on_hover_text(crate::i18n::tr(FREE_TIP)).changed() {
+                c = true;
+                if w.pipe.free.path.is_empty() {
+                    // same folder as with the departments
+                    let mut p = w.pipe.clone();
+                    p.free.on = false;
+                    w.pipe.free.path = p.shots_dir(Path::new("")).to_string_lossy().replace('\\', "/");
+                }
+            }
+            hint(
+                ui,
+                if w.pipe.is_free() {
+                    crate::i18n::tr(
+                        "des dossiers sans nomenclature, comme des dates, avec des médias à tous les niveaux",
+                    )
+                } else {
+                    crate::i18n::tr("un dossier par shot ou asset, des départements et des versions nommées")
+                },
+            );
+        });
+        ui.end_row();
+        if free {
+            c |= free_rows(&mut w.pipe.free, ui, mono);
+            return;
+        }
         let names = w.pipe.clone();
         grid_label(ui, crate::i18n::tr("Chemin d'un département"));
         ui.horizontal(|ui| {
@@ -1152,8 +1215,50 @@ fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
         });
         ui.end_row();
     });
-    ui.separator();
-    test_row(w, ui);
+    if !free {
+        ui.separator();
+        test_row(w, ui);
+    }
+    c
+}
+
+const FREE_TIP: &str = "Des dossiers sans nomenclature, comme des dates, avec des médias à n'importe quel niveau";
+
+/// Settings of a free sub-folder.
+fn free_rows(f: &mut FreeTree, ui: &mut egui::Ui, mono: impl Fn(&mut String, &mut egui::Ui) -> bool) -> bool {
+    let mut c = false;
+    grid_label(ui, crate::i18n::tr("Chemin"));
+    ui.horizontal(|ui| {
+        c |= mono(&mut f.path, ui);
+        hint(ui, crate::i18n::tr("depuis la racine du projet ; chaque dossier dedans devient une ligne"));
+    });
+    ui.end_row();
+    grid_label(ui, crate::i18n::tr("Ordre"));
+    ui.horizontal(|ui| {
+        let label = |recent: bool| {
+            if recent {
+                crate::i18n::tr("Dates récentes en haut")
+            } else {
+                crate::i18n::tr("De A à Z")
+            }
+        };
+        egui::ComboBox::from_id_salt("free_order").selected_text(label(f.recent_first)).width(200.0).show_ui(
+            ui,
+            |ui| {
+                for v in [true, false] {
+                    c |= ui.selectable_value(&mut f.recent_first, v, label(v)).changed();
+                }
+            },
+        );
+        hint(ui, crate::i18n::tr("d'après le nom des dossiers"));
+    });
+    ui.end_row();
+    grid_label(ui, crate::i18n::tr("Niveaux lus"));
+    ui.horizontal(|ui| {
+        c |= ui.add(egui::DragValue::new(&mut f.depth).range(0..=12)).changed();
+        hint(ui, crate::i18n::tr("niveaux de sous-dossiers lus dans chaque ligne"));
+    });
+    ui.end_row();
     c
 }
 
@@ -1315,7 +1420,8 @@ fn add_dept(w: &mut ProjectTab) {
 
 fn formats_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
-    let head = RichText::new(crate::i18n::tr("Plates et formats")).strong().color(Color32::WHITE);
+    let name = if w.pipe.is_free() { "Formats" } else { crate::i18n::tr("Plates et formats") };
+    let head = RichText::new(name).strong().color(Color32::WHITE);
     egui::CollapsingHeader::new(head).id_salt("pipe_formats").show(ui, |ui| c = formats_grid(w, ui));
     c
 }
@@ -1323,6 +1429,8 @@ fn formats_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
 fn formats_grid(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
     egui::Grid::new("pipe_formats").num_columns(2).spacing([16.0, 16.0]).show(ui, |ui| {
+        let free = w.pipe.is_free();
+        if !free {
         grid_label(ui, crate::i18n::tr("Plate par défaut : ordre des sous-dossiers"));
         ui.vertical(|ui| {
             if ui.add(egui::TextEdit::singleline(&mut w.plate_groups).desired_width(420.0)).changed() {
@@ -1332,6 +1440,7 @@ fn formats_grid(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
             ui.label(RichText::new(crate::tf!("dans le département de rôle Plate ; {ROOT_TOKEN} = versions rangées directement dans le département", "in the department with the Plate role; {ROOT_TOKEN} = versions stored directly in the department")).color(egui::Color32::from_gray(185)).size(11.5));
         });
         ui.end_row();
+        }
         grid_label(ui, crate::i18n::tr("Extensions d'images"));
         if ui.add(egui::TextEdit::singleline(&mut w.img_ext).desired_width(420.0)).changed() {
             w.pipe.image_ext = split(&w.img_ext);
@@ -1344,6 +1453,9 @@ fn formats_grid(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
             c = true;
         }
         ui.end_row();
+        if free {
+            return;
+        }
         grid_label(ui, crate::i18n::tr("Format préféré (si plusieurs)"));
         if ui.add(egui::TextEdit::singleline(&mut w.fmt_order).desired_width(420.0)).changed() {
             w.pipe.format_order = split(&w.fmt_order);

@@ -69,4 +69,23 @@ pub const PAIRS: &[(&str, &str)] = &[
         "Clic : montrer dans l'arborescence · Double-clic : lire en A (un département lit sa dernière version)",
         "Click: show in the tree · Double-click: play in A (a department plays its latest version)",
     ),
+    ("<un dossier par envoi>", "<one folder per delivery>"),
+    ("Filtrer les dossiers et les médias…", "Filter folders and media…"),
+    (
+        "Filtre par format.\nClic : activer / éteindre ; clic droit : choisir les formats.",
+        "Filter by format.\nClick: on / off; right-click: choose the formats.",
+    ),
+    ("Formats affichés", "Formats shown"),
+    ("Séquences EXR", "EXR sequences"),
+    ("Autres images", "Other images"),
+    ("Autres vidéos", "Other videos"),
+    ("    (tout est masqué par le filtre)", "    (everything is hidden by the filter)"),
+    ("trop profond ({n})", "too deep ({n})"),
+    (
+        "Dossiers non lus : augmentez « Niveaux lus » dans Réglages > Projets",
+        "Folders not read: increase “Levels read” in Settings > Projects",
+    ),
+    ("vide", "empty"),
+    ("1 média", "1 media"),
+    ("{n} médias", "{n} media"),
 ];
