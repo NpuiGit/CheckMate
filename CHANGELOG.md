@@ -15,6 +15,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 - **One toolbar button for the color picker and the scopes** (#148): right-click (or hold the click) to choose which
   one it shows, a click toggles it. It shows the color picker at each launch.
+- **Export cropped to the crop mask: one medium only** (#149): "Crop to the ratio" is offered when exporting A or B
+  alone; with A + B (split, difference, overlay) the mask is burnt into the full frame instead.
 
 ## [0.7.12]
 

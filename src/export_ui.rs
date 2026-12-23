@@ -239,15 +239,25 @@ impl ExportWin {
         s.grade = [0, 1].map(|i| (self.apply_cc && app.cc_slot(i) && !g.is_identity()).then_some(g));
         if self.cropping(app) {
             s.window = s.crop.take().map(|c| c.0);
-        } else if self.crop_mode != CROP_BURN {
+        } else if self.crop_mode() != CROP_BURN {
             s.crop = None;
         }
         s
     }
 
-    /// Output cropped to the crop mask's frame: chosen, and the mask applies to the exported mode.
+    /// Crop mask choice in effect: cropping to the ratio needs one medium (A or B alone); with A + B the
+    /// saved choice falls back to the burnt-in mask and comes back when one slot is exported again.
+    fn crop_mode(&self) -> u8 {
+        if self.crop_mode == CROP_TO_RATIO && !matches!(self.mode(), Mode::A | Mode::B) {
+            CROP_BURN
+        } else {
+            self.crop_mode
+        }
+    }
+
+    /// Output cropped to the crop mask's frame: chosen, one medium exported, and the mask applies to it.
     fn cropping(&self, app: &App) -> bool {
-        self.crop_mode == CROP_TO_RATIO && app.crop_burn(self.mode()).is_some()
+        self.crop_mode() == CROP_TO_RATIO && app.crop_burn(self.mode()).is_some()
     }
 
     fn ext(&self) -> &'static str {
@@ -275,7 +285,7 @@ impl ExportWin {
 
     /// Active crop: (top fraction, bottom fraction).
     fn crop(&self) -> Option<(f32, f32)> {
-        self.bars.filter(|b| self.crop_bars && self.crop_mode != CROP_TO_RATIO && b.0 + b.1 > 0.0)
+        self.bars.filter(|b| self.crop_bars && self.crop_mode() != CROP_TO_RATIO && b.0 + b.1 > 0.0)
     }
 
     /// "Original" size: the player's, minus black bars if the box is ticked.
@@ -540,10 +550,17 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
                     crate::i18n::tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"),
                     crate::i18n::tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."),
                 ];
-                let i = (w.crop_mode as usize).min(2);
+                // cropping to the ratio: one medium only (A or B alone), not A + B
+                let single = matches!(w.mode(), Mode::A | Mode::B);
+                let i = (w.crop_mode() as usize).min(2);
                 egui::ComboBox::from_id_salt("exp_crop_mode").selected_text(names[i].clone()).width(220.0).show_ui(ui, |ui| {
                     for (k, n) in names.iter().enumerate() {
-                        ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).on_hover_text(tips[k]);
+                        if k as u8 == CROP_TO_RATIO && !single {
+                            ui.add_enabled(false, egui::Button::selectable(false, n.as_str()))
+                                .on_disabled_hover_text(crate::i18n::tr("Seulement en exportant A ou B seul"));
+                        } else {
+                            ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).on_hover_text(tips[k]);
+                        }
                     }
                 }).response.on_hover_text(tips[i]);
                 if w.crop_mode != was {
