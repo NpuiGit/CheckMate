@@ -155,10 +155,10 @@ impl App {
         self.browser.shots_msg = if !self.browser.shots.is_empty() {
             crate::tf!("{} éléments dans {}.\nDépliez un élément pour voir les sorties par département ; double-cliquez une version pour la lire.", "{} items in {}.\nExpand an item to see outputs by department; double-click a version to play it.", self.browser.shots.len(), dir)
         } else if !root_ok {
-            crate::tf!("Projet injoignable\n{}\n\nVérifiez l'accès au serveur, puis rescannez (⟳). Le chemin du projet se change dans Réglages > Projet.", "Project unreachable\n{}\n\nCheck the access to the server, then rescan (⟳). The project path can be changed in Settings > Project.", p.root)
+            crate::tf!("Projet injoignable\n{}\n\nVérifiez l'accès au serveur, puis rescannez (⟳). Le chemin du projet se change dans Réglages > Projets.", "Project unreachable\n{}\n\nCheck the access to the server, then rescan (⟳). The project path can be changed in Settings > Projects.", p.root)
         } else {
-            let tree = pipe.tree.replace('/', "\\");
-            crate::tf!("Rien trouvé dans « {} »\n{dir}\n\nAttendu : <racine>\\{tree}\n\nRéglages > Projet pour adapter l'arborescence.", "Nothing found in “{}”\n{dir}\n\nExpected: <root>\\{tree}\n\nSettings > Project to adapt the folder tree.", pipe.name)
+            let tree = pipe.shown(&pipe.tree).replace('/', "\\");
+            crate::tf!("Rien trouvé dans « {} »\n{dir}\n\nAttendu : <racine>\\{tree}\n\nRéglages > Projets pour adapter l'arborescence.", "Nothing found in “{}”\n{dir}\n\nExpected: <root>\\{tree}\n\nSettings > Projects to adapt the folder tree.", pipe.name)
         };
     }
 

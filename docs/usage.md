@@ -168,18 +168,18 @@ change them.
 
 ## Projects and templates
 
-Everything is managed in **Settings > Project**; the browser only chooses. A project has a name, a root and
-**sub-folders** (`shots` and `assets` to start with), each with its own settings:
+Everything is managed in **Settings > Projects**; the browser only chooses. A project has a name, a root and
+**sub-folders** (`shots` and `assets` to start with), each with its own tab and settings:
 
-- **Path of a department** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{shot}/images/{dept}`… A sub-folder can also be outside `WORK`.
-- **Version name** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange).
+- **Path of a department** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` is called `{asset}` in the `assets` sub-folder and `{name}` in those you add. A sub-folder can also be outside `WORK`.
+- **Version name** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange). **Test a name**, just below, shows what CheckMate reads in a version name.
 - **Departments** (display order): displayed name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), naming specific to the department.
-- **Default plate**: order of the sub-folders (graded, (root), flat…), image / movie **extensions** and preferred format.
+- **Plates and formats** (folded, below the departments): default plate (order of the sub-folders: graded, (root), flat…), image / movie **extensions** and preferred format.
 
-![Settings > Project: project, template, sub-folders, naming and departments](images/project-settings.png)
+![Settings > Projects: project, template, sub-folder tabs, naming and departments](images/project-settings.png)
 
 - **New project…** asks for the root, the name and a template to start from. **Duplicate…** copies a project's settings: only the name and the root are left to change. **Delete** removes the project from the list, never its files.
-- **+ Add** creates a sub-folder with the settings of an existing one; ← → change the order in the browser menu.
+- **+**, at the right of the tabs, creates a sub-folder with the settings of an existing one; **✕** removes a sub-folder, after a confirmation (its bookmarks go with it, never its files). Dragging a tab changes the order in the browser menu.
 - **Apply** saves the changes and reads the project again.
 - A **template** keeps the settings of every sub-folder, without a name nor a root, to create other projects: **Save as template…**, and the **Templates** menu to apply, export, rename, delete or import one (former pipeline profiles are accepted). Changing a template doesn't change the projects already created.
 - The built-in template, "CheckMate", is read-only: shots with animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto; assets without edit_cut, labo, paint and roto.

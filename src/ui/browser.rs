@@ -132,7 +132,7 @@ fn add_project(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Menu of the projects: it only chooses, everything else is in Settings > Project.
+/// Menu of the projects: it only chooses, everything else is in Settings > Projects.
 fn project_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
     let Some(cur) = app.projects.active() else { return };
     let (cur_id, name, root) = (cur.id.clone(), cur.name.clone(), cur.root.clone());

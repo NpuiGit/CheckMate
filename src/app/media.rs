@@ -514,7 +514,7 @@ impl App {
                 }
                 None if p.is_dir() && slot == 0 => {
                     // projects are only managed in the settings
-                    self.warn(crate::tf!("Aucun média directement dans ce dossier :\n{}\n\nPour ouvrir un projet, ajoutez-le dans Réglages > Projet.", "No media directly in this folder:\n{}\n\nTo open a project, add it in Settings > Project.", p.display()));
+                    self.warn(crate::tf!("Aucun média directement dans ce dossier :\n{}\n\nPour ouvrir un projet, ajoutez-le dans Réglages > Projets.", "No media directly in this folder:\n{}\n\nTo open a project, add it in Settings > Projects.", p.display()));
                     return;
                 }
                 None => self.warn(crate::tf!("Rien de lisible dans :\n{}", "Nothing readable in:\n{}", p.display())),

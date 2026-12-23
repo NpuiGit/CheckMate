@@ -1,4 +1,4 @@
-//! Settings > Project tab: the projects (name, root, sub-folders and their pipeline settings) and the templates they
+//! Settings > Projects tab: the projects (name, root, sub-folders and their pipeline settings) and the templates they
 //! start from. Everything about projects is managed here; the browser only chooses one.
 //!
 //! The tab edits a copy (`ProjectTab::edit`), taken by the project on "Apply". Nothing is ever written in the project's
@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::color::config;
-use crate::pipeline::{compile_pattern, DeptDef, Layout, Pipeline, Role};
+use crate::pipeline::{canonical, compile_pattern, DeptDef, Item, Layout, Pipeline, Role};
 use crate::projects::templates::{self, Template};
 use crate::projects::{clean_path, Project};
 use crate::settings_ui::grid_label;
@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 
 const ROOT_TOKEN: &str = "(racine)";
 const HINT: Color32 = Color32::from_gray(185);
+/// page of a sub-folder, and the edge of its tabs and sections
+const PAGE: Color32 = Color32::from_rgb(43, 44, 50);
+const EDGE: Color32 = Color32::from_rgb(74, 76, 85);
 
 /// Settings a new project starts from.
 #[derive(Clone, PartialEq)]
@@ -50,6 +53,8 @@ enum NamePrompt {
 
 enum Confirm {
     Project,
+    /// sub-folder of the project edited
+    Folder(usize),
     Template(String),
 }
 
@@ -78,6 +83,12 @@ pub struct ProjectTab {
     plate_groups: String,
     test_shot: String,
     test_name: String,
+    /// version in A (path, shot, name): example of the naming test in its sub-folder
+    in_a: Option<(PathBuf, String, String)>,
+    /// tab being dragged (its place now)
+    drag: Option<usize>,
+    /// department just added: scrolled to
+    show_last: bool,
     msg: String,
     new: Option<NewProject>,
     name_prompt: Option<(NamePrompt, String, String)>,
@@ -110,13 +121,15 @@ impl ProjectTab {
             mov_ext: String::new(),
             fmt_order: String::new(),
             plate_groups: String::new(),
-            test_shot: app
+            test_shot: String::new(),
+            test_name: String::new(),
+            in_a: app
                 .a
                 .as_ref()
-                .map(|a| a.version.shot.clone())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "shot_0120".into()),
-            test_name: String::new(),
+                .map(|a| (a.version.path.clone(), a.version.shot.clone(), a.version.name.clone()))
+                .filter(|(_, s, _)| !s.is_empty()),
+            drag: None,
+            show_last: false,
             msg: String::new(),
             new: None,
             name_prompt: None,
@@ -155,9 +168,29 @@ impl ProjectTab {
             .map(|g| if g.is_empty() { ROOT_TOKEN.to_string() } else { g.clone() })
             .collect::<Vec<_>>()
             .join(", ");
-        if self.test_name.is_empty() {
-            self.test_name = format!("{}-compositing-work_v004", self.test_shot);
+        self.load_example();
+    }
+
+    /// Example of the naming test: the version in A if it is in this sub-folder, else a name that follows the naming.
+    fn load_example(&mut self) {
+        let dir = self.pipe.shots_dir(Path::new(&clean_path(&self.edit.root)));
+        if let Some((_, shot, name)) = self.in_a.as_ref().filter(|(p, ..)| p.starts_with(&dir)) {
+            (self.test_shot, self.test_name) = (shot.clone(), name.clone());
+            return;
         }
+        self.test_shot = match self.pipe.item() {
+            Item::Shot => "shot_0120".into(),
+            Item::Asset => "asset_01".into(),
+            Item::Other => crate::tf!("nom_01", "name_01"),
+        };
+        let std = self.pipe.departments.iter().find(|d| d.layout == Layout::Standard && d.pattern.trim().is_empty());
+        self.test_name = self
+            .pipe
+            .version_name
+            .replace("{shot}", &self.test_shot)
+            .replace("{dept}", std.map_or("dept", |d| d.code()))
+            .replace("{branch}", "work")
+            .replace("{ver}", "004");
     }
 
     /// "New project" window, with the default template.
@@ -186,35 +219,58 @@ impl ProjectTab {
         ui.add_space(4.0);
         egui::Grid::new("project_grid").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
             grid_label(ui, crate::i18n::tr("Nom"));
-            self.dirty |= ui.add(egui::TextEdit::singleline(&mut self.edit.name).desired_width(260.0)).changed();
-            ui.end_row();
-            grid_label(ui, crate::i18n::tr("Racine du projet"));
-            ui.horizontal(|ui| self.dirty |= root_field(ui, &mut self.edit.root, 520.0));
+            ui.horizontal(|ui| {
+                self.dirty |= ui.add(egui::TextEdit::singleline(&mut self.edit.name).desired_width(240.0)).changed();
+                ui.add_space(8.0);
+                ui.label(crate::i18n::tr("Racine du projet"));
+                // room for the folder picker
+                let w = (ui.available_width() - if cfg!(windows) { 40.0 } else { 8.0 }).max(160.0);
+                self.dirty |= root_field(ui, &mut self.edit.root, w);
+            });
             ui.end_row();
             grid_label(ui, crate::i18n::tr("Modèle"));
             ui.horizontal(|ui| self.template_row(ui));
             ui.end_row();
         });
-        ui.separator();
-        self.folder_row(ui);
+        ui.add_space(4.0);
         let mut changed = false;
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 40.0).auto_shrink([false, false]).show(
-            ui,
-            |ui| {
-                changed |= general_section(self, ui);
-                ui.add_space(6.0);
-                changed |= dept_section(self, ui);
-                ui.add_space(6.0);
-                changed |= formats_section(self, ui);
-                ui.add_space(6.0);
-                test_section(self, ui);
-            },
-        );
+        ui.scope(|ui| {
+            let gap = ui.spacing().item_spacing;
+            // the tabs touch the page
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let tab = self.folder_tabs(ui);
+            let page = egui::Frame::new()
+                .fill(PAGE)
+                .stroke(egui::Stroke::new(1.0, EDGE))
+                .corner_radius(egui::CornerRadius { nw: 0, ne: 5, sw: 5, se: 5 })
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = gap;
+                    let h = ui.available_height() - 38.0;
+                    egui::ScrollArea::vertical()
+                        .id_salt(("folder_page", self.folder))
+                        .max_height(h)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            section(ui, |ui| changed |= general_section(self, ui));
+                            ui.add_space(4.0);
+                            section(ui, |ui| changed |= dept_section(self, ui));
+                            ui.add_space(4.0);
+                            section(ui, |ui| changed |= formats_section(self, ui));
+                        });
+                });
+            // the tab shown opens onto the page
+            if let Some(t) = tab {
+                let y = page.response.rect.top();
+                let r = egui::Rect::from_x_y_ranges(t.left() + 1.0..=t.right() - 1.0, y - 1.0..=y + 1.5);
+                ui.painter().rect_filled(r, 0.0, PAGE);
+            }
+        });
         if changed {
             self.edit.folders[self.folder] = self.pipe.clone();
             self.dirty = true;
         }
-        ui.separator();
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             let apply = egui::Button::new(RichText::new(crate::i18n::tr("Appliquer")).strong());
             if ui
@@ -348,66 +404,130 @@ impl ProjectTab {
         ai_tip(ui);
     }
 
-    /// Sub-folders of the project: the one edited below, order, add, remove.
-    fn folder_row(&mut self, ui: &mut egui::Ui) {
-        let mut pick = None;
-        let mut copy = None;
-        let mut act = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(crate::i18n::tr("Sous-dossiers :")).strong());
+    /// One tab per sub-folder of the project, in the order of the browser's menu: click to edit, drag to move, "✕" to
+    /// remove, "+" to add. Returns the place of the tab shown.
+    fn folder_tabs(&mut self, ui: &mut egui::Ui) -> Option<egui::Rect> {
+        const H: f32 = 28.0;
+        let n = self.edit.folders.len();
+        let (mut pick, mut copy, mut remove) = (None, None, None);
+        let mut rects = Vec::with_capacity(n);
+        let mut dragged = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
             for (i, f) in self.edit.folders.iter().enumerate() {
-                let name = if f.name.is_empty() { "?" } else { &f.name };
-                if ui.selectable_label(i == self.folder, name).clicked() {
+                let on = i == self.folder;
+                let name = if f.name.trim().is_empty() { "?" } else { f.name.trim() };
+                let col = if on { Color32::WHITE } else { Color32::from_gray(175) };
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let text = ui.painter().layout_no_wrap(name.to_string(), font, col);
+                // the last sub-folder stays: no "✕"
+                let cross = if n > 1 { 24.0 } else { 0.0 };
+                let size = egui::vec2(text.size().x + 26.0 + cross, H);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let r = ui
+                    .interact(rect, ui.scope_id().with(("folder_tab", i)), egui::Sense::click_and_drag())
+                    .on_hover_text(crate::i18n::tr("Glisser pour changer l'ordre dans le menu du navigateur"));
+                let fill = match (on, r.hovered()) {
+                    (true, _) => PAGE,
+                    (_, true) => Color32::from_rgb(38, 39, 45),
+                    _ => Color32::from_rgb(27, 28, 32),
+                };
+                let round = egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 };
+                let edge = egui::Stroke::new(1.0, EDGE);
+                ui.painter().rect(rect, round, fill, edge, egui::StrokeKind::Inside);
+                if on {
+                    let x = rect.x_range().shrink(4.0);
+                    ui.painter().hline(x, rect.top() + 1.0, egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
+                }
+                let y = rect.center().y - text.size().y / 2.0;
+                ui.painter().galley(egui::pos2(rect.left() + 13.0, y), text, col);
+                if r.clicked() {
                     pick = Some(i);
                 }
+                if r.drag_started() {
+                    pick = Some(i);
+                }
+                if r.dragged() {
+                    dragged = r.interact_pointer_pos().map(|p| p.x);
+                }
+                if n > 1 {
+                    let c = egui::pos2(rect.right() - 17.0, rect.center().y);
+                    let area = egui::Rect::from_center_size(c, egui::Vec2::splat(18.0));
+                    let x = ui
+                        .interact(area, ui.scope_id().with(("folder_close", i)), egui::Sense::click())
+                        .on_hover_text(crate::i18n::tr("Retirer ce sous-dossier du projet"));
+                    if x.hovered() {
+                        ui.painter().rect_filled(area, 3.0, Color32::from_gray(70));
+                    }
+                    let col = Color32::from_gray(if x.hovered() { 255 } else { 180 });
+                    let s = egui::Stroke::new(1.3, col);
+                    let d = 3.5;
+                    ui.painter().line_segment([c + egui::vec2(-d, -d), c + egui::vec2(d, d)], s);
+                    ui.painter().line_segment([c + egui::vec2(-d, d), c + egui::vec2(d, -d)], s);
+                    if x.clicked() {
+                        remove = Some(i);
+                    }
+                }
+                rects.push(rect);
             }
-            ui.menu_button(crate::i18n::tr("+ Ajouter"), |ui| {
-                ui.label(RichText::new(crate::i18n::tr("Reprendre les réglages de :")).color(HINT));
+            ui.menu_button(RichText::new("+").size(16.0), |ui| {
+                ui.label(RichText::new(crate::i18n::tr("Nouveau sous-dossier, avec les réglages de :")).color(HINT));
                 for (i, f) in self.edit.folders.iter().enumerate() {
                     if ui.button(&f.name).clicked() {
                         copy = Some(i);
                     }
                 }
-            });
-            ui.separator();
-            let n = self.edit.folders.len();
-            let tip = crate::i18n::tr("Change l'ordre dans le menu du navigateur");
-            if ui.add_enabled(self.folder > 0, egui::Button::new("←")).on_hover_text(tip).clicked() {
-                act = Some(-1);
-            }
-            if ui.add_enabled(self.folder + 1 < n, egui::Button::new("→")).on_hover_text(tip).clicked() {
-                act = Some(1);
-            }
-            if ui
-                .add_enabled(n > 1, egui::Button::new(crate::i18n::tr("Retirer")))
-                .on_hover_text(crate::i18n::tr(
-                    "Retire ce sous-dossier du projet, avec ses bookmarks. Ses fichiers ne sont pas touchés.",
-                ))
-                .clicked()
-            {
-                act = Some(0);
-            }
+            })
+            .response
+            .on_hover_text(crate::i18n::tr("Ajouter un sous-dossier"));
         });
-        if let Some(i) = pick {
-            self.show_folder(i);
+        if let Some(i) = remove {
+            self.confirm = Some(Confirm::Folder(i));
+        } else if let Some(i) = pick {
+            if i != self.folder {
+                self.show_folder(i);
+            }
+        }
+        // the tabs change places under the pointer: the dragged one is followed, not the one the drag started on
+        match (dragged, self.drag) {
+            (Some(x), Some(i)) => self.drag_folder(i, x, &rects),
+            (Some(_), None) => self.drag = Some(self.folder),
+            _ => self.drag = None,
         }
         if let Some(i) = copy {
             self.add_folder(i);
         }
-        if let Some(a) = act {
-            let i = self.folder;
-            if a == 0 {
-                self.edit.folders.remove(i);
-                self.was.remove(i);
-                self.show_folder(i);
-            } else {
-                let j = if a < 0 { i - 1 } else { i + 1 };
-                self.edit.folders.swap(i, j);
-                self.was.swap(i, j);
-                self.show_folder(j);
-            }
-            self.dirty = true;
+        rects.get(self.folder).copied()
+    }
+
+    /// Tab `i` dragged at `x`: it changes places with its neighbor once past that one's middle.
+    fn drag_folder(&mut self, i: usize, x: f32, rects: &[egui::Rect]) {
+        if i >= rects.len() {
+            return;
         }
+        let j = if i > 0 && x < rects[i - 1].center().x {
+            i - 1
+        } else if i + 1 < rects.len() && x > rects[i + 1].center().x {
+            i + 1
+        } else {
+            return;
+        };
+        self.edit.folders.swap(i, j);
+        self.was.swap(i, j);
+        self.drag = Some(j);
+        self.show_folder(j);
+        self.dirty = true;
+    }
+
+    fn remove_folder(&mut self, i: usize) {
+        if self.edit.folders.len() < 2 || i >= self.edit.folders.len() {
+            return;
+        }
+        self.edit.folders.remove(i);
+        self.was.remove(i);
+        let shown = if i < self.folder { self.folder - 1 } else { self.folder };
+        self.show_folder(shown);
+        self.dirty = true;
     }
 
     /// New sub-folder with the settings of the sub-folder `from`; its path follows its name until it is applied.
@@ -671,17 +791,23 @@ impl ProjectTab {
                 "Remove the project “{}” from CheckMate?\n\nIts settings and bookmarks will be lost. Its files are left untouched.",
                 self.edit.name
             ),
+            Confirm::Folder(i) => crate::tf!(
+                "Retirer « {} » du projet ?\n\nSes réglages et ses bookmarks seront perdus quand vous cliquerez Appliquer. Ses fichiers ne sont pas touchés.",
+                "Remove “{}” from the project?\n\nIts settings and bookmarks will be lost when you click Apply. Its files are left untouched.",
+                self.edit.folders.get(*i).map(|f| f.name.as_str()).unwrap_or_default()
+            ),
             Confirm::Template(n) => crate::tf!(
                 "Supprimer le modèle « {n} » ?\n\nLes projets créés avec ce modèle ne changent pas.",
                 "Delete the template “{n}”?\n\nProjects created from it don't change."
             ),
         };
         let (mut ok, mut keep) = (false, true);
-        dialog(ctx, crate::i18n::tr("Supprimer"), |ui| {
+        let verb = crate::i18n::tr(if matches!(c, Confirm::Template(_)) { "Supprimer" } else { "Retirer" });
+        dialog(ctx, verb, |ui| {
             ui.label(text);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ok = ui.button(crate::i18n::tr("Supprimer")).clicked();
+                ok = ui.button(verb).clicked();
                 keep = !ui.button(crate::i18n::tr("Annuler")).clicked();
             });
         });
@@ -705,6 +831,7 @@ impl ProjectTab {
                 self.select(app, None);
                 self.msg = crate::i18n::tr("Projet retiré.").into();
             }
+            Confirm::Folder(i) => self.remove_folder(i),
             Confirm::Template(n) => {
                 let done = self.templates.iter().find(|t| t.name == n).map(templates::delete).unwrap_or(Ok(()));
                 self.msg = match done {
@@ -927,7 +1054,11 @@ fn validate(p: &Pipeline) -> Option<String> {
         return Some(crate::i18n::tr("Donnez un nom au sous-dossier.").into());
     }
     if !(p.tree.contains("{shot}") && p.tree.contains("{dept}")) {
-        return Some(crate::i18n::tr("Le chemin d'un département doit contenir {shot} et {dept}.").into());
+        let (t, d) = (p.token(), "{dept}");
+        return Some(crate::tf!(
+            "Le chemin d'un département doit contenir {t} et {d}.",
+            "The department path must contain {t} and {d}."
+        ));
     }
     if !p.version_name.contains("{ver}") {
         return Some(crate::i18n::tr("La nomenclature des versions doit contenir {ver}.").into());
@@ -944,39 +1075,85 @@ fn validate(p: &Pipeline) -> Option<String> {
     None
 }
 
+/// Framed part of a sub-folder's page.
+fn section(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(ui.visuals().panel_fill)
+        .stroke(egui::Stroke::new(1.0, EDGE))
+        .corner_radius(5.0)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add(ui);
+        });
+}
+
+fn title(ui: &mut egui::Ui, t: &str) {
+    ui.label(RichText::new(t).strong().color(Color32::WHITE));
+}
+
+/// Path or naming, typed with the name `{shot}` has in this sub-folder. True if changed.
+fn pattern_field(
+    ui: &mut egui::Ui,
+    pipe: &Pipeline,
+    value: &mut String,
+    edit: impl FnOnce(&mut String, &mut egui::Ui) -> bool,
+) -> bool {
+    let mut s = pipe.shown(value);
+    let c = edit(&mut s, ui);
+    if c {
+        *value = canonical(&s);
+    }
+    c
+}
+
+/// Where the versions are and how they are named, with the test of the naming.
 fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
-    ui.label(RichText::new(crate::i18n::tr("Arborescence et nomenclature")).strong());
-    egui::Grid::new("pipe_general").num_columns(2).spacing([16.0, 16.0]).show(ui, |ui| {
+    title(ui, crate::i18n::tr("Dossiers et versions"));
+    let mono = |s: &mut String, ui: &mut egui::Ui| {
+        ui.add(egui::TextEdit::singleline(s).desired_width(360.0).font(egui::TextStyle::Monospace)).changed()
+    };
+    egui::Grid::new("pipe_general").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Nom du sous-dossier"));
-        let old = w.pipe.name.clone();
-        if ui.add(egui::TextEdit::singleline(&mut w.pipe.name).desired_width(260.0)).changed() {
-            // a sub-folder just added is usually named like its folder
-            if w.was[w.folder].is_none() {
-                w.pipe.tree = rename_shots_dir(&w.pipe.tree, &old, &w.pipe.name);
+        ui.horizontal(|ui| {
+            let old = w.pipe.clone();
+            if ui.add(egui::TextEdit::singleline(&mut w.pipe.name).desired_width(180.0)).changed() {
+                // a sub-folder just added is usually named like its folder
+                if w.was[w.folder].is_none() {
+                    w.pipe.tree = rename_shots_dir(&w.pipe.tree, &old.name, &w.pipe.name);
+                }
+                if w.pipe.item() != old.item() {
+                    w.load_example();
+                }
+                c = true;
             }
-            c = true;
-        }
+            ui.add_space(8.0);
+            ui.label(crate::i18n::tr("Sous-dossiers lus dans une version"));
+            c |= ui.add(egui::DragValue::new(&mut w.pipe.version_depth).range(0..=4)).changed();
+            hint(ui, crate::i18n::tr("ex. 1 pour lire v003/jpg/"));
+        });
         ui.end_row();
+        let names = w.pipe.clone();
         grid_label(ui, crate::i18n::tr("Chemin d'un département"));
-        ui.vertical(|ui| {
-            c |= ui.add(egui::TextEdit::singleline(&mut w.pipe.tree).desired_width(420.0).font(egui::TextStyle::Monospace)).changed();
-            ui.label(RichText::new(crate::i18n::tr("depuis la racine du projet, avec {shot} et {dept} (dossier du département). Ex. WORK/shots/{shot}/images/{dept}")).color(egui::Color32::from_gray(185)).size(11.5));
+        ui.horizontal(|ui| {
+            c |= pattern_field(ui, &names, &mut w.pipe.tree, mono);
+            let (t, d) = (names.token(), "{dept}");
+            hint(
+                ui,
+                &crate::tf!("depuis la racine du projet, avec {t} et {d}", "from the project root, with {t} and {d}"),
+            );
         });
         ui.end_row();
         grid_label(ui, crate::i18n::tr("Nom des versions"));
-        ui.vertical(|ui| {
-            c |= ui.add(egui::TextEdit::singleline(&mut w.pipe.version_name).desired_width(420.0).font(egui::TextStyle::Monospace)).changed();
-            ui.label(RichText::new(crate::i18n::tr("{shot} {dept} {branch} {ver}. « _v{ver} » accepte aussi « -v » (signalé en orange). Ex. {shot}-{dept}-{branch}_v{ver}")).color(egui::Color32::from_gray(185)).size(11.5));
-        });
-        ui.end_row();
-        grid_label(ui, crate::i18n::tr("Sous-dossiers lus dans une version"));
         ui.horizontal(|ui| {
-            c |= ui.add(egui::DragValue::new(&mut w.pipe.version_depth).range(0..=4)).changed();
-            ui.label(RichText::new(crate::i18n::tr("ex. 1 pour lire v003/jpg/")).color(egui::Color32::from_gray(185)).size(11.5));
+            c |= pattern_field(ui, &names, &mut w.pipe.version_name, mono);
+            hint(ui, crate::i18n::tr("« _v{ver} » accepte aussi « -v » (signalé en orange)"));
         });
         ui.end_row();
     });
+    ui.separator();
+    test_row(w, ui);
     c
 }
 
@@ -998,50 +1175,58 @@ fn role_label(r: Role) -> &'static str {
 
 fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
-    ui.label(RichText::new(crate::i18n::tr("Départements")).strong());
-    ui.label(
-        RichText::new(
-            if crate::i18n::en() {
-                "Order = display order. Layout: Standard (one folder per version), With sub-folders (flat/, graded/… storage and free names), \
-                 Free (versioned folders and files in bulk). Role: the plate is offered in B for roto (overlay) and paint (split)."
-            } else {
-                "Ordre = ordre d'affichage. Organisation : Standard (un dossier par version), Avec sous-dossiers (rangement flat/, graded/… et noms libres), \
-                 Libre (dossiers et fichiers versionnés en vrac). Rôle : la plate est proposée en B pour la roto (superposition) et la paint (split)."
-            },
-        )
-        .color(egui::Color32::from_gray(185))
-        .size(11.5),
-    );
+    ui.horizontal(|ui| {
+        title(ui, crate::i18n::tr("Départements"));
+        hint(
+            ui,
+            &crate::tf!(
+                "{} départements, dans l'ordre du navigateur",
+                "{} departments, in the browser's order",
+                w.pipe.departments.len()
+            ),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button(crate::i18n::tr("+ Ajouter un département")).clicked() {
+                add_dept(w);
+                c = true;
+            }
+        });
+    });
     let mut action: Option<(usize, i32)> = None;
+    let names = w.pipe.clone();
+    let show_last = std::mem::take(&mut w.show_last);
     let cs_names = config().colorspace_names();
     egui::ScrollArea::horizontal().id_salt("dept_hscroll").show(ui, |ui| {
-        egui::Grid::new("pipe_depts").num_columns(9).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
-            for h in [
-                crate::i18n::tr("Nom"),
-                crate::i18n::tr("Dossier"),
-                crate::i18n::tr("Code dans le nom"),
-                crate::i18n::tr("Organisation"),
-                crate::i18n::tr("Rôle"),
-                crate::i18n::tr("Entrée par défaut"),
-                crate::i18n::tr("Vidéos en vrac"),
-                crate::i18n::tr("Nomenclature propre"),
-                "",
+        egui::Grid::new("pipe_depts").num_columns(9).striped(true).spacing([6.0, 4.0]).show(ui, |ui| {
+            for (h, tip) in [
+                (crate::i18n::tr("Nom"), ""),
+                (crate::i18n::tr("Dossier"), ""),
+                (crate::i18n::tr("Code dans le nom"), crate::i18n::tr("{dept} dans le nom des versions ; vide = nom du dossier")),
+                (crate::i18n::tr("Organisation"), crate::i18n::tr("Standard : un dossier par version. Avec sous-dossiers : rangement flat/, graded/… et noms libres. Libre : dossiers et fichiers versionnés en vrac.")),
+                (crate::i18n::tr("Rôle"), crate::i18n::tr("La plate est proposée en B pour la roto (superposition) et la paint (split)")),
+                (crate::i18n::tr("Entrée par défaut"), ""),
+                (crate::i18n::tr("Vidéos en vrac"), crate::i18n::tr("QuickTime posés directement dans le dossier, nommage libre (ex. motion)")),
+                (crate::i18n::tr("Nomenclature propre"), ""),
+                ("", ""),
             ] {
-                ui.label(RichText::new(h).small().strong());
+                let r = ui.label(RichText::new(h).small().strong());
+                if !tip.is_empty() {
+                    r.on_hover_text(tip);
+                }
             }
             ui.end_row();
             let n = w.pipe.departments.len();
             for (i, d) in w.pipe.departments.iter_mut().enumerate() {
                 let h = ui.spacing().interact_size.y;
-                c |= ui.add_sized([100.0, h], egui::TextEdit::singleline(&mut d.name)).changed();
+                c |= ui.add_sized([94.0, h], egui::TextEdit::singleline(&mut d.name)).changed();
                 let hint = d.name.clone();
-                c |= ui.add_sized([100.0, h], egui::TextEdit::singleline(&mut d.folder).hint_text(hint)).changed();
+                c |= ui.add_sized([94.0, h], egui::TextEdit::singleline(&mut d.folder).hint_text(hint)).changed();
                 let hint = d.folder().to_string();
                 c |= ui
-                    .add_sized([100.0, h], egui::TextEdit::singleline(&mut d.code).hint_text(hint))
+                    .add_sized([94.0, h], egui::TextEdit::singleline(&mut d.code).hint_text(hint))
                     .on_hover_text(crate::i18n::tr("{dept} dans le nom des versions ; vide = nom du dossier"))
                     .changed();
-                egui::ComboBox::from_id_salt(("lay", i)).selected_text(layout_label(d.layout)).width(130.0).show_ui(
+                egui::ComboBox::from_id_salt(("lay", i)).selected_text(layout_label(d.layout)).width(136.0).show_ui(
                     ui,
                     |ui| {
                         for l in [Layout::Standard, Layout::Grouped, Layout::Free] {
@@ -1049,7 +1234,7 @@ fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                         }
                     },
                 );
-                egui::ComboBox::from_id_salt(("role", i)).selected_text(role_label(d.role)).width(100.0).show_ui(
+                egui::ComboBox::from_id_salt(("role", i)).selected_text(role_label(d.role)).width(76.0).show_ui(
                     ui,
                     |ui| {
                         for r in [Role::None, Role::Plate, Role::Roto, Role::Paint] {
@@ -1058,7 +1243,7 @@ fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                     },
                 );
                 let cur = if d.input.is_empty() { crate::i18n::tr("automatique").to_string() } else { d.input.clone() };
-                egui::ComboBox::from_id_salt(("inp", i)).selected_text(cur).width(140.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt(("inp", i)).selected_text(cur).width(124.0).truncate().show_ui(ui, |ui| {
                     c |= ui.selectable_value(&mut d.input, String::new(), crate::i18n::tr("automatique")).changed();
                     for n in cs_names.iter() {
                         c |= ui.selectable_value(&mut d.input, n.clone(), n).changed();
@@ -1070,14 +1255,12 @@ fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                         "QuickTime posés directement dans le dossier, nommage libre (ex. motion)",
                     ))
                     .changed();
-                c |= ui
-                    .add_sized(
-                        [210.0, h],
-                        egui::TextEdit::singleline(&mut d.pattern)
-                            .hint_text(crate::i18n::tr("(nomenclature générale)"))
-                            .font(egui::TextStyle::Monospace),
-                    )
-                    .changed();
+                c |= pattern_field(ui, &names, &mut d.pattern, |s, ui| {
+                    let edit = egui::TextEdit::singleline(s)
+                        .hint_text(crate::i18n::tr("(générale)"))
+                        .font(egui::TextStyle::Monospace);
+                    ui.add_sized([132.0, h], edit).changed()
+                });
                 ui.horizontal(|ui| {
                     if ui.add_enabled(i > 0, egui::Button::new("↑").small()).clicked() {
                         action = Some((i, -1));
@@ -1087,6 +1270,9 @@ fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                     }
                     if ui.button("✕").on_hover_text(crate::i18n::tr("Retirer ce département")).clicked() {
                         action = Some((i, 0));
+                    }
+                    if show_last && i + 1 == n {
+                        ui.scroll_to_cursor(None);
                     }
                 });
                 ui.end_row();
@@ -1103,31 +1289,39 @@ fn dept_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
         }
         c = true;
     }
-    if ui.button(crate::i18n::tr("+ Ajouter un département")).clicked() {
-        let mut k = w.pipe.departments.len() + 1;
-        let mut name = "nouveau".to_string();
-        while w.pipe.departments.iter().any(|d| d.name == name) {
-            name = format!("nouveau{k}");
-            k += 1;
-        }
-        w.pipe.departments.push(DeptDef {
-            name: name.clone(),
-            folder: name,
-            code: String::new(),
-            layout: Layout::Standard,
-            loose_movies: false,
-            role: Role::None,
-            input: String::new(),
-            pattern: String::new(),
-        });
-        c = true;
-    }
     c
+}
+
+fn add_dept(w: &mut ProjectTab) {
+    let mut k = w.pipe.departments.len() + 1;
+    let base = crate::i18n::tr("nouveau");
+    let mut name = base.to_string();
+    while w.pipe.departments.iter().any(|d| d.name == name) {
+        name = format!("{base}{k}");
+        k += 1;
+    }
+    w.pipe.departments.push(DeptDef {
+        name: name.clone(),
+        folder: name,
+        code: String::new(),
+        layout: Layout::Standard,
+        loose_movies: false,
+        role: Role::None,
+        input: String::new(),
+        pattern: String::new(),
+    });
+    w.show_last = true;
 }
 
 fn formats_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     let mut c = false;
-    ui.label(RichText::new(crate::i18n::tr("Plates et formats")).strong());
+    let head = RichText::new(crate::i18n::tr("Plates et formats")).strong().color(Color32::WHITE);
+    egui::CollapsingHeader::new(head).id_salt("pipe_formats").show(ui, |ui| c = formats_grid(w, ui));
+    c
+}
+
+fn formats_grid(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
+    let mut c = false;
     egui::Grid::new("pipe_formats").num_columns(2).spacing([16.0, 16.0]).show(ui, |ui| {
         grid_label(ui, crate::i18n::tr("Plate par défaut : ordre des sous-dossiers"));
         ui.vertical(|ui| {
@@ -1160,14 +1354,24 @@ fn formats_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
     c
 }
 
-fn test_section(w: &mut ProjectTab, ui: &mut egui::Ui) {
-    ui.label(RichText::new(crate::i18n::tr("Tester la nomenclature")).strong());
+/// Test of the naming: what CheckMate reads in the name of a version folder.
+fn test_row(w: &mut ProjectTab, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(crate::i18n::tr("Shot :"));
-        ui.add(egui::TextEdit::singleline(&mut w.test_shot).desired_width(160.0));
-        ui.label(crate::i18n::tr("Dossier de version :"));
-        ui.add(egui::TextEdit::singleline(&mut w.test_name).desired_width(300.0));
+        title(ui, crate::i18n::tr("Tester un nom"));
+        ui.add_space(6.0);
+        ui.label(match w.pipe.item() {
+            Item::Shot => crate::i18n::tr("Shot :"),
+            Item::Asset => crate::i18n::tr("Asset :"),
+            Item::Other => crate::i18n::tr("Nom :"),
+        });
+        ui.add(egui::TextEdit::singleline(&mut w.test_shot).desired_width(125.0));
+        ui.label(crate::i18n::tr("Version :"));
+        ui.add(egui::TextEdit::singleline(&mut w.test_name).desired_width(290.0));
+        test_result(w, ui);
     });
+}
+
+fn test_result(w: &ProjectTab, ui: &mut egui::Ui) {
     let name = w.test_name.trim();
     if name.is_empty() {
         return;

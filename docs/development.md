@@ -64,7 +64,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `scanner.rs` | reads the project tree and detects sequences (in the background) |
 | `pipeline.rs` | pipeline settings of a sub-folder (folder tree, departments, naming); `current()`: the one shown in the browser, `of(path)`: the one a media is in (A and B can come from another project) |
 | `projects/` | projects and their file (`projects.json`), templates (`templates.rs`), first project from the former settings (`migrate.rs`) |
-| `project_settings_ui.rs` | Settings > Project tab |
+| `project_settings_ui.rs` | Settings > Projects tab |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |

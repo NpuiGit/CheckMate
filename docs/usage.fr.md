@@ -177,18 +177,18 @@ Il partage les réglages et les annotations avec la version installée : il peut
 
 ## Projets et modèles
 
-Tout se gère dans **Réglages > Projet** ; le navigateur sert seulement à choisir. Un projet a un nom, une racine et des
-**sous-dossiers** (au départ `shots` et `assets`), chacun avec ses propres réglages :
+Tout se gère dans **Réglages > Projets** ; le navigateur sert seulement à choisir. Un projet a un nom, une racine et des
+**sous-dossiers** (au départ `shots` et `assets`), chacun avec son onglet et ses propres réglages :
 
-- **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{shot}/images/{dept}`… Un sous-dossier peut aussi être en dehors de `WORK`.
-- **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange).
+- **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` s'appelle `{asset}` dans le sous-dossier `assets` et `{nom}` dans ceux que vous ajoutez. Un sous-dossier peut aussi être en dehors de `WORK`.
+- **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange). **Tester un nom**, juste en dessous, montre ce que CheckMate lit dans un nom de version.
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
-- **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
+- **Plates et formats** (replié, sous les départements) : plate par défaut (ordre des sous-dossiers : graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
-![Réglages > Projet : projet, modèle, sous-dossiers, nomenclature et départements](images/project-settings.png)
+![Réglages > Projets : projet, modèle, onglets des sous-dossiers, nomenclature et départements](images/project-settings.png)
 
 - **Nouveau projet…** demande la racine, le nom et un modèle de départ. **Dupliquer…** reprend les réglages d'un projet : il ne reste que le nom et la racine à changer. **Supprimer** retire le projet de la liste, jamais ses fichiers.
-- **+ Ajouter** crée un sous-dossier avec les réglages d'un sous-dossier existant ; ← → changent l'ordre du menu du navigateur.
+- **+**, à droite des onglets, crée un sous-dossier avec les réglages d'un sous-dossier existant ; **✕** retire un sous-dossier, après confirmation (ses bookmarks partent avec lui, jamais ses fichiers). Glisser un onglet change l'ordre du menu du navigateur.
 - **Appliquer** enregistre les changements et relit le projet.
 - Un **modèle** garde les réglages de tous les sous-dossiers, sans nom ni racine, pour créer d'autres projets : **Enregistrer comme modèle…**, et le menu **Modèles** pour l'appliquer, l'exporter, le renommer, le supprimer ou en importer un (les anciens profils pipeline sont acceptés). Changer un modèle ne change pas les projets déjà créés.
 - Le modèle fourni, « CheckMate », ne se modifie pas : shots avec animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto ; assets sans edit_cut, labo, paint ni roto.

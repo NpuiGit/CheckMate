@@ -53,7 +53,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut w.tab, 2, RichText::new(crate::i18n::tr("Général")).strong());
             ui.selectable_value(&mut w.tab, 0, RichText::new("Cache").strong());
-            ui.selectable_value(&mut w.tab, 1, RichText::new(crate::i18n::tr("Projet")).strong());
+            ui.selectable_value(&mut w.tab, 1, RichText::new(crate::i18n::tr("Projets")).strong());
             ui.selectable_value(&mut w.tab, 4, RichText::new(crate::i18n::tr("Barre A-B")).strong());
             ui.selectable_value(&mut w.tab, 3, RichText::new(crate::i18n::tr("Annotation")).strong());
         });

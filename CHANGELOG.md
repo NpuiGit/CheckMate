@@ -14,8 +14,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Added
 
 - **Projects** (#155): the browser's path field is replaced by two menus, the project and its sub-folder (shots,
-  assets…). Projects are managed in **Settings > Project** (formerly Pipeline): name, root and a free list of
-  sub-folders, each with its own path, version naming and departments. The list, the project shown, and each one's
+  assets…). Projects are managed in **Settings > Projects** (formerly Pipeline): name, root and a free list of
+  sub-folders, each with its own tab: path, version naming and departments. The list, the project shown, and each one's
   sub-folder, expanded rows, filter and bookmarks come back at launch. Switching keeps A and B loaded.
 - **Bookmarks** (#155): a star on shots, assets, departments and versions adds them to a section at the top of the
   browser, shared by the whole project. A bookmarked department always plays its latest version.

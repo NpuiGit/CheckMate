@@ -58,7 +58,7 @@ pub struct DeptDef {
     #[serde(default)]
     pub input: String,
     /// department-specific naming (empty = general naming)
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_pattern")]
     pub pattern: String,
 }
 
@@ -95,9 +95,12 @@ impl DeptDef {
 pub struct Pipeline {
     /// name of the sub-folder in the browser's second menu
     pub name: String,
-    /// path of a department from the project root, with {shot} and {dept}
+    /// path of a department from the project root, with {shot} and {dept}. {shot} is the shot, the asset…: it is
+    /// shown as "{asset}" in the assets (`shown`), and read under any of its names (`canonical`)
+    #[serde(deserialize_with = "read_pattern")]
     pub tree: String,
     /// naming of version folders: {shot} {dept} {branch} {ver}
+    #[serde(deserialize_with = "read_pattern")]
     pub version_name: String,
     /// sub-folder depth read in a version (e.g. v003/jpg/ = 1)
     pub version_depth: usize,
@@ -177,7 +180,47 @@ impl VersionRx {
     }
 }
 
+/// What a sub-folder holds one folder of: decides the words of the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    Shot,
+    Asset,
+    Other,
+}
+
+/// Other names of `{shot}` in the paths and namings shown or typed.
+const SHOT_ALIASES: [&str; 3] = ["{asset}", "{nom}", "{name}"];
+
+/// Path or naming as it is stored: `{asset}`, `{nom}`… are `{shot}`.
+pub fn canonical(s: &str) -> String {
+    SHOT_ALIASES.iter().fold(s.to_string(), |s, a| s.replace(a, "{shot}"))
+}
+
+fn read_pattern<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(canonical(&String::deserialize(d)?))
+}
+
 impl Pipeline {
+    pub fn item(&self) -> Item {
+        match self.name.trim().to_lowercase().as_str() {
+            "shot" | "shots" => Item::Shot,
+            "asset" | "assets" => Item::Asset,
+            _ => Item::Other,
+        }
+    }
+    /// Name of `{shot}` in this sub-folder.
+    pub fn token(&self) -> &'static str {
+        match self.item() {
+            Item::Shot => "{shot}",
+            Item::Asset => "{asset}",
+            Item::Other if crate::i18n::en() => "{name}",
+            Item::Other => "{nom}",
+        }
+    }
+    /// Path or naming as shown in this sub-folder (`canonical` is the way back).
+    pub fn shown(&self, s: &str) -> String {
+        s.replace("{shot}", self.token())
+    }
     /// Default settings of the assets: those of the shots `shots`, in `WORK/assets`, without the departments that
     /// only exist for shots.
     pub fn assets_from(shots: &Pipeline) -> Pipeline {
@@ -361,6 +404,22 @@ fn find(l: &[(PathBuf, Arc<Pipeline>)], path: &Path) -> Option<Arc<Pipeline>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_item_has_the_name_of_its_sub_folder() {
+        let shots = Pipeline::default();
+        let assets = Pipeline::assets_from(&shots);
+        let other = Pipeline { name: "library".into(), ..shots.clone() };
+        assert_eq!(shots.shown(&shots.tree), "WORK/shots/{shot}/images/{dept}");
+        assert_eq!(assets.shown(&assets.tree), "WORK/assets/{asset}/images/{dept}");
+        for p in [&shots, &assets, &other] {
+            assert_eq!(canonical(&p.shown(&p.tree)), p.tree);
+            assert_eq!(canonical(&p.shown(&p.version_name)), p.version_name);
+        }
+        // a template written by hand (or by an AI) can use the name shown
+        let text = serde_json::to_string(&assets).unwrap().replace("{shot}", "{asset}");
+        assert_eq!(serde_json::from_str::<Pipeline>(&text).unwrap(), assets);
+    }
 
     #[test]
     fn pattern() {
