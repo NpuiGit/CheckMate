@@ -5,6 +5,8 @@ use super::*;
 /// Color picker and loupe.
 pub struct Probe {
     pub on: bool,
+    /// the toolbar button shows the scopes instead of the color picker (not remembered between sessions)
+    pub button_scopes: bool,
     pub text: String,
     pub last: Vec<(f32, f32, usize)>,
     /// a file re-read for the color picker is in progress
@@ -196,6 +198,9 @@ impl App {
 
     pub fn toggle_probe(&mut self) {
         self.probe.on = !self.probe.on;
+        if self.probe.on {
+            self.probe.button_scopes = false;
+        }
         self.probe.text.clear();
     }
 }

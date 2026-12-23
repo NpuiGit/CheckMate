@@ -452,6 +452,7 @@ impl App {
             crop: l_crop,
             probe: Probe {
                 on: false,
+                button_scopes: false,
                 text: String::new(),
                 last: vec![],
                 busy: false,

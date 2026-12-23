@@ -208,15 +208,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         }
         bar_sep(ui);
         color_tools::cc_button(app, ui, s);
-        let tip = app.hotkeys.tip(crate::i18n::tr("Pipette : valeurs du pixel sous la souris"), &HK_PROBE);
-        if icons::button(ui, "probe", s, app.probe.on, &tip).clicked() {
-            app.toggle_probe();
-        }
-        let open = app.scopes_win.is_some();
-        let tip = crate::i18n::tr("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée");
-        if icons::button(ui, "scope", s, open, tip).clicked() {
-            app.scopes_win = if open { None } else { Some(crate::scopes::ScopesWin::open(app)) };
-        }
+        probe_button(app, ui, s);
         let tip = if app.view.zebra_style == 1 {
             crate::i18n::tr("Zébras : bandes animées là où l'image est écrêtée aux bornes de son colorspace d'entrée, blanches sur les hautes lumières, cyan sur les noirs — clic droit pour choisir zébras ou aplats de couleur")
         } else {
@@ -343,6 +335,51 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+/// Color picker and scopes in a single button: a click toggles the function shown, right-click or long press chooses it.
+fn probe_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
+    let scopes = app.probe.button_scopes;
+    let scopes_open = app.scopes_win.is_some();
+    let (icon, on, tip) = if scopes {
+        let tip = crate::i18n::tr("Scopes : parade RVB, waveform, vecteurscope, histogramme de l'image affichée — clic droit (ou maintenir le clic) pour choisir Pipette ou Scopes");
+        ("scope", scopes_open, tip.to_string())
+    } else {
+        let tip = crate::i18n::tr("Pipette : valeurs du pixel sous la souris — clic droit (ou maintenir le clic) pour choisir Pipette ou Scopes");
+        ("probe", app.probe.on, app.hotkeys.tip(tip, &HK_PROBE))
+    };
+    let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("probe_menu", "open")))).unwrap_or(false);
+    let r = icons::button(ui, icon, s, on, if busy { "" } else { &tip });
+    menu_mark(ui, r.rect);
+    let (clicked, open) = hold_menu(ui, &r, "probe_menu");
+    if clicked {
+        if !scopes {
+            app.toggle_probe();
+        } else if scopes_open {
+            app.scopes_win = None;
+        } else {
+            app.scopes_win = Some(crate::scopes::ScopesWin::open(app));
+        }
+    }
+    if open {
+        let items = [("probe", crate::i18n::tr("Pipette")), ("scope", crate::i18n::tr("Scopes"))];
+        // choosing turns the function on; the other one is left as it is
+        match popup_menu(ui, "probe_menu", r.rect, &items, scopes as usize) {
+            Some(0) => {
+                app.probe.button_scopes = false;
+                if !app.probe.on {
+                    app.toggle_probe();
+                }
+            }
+            Some(_) => {
+                app.probe.button_scopes = true;
+                if app.scopes_win.is_none() {
+                    app.scopes_win = Some(crate::scopes::ScopesWin::open(app));
+                }
+            }
+            None => {}
+        }
+    }
 }
 
 /// Crop mask button: click shows / hides it, right-click chooses the ratio, the darkness and recenters the frame.
@@ -486,3 +523,77 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
 /// Mask color swatches: black, dark grey, mid grey, white, then a few saturated colors easy to tell from the image.
 const CROP_SWATCHES: [[u8; 3]; 7] =
     [[0, 0, 0], [40, 40, 40], [128, 128, 128], [255, 255, 255], [255, 40, 60], [30, 123, 242], [0, 200, 90]];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::perf::headless::Headless;
+    use egui::PointerButton::{Primary, Secondary};
+
+    /// One frame with only the color picker / scopes button: its rectangle.
+    fn frame(h: &mut Headless, t: f64, events: Vec<egui::Event>) -> Rect {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            time: Some(t),
+            events,
+            ..Default::default()
+        };
+        let btn = Rect::from_min_size(pos2(600.0, 100.0), vec2(34.0, 30.0));
+        let mut out = h.ctx.run_ui(input, |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(btn), |ui| probe_button(&mut h.app, ui, btn.size()));
+        });
+        out.textures_delta.clear();
+        btn
+    }
+
+    /// Press at `p`, release `hold` seconds later.
+    fn press(h: &mut Headless, t: &mut f64, p: egui::Pos2, button: egui::PointerButton, hold: f64) {
+        let ev = |pressed| egui::Event::PointerButton { pos: p, button, pressed, modifiers: Default::default() };
+        *t += 1.0;
+        frame(h, *t, vec![egui::Event::PointerMoved(p)]);
+        frame(h, *t + 0.02, vec![ev(true)]);
+        frame(h, *t + 0.02 + hold, vec![]);
+        frame(h, *t + 0.04 + hold, vec![ev(false)]);
+        frame(h, *t + 0.06 + hold, vec![]);
+        *t += hold;
+    }
+
+    #[test]
+    fn one_button_for_the_picker_and_the_scopes() {
+        let mut h = Headless::new(None);
+        let btn = frame(&mut h, 0.0, vec![]);
+        let mut t = 0.0;
+        let c = btn.center();
+        // menu rows, left of the button
+        let row = |i: f32| pos2(btn.left() - 40.0, btn.top() + 20.0 + i * 30.0);
+        let state = |h: &Headless| (h.app.probe.button_scopes, h.app.probe.on, h.app.scopes_win.is_some());
+
+        assert_eq!(state(&h), (false, false, false), "color picker at launch");
+        press(&mut h, &mut t, c, Primary, 0.02);
+        assert_eq!(state(&h), (false, true, false), "click: picker on");
+        press(&mut h, &mut t, c, Secondary, 0.02);
+        assert_eq!(state(&h), (false, true, false), "right-click only opens the menu");
+        press(&mut h, &mut t, row(1.0), Primary, 0.02);
+        assert_eq!(state(&h), (true, true, true), "Scopes chosen: window opened, picker left on");
+        press(&mut h, &mut t, c, Primary, 0.02);
+        assert_eq!(state(&h), (true, true, false), "click: scopes closed");
+        press(&mut h, &mut t, c, Primary, 0.02);
+        assert_eq!(state(&h), (true, true, true), "click: scopes opened");
+        press(&mut h, &mut t, c, Primary, 0.6);
+        assert_eq!(state(&h), (true, true, true), "long press only opens the menu");
+        press(&mut h, &mut t, row(0.0), Primary, 0.02);
+        assert_eq!(state(&h), (false, true, true), "Pipette chosen: still on, scopes left open");
+    }
+
+    /// The shortcut acts on the picker whatever the button shows, and brings its icon back when it turns it on.
+    #[test]
+    fn picker_shortcut_brings_the_picker_back() {
+        let mut h = Headless::new(None);
+        h.app.probe.button_scopes = true;
+        (HK_PROBE.run)(&mut h.app, &h.ctx);
+        assert!(h.app.probe.on && !h.app.probe.button_scopes);
+        h.app.probe.button_scopes = true;
+        (HK_PROBE.run)(&mut h.app, &h.ctx);
+        assert!(!h.app.probe.on && h.app.probe.button_scopes, "turning it off leaves the button alone");
+    }
+}

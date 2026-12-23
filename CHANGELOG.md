@@ -11,6 +11,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- **One toolbar button for the color picker and the scopes** (#148): right-click (or hold the click) to choose which
+  one it shows, a click toggles it. It shows the color picker at each launch.
+
 ## [0.7.12]
 
 ### Added
