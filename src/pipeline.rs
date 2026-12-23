@@ -1,30 +1,16 @@
-//! Pipeline profile: everything that describes a project's folder tree and how to read versions.
+//! Pipeline settings of one sub-folder of a project ("shots", "assets"…): everything that describes its folder tree
+//! and how to read versions.
 //!
-//! The default profile ("CheckMate") follows this layout:
+//! The default ("shots" of the built-in template) follows this layout:
 //!   <root>/WORK/shots/<shot>/images/<department>/<shot>-<department>-<branch>_v###
 //!
-//! Profiles are JSON files (%APPDATA%\CheckMate\pipelines\*.json) that can be exported / imported.
-//! A `checkmate_pipeline.json` file at a project root applies to that project first.
+//! Projects (several of these) and templates are in `projects/`.
 
 use parking_lot::RwLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-
-pub const BUILTIN_NAME: &str = "CheckMate";
-/// Former names of the default profile: a profile saved under one of them is picked up as `BUILTIN_NAME`.
-const LEGACY_BUILTIN_NAMES: [&str; 1] = ["MTC"];
-
-/// Up-to-date profile name: a former name of the default profile (e.g. in settings) becomes `BUILTIN_NAME`.
-pub fn current_profile_name(name: &str) -> &str {
-    if LEGACY_BUILTIN_NAMES.contains(&name) {
-        BUILTIN_NAME
-    } else {
-        name
-    }
-}
-pub const PROJECT_FILE: &str = "checkmate_pipeline.json";
 
 /// Layout of the versions in a department folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +93,7 @@ impl DeptDef {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pipeline {
+    /// name of the sub-folder in the browser's second menu
     pub name: String,
     /// path of a department from the project root, with {shot} and {dept}
     pub tree: String,
@@ -123,6 +110,9 @@ pub struct Pipeline {
     pub format_order: Vec<String>,
 }
 
+/// Departments of the shots that assets don't have.
+const NOT_IN_ASSETS: [&str; 4] = ["edit_cut", "labo", "paint", "roto"];
+
 impl Default for Pipeline {
     fn default() -> Self {
         let mut labo = DeptDef::new("labo", Layout::Grouped);
@@ -135,7 +125,7 @@ impl Default for Pipeline {
         let mut motion = DeptDef::new("motion", Layout::Standard);
         motion.loose_movies = true;
         Pipeline {
-            name: BUILTIN_NAME.into(),
+            name: "shots".into(),
             tree: "WORK/shots/{shot}/images/{dept}".into(),
             version_name: "{shot}-{dept}-{branch}_v{ver}".into(),
             version_depth: 2,
@@ -188,6 +178,15 @@ impl VersionRx {
 }
 
 impl Pipeline {
+    /// Default settings of the assets: those of the shots `shots`, in `WORK/assets`, without the departments that
+    /// only exist for shots.
+    pub fn assets_from(shots: &Pipeline) -> Pipeline {
+        let mut p = shots.clone();
+        p.name = "assets".into();
+        p.tree = p.tree.replacen("shots", "assets", 1);
+        p.departments.retain(|d| !NOT_IN_ASSETS.contains(&d.folder().to_lowercase().as_str()));
+        p
+    }
     pub fn dept(&self, name: &str) -> Option<&DeptDef> {
         self.departments.iter().find(|d| d.name == name)
     }
@@ -235,31 +234,25 @@ impl Pipeline {
         }
     }
 
-    /// Shots folder. The root can be the project, an intermediate folder (WORK) or the shots folder itself.
+    /// Folder of the shots (or assets…) in a project.
     pub fn shots_dir(&self, root: &Path) -> PathBuf {
-        let (pre, _) = self.tree_parts();
-        for i in 0..=pre.len() {
-            let mut c = root.to_path_buf();
-            for p in &pre[i..] {
-                c.push(p);
-            }
-            if i < pre.len() && c.is_dir() {
-                return c;
-            }
-        }
-        if let Some(last) = pre.last() {
-            if root.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(last)).unwrap_or(false) {
-                return root.to_path_buf();
-            }
-        }
-        if pre.is_empty() {
-            return root.to_path_buf();
-        }
         let mut c = root.to_path_buf();
-        for p in &pre {
-            c.push(p);
-        }
+        c.extend(self.tree_parts().0);
         c
+    }
+
+    /// Project root from a path that may point inside it: `…/project/WORK/shots` or `…/project/WORK` → `…/project`.
+    /// Decided on the names only (the server may be offline).
+    pub fn project_root(&self, path: &Path) -> PathBuf {
+        let (pre, _) = self.tree_parts();
+        let parts: Vec<String> = path.iter().map(|x| x.to_string_lossy().to_lowercase()).collect();
+        for k in (1..=pre.len()).rev() {
+            let head: Vec<String> = pre[..k].iter().map(|x| x.to_lowercase()).collect();
+            if parts.len() > k && parts.ends_with(&head) {
+                return path.ancestors().nth(k).unwrap_or(path).to_path_buf();
+            }
+        }
+        path.to_path_buf()
     }
 
     /// Folder containing a shot's departments.
@@ -315,304 +308,59 @@ pub fn compile_pattern(pat: &str, shot: &str, dept: &str) -> VersionRx {
     VersionRx { rx, sep }
 }
 
-// ------------------------------------------------------------------ active profile
+// ------------------------------------------------------------------ active sub-folder
 
 fn slot() -> &'static RwLock<Arc<Pipeline>> {
     static P: OnceLock<RwLock<Arc<Pipeline>>> = OnceLock::new();
     P.get_or_init(|| RwLock::new(Arc::new(Pipeline::default())))
 }
 
-/// Profile in use (read by the scan, including in background threads).
+/// Folder of the shots → its settings, for every sub-folder of every project.
+type Places = Vec<(PathBuf, Arc<Pipeline>)>;
+
+fn places() -> &'static RwLock<Places> {
+    static P: OnceLock<RwLock<Places>> = OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+/// Settings of the sub-folder shown in the browser.
 pub fn current() -> Arc<Pipeline> {
     slot().read().clone()
 }
 
 pub fn set_current(p: Pipeline) {
-    log::info!("profil pipeline : {}", p.name);
     *slot().write() = Arc::new(p);
 }
 
-pub fn profiles_dir() -> PathBuf {
-    crate::annotations::data_dir().join("pipelines")
+pub fn set_places(p: Places) {
+    *places().write() = p;
 }
 
-fn safe_file_name(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_alphanumeric() || " -_().".contains(c) { c } else { '_' }).collect();
-    let s = s.trim().to_string();
-    if s.is_empty() {
-        "profil".into()
-    } else {
-        s
-    }
+/// Settings that apply to a media: those of the sub-folder it is in, which isn't always the one shown in the browser
+/// (A and B stay loaded when another project or sub-folder is chosen).
+pub fn of(path: &Path) -> Arc<Pipeline> {
+    find(&places().read(), path).unwrap_or_else(current)
 }
 
-pub fn read_file(path: &Path) -> Result<Pipeline, String> {
-    let t = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut p: Pipeline = serde_json::from_str(&t).map_err(|e| format!("fichier de profil invalide : {e}"))?;
-    if p.name.trim().is_empty() {
-        p.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Profil".into());
-    }
-    Ok(p)
+/// Is this media in a sub-folder of one of the projects?
+pub fn in_a_project(path: &Path) -> bool {
+    find(&places().read(), path).is_some()
 }
 
-pub fn write_file(p: &Pipeline, path: &Path) -> Result<(), String> {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let t = serde_json::to_string_pretty(p).map_err(|e| e.to_string())?;
-    std::fs::write(path, t).map_err(|e| e.to_string())
-}
-
-/// Default profile, with the user's changes if they saved any.
-/// A department added to the default profile later (e.g. "edit_cut") is added only once to the already
-/// saved default profile; a marker file avoids adding it back if the user deleted it afterwards.
-pub fn builtin_profile() -> Pipeline {
-    migrate_legacy_builtin(&profiles_dir());
-    ensure_builtin_file(&profiles_dir());
-    let path = profiles_dir().join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
-    match read_file(&path) {
-        Ok(mut p) if p.name == BUILTIN_NAME => {
-            if add_new_depts(&mut p, &profiles_dir()) {
-                let _ = write_file(&p, &path);
-            }
-            p
-        }
-        _ => Pipeline::default(),
-    }
-}
-
-/// Copy of the default profile file as CheckMate last wrote it: while `CheckMate.json` is byte-identical to
-/// it, the user hasn't changed the profile and a newer CheckMate may refresh it.
-const BUILTIN_MARK: &str = ".CheckMate.default";
-
-fn builtin_path(dir: &Path) -> PathBuf {
-    dir.join(format!("{}.json", safe_file_name(BUILTIN_NAME)))
-}
-
-/// Writes the default profile as CheckMate's own copy (file + marker), e.g. after Apply on the unchanged
-/// default profile.
-pub fn save_builtin_default() -> Result<(), String> {
-    write_builtin_default(&profiles_dir())
-}
-
-fn write_builtin_default(dir: &Path) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(&Pipeline::default()).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::fs::write(builtin_path(dir), &text).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(BUILTIN_MARK), &text).map_err(|e| e.to_string())
-}
-
-/// The default profile is a file in `pipelines\` from the first launch on, so it can be seen, copied and shared.
-/// - no `CheckMate.json` (fresh install, or an install that never changed it): written;
-/// - `CheckMate.json` still as CheckMate wrote it (same bytes as the marker) and older than this version's
-///   default: refreshed, so CheckMate's later changes to the default profile still reach unchanged installs;
-/// - anything else (changed by the user, or saved before the marker existed): never touched, later additions
-///   only arrive through `ADDED_DEPTS` / `ADDED_EXT`.
-fn ensure_builtin_file(dir: &Path) {
-    let path = builtin_path(dir);
-    let refresh = match std::fs::read(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-        Err(_) => false,
-        Ok(cur) => {
-            let ours = std::fs::read(dir.join(BUILTIN_MARK)).is_ok_and(|m| m == cur);
-            ours && serde_json::to_string_pretty(&Pipeline::default()).is_ok_and(|t| t.as_bytes() != cur)
-        }
-    };
-    if refresh {
-        match write_builtin_default(dir) {
-            Ok(()) => log::info!("profil « {BUILTIN_NAME} » écrit dans {}", path.display()),
-            Err(e) => log::warn!("profil « {BUILTIN_NAME} » non écrit ({}) : {e}", path.display()),
+/// The deepest folder containing `path`; the first one for the same folder.
+fn find(l: &[(PathBuf, Arc<Pipeline>)], path: &Path) -> Option<Arc<Pipeline>> {
+    let mut best: Option<&(PathBuf, Arc<Pipeline>)> = None;
+    for x in l.iter().filter(|(d, _)| path.starts_with(d)) {
+        if best.is_none_or(|b| x.0.as_os_str().len() > b.0.as_os_str().len()) {
+            best = Some(x);
         }
     }
-}
-
-/// Migrating a default profile saved under a former name (e.g. `MTC.json`): it is rewritten as
-/// `BUILTIN_NAME`, with the user's changes, and the old file is deleted.
-/// Nothing changes if a profile already exists under the new name.
-fn migrate_legacy_builtin(dir: &Path) {
-    let new_path = dir.join(format!("{}.json", safe_file_name(BUILTIN_NAME)));
-    if new_path.exists() {
-        return;
-    }
-    for old in LEGACY_BUILTIN_NAMES {
-        let old_path = dir.join(format!("{}.json", safe_file_name(old)));
-        match read_file(&old_path) {
-            Ok(mut p) if p.name == old => {
-                p.name = BUILTIN_NAME.into();
-                if write_file(&p, &new_path).is_ok() {
-                    let _ = std::fs::remove_file(&old_path);
-                    log::info!("profil « {old} » repris sous le nom « {BUILTIN_NAME} »");
-                }
-                return;
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Departments that appeared in the default profile after its first version.
-pub const ADDED_DEPTS: [&str; 1] = ["edit_cut"];
-/// Image extensions that appeared in the default profile after its first version.
-const ADDED_EXT: [&str; 2] = ["hdr", "webp"];
-
-fn add_new_depts(p: &mut Pipeline, dir: &Path) -> bool {
-    let mut changed = false;
-    let def = Pipeline::default();
-    for e in ADDED_EXT {
-        let marker = dir.join(format!(".ajout_ext_{e}"));
-        if marker.exists() {
-            continue;
-        }
-        let _ = std::fs::write(&marker, "");
-        if !p.image_ext.iter().any(|x| x.eq_ignore_ascii_case(e)) {
-            p.image_ext.push(e.into());
-            changed = true;
-        }
-    }
-    for name in ADDED_DEPTS {
-        let marker = dir.join(format!(".ajout_{name}"));
-        if marker.exists() {
-            continue;
-        }
-        let _ = std::fs::write(&marker, "");
-        if p.departments.iter().any(|d| d.name.eq_ignore_ascii_case(name)) {
-            continue;
-        }
-        if let Some(d) = def.departments.iter().find(|d| d.name == name) {
-            p.departments.push(d.clone());
-            p.departments.sort_by_key(|d| d.name.to_lowercase());
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// Saved profiles (the default profile first).
-pub fn list_profiles() -> Vec<Pipeline> {
-    let mut out = vec![builtin_profile()];
-    let mut files: Vec<PathBuf> = std::fs::read_dir(profiles_dir())
-        .map(|r| {
-            r.flatten().map(|e| e.path()).filter(|p| p.extension().map(|e| e == "json").unwrap_or(false)).collect()
-        })
-        .unwrap_or_default();
-    files.sort();
-    for f in files {
-        match read_file(&f) {
-            Ok(p) if current_profile_name(&p.name) != BUILTIN_NAME => out.push(p),
-            Ok(_) => {}
-            Err(e) => log::warn!("profil {} ignoré : {e}", f.display()),
-        }
-    }
-    out
-}
-
-pub fn save_profile(p: &Pipeline) -> Result<PathBuf, String> {
-    let path = profiles_dir().join(format!("{}.json", safe_file_name(&p.name)));
-    write_file(p, &path)?;
-    Ok(path)
-}
-
-pub fn delete_profile(name: &str) {
-    let _ = std::fs::remove_file(profiles_dir().join(format!("{}.json", safe_file_name(name))));
-}
-
-/// Profile placed at the project root (takes priority), if any.
-pub fn project_profile(root: &Path) -> Option<(PathBuf, Result<Pipeline, String>)> {
-    if root.as_os_str().is_empty() {
-        return None;
-    }
-    let mut dir = Some(root);
-    // the chosen root can be WORK or WORK/shots: go up two levels at most
-    for _ in 0..3 {
-        let d = dir?;
-        let f = d.join(PROJECT_FILE);
-        if f.is_file() {
-            return Some((f.clone(), read_file(&f)));
-        }
-        dir = d.parent();
-    }
-    None
+    best.map(|b| b.1.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn legacy_builtin_name() {
-        assert_eq!(current_profile_name("MTC"), BUILTIN_NAME);
-        assert_eq!(current_profile_name("Studio B"), "Studio B");
-    }
-
-    #[test]
-    fn migrate_legacy_builtin_profile() {
-        let dir = std::env::temp_dir().join(format!("checkmate_migrate_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let mut old = Pipeline { name: "MTC".into(), ..Pipeline::default() };
-        old.version_depth = 3;
-        write_file(&old, &dir.join("MTC.json")).unwrap();
-        migrate_legacy_builtin(&dir);
-        assert!(!dir.join("MTC.json").exists());
-        let p = read_file(&dir.join(format!("{BUILTIN_NAME}.json"))).unwrap();
-        assert_eq!((p.name.as_str(), p.version_depth), (BUILTIN_NAME, 3));
-        // already migrated: a new MTC.json (e.g. import) doesn't replace the profile in place
-        write_file(&old, &dir.join("MTC.json")).unwrap();
-        migrate_legacy_builtin(&dir);
-        assert!(dir.join("MTC.json").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("checkmate_{tag}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
-    #[test]
-    fn fresh_install_writes_the_default_profile() {
-        let dir = temp_dir("fresh_builtin");
-        ensure_builtin_file(&dir);
-        let p = read_file(&builtin_path(&dir)).unwrap();
-        assert_eq!(p, Pipeline::default());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn changed_profiles_are_never_overwritten() {
-        let dir = temp_dir("keep_builtin");
-        // a default profile changed by the user, saved before the marker existed
-        let mine = Pipeline { version_depth: 3, ..Pipeline::default() };
-        write_file(&mine, &builtin_path(&dir)).unwrap();
-        write_file(&Pipeline { name: "Studio B".into(), ..Pipeline::default() }, &dir.join("Studio B.json")).unwrap();
-        let before = std::fs::read(builtin_path(&dir)).unwrap();
-        let other = std::fs::read(dir.join("Studio B.json")).unwrap();
-        ensure_builtin_file(&dir);
-        assert_eq!(std::fs::read(builtin_path(&dir)).unwrap(), before);
-        // written by CheckMate, then changed by the user: the marker no longer matches
-        write_builtin_default(&dir).unwrap();
-        write_file(&mine, &builtin_path(&dir)).unwrap();
-        let before = std::fs::read(builtin_path(&dir)).unwrap();
-        ensure_builtin_file(&dir);
-        assert_eq!(std::fs::read(builtin_path(&dir)).unwrap(), before);
-        assert_eq!(std::fs::read(dir.join("Studio B.json")).unwrap(), other);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn untouched_default_profile_follows_updates() {
-        let dir = temp_dir("refresh_builtin");
-        // an older CheckMate wrote its default (here without "webp"), the user never changed it
-        let mut old = Pipeline::default();
-        old.image_ext.retain(|e| e != "webp");
-        let text = serde_json::to_string_pretty(&old).unwrap();
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(builtin_path(&dir), &text).unwrap();
-        std::fs::write(dir.join(BUILTIN_MARK), &text).unwrap();
-        ensure_builtin_file(&dir);
-        assert_eq!(read_file(&builtin_path(&dir)).unwrap(), Pipeline::default());
-        // the marker isn't a profile
-        assert!(!BUILTIN_MARK.ends_with(".json"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn pattern() {
@@ -632,5 +380,32 @@ mod tests {
         assert_eq!(back, p);
         assert_eq!(p.shots_dir(Path::new("/x/proj")), PathBuf::from("/x/proj/WORK/shots"));
         assert_eq!(p.depts_dir(Path::new("/s/sh1")), PathBuf::from("/s/sh1/images"));
+    }
+
+    #[test]
+    fn assets_have_their_own_folder_and_departments() {
+        let a = Pipeline::assets_from(&Pipeline::default());
+        assert_eq!(a.shots_dir(Path::new("/p")), PathBuf::from("/p/WORK/assets"));
+        assert_eq!(a.dept_names(), ["animation", "compositing", "flame", "fx", "ia", "lighting", "motion"]);
+    }
+
+    #[test]
+    fn project_root_from_a_path_inside() {
+        let p = Pipeline::default();
+        for x in ["/srv/film", "/srv/film/WORK", "/srv/film/work/shots"] {
+            assert_eq!(p.project_root(Path::new(x)), PathBuf::from("/srv/film"));
+        }
+        // another folder named like a part of the tree isn't cut
+        assert_eq!(p.project_root(Path::new("/srv/shots")), PathBuf::from("/srv/shots"));
+    }
+
+    #[test]
+    fn settings_follow_the_media() {
+        let shots = Arc::new(Pipeline::default());
+        let assets = Arc::new(Pipeline::assets_from(&shots));
+        let l = vec![("/of/WORK/shots".into(), shots), ("/of/WORK/assets".into(), assets)];
+        assert_eq!(find(&l, Path::new("/of/WORK/assets/ballon/images/fx/x")).unwrap().name, "assets");
+        assert_eq!(find(&l, Path::new("/of/WORK/shots/0010/images/roto/x")).unwrap().role("roto"), Role::Roto);
+        assert!(find(&l, Path::new("/elsewhere/plate.mov")).is_none());
     }
 }

@@ -25,7 +25,8 @@ impl App {
         };
         let (mut cs, mut why) = cfg.detect(&c.meta, c.kind, path.as_deref());
         // department's default Input (pipeline profile), if the metadata says nothing
-        let dept_input = pipeline::current().dept(&c.version.dept).map(|d| d.input.clone()).unwrap_or_default();
+        let dept_input =
+            pipeline::of(&c.version.path).dept(&c.version.dept).map(|d| d.input.clone()).unwrap_or_default();
         if !dept_input.is_empty() && (why.starts_with("défaut") || why.contains("default (no metadata)")) {
             if let Some(x) = cfg.resolve(&dept_input) {
                 cs = x;

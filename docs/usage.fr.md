@@ -26,9 +26,11 @@ ce choix restent en français.
 
 <img src="images/browser.png" width="320" align="right" alt="Navigateur : shots, départements, versions et pastilles d'état">
 
-- Navigateur : racine du projet, filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
+- Navigateur : menu du **projet** et menu de son **sous-dossier** (shots, assets…), filtre de shots (« 20 » → 0020, 0120), filtre par département (entonnoir : clic = activer / éteindre, clic droit = choisir), pastilles d'état (vert OK, orange frames manquantes ou plage différente de la version précédente, rouge illisible), dossiers hors nomenclature.
+- Changer de projet ou de sous-dossier garde A et B affichés, pour comparer par exemple un plan et un asset. Chaque projet retrouve son dernier sous-dossier, ses éléments dépliés et son filtre. Un projet dont le serveur ne répond pas reste dans la liste, grisé.
+- **Bookmarks** : l'étoile au survol d'un shot, d'un asset, d'un département ou d'une version (ou le clic droit) l'ajoute à la section Bookmarks, au-dessus de l'arborescence, commune à tout le projet. Clic : le montrer dans l'arborescence ; double-clic : le lire en A. Un département lit toujours sa dernière version (labo : la plate par défaut). La section se replie, et disparaît quand elle est vide.
 - Double-clic : lire en A. **Ctrl+double-clic** : lire en B. Clic droit : lire en A / B, ouvrir le dossier, copier le chemin.
-- **Ouvrir avec CheckMate** (clic droit dans l'Explorateur, sur un média ou un dossier, ou dans un dossier) : un média ou un dossier d'images s'ouvre en A, un dossier projet dans le navigateur, comme s'il était déposé sur la fenêtre. Deux médias sélectionnés ensemble s'ouvrent en A et B. Sur un média, **Ouvrir en A dans CheckMate** remplace A et garde B, **Ouvrir en B dans CheckMate** le compare à A (comme un dépôt sur le cadre A ou B). Si CheckMate est déjà ouvert, le fichier s'ouvre dans cette fenêtre, ramenée au premier plan (une autre installation ou un build de dev a sa propre fenêtre ; lancer CheckMate sans fichier ouvre toujours une nouvelle fenêtre). Même chose en ligne de commande : `CheckMate.exe [--a | --b] <chemin> [<second chemin>]` (deux chemins : A et B). Sous Windows 11, l'entrée est sous **Afficher d'autres options**. S'active ou se retire à l'installation ou dans Réglages > Général > **Explorateur**.
+- **Ouvrir avec CheckMate** (clic droit dans l'Explorateur, sur un média ou un dossier, ou dans un dossier) : un média ou un dossier d'images s'ouvre en A, comme s'il était déposé sur la fenêtre. Deux médias sélectionnés ensemble s'ouvrent en A et B. Sur un média, **Ouvrir en A dans CheckMate** remplace A et garde B, **Ouvrir en B dans CheckMate** le compare à A (comme un dépôt sur le cadre A ou B). Si CheckMate est déjà ouvert, le fichier s'ouvre dans cette fenêtre, ramenée au premier plan (une autre installation ou un build de dev a sa propre fenêtre ; lancer CheckMate sans fichier ouvre toujours une nouvelle fenêtre). Même chose en ligne de commande : `CheckMate.exe [--a | --b] <chemin> [<second chemin>]` (deux chemins : A et B). Sous Windows 11, l'entrée est sous **Afficher d'autres options**. S'active ou se retire à l'installation ou dans Réglages > Général > **Explorateur**.
 - **.mov / .mp4 avec CheckMate** (Windows, désactivé par défaut) : Réglages > Général > **Explorateur** > **Proposer CheckMate pour ouvrir les .mov et .mp4** ajoute CheckMate dans « Ouvrir avec » et dans les applications par défaut de Windows ; **Ouvrir les applications par défaut de Windows…** permet ensuite de le choisir (Windows demande de confirmer, une application ne peut pas se mettre par défaut toute seule). Un double-clic sur un .mov / .mp4 l'ouvre alors dans CheckMate. Décocher l'option, ou désinstaller, rend les fichiers au choix de Windows.
 - Roto chargée en A : la plate (labo) est mise en B en superposition ; paint : plate en B en split.
 - Comparaison A/B : A, B, côte à côte, split (ligne pivotable : glisser la ligne, la poignée jaune la tourne, Maj = pas de 15°), différence (gain), superposition (matte coloré, + contour, contour seul, découpe, alpha seul, fondu ; canaux R V B A au choix).
@@ -173,22 +175,32 @@ lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et
 retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
 Il partage les réglages et les annotations avec la version installée : il peut les modifier.
 
-## Profils pipeline
+## Projets et modèles
 
-Un profil décrit comment lire un projet :
+Tout se gère dans **Réglages > Projet** ; le navigateur sert seulement à choisir. Un projet a un nom, une racine et des
+**sous-dossiers** (au départ `shots` et `assets`), chacun avec ses propres réglages :
 
-- **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}` (défaut), `shots/{shot}/{dept}`…
+- **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{shot}/images/{dept}`… Un sous-dossier peut aussi être en dehors de `WORK`.
 - **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange).
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
-- Profil intégré « CheckMate » : animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto. Un département ajouté au profil intégré dans une nouvelle version est ajouté une fois au profil par défaut déjà enregistré ; supprimé ensuite, il ne revient pas.
 - **Plate par défaut** : ordre des sous-dossiers (graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
-![Réglages > Pipeline : profil par défaut, arborescence, nomenclature et départements](images/pipeline-profile.png)
+![Réglages > Projet : projet, modèle, sous-dossiers, nomenclature et départements](images/project-settings.png)
 
-Gestion : *Dupliquer* le profil intégré pour créer le vôtre, *Appliquer* l'enregistre et relit le projet. *Exporter / Importer* échange un profil (.json) entre postes ou studios.
-L'**Astuce** en haut de l'onglet propose le départ le plus rapide : exporter un profil, le donner à une IA avec l'arborescence de votre projet (quelques chemins réels de versions, des captures d'écran de vos dossiers ou l'accès aux dossiers), puis importer le profil qu'elle écrit et l'ajuster au besoin.
-*Enregistrer dans le projet* écrit `checkmate_pipeline.json` à la racine du projet : ce fichier est prioritaire, donc tous les postes qui ouvrent ce projet utilisent le même profil sans rien régler.
-Les profils de ce poste sont dans `%APPDATA%\CheckMate\pipelines\` ; le profil intégré y est écrit dès le premier lancement sous le nom `CheckMate.json`. Une nouvelle version ne met ce fichier à jour que tant que vous ne l'avez pas modifié ; un profil modifié (ou tout autre profil) n'est jamais écrasé.
+- **Nouveau projet…** demande la racine, le nom et un modèle de départ. **Dupliquer…** reprend les réglages d'un projet : il ne reste que le nom et la racine à changer. **Supprimer** retire le projet de la liste, jamais ses fichiers.
+- **+ Ajouter** crée un sous-dossier avec les réglages d'un sous-dossier existant ; ← → changent l'ordre du menu du navigateur.
+- **Appliquer** enregistre les changements et relit le projet.
+- Un **modèle** garde les réglages de tous les sous-dossiers, sans nom ni racine, pour créer d'autres projets : **Enregistrer comme modèle…**, et le menu **Modèles** pour l'appliquer, l'exporter, le renommer, le supprimer ou en importer un (les anciens profils pipeline sont acceptés). Changer un modèle ne change pas les projets déjà créés.
+- Le modèle fourni, « CheckMate », ne se modifie pas : shots avec animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto ; assets sans edit_cut, labo, paint ni roto.
+- L'icône **?** à droite de la ligne Modèle propose le départ le plus rapide : exporter un modèle, le donner à une IA avec l'arborescence de votre projet, puis importer celui qu'elle écrit.
+
+Les projets sont propres à chaque utilisateur, enregistrés dès qu'ils changent et retrouvés au lancement, même si le
+serveur ne répond pas. CheckMate n'écrit rien dans le dossier du projet : pour partager des réglages, exportez un modèle.
+Un fichier `checkmate_pipeline.json` laissé à la racine par une ancienne version est proposé comme modèle de départ
+quand on crée un projet sur cette racine.
+
+**En venant d'une ancienne version**, le chemin et le profil utilisés deviennent le premier projet, et les autres
+profils des modèles. Un profil « CheckMate » modifié est gardé comme modèle « CheckMate (modifié) ».
 
 ## Raccourcis
 
@@ -229,9 +241,8 @@ Tout est dans `%APPDATA%\CheckMate\` (jamais sur le serveur du projet) :
 |---|---|
 | Réglages, disposition, session | `settings.json` |
 | Annotations, notes, encoches de changement de plan et images de référence | `annotations\` (images dans `annotations\attachments\`) |
-| Profils pipeline de ce poste | `pipelines\` |
+| Projets, leurs réglages et leurs bookmarks | `projects.json` |
+| Modèles de projet | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
-
-Un profil enregistré dans le projet (`checkmate_pipeline.json` à la racine) est prioritaire sur ceux du poste.
 
 Réglages > Cache > Annotations : **Ouvrir le dossier de cache des annotations** l'ouvre dans l'Explorateur ; **Vider le cache des annotations…** supprime les notes (commentaires, dessins, note générale), les images de référence et les encoches de la détection des plans de tous les médias. Une confirmation liste d'abord ce qui sera supprimé (nombre de médias, d'images, taille) et propose de garder les notes de la version ouverte dans A (coché par défaut). Les fichiers ne passent pas par la corbeille : exportez d'abord la review en PDF pour en garder une trace.

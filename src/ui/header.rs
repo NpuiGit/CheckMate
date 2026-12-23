@@ -270,8 +270,11 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if let Some(p) = pick {
         if which == 0 {
             if let Some(v) = p {
-                app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
-                app.browser.scroll_to_selected = true;
+                // A can come from another project or sub-folder than the one shown
+                if app.shot(&v.shot).is_some_and(|s| v.path.starts_with(&s.path)) {
+                    app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
+                    app.browser.scroll_to_selected = true;
+                }
                 app.defer(crate::app::Deferred::LoadA(v, None, true));
             }
         } else {

@@ -1,32 +1,6 @@
-//! Browser: root scan, shots, versions, manual validation, department filter.
+//! Browser: project and sub-folder shown, shots, versions, manual validation, department filter.
 
 use super::*;
-
-/// Department filter read from settings: (ticked departments, filter active).
-/// First launch: every department is ticked. A department that appeared since the filter was last
-/// saved (e.g. "edit_cut") arrives ticked too.
-pub(super) fn filter_from_settings(settings: &Settings, depts: &[String]) -> (HashSet<String>, bool) {
-    let saved = settings.get_str("filter/depts", "__all__");
-    let mut set: HashSet<String> = if saved == "__all__" {
-        depts.iter().cloned().collect()
-    } else {
-        saved.split(',').filter(|s| depts.iter().any(|d| d == s)).map(String::from).collect()
-    };
-    if saved != "__all__" {
-        // settings from before "filter/known": only departments added since then are new
-        let known = settings.get_str("filter/known", "");
-        let new = |d: &String| {
-            if known.is_empty() {
-                pipeline::ADDED_DEPTS.contains(&d.as_str())
-            } else {
-                !known.split(',').any(|k| k == d)
-            }
-        };
-        set.extend(depts.iter().filter(|d| new(d)).cloned());
-    }
-    let active = settings.get_bool("filter/active", false);
-    (set.clone(), active && set.len() < depts.len())
-}
 
 #[derive(Clone, PartialEq)]
 pub enum Selection {
@@ -34,10 +8,12 @@ pub enum Selection {
     Version(String, String),
 }
 
-/// Browser: root, shots, expanded tree, selection, filters.
+/// Browser: shots of the project's sub-folder, expanded tree, selection, filters.
 pub struct BrowserState {
-    pub root_text: String,
     pub shots: Vec<Shot>,
+    /// shots needed outside the tree, whatever the project and sub-folder shown: those of A and B, and the
+    /// bookmarked ones
+    pub kept: Vec<Shot>,
     pub shots_msg: String,
     pub expanded: HashSet<String>,
     pub collapsed_depts: HashSet<(String, String)>,
@@ -51,124 +27,241 @@ pub struct BrowserState {
     pub filter_active: bool,
     /// number of the last root scan (results of an older scan are ignored)
     pub scan_gen: u64,
-    pub scan_keep_expanded: HashSet<String>,
+    /// bookmarked shots whose folder wasn't found
+    pub gone: HashSet<PathBuf>,
+    /// the shot list is being read
+    pub listing: bool,
+    /// element to show in the tree as soon as it is read
+    pub reveal: Option<Reveal>,
+    /// project id → its root answered (checked in the background when the project menu opens)
+    pub reachable: HashMap<String, bool>,
+    pub reach_checked: Option<Instant>,
 }
 
 impl App {
     // ============================================================ browser
+    /// Shot of the tree.
     pub fn shot(&self, name: &str) -> Option<&Shot> {
         self.browser.shots.iter().find(|s| s.name == name)
     }
-    pub fn shot_mut(&mut self, name: &str) -> Option<&mut Shot> {
-        self.browser.shots.iter_mut().find(|s| s.name == name)
+    /// Shot a version belongs to, even if the browser shows another project or sub-folder.
+    pub fn shot_of(&self, v: &Version) -> Option<&Shot> {
+        if v.shot.is_empty() {
+            return None;
+        }
+        let all = || {
+            self.browser
+                .shots
+                .iter()
+                .chain(&self.browser.kept)
+                .filter(|s| s.name == v.shot && v.path.starts_with(&s.path))
+        };
+        // just after a rescan, the one of the tree isn't read yet
+        all().find(|s| s.scanned).or_else(|| all().next())
     }
+    /// Version from its shot and its key (which is its path: the same shot name in two projects isn't a problem).
     pub fn version(&self, shot: &str, key: &str) -> Option<&Version> {
-        self.shot(shot)?.find_version(key)
+        let all = self.browser.shots.iter().chain(&self.browser.kept);
+        all.filter(|s| s.name == shot).find_map(|s| s.find_version(key))
+    }
+    /// Applies a change to a version, in the tree and in the kept shots.
+    pub(super) fn edit_version(&mut self, shot: &str, key: &str, mut f: impl FnMut(&mut Version)) {
+        let all = self.browser.shots.iter_mut().chain(&mut self.browser.kept);
+        all.filter(|s| s.name == shot).filter_map(|s| s.find_version_mut(key)).for_each(&mut f);
     }
 
-    /// Picks the pipeline profile: file at the project root, otherwise the profile chosen in settings.
-    pub fn select_pipeline(&mut self, root: &Path) {
-        let named = || {
-            let saved = self.settings.get_str("pipeline/active", pipeline::BUILTIN_NAME);
-            let name = pipeline::current_profile_name(&saved);
-            pipeline::list_profiles().into_iter().find(|p| p.name == name).unwrap_or_default()
-        };
-        let (p, src) = match pipeline::project_profile(root) {
-            Some((f, Ok(p))) => {
-                let n = p.name.clone();
-                (p, crate::tf!("« {n} » (fichier du projet {})", "“{n}” (project file {})", f.display()))
-            }
-            Some((f, Err(e))) => {
-                log::warn!("{} : {e}", f.display());
-                let p = named();
-                let n = p.name.clone();
-                (
-                    p,
-                    crate::tf!(
-                        "« {n} » — le fichier du projet {} est illisible : {e}",
-                        "“{n}” — the project file {} is unreadable: {e}",
-                        f.display()
-                    ),
-                )
-            }
-            None => {
-                let p = named();
-                let n = p.name.clone();
-                (p, crate::tf!("« {n} » (réglages de ce poste)", "“{n}” (this workstation's settings)"))
-            }
-        };
-        pipeline::set_current(p);
-        self.pipe_source = src;
-        // department filter: re-read for the profile's department list
-        let depts = pipeline::current().dept_names();
-        let (f, active) = filter_from_settings(&self.settings, &depts);
-        self.browser.dept_filter = f;
-        self.browser.filter_active =
-            active || (self.browser.filter_active && self.browser.dept_filter.len() < depts.len());
-    }
-
-    pub(super) fn update_shots_msg(&mut self, root: &str) {
-        if self.browser.shots.is_empty() {
-            let tree = pipeline::current().tree.replace('/', "\\");
-            self.browser.shots_msg = crate::tf!("Aucun shot trouvé dans\n{root}\n\nAttendu (profil pipeline) : <racine>\\{tree}\n\nRéglages > Pipeline pour adapter l'arborescence.", "No shot found in\n{root}\n\nExpected (pipeline profile): <root>\\{tree}\n\nSettings > Pipeline to adapt the folder tree.");
-        } else {
-            self.browser.shots_msg = crate::tf!("{} shots dans {}.\nDépliez un shot pour voir les sorties par département ; double-cliquez une version pour la lire.", "{} shots in {}.\nExpand a shot to see outputs by department; double-click a version to play it.", self.browser.shots.len(), root);
-        }
-    }
-
-    /// Computed texts (messages, profile origin) redone after a language change.
-    pub fn refresh_texts(&mut self) {
-        let root = self.browser.root_text.trim().trim_matches('"').to_string();
-        self.select_pipeline(Path::new(&root));
-        if !root.is_empty() {
-            self.update_shots_msg(&root);
-        }
-    }
-
-    pub fn scan_root(&mut self) {
-        let root = self.browser.root_text.trim().trim_matches('"').to_string();
-        if root.is_empty() {
+    // ============================================================ project and sub-folder shown
+    /// Shows another project, on its last sub-folder.
+    pub fn show_project(&mut self, id: &str) {
+        if self.projects.active().is_some_and(|p| p.id == id) {
             return;
         }
-        self.select_pipeline(Path::new(&root));
-        self.settings.set("root", root.clone());
-        // the shot list is read in the background: the interface doesn't freeze on a slow server
-        if self.browser.scan_gen == 0 || !self.browser.shots.is_empty() {
-            self.browser.scan_keep_expanded = self.browser.expanded.clone();
+        self.store_view();
+        self.projects.set_active(id);
+        self.projects_changed();
+    }
+
+    /// Shows another sub-folder of the project.
+    pub fn show_folder(&mut self, folder: &str) {
+        let Some(p) = self.projects.active() else { return };
+        if p.active().is_some_and(|f| f.name == folder) {
+            return;
         }
+        self.store_view();
+        if let Some(p) = self.projects.active_mut() {
+            p.folder = folder.into();
+        }
+        self.projects_changed();
+    }
+
+    /// The projects, their settings or the one shown have changed: saves them, then reads the sub-folder shown.
+    /// A and B stay loaded.
+    pub fn projects_changed(&mut self) {
+        self.projects.save();
+        self.use_projects();
+        self.browser.reveal = None;
+        self.browser.selected = None;
+        self.browser.filter_text.clear();
+        self.browser.collapsed_groups.clear();
+        self.browser.expanded_ignored.clear();
+        self.scan_root();
+    }
+
+    /// A project other than the one shown has changed.
+    pub fn projects_edited(&mut self) {
+        self.projects.save();
+        pipeline::set_places(self.projects.places());
+    }
+
+    /// Settings of every sub-folder, those of the one shown, and what the browser remembers of it.
+    pub(super) fn use_projects(&mut self) {
+        pipeline::set_places(self.projects.places());
+        let act = self.projects.active();
+        let pipe = act.and_then(|p| p.active()).cloned().unwrap_or_default();
+        let view = act.and_then(|p| p.views.get(&pipe.name)).cloned().unwrap_or_default();
+        let (depts, active) = view.filter(&pipe.dept_names());
+        self.browser.dept_filter = depts.into_iter().collect();
+        self.browser.filter_active = active;
+        self.browser.expanded = view.expanded.into_iter().collect();
+        self.browser.collapsed_depts = view.collapsed_depts.into_iter().collect();
+        pipeline::set_current(pipe);
+    }
+
+    /// Notes in the project what the browser shows of its sub-folder (written by `Store::save`).
+    pub fn store_view(&mut self) {
+        let Some(p) = self.projects.active_mut() else { return };
+        let Some(f) = p.active() else { return };
+        let (folder, names) = (f.name.clone(), f.dept_names());
+        let b = &self.browser;
+        let mut expanded: Vec<String> = b.expanded.iter().cloned().collect();
+        expanded.sort();
+        let mut collapsed_depts: Vec<_> = b.collapsed_depts.iter().cloned().collect();
+        collapsed_depts.sort();
+        let all = names.iter().all(|d| b.dept_filter.contains(d));
+        let depts = (!all).then(|| names.iter().filter(|d| b.dept_filter.contains(*d)).cloned().collect());
+        let view =
+            crate::projects::View { expanded, collapsed_depts, depts, known: names, filter_active: b.filter_active };
+        p.folder = folder.clone();
+        p.views.insert(folder, view);
+    }
+
+    pub(super) fn update_shots_msg(&mut self, root_ok: bool) {
+        let Some(p) = self.projects.active() else {
+            self.browser.shots_msg.clear();
+            return;
+        };
+        let pipe = p.active().cloned().unwrap_or_default();
+        let dir = pipe.shots_dir(&p.root_path()).display().to_string();
+        self.browser.shots_msg = if !self.browser.shots.is_empty() {
+            crate::tf!("{} éléments dans {}.\nDépliez un élément pour voir les sorties par département ; double-cliquez une version pour la lire.", "{} items in {}.\nExpand an item to see outputs by department; double-click a version to play it.", self.browser.shots.len(), dir)
+        } else if !root_ok {
+            crate::tf!("Projet injoignable\n{}\n\nVérifiez l'accès au serveur, puis rescannez (⟳). Le chemin du projet se change dans Réglages > Projet.", "Project unreachable\n{}\n\nCheck the access to the server, then rescan (⟳). The project path can be changed in Settings > Project.", p.root)
+        } else {
+            let tree = pipe.tree.replace('/', "\\");
+            crate::tf!("Rien trouvé dans « {} »\n{dir}\n\nAttendu : <racine>\\{tree}\n\nRéglages > Projet pour adapter l'arborescence.", "Nothing found in “{}”\n{dir}\n\nExpected: <root>\\{tree}\n\nSettings > Project to adapt the folder tree.", pipe.name)
+        };
+    }
+
+    /// Computed texts redone after a language change.
+    pub fn refresh_texts(&mut self) {
+        if !self.browser.listing {
+            self.update_shots_msg(true);
+        }
+    }
+
+    /// Reads the shots of the sub-folder shown, and again the bookmarked ones.
+    pub fn scan_root(&mut self) {
+        // the shots of A and B, for their version menus, the default B…; the bookmarked ones until they are read again
+        let mut kept: Vec<Shot> = vec![];
+        let ab = [&self.a, &self.b].into_iter().flatten().filter_map(|c| self.shot_of(&c.version));
+        let marked = self.bookmark_paths();
+        for s in ab.chain(marked.iter().filter_map(|p| self.shot_at(p))) {
+            if s.scanned && !kept.iter().any(|k| k.path == s.path) {
+                kept.push(s.clone());
+            }
+        }
+        self.browser.kept = kept;
         self.browser.scan_gen += 1;
         self.prep_cache.clear();
         self.media_cache.clear();
         self.meta.cache.clear();
         self.browser.shots.clear();
         self.browser.scanning_shots.clear();
-        self.browser.shots_msg = crate::tf!("Lecture des shots de\n{root}…", "Reading shots in\n{root}…");
+        self.browser.listing = false;
+        let Some(p) = self.projects.active() else {
+            self.browser.shots_msg.clear();
+            return;
+        };
+        let (id, root) = (p.id.clone(), p.root_path());
+        let dir = pipeline::current().shots_dir(&root);
+        self.browser.listing = true;
+        self.browser.shots_msg = crate::tf!("Lecture de\n{}…", "Reading\n{}…", dir.display());
+        // read in the background: the interface doesn't freeze on a slow server
         let (gen, tx, ctx) = (self.browser.scan_gen, self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let shots = scanner::scan_shot_list(Path::new(&root));
-            let _ = tx.send(BgMsg::ShotList(gen, shots));
+            let shots = scanner::scan_shot_list(&dir);
+            let root_ok = !shots.is_empty() || root.is_dir();
+            let _ = tx.send(BgMsg::Reachable(id, root_ok));
+            let _ = tx.send(BgMsg::ShotList(gen, shots, root_ok));
             ctx.request_repaint();
         });
+        self.scan_bookmarks(true);
     }
 
-    pub(super) fn on_shot_list(&mut self, gen: u64, shots: Vec<Shot>) {
+    pub(super) fn on_shot_list(&mut self, gen: u64, shots: Vec<Shot>, root_ok: bool) {
         if gen != self.browser.scan_gen {
             return;
         }
-        let root = self.browser.root_text.trim().trim_matches('"').to_string();
         self.browser.shots = shots;
+        self.browser.listing = false;
         self.browser.scanning_shots.clear();
-        self.update_shots_msg(&root);
-        self.browser.expanded.clear();
-        for name in std::mem::take(&mut self.browser.scan_keep_expanded) {
-            if self.shot(&name).is_some() {
-                self.expand_shot(&name);
-            }
+        self.update_shots_msg(root_ok);
+        // nothing read (server down): the expanded rows are kept for the next time
+        if !self.browser.shots.is_empty() {
+            let names: HashSet<&str> = self.browser.shots.iter().map(|s| s.name.as_str()).collect();
+            self.browser.expanded.retain(|n| names.contains(n.as_str()));
+        }
+        for name in self.browser.expanded.clone() {
+            self.expand_shot(&name);
+        }
+        // shots of A and B: read again without being expanded
+        let ab: Vec<PathBuf> = [&self.a, &self.b].into_iter().flatten().map(|c| c.version.path.clone()).collect();
+        let again: Vec<String> = self
+            .browser
+            .shots
+            .iter()
+            .filter(|s| ab.iter().any(|p| p.starts_with(&s.path)))
+            .map(|s| s.name.clone())
+            .collect();
+        for name in again {
+            self.scan_shot_bg(&name);
+        }
+        self.apply_reveal();
+    }
+
+    /// Checks in the background that the roots of the projects answer (project menu opened).
+    pub fn check_reachable(&mut self) {
+        if self.browser.reach_checked.is_some_and(|t| t.elapsed().as_secs() < 10) {
+            return;
+        }
+        self.browser.reach_checked = Some(Instant::now());
+        for p in &self.projects.list {
+            // one thread each: a server that is down can take long to answer
+            let (id, root, tx, ctx) = (p.id.clone(), p.root_path(), self.tx.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(BgMsg::Reachable(id, root.is_dir()));
+                ctx.request_repaint();
+            });
         }
     }
 
     pub fn expand_shot(&mut self, name: &str) {
         self.browser.expanded.insert(name.to_string());
+        self.scan_shot_bg(name);
+    }
+
+    /// Reads a shot of the tree in the background, once.
+    fn scan_shot_bg(&mut self, name: &str) {
         let Some(s) = self.shot(name) else { return };
         if s.scanned || self.browser.scanning_shots.contains(name) {
             return;
@@ -185,8 +278,10 @@ impl App {
     }
 
     pub(super) fn on_shot_scanned(&mut self, name: String, shot: Shot) {
+        // the browser may have moved to another project or sub-folder since
+        let Some(slot) = self.browser.shots.iter_mut().find(|s| s.path == shot.path) else { return };
         self.browser.scanning_shots.remove(&name);
-        let Some(slot) = self.shot_mut(&name) else { return };
+        self.browser.kept.retain(|k| k.path != shot.path);
         *slot = shot;
         let mut to_scan = vec![];
         for d in &slot.departments {
@@ -205,18 +300,18 @@ impl App {
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         let shot_name = name.clone();
-        let depth = pipeline::current().version_depth;
         std::thread::spawn(move || {
             use rayon::prelude::*;
             let pool = rayon::ThreadPoolBuilder::new().num_threads(6).build().unwrap();
             pool.install(|| {
                 to_scan.par_iter().for_each(|(k, p)| {
-                    let r = scanner::scan_version_path(p, depth);
+                    let r = scanner::scan_version(p);
                     let _ = tx.send(BgMsg::VersionScanned(shot_name.clone(), k.clone(), r));
                     ctx.request_repaint();
                 });
             });
         });
+        self.apply_reveal();
     }
 
     /// (previous, next) version of the same department, same sub-folder and same branch.
@@ -236,7 +331,7 @@ impl App {
     }
 
     pub fn prev_version(&self, v: &Version) -> Option<Version> {
-        self.shot(&v.shot).and_then(|s| Self::dept_neighbours(s, v).0)
+        self.shot_of(v).and_then(|s| Self::dept_neighbours(s, v).0)
     }
 
     // ============================================================ manual validation
@@ -255,7 +350,7 @@ impl App {
     }
     /// Validates (green, warning ignored) or un-validates a version; remembered between launches.
     pub fn set_validated(&mut self, shot: &str, key: &str, on: bool) {
-        let Some(path) = self.shot(shot).and_then(|s| s.find_version(key)).map(|v| v.path.clone()) else { return };
+        let Some(path) = self.version(shot, key).map(|v| v.path.clone()) else { return };
         let k = path.to_string_lossy().to_string();
         let mut list = self.validated_list();
         list.retain(|x| x != &k);
@@ -267,9 +362,7 @@ impl App {
             serde_json::Value::Array(list.into_iter().map(serde_json::Value::String).collect()),
         );
         self.settings.save();
-        if let Some(v) = self.shot_mut(shot).and_then(|s| s.find_version_mut(key)) {
-            v.validated = on;
-        }
+        self.edit_version(shot, key, |v| v.validated = on);
         for c in [self.a.as_mut(), self.b.as_mut()].into_iter().flatten() {
             if c.version.path == path {
                 c.version.validated = on;
@@ -279,8 +372,8 @@ impl App {
 
     /// Compares the frame range with the previous version only. Returns true if changed.
     pub(super) fn check_range(&mut self, shot: &str, key: &str) -> bool {
-        let Some(s) = self.shot(shot) else { return false };
-        let Some(v) = s.find_version(key) else { return false };
+        let Some(v) = self.version(shot, key) else { return false };
+        let Some(s) = self.shot_of(v) else { return false };
         let (prev, _) = Self::dept_neighbours(s, v);
         let mut warn = String::new();
         if let Some(p) = prev {
@@ -301,16 +394,18 @@ impl App {
             }
         }
         let validated = self.is_validated(&v.path);
-        let v = self.shot_mut(shot).unwrap().find_version_mut(key).unwrap();
-        let changed = v.range_warning != warn;
-        v.range_warning = warn;
-        v.validated = validated;
+        let mut changed = false;
+        self.edit_version(shot, key, |v| {
+            changed |= v.range_warning != warn;
+            v.range_warning = warn.clone();
+            v.validated = validated;
+        });
         changed
     }
 
     pub(super) fn after_version_scanned(&mut self, shot: &str, key: &str) {
         self.check_range(shot, key);
-        let next = self.shot(shot).and_then(|s| s.find_version(key).map(|v| Self::dept_neighbours(s, v).1)).flatten();
+        let next = self.version(shot, key).and_then(|v| Self::dept_neighbours(self.shot_of(v)?, v).1);
         if let Some(n) = next {
             if n.scanned && self.check_range(shot, &n.key()) {
                 self.after_version_scanned(shot, &n.key());
@@ -318,15 +413,23 @@ impl App {
         }
     }
 
+    /// Result of a version scan, unless the version was read meanwhile.
+    pub(super) fn apply_version_scan(&mut self, shot: &str, key: &str, r: VersionScan) {
+        self.edit_version(shot, key, |v| {
+            if !v.scanned {
+                let r = VersionScan { sequences: r.sequences.clone(), error: r.error.clone() };
+                scanner::apply_scan(v, r);
+            }
+        });
+    }
+
     pub fn ensure_scanned(&mut self, shot: &str, key: &str) {
         let Some(v) = self.version(shot, key) else { return };
         if v.scanned {
             return;
         }
-        let r = scanner::scan_version_path(&v.path.clone(), pipeline::current().version_depth);
-        if let Some(v) = self.shot_mut(shot).and_then(|s| s.find_version_mut(key)) {
-            scanner::apply_scan(v, r);
-        }
+        let r = scanner::scan_version(&v.path);
+        self.apply_version_scan(shot, key, r);
         self.after_version_scanned(shot, key);
     }
 }

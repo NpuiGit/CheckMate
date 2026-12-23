@@ -115,8 +115,7 @@ impl App {
         self.open_launch_paths(paths);
     }
 
-    /// Opens the command-line paths: one media → A, two → A and B, a folder of images → A,
-    /// a project folder → project browser.
+    /// Opens the command-line paths: one media → A, two → A and B, a folder of images → A.
     pub(super) fn open_launch_paths(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;

@@ -24,11 +24,9 @@ pub struct Compare {
 impl App {
     /// B offered when B is enabled: plate for roto/paint, otherwise the previous version.
     pub(super) fn default_b(&self, v: &Version) -> Option<Version> {
-        let shot = self.shot(&v.shot)?;
+        let shot = self.shot_of(v)?;
         let plate = shot.plate(Some(v)).cloned();
-        if matches!(role(&v.dept), Role::Roto | Role::Paint)
-            && plate.as_ref().map(|p| p.key() != v.key()).unwrap_or(false)
-        {
+        if matches!(role(v), Role::Roto | Role::Paint) && plate.as_ref().map(|p| p.key() != v.key()).unwrap_or(false) {
             return plate;
         }
         let d = shot.dept(&v.dept);
@@ -49,12 +47,12 @@ impl App {
     }
 
     pub(super) fn auto_pair(&mut self, v: &Version) {
-        let plate = self.shot(&v.shot).and_then(|s| s.plate(Some(v)).cloned());
-        if role(&v.dept) == Role::Roto && plate.is_some() {
+        let plate = self.shot_of(v).and_then(|s| s.plate(Some(v)).cloned());
+        if role(v) == Role::Roto && plate.is_some() {
             self.set_b(plate.as_ref(), None);
             self.cmp.ov_style = 0;
             self.set_mode(Mode::Overlay);
-        } else if role(&v.dept) == Role::Paint && plate.is_some() {
+        } else if role(v) == Role::Paint && plate.is_some() {
             self.set_b(plate.as_ref(), None);
             self.set_mode(Mode::Wipe);
         } else {
@@ -112,7 +110,7 @@ impl App {
                     if let Some(cand) = self.default_b(&va) {
                         self.set_b(Some(&cand), None);
                         self.center_wipe();
-                        let m = if role(&va.dept) == Role::Roto { Mode::Overlay } else { self.cmp_mode_for_new_b() };
+                        let m = if role(&va) == Role::Roto { Mode::Overlay } else { self.cmp_mode_for_new_b() };
                         self.set_mode(m);
                     }
                 }
@@ -133,7 +131,7 @@ impl App {
         let before = self.cmp.mode;
         self.set_b(Some(v), None);
         self.cmp.b_enabled = self.b.is_some();
-        if self.b.is_some() && role(&v.dept) == Role::Roto {
+        if self.b.is_some() && role(v) == Role::Roto {
             self.set_mode(Mode::Overlay);
         } else if self.b.is_some() && matches!(self.cmp.mode, Mode::A | Mode::B) {
             // keep the current comparison mode (Difference, Overlay…): only A / B alone switches to Split
@@ -173,19 +171,20 @@ impl App {
         }
         let va = self.a.as_ref().map(|c| &c.version);
         let vb = self.b.as_ref().map(|c| &c.version);
-        if va.map(|v| role(&v.dept) == Role::Roto).unwrap_or(false) {
+        if va.map(|v| role(v) == Role::Roto).unwrap_or(false) {
             return false;
         }
-        let plate = pipeline::current().plate_dept();
-        vb.map(|vb| role(&vb.dept) == Role::Roto || (va.map(|v| v.dept == plate).unwrap_or(false) && vb.dept != plate))
+        vb.map(|vb| role(vb) == Role::Roto || (va.is_some_and(|v| role(v) == Role::Plate) && role(vb) != Role::Plate))
             .unwrap_or(false)
     }
 
     /// Versions of A's shot (A's department, then labo, then the others): (label, version).
     pub fn version_items(&self) -> Vec<(String, Version)> {
         let Some(a) = &self.a else { return vec![] };
-        let Some(shot) = self.shot(&a.version.shot) else { return vec![] };
-        let pipe = pipeline::current();
+        let Some(shot) = self.shot_of(&a.version) else { return vec![] };
+        let pipe = pipeline::of(&shot.path);
+        // the filter is the one of the sub-folder shown, A can come from another one
+        let filter = self.browser.filter_active && self.browser.shots.iter().any(|s| s.path == shot.path);
         let plate = pipe.plate_dept();
         let names = pipe.dept_names();
         let mut order: Vec<&str> = vec![a.version.dept.as_str(), plate.as_str()];
@@ -197,7 +196,7 @@ impl App {
         let mut out = vec![];
         for dn in order {
             // only departments ticked in the browser filter (A's department stays listed)
-            if self.browser.filter_active && !self.browser.dept_filter.contains(dn) && dn != a.version.dept {
+            if filter && !self.browser.dept_filter.contains(dn) && dn != a.version.dept {
                 continue;
             }
             if let Some(d) = shot.dept(dn) {

@@ -5,9 +5,9 @@
 
 use crate::annotations::{color_hex, parse_color, Shape};
 use crate::app::{
-    tool_hotkey, App, Group, Mode, Selection, SlotMenu, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL, HK_COPY_VIEWPORT,
-    HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_B, HK_PREV_B, HK_PROBE, HK_SETTINGS, HK_SET_IN, HK_SET_OUT,
-    HK_UNDO, MODES, OVERLAY_STYLES,
+    tool_hotkey, App, Group, Marked, Mode, Selection, SlotMenu, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL,
+    HK_COPY_VIEWPORT, HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_B, HK_PREV_B, HK_PROBE, HK_SETTINGS,
+    HK_SET_IN, HK_SET_OUT, HK_UNDO, MODES, OVERLAY_STYLES,
 };
 use crate::color::config;
 use crate::gpu::{DrawParams, SlotDraw, ViewerCallback};
@@ -88,9 +88,6 @@ fn status_color(s: Status) -> Color32 {
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
     app.poll_launch();
-    if app.restore_pending && !app.browser.shots.is_empty() {
-        app.restore_session();
-    }
     app.tick();
     app.take_viewport_shot(ui.ctx());
     drag_out(app, &ui.ctx().clone());

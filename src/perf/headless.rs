@@ -11,16 +11,34 @@ pub struct Headless {
     pub ctx: egui::Context,
     pub app: App,
     t0: Instant,
+    /// tests run one at a time: the settings of the project shown are global (`pipeline::set_places`)
+    #[cfg(test)]
+    _one: parking_lot::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+fn one_at_a_time() -> parking_lot::MutexGuard<'static, ()> {
+    static L: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    L.lock()
 }
 
 impl Headless {
     /// Same setup as `main`: fonts, style, then `App::new` (settings, color config, cache threads…).
     pub fn new(root: Option<String>) -> Self {
+        #[cfg(test)]
+        let _one = one_at_a_time();
         let ctx = egui::Context::default();
         crate::setup_fonts(&ctx);
         crate::setup_style(&ctx);
-        let app = App::new(ctx.clone(), root, Default::default());
-        Headless { ctx, app, t0: Instant::now() }
+        let projects = crate::projects::Store::transient(root.as_deref());
+        let app = App::new(ctx.clone(), Some(projects), Default::default());
+        Headless {
+            ctx,
+            app,
+            t0: Instant::now(),
+            #[cfg(test)]
+            _one,
+        }
     }
 
     /// One interface frame (UI pass + tessellation): its duration.
@@ -124,27 +142,171 @@ mod tests {
         shapes.iter().find_map(|c| find(&c.shape, start))
     }
 
-    /// The browser's path and filter rows stay at the top of the panel: laid out right to left without a fixed
-    /// height, the path row took the whole panel height and pushed the shot tree out of view (0.7.2).
-    #[test]
-    fn browser_rows_stay_at_the_top() {
-        let mut h = Headless::new(None);
+    /// Shapes of the interface after a few frames.
+    fn drawn(h: &mut Headless) -> Vec<egui::epaint::ClippedShape> {
         let mut shapes = vec![];
-        for i in 0..3 {
+        for _ in 0..3 {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
-                time: Some(i as f64 * 0.1),
+                time: Some(h.t0.elapsed().as_secs_f64()),
                 ..Default::default()
             };
             let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));
             out.textures_delta.clear();
             shapes = out.shapes;
         }
-        let path = text_top(&shapes, r"\\serveur").expect("path field not drawn");
+        shapes
+    }
+
+    /// Two projects on the disk with the same shot names, and an asset.
+    fn two_projects(tag: &str) -> (std::path::PathBuf, crate::projects::Store) {
+        use crate::projects::{templates, Project, Store};
+        let dir = std::env::temp_dir().join(format!("checkmate_browser_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let img = image::RgbImage::new(4, 2);
+        let mut store = Store::transient(None);
+        for p in ["one", "two"] {
+            for (kind, shot) in [("shots", "sh_0010"), ("assets", "ball")] {
+                for v in 1..=2 {
+                    let name = format!("{shot}-compositing-work_v{v:03}");
+                    let d = dir.join(p).join("WORK").join(kind).join(shot).join("images/compositing").join(&name);
+                    std::fs::create_dir_all(&d).unwrap();
+                    img.save(d.join(format!("{name}.1001.png"))).unwrap();
+                }
+            }
+            store.add(Project::new(p, &dir.join(p).to_string_lossy(), templates::builtin().folders));
+        }
+        let first = store.list[0].id.clone();
+        store.set_active(&first);
+        (dir, store)
+    }
+
+    /// The settings (session…) are written in `dir`, not in the user's folder.
+    fn with_store(dir: &std::path::Path, store: crate::projects::Store) -> Headless {
+        let _one = one_at_a_time();
+        let ctx = egui::Context::default();
+        crate::setup_fonts(&ctx);
+        crate::setup_style(&ctx);
+        let mut app = App::new(ctx.clone(), Some(store), Default::default());
+        app.settings = crate::settings::Settings::load_from(dir.join("settings.json"));
+        Headless { ctx, app, t0: Instant::now(), _one }
+    }
+
+    const WAIT: Duration = Duration::from_secs(20);
+
+    /// A and B stay loaded, with their version menus, when another project or sub-folder is shown; what is expanded
+    /// comes back with each of them.
+    #[test]
+    fn switching_projects_keeps_a_and_the_tree() {
+        let (dir, store) = two_projects("switch");
+        let mut h = with_store(&dir, store);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some()));
+        h.app.expand_shot("sh_0010");
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some_and(|s| s.scanned)));
+        let v = h.app.shot("sh_0010").unwrap().departments[0].versions[0].clone();
+        h.app.defer(crate::app::Deferred::LoadA(v.clone(), None, true));
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        let two = h.app.projects.list[1].id.clone();
+        h.app.show_project(&two);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some()));
+        // same shot name, not the same shot
+        assert!(h.app.browser.expanded.is_empty());
+        assert_eq!(h.app.a.as_ref().unwrap().version.path, v.path);
+        let items = h.app.version_items();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|(_, x)| x.path.starts_with(dir.join("one"))));
+        h.app.show_folder("assets");
+        assert!(h.until(WAIT, |a| a.shot("ball").is_some()));
+        let one = h.app.projects.list[0].id.clone();
+        h.app.show_project(&one);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some_and(|s| s.scanned)));
+        assert!(h.app.browser.expanded.contains("sh_0010"));
+        // each project remembers its sub-folder
+        h.app.show_project(&two);
+        assert!(h.until(WAIT, |a| a.shot("ball").is_some()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A comes back at the next launch, even from a project that isn't the one shown.
+    #[test]
+    fn session_comes_back_from_another_project() {
+        let (dir, store) = two_projects("session");
+        let shown = store.list[1].id.clone();
+        let mut h = with_store(&dir, store);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some()));
+        h.app.expand_shot("sh_0010");
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some_and(|s| s.scanned)));
+        let v = h.app.shot("sh_0010").unwrap().departments[0].versions[1].clone();
+        h.app.defer(crate::app::Deferred::LoadA(v.clone(), None, true));
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        h.app.show_project(&shown);
+        h.app.save_session();
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let mut h = with_store(&dir, store);
+        h.app.read_session();
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        assert_eq!(h.app.a.as_ref().unwrap().version.path, v.path);
+        assert_eq!(h.app.projects.active().unwrap().id, shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The section only exists with bookmarks; a click goes to the element, even in another sub-folder.
+    #[test]
+    fn bookmarks_section_and_jump() {
+        use crate::app::{Marked, Selection};
+        let (dir, store) = two_projects("marks");
+        let mut h = with_store(&dir, store);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some()));
+        assert_eq!(text_top(&drawn(&mut h), "Bookmarks"), None);
+        h.app.show_folder("assets");
+        assert!(h.until(WAIT, |a| a.shot("ball").is_some()));
+        // department: its latest version
+        let b = h.app.bookmark_for("ball", "compositing", None);
+        h.app.toggle_bookmark(b.clone());
+        h.app.show_folder("shots");
+        let ready = |a: &App| matches!(a.marked(&a.bookmarks()[0]), Marked::Version(v) if v.number == 2);
+        assert!(h.until(WAIT, ready));
+        assert!(text_top(&drawn(&mut h), "Bookmarks").is_some());
+        h.app.open_bookmark(&b);
+        assert!(h.until(WAIT, |a| matches!(&a.browser.selected, Some(Selection::Version(s, _)) if s == "ball")));
+        assert!(h.app.browser.expanded.contains("ball"));
+        // gone from the disk
+        std::fs::remove_dir_all(dir.join("one/WORK/assets/ball")).unwrap();
+        h.app.scan_root();
+        assert!(h.until(WAIT, |a| matches!(a.marked(&a.bookmarks()[0]), Marked::Missing)));
+        // removed: no trace of the section left
+        h.app.toggle_bookmark(b);
+        assert_eq!(text_top(&drawn(&mut h), "Bookmarks"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Without a project, the browser only offers to add one.
+    #[test]
+    fn browser_without_project() {
+        let mut h = Headless::new(None);
+        let shapes = drawn(&mut h);
+        assert!(text_top(&shapes, crate::i18n::tr("Ajouter un projet")).is_some());
+        assert!(text_top(&shapes, crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")).is_none());
+    }
+
+    /// The browser's menus and filter rows stay at the top of the panel: laid out right to left without a fixed
+    /// height, the first row took the whole panel height and pushed the shot tree out of view (0.7.2).
+    #[test]
+    fn browser_rows_stay_at_the_top() {
+        let mut h = Headless::new(Some("/nowhere/film".into()));
+        let mut widths = vec![];
+        for _ in 0..6 {
+            h.frame();
+            widths.push(h.app.layout.browser_w);
+        }
+        assert!(widths.windows(2).all(|w| w[0] == w[1]), "browser width changed: {widths:?}");
+        let shapes = drawn(&mut h);
+        let menus = text_top(&shapes, "shots").expect("menus not drawn");
         let filter = text_top(&shapes, crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)"))
             .expect("filter field not drawn");
-        assert!(path < 150.0, "path row drawn at y = {path}");
-        assert!(filter > path && filter < path + 80.0, "filter row drawn at y = {filter}, path at {path}");
+        assert!(menus < 150.0, "menu row drawn at y = {menus}");
+        assert!(filter > menus && filter < menus + 80.0, "filter row drawn at y = {filter}, menus at {menus}");
     }
 
     /// A jump during playback to a place not yet cached moves the movie decode there: the request was only sent

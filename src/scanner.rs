@@ -10,19 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
-use crate::pipeline::{self, Layout};
+use crate::pipeline::{self, Layout, Pipeline};
 
 pub fn is_image_ext(e: &str) -> bool {
     pipeline::current().is_image_ext(e)
 }
-pub fn is_movie_ext(e: &str) -> bool {
-    pipeline::current().is_movie_ext(e)
-}
 fn ext_of(name: &str) -> String {
     Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
-}
-fn group_rank(group: &str) -> usize {
-    pipeline::current().group_rank(group)
 }
 
 fn frame_re() -> &'static Regex {
@@ -292,11 +286,12 @@ impl Shot {
     /// Default plate: labo/graded first (then standard, flat, proxies), the most recent.
     /// If a roto/paint carries a plate's name (…_A_V2_roto_output_v001 -> …_A_V2), that one is taken.
     pub fn plate(&self, for_version: Option<&Version>) -> Option<&Version> {
-        let d = self.dept(&pipeline::current().plate_dept())?;
+        let pipe = pipeline::of(&self.path);
+        let d = self.dept(&pipe.plate_dept())?;
         if d.versions.is_empty() {
             return None;
         }
-        let rank = |v: &Version| (group_rank(&v.group), -v.number, -(v.mtime as i64));
+        let rank = |v: &Version| (pipe.group_rank(&v.group), -v.number, -(v.mtime as i64));
         if let Some(fv) = for_version {
             let n = fv.name.to_lowercase();
             let matches: Vec<&Version> = d
@@ -311,11 +306,6 @@ impl Shot {
         }
         d.versions.iter().min_by_key(|v| rank(v))
     }
-}
-
-/// Accepts the project root, an intermediate folder (WORK) or the shots folder directly.
-pub fn shots_dir(root: &Path) -> PathBuf {
-    pipeline::current().shots_dir(root)
 }
 
 struct Entry {
@@ -356,17 +346,18 @@ fn subdirs(path: &Path) -> Vec<Entry> {
     list_dir(path).unwrap_or_default().into_iter().filter(|e| e.is_dir).collect()
 }
 
-pub fn scan_shot_list(root: &Path) -> Vec<Shot> {
-    let sd = shots_dir(root);
-    subdirs(&sd)
+/// Shots (or assets…) of a sub-folder of a project (`Pipeline::shots_dir`).
+pub fn scan_shot_list(dir: &Path) -> Vec<Shot> {
+    subdirs(dir)
         .into_iter()
         .filter(|e| !e.name.starts_with('.'))
         .map(|e| Shot { name: e.name, path: e.path, ..Default::default() })
         .collect()
 }
 
+/// Departments and version folders of a shot, with the settings of the sub-folder it is in.
 pub fn scan_shot(shot: &mut Shot) {
-    let pipe = pipeline::current();
+    let pipe = pipeline::of(&shot.path);
     let images = pipe.depts_dir(&shot.path);
     let present: HashMap<String, Entry> = subdirs(&images).into_iter().map(|e| (e.name.to_lowercase(), e)).collect();
     shot.departments.clear();
@@ -374,7 +365,7 @@ pub fn scan_shot(shot: &mut Shot) {
         let Some(e) = present.get(&def.folder().to_lowercase()) else { continue };
         let dept = def.name.as_str();
         if def.layout == Layout::Free {
-            shot.departments.push(scan_free(&shot.name, dept, &e.path));
+            shot.departments.push(scan_free(&pipe, &shot.name, dept, &e.path));
             continue;
         }
         let mut d = Department { name: dept.into(), path: e.path.clone(), ..Default::default() };
@@ -435,7 +426,7 @@ pub fn scan_shot(shot: &mut Shot) {
                         }
                     } else {
                         let x = ext_of(&se.name);
-                        if is_image_ext(&x) || is_movie_ext(&x) {
+                        if pipe.is_image_ext(&x) || pipe.is_movie_ext(&x) {
                             has_images = true;
                         }
                     }
@@ -451,7 +442,7 @@ pub fn scan_shot(shot: &mut Shot) {
                 } else if found == 0 {
                     d.ignored.push(en.name.clone());
                 }
-            } else if def.loose_movies && is_movie_ext(&ext_of(&en.name)) {
+            } else if def.loose_movies && pipe.is_movie_ext(&ext_of(&en.name)) {
                 // e.g. motion: QuickTimes often placed loose, free naming
                 let mut v = Version::new(&shot.name, dept, &en.name, en.path.clone());
                 v.is_loose_movie = true;
@@ -464,8 +455,8 @@ pub fn scan_shot(shot: &mut Shot) {
             }
         }
         d.versions.sort_by(|a, b| {
-            (group_rank(&a.group), a.group.to_lowercase(), !a.is_loose_movie, -a.number)
-                .cmp(&(group_rank(&b.group), b.group.to_lowercase(), !b.is_loose_movie, -b.number))
+            (pipe.group_rank(&a.group), a.group.to_lowercase(), !a.is_loose_movie, -a.number)
+                .cmp(&(pipe.group_rank(&b.group), b.group.to_lowercase(), !b.is_loose_movie, -b.number))
                 .then(b.mtime.partial_cmp(&a.mtime).unwrap_or(std::cmp::Ordering::Equal))
                 .then(a.branch.cmp(&b.branch))
         });
@@ -491,9 +482,9 @@ fn loose_parts(shot: &str, stem: &str) -> (String, i64) {
 }
 
 /// Free-tree department (e.g. ia: images/ and videos/ sub-folders, bg/, topaz_upscale/…).
-fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
+fn scan_free(pipe: &Pipeline, shot: &str, dept: &str, path: &Path) -> Department {
     let mut d = Department { name: dept.into(), path: path.to_path_buf(), ..Default::default() };
-    fn walk(shot: &str, d: &mut Department, folder: &Path, group: &str, depth: usize) {
+    fn walk(pipe: &Pipeline, shot: &str, d: &mut Department, folder: &Path, group: &str, depth: usize) {
         let Ok(entries) = list_dir(folder) else { return };
         let mut files = vec![];
         for en in entries {
@@ -514,13 +505,13 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
                     v.mtime = en.mtime;
                     d.versions.push(v);
                 } else if depth < 3 {
-                    walk(shot, d, &en.path, &sub_group, depth + 1);
+                    walk(pipe, shot, d, &en.path, &sub_group, depth + 1);
                 } else {
                     d.ignored.push(sub_group);
                 }
             } else {
                 let x = ext_of(&en.name);
-                if is_image_ext(&x) || is_movie_ext(&x) {
+                if pipe.is_image_ext(&x) || pipe.is_movie_ext(&x) {
                     files.push(en);
                 }
             }
@@ -530,7 +521,7 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
         let mut singles = vec![];
         for en in files {
             let x = ext_of(&en.name);
-            let m = if is_image_ext(&x) { seq_frame().captures(&en.name) } else { None };
+            let m = if pipe.is_image_ext(&x) { seq_frame().captures(&en.name) } else { None };
             match m {
                 Some(m)
                     if !m["prefix"].to_lowercase().ends_with("_v") && !m["prefix"].to_lowercase().ends_with("-v") =>
@@ -577,7 +568,7 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
             let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
             let (take, ver) = loose_parts(shot, &stem);
-            let mut seq = if is_movie_ext(&ext_of(&en.name)) {
+            let mut seq = if pipe.is_movie_ext(&ext_of(&en.name)) {
                 Sequence::movie(folder.to_path_buf(), en.path.clone())
             } else {
                 let mut s = Sequence::images(folder.to_path_buf(), stem.clone(), ext, 0);
@@ -597,7 +588,7 @@ fn scan_free(shot: &str, dept: &str, path: &Path) -> Department {
             d.versions.push(v);
         }
     }
-    walk(shot, &mut d, path, "", 0);
+    walk(pipe, shot, &mut d, path, "", 0);
     d.versions.sort_by(|a, b| {
         (a.group.to_lowercase(), a.branch.to_lowercase(), -a.number)
             .cmp(&(b.group.to_lowercase(), b.branch.to_lowercase(), -b.number))
@@ -613,12 +604,18 @@ pub struct VersionScan {
     pub error: String,
 }
 
+/// Scan of a version folder, as deep as the settings of its sub-folder say.
+pub fn scan_version(path: &Path) -> VersionScan {
+    scan_version_path(path, pipeline::of(path).version_depth)
+}
+
 /// Lists a version's files (down to `max_depth` sub-levels, e.g. …/v003/jpg/) and groups them into sequences.
 pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
     let mut groups: BTreeMap<(PathBuf, String, String, usize), Sequence> = BTreeMap::new();
     let mut movies = vec![];
     let mut error = String::new();
     fn walk(
+        pipe: &Pipeline,
         path: &Path,
         depth: usize,
         max_depth: usize,
@@ -636,16 +633,16 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
         for en in entries {
             if en.is_dir {
                 if depth < max_depth {
-                    walk(&en.path, depth + 1, max_depth, groups, movies, error);
+                    walk(pipe, &en.path, depth + 1, max_depth, groups, movies, error);
                 }
                 continue;
             }
             let x = ext_of(&en.name);
-            if is_movie_ext(&x) {
+            if pipe.is_movie_ext(&x) {
                 movies.push(Sequence::movie(path.to_path_buf(), en.path.clone()));
                 continue;
             }
-            if !is_image_ext(&x) {
+            if !pipe.is_image_ext(&x) {
                 continue;
             }
             let Some(m) = frame_re().captures(&en.name) else { continue };
@@ -659,9 +656,9 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
             s.sizes.insert(f, en.size);
         }
     }
-    walk(path, 0, max_depth, &mut groups, &mut movies, &mut error);
+    let pipe = pipeline::of(path);
+    walk(&pipe, path, 0, max_depth, &mut groups, &mut movies, &mut error);
     let mut seqs: Vec<Sequence> = groups.into_values().filter(|s| !s.frames.is_empty()).collect();
-    let pipe = pipeline::current();
     let order = |e: &str| pipe.format_rank(e);
     seqs.sort_by(|a, b| {
         (order(&a.ext), std::cmp::Reverse(a.frames.len())).cmp(&(order(&b.ext), std::cmp::Reverse(b.frames.len())))
