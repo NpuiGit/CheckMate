@@ -1157,40 +1157,22 @@ fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
                 }
                 c = true;
             }
-            if free {
-                return;
-            }
             ui.add_space(8.0);
-            ui.label(crate::i18n::tr("Sous-dossiers lus dans une version"));
-            c |= ui.add(egui::DragValue::new(&mut w.pipe.version_depth).range(0..=4)).changed();
-            hint(ui, crate::i18n::tr("ex. 1 pour lire v003/jpg/"));
+            ui.label(crate::i18n::tr("Organisation"));
+            c |= organization_menu(&mut w.pipe, ui);
         });
         ui.end_row();
-        grid_label(ui, crate::i18n::tr("Organisation"));
+        grid_label(ui, crate::i18n::tr("Niveaux lus"));
         ui.horizontal(|ui| {
-            let by_dept = crate::i18n::tr("Par départements");
-            let tip = crate::i18n::tr("Un dossier par shot ou asset, avec des départements et des versions nommées");
-            c |= ui.radio_value(&mut w.pipe.free.on, false, by_dept).on_hover_text(tip).changed();
-            let r = ui.radio_value(&mut w.pipe.free.on, true, crate::i18n::tr("Libre"));
-            if r.on_hover_text(crate::i18n::tr(FREE_TIP)).changed() {
-                c = true;
-                if w.pipe.free.path.is_empty() {
-                    // same folder as with the departments
-                    let mut p = w.pipe.clone();
-                    p.free.on = false;
-                    w.pipe.free.path = p.shots_dir(Path::new("")).to_string_lossy().replace('\\', "/");
-                }
-            }
-            hint(
-                ui,
-                if w.pipe.is_free() {
-                    crate::i18n::tr(
-                        "des dossiers sans nomenclature, comme des dates, avec des médias à tous les niveaux",
-                    )
-                } else {
-                    crate::i18n::tr("un dossier par shot ou asset, des départements et des versions nommées")
-                },
-            );
+            // same setting, not counted from the same folder: each organization keeps its own value
+            let (depth, max, from) = if free {
+                (&mut w.pipe.free.depth, 12, crate::i18n::tr("sous-dossiers lus dans chaque dossier (date…)"))
+            } else {
+                let from = crate::i18n::tr("sous-dossiers lus dans une version, ex. 1 pour lire v003/jpg/");
+                (&mut w.pipe.version_depth, 4, from)
+            };
+            c |= ui.add(egui::DragValue::new(depth).range(0..=max)).changed();
+            hint(ui, from);
         });
         ui.end_row();
         if free {
@@ -1224,7 +1206,34 @@ fn general_section(w: &mut ProjectTab, ui: &mut egui::Ui) -> bool {
 
 const FREE_TIP: &str = "Des dossiers sans nomenclature, comme des dates, avec des médias à n'importe quel niveau";
 
-/// Settings of a free sub-folder.
+/// By departments or free, with what each one means on hover. True if changed.
+fn organization_menu(p: &mut Pipeline, ui: &mut egui::Ui) -> bool {
+    let entry = |free: bool| {
+        if free {
+            (crate::i18n::tr("Libre"), crate::i18n::tr(FREE_TIP))
+        } else {
+            let tip = crate::i18n::tr("Un dossier par shot ou asset, avec des départements et des versions nommées");
+            (crate::i18n::tr("Par départements"), tip)
+        }
+    };
+    let was = p.free.on;
+    let (name, tip) = entry(was);
+    let menu = egui::ComboBox::from_id_salt("organization").selected_text(name).width(170.0).show_ui(ui, |ui| {
+        for v in [false, true] {
+            let (name, tip) = entry(v);
+            ui.selectable_value(&mut p.free.on, v, name).on_hover_text(tip);
+        }
+    });
+    menu.response.on_hover_text(tip);
+    if p.free.on && p.free.path.is_empty() {
+        // same folder as with the departments
+        let by_dept = Pipeline { free: FreeTree::default(), ..p.clone() };
+        p.free.path = by_dept.shots_dir(Path::new("")).to_string_lossy().replace('\\', "/");
+    }
+    p.free.on != was
+}
+
+/// Path and order of a free sub-folder.
 fn free_rows(f: &mut FreeTree, ui: &mut egui::Ui, mono: impl Fn(&mut String, &mut egui::Ui) -> bool) -> bool {
     let mut c = false;
     grid_label(ui, crate::i18n::tr("Chemin"));
@@ -1251,12 +1260,6 @@ fn free_rows(f: &mut FreeTree, ui: &mut egui::Ui, mono: impl Fn(&mut String, &mu
             },
         );
         hint(ui, crate::i18n::tr("d'après le nom des dossiers"));
-    });
-    ui.end_row();
-    grid_label(ui, crate::i18n::tr("Niveaux lus"));
-    ui.horizontal(|ui| {
-        c |= ui.add(egui::DragValue::new(&mut f.depth).range(0..=12)).changed();
-        hint(ui, crate::i18n::tr("niveaux de sous-dossiers lus dans chaque ligne"));
     });
     ui.end_row();
     c

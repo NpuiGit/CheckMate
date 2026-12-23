@@ -174,16 +174,17 @@ Everything is managed in **Settings > Projects**; the browser only chooses. A pr
 
 - **Path of a department** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` is called `{asset}` in the `assets` sub-folder and `{name}` in those you add. A sub-folder can also be outside `WORK`.
 - **Version name** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange). **Test a name**, just below, shows what CheckMate reads in a version name.
+- **Levels read**: sub-folders read in a version (1 to read `v003/jpg/`).
 - **Departments** (display order): displayed name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), naming specific to the department.
 - **Plates and formats** (folded, below the departments): default plate (order of the sub-folders: graded, (root), flat…), image / movie **extensions** and preferred format.
 
 ![Settings > Projects: project, template, sub-folder tabs, naming and departments](images/project-settings.png)
 
-A sub-folder can also be **Free** (**Layout**), without naming nor departments, like an `OUT` folder organized by dates:
+The **Layout** menu, at the right of the sub-folder's name, is set to **By departments**. Set to **Free**, the sub-folder is read without naming nor departments, like an `OUT` folder organized by dates:
 
 - **Path** from the root (`OUT`): each folder in it becomes a row of the browser, with the media found at every level. A media directly in `OUT`, outside a folder, isn't shown.
 - **Order**: latest dates first, from the folder names (`261205`, `2026-12-05`…; those that don't start with a digit come after), or A to Z.
-- **Levels read**: depth of the sub-folders read in each row (6 by default).
+- **Levels read**: sub-folders read in each folder (6 by default).
 - Images named after shots (`sh_0010.jpg`, `sh_0020.jpg`…, always ten by ten) are single images, not a sequence.
 
 - **New project…** asks for the root, the name and a template to start from. **Duplicate…** copies a project's settings: only the name and the root are left to change. **Delete** removes the project from the list, never its files.

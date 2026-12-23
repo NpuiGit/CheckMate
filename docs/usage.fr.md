@@ -183,16 +183,17 @@ Tout se gère dans **Réglages > Projets** ; le navigateur sert seulement à cho
 
 - **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` s'appelle `{asset}` dans le sous-dossier `assets` et `{nom}` dans ceux que vous ajoutez. Un sous-dossier peut aussi être en dehors de `WORK`.
 - **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange). **Tester un nom**, juste en dessous, montre ce que CheckMate lit dans un nom de version.
+- **Niveaux lus** : sous-dossiers lus dans une version (1 pour lire `v003/jpg/`).
 - **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
 - **Plates et formats** (replié, sous les départements) : plate par défaut (ordre des sous-dossiers : graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
 ![Réglages > Projets : projet, modèle, onglets des sous-dossiers, nomenclature et départements](images/project-settings.png)
 
-Un sous-dossier peut aussi être **Libre** (**Organisation**), sans nomenclature ni départements, comme un dossier `OUT` rangé par dates :
+Le menu **Organisation**, à droite du nom du sous-dossier, est sur **Par départements**. Sur **Libre**, le sous-dossier se lit sans nomenclature ni départements, comme un dossier `OUT` rangé par dates :
 
 - **Chemin** depuis la racine (`OUT`) : chaque dossier qu'il contient devient une ligne du navigateur, avec les médias trouvés à tous les niveaux. Un média posé directement dans `OUT`, hors d'un dossier, n'est pas affiché.
 - **Ordre** : dates récentes en haut, d'après le nom des dossiers (`261205`, `2026-12-05`… ; ceux qui ne commencent pas par un chiffre viennent après), ou de A à Z.
-- **Niveaux lus** : profondeur des sous-dossiers lus dans chaque ligne (6 par défaut).
+- **Niveaux lus** : sous-dossiers lus dans chaque dossier (6 par défaut).
 - Des images nommées par plan (`sh_0010.jpg`, `sh_0020.jpg`…, toujours de 10 en 10) sont des images seules, pas une séquence.
 
 - **Nouveau projet…** demande la racine, le nom et un modèle de départ. **Dupliquer…** reprend les réglages d'un projet : il ne reste que le nom et la racine à changer. **Supprimer** retire le projet de la liste, jamais ses fichiers.
