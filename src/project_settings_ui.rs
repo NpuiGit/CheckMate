@@ -309,7 +309,7 @@ impl ProjectTab {
                 }
             }
         }
-        ui.menu_button(crate::tf!("Modèles ⏷", "Templates ⏷"), |ui| {
+        ui.menu_button(crate::tf!("Modèles…", "Templates…"), |ui| {
             for i in 0..self.templates.len() {
                 let t = self.templates[i].clone();
                 ui.menu_button(&t.name, |ui| {
@@ -510,6 +510,7 @@ impl ProjectTab {
         };
         let (mut ok, mut keep) = (false, true);
         dialog(ctx, &title, |ui| {
+            ui.set_min_width(580.0);
             egui::Grid::new("new_project").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                 grid_label(ui, crate::i18n::tr("Racine du projet"));
                 ui.vertical(|ui| {
@@ -892,15 +893,18 @@ fn ai_tip(ui: &mut egui::Ui) {
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(13.0), col);
     let r = r.on_hover_text(crate::i18n::tr("Astuce : faire écrire un modèle par une IA"));
     egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        // a menu justifies its texts
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.set_width(440.0);
         ui.label(RichText::new(crate::i18n::tr("Astuce")).color(crate::timeline::NOTE_BAR));
-        ui.label(crate::i18n::tr(
+        ui.label(RichText::new(crate::i18n::tr(
             "Le plus simple pour adapter CheckMate à votre pipeline : dans « Modèles », exportez un modèle en fichier \
              .json, puis donnez ce fichier à une IA (Claude, ChatGPT…) en lui montrant l'arborescence de votre projet. \
              Vous pouvez coller quelques chemins réels de versions, joindre des captures d'écran de vos dossiers, ou \
              carrément lui donner accès à vos dossiers pour qu'elle les analyse. Elle vous générera un modèle adapté, à \
              charger avec « Modèles > Importer… », une bonne première base que vous pourrez ajuster au besoin.",
-        ));
+        )).color(Color32::from_gray(210)));
+        });
     });
 }
 
