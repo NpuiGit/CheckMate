@@ -115,7 +115,7 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
         } else if n > 1 {
             crate::i18n::tr("Déposer : le 1er média s'ouvre en A, le 2e en B")
         } else {
-            crate::i18n::tr("Déposer : média ou dossier d'images → A, dossier projet → navigateur projet")
+            crate::i18n::tr("Déposer : média ou dossier d'images → A")
         };
         p.text(r.center(), Align2::CENTER_CENTER, t, FontId::proportional(20.0), Color32::WHITE);
     }

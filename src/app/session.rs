@@ -33,12 +33,6 @@ impl App {
         st.set("view/annot_bar", self.layout.show_annot_bar);
         st.set("layout/browser_w", (self.layout.browser_w as f64).round());
         st.set("layout/notes_w", (self.layout.notes_w as f64).round());
-        let mut ex: Vec<String> = self.browser.expanded.iter().cloned().collect();
-        ex.sort();
-        st.set("layout/expanded", serde_json::json!(ex));
-        let mut cd: Vec<String> = self.browser.collapsed_depts.iter().map(|(a, b)| format!("{a}|{b}")).collect();
-        cd.sort();
-        st.set("layout/collapsed_depts", serde_json::json!(cd));
         if let Some((pos, size, max)) = self.layout.win_geom {
             st.set("layout/win_maximized", max);
             if !max {
@@ -49,6 +43,8 @@ impl App {
             }
         }
         st.save();
+        self.store_view();
+        self.projects.save();
     }
 
     pub fn save_session(&mut self) {
@@ -56,8 +52,12 @@ impl App {
         if a.version.shot.is_empty() {
             return;
         }
+        // A and B can come from another project or sub-folder than the one shown
+        let path = |v: &Version| self.shot_of(v).map(|s| s.path.to_string_lossy().to_string()).unwrap_or_default();
+        let (a_path, b_path) = (path(&a.version), self.b.as_ref().map(|b| path(&b.version)).unwrap_or_default());
         let st = &mut self.settings;
-        st.set("session/root", self.browser.root_text.trim().trim_matches('"').to_string());
+        st.set("session/shot_path", a_path);
+        st.set("session/b_shot_path", b_path);
         st.set("session/shot", a.version.shot.clone());
         st.set("session/dept", a.version.dept.clone());
         st.set("session/version", a.version.name.clone());
@@ -74,24 +74,63 @@ impl App {
         st.save();
     }
 
-    pub fn restore_session(&mut self) {
-        self.restore_pending = false;
+    /// Folder of the shot of A or B in the last session, if it is still in a project.
+    fn session_shot(&self, key: &str) -> Option<Shot> {
         let st = &self.settings;
-        let root = self.browser.root_text.trim().trim_matches('"').to_string();
-        let shot_name = st.get_str("session/shot", "");
-        if shot_name.is_empty()
-            || scanner::norm_key(Path::new(&st.get_str("session/root", ""))) != scanner::norm_key(Path::new(&root))
-        {
+        let mut path = PathBuf::from(st.get_str(key, ""));
+        if path.as_os_str().is_empty() && key == "session/shot_path" && !st.get_str("session/shot", "").is_empty() {
+            // session of a version without projects: a root and a shot name
+            let p = self.projects.active()?;
+            let root = PathBuf::from(st.get_str("session/root", ""));
+            if p.active()?.project_root(&root) != p.root_path() {
+                return None;
+            }
+            path = p.shots_dir(&p.folder)?.join(st.get_str("session/shot", ""));
+        }
+        let name = path.file_name()?.to_string_lossy().to_string();
+        pipeline::in_a_project(&path).then(|| Shot { name, path, ..Default::default() })
+    }
+
+    /// Reads in the background the shots of the last session, wherever they are; `restore_session` follows.
+    pub fn read_session(&mut self) {
+        let Some(a) = self.session_shot("session/shot_path") else { return };
+        let mut shots = vec![a];
+        shots.extend(self.session_shot("session/b_shot_path").filter(|b| b.path != shots[0].path));
+        let st = &self.settings;
+        let names = [st.get_str("session/version", ""), st.get_str("session/b_version", "")];
+        self.restore_pending = true;
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            for s in shots.iter_mut() {
+                scanner::scan_shot(s);
+                for v in s.departments.iter_mut().flat_map(|d| d.versions.iter_mut()) {
+                    if !v.scanned && names.contains(&v.name) {
+                        let r = scanner::scan_version(&v.path);
+                        scanner::apply_scan(v, r);
+                    }
+                }
+            }
+            let _ = tx.send(BgMsg::Session(shots));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Loads the A and B of the last session, from their shots (`read_session`).
+    pub(super) fn restore_session(&mut self, shots: Vec<Shot>) {
+        // something was opened in the meantime: it stays
+        if !std::mem::take(&mut self.restore_pending) || self.a.is_some() {
             return;
         }
-        let Some(idx) = self.browser.shots.iter().position(|s| s.name == shot_name) else { return };
-        let mut shot = self.browser.shots[idx].clone();
-        scanner::scan_shot(&mut shot);
-        self.browser.scanning_shots.insert(shot_name.clone());
-        self.on_shot_scanned(shot_name.clone(), shot);
-        self.browser.expanded.insert(shot_name.clone());
-        let find = |app: &App, dept: &str, name: &str, short: &str| -> Option<Version> {
-            let d = app.shot(&shot_name)?.dept(dept)?;
+        let Some(a_shot) = shots.first().cloned() else { return };
+        let b_path = PathBuf::from(self.settings.get_str("session/b_shot_path", ""));
+        let b_shot = shots.iter().find(|s| s.path == b_path).cloned().unwrap_or_else(|| a_shot.clone());
+        for s in shots {
+            if !self.browser.kept.iter().any(|k| k.path == s.path) {
+                self.browser.kept.push(s);
+            }
+        }
+        let find = |s: &Shot, dept: &str, name: &str, short: &str| -> Option<Version> {
+            let d = s.dept(dept)?;
             d.versions
                 .iter()
                 .find(|x| !short.is_empty() && x.short() == short)
@@ -113,10 +152,21 @@ impl App {
         );
         let mode = Mode::from_key(&st.get_str("session/mode", "A"));
         let frame = st.get_i64("session/frame", 0);
-        let v = find(self, &dept, &name, &short)
-            .or_else(|| self.shot(&shot_name).and_then(|s| s.dept(&dept)).and_then(|d| d.versions.first().cloned()));
+        let v = find(&a_shot, &dept, &name, &short)
+            .or_else(|| a_shot.dept(&dept).and_then(|d| d.versions.first().cloned()));
+        let shown = self.projects.active().and_then(|p| p.shots_dir(&p.folder));
+        let reveal = shown.as_deref() == a_shot.path.parent();
         let Some(v) = v else {
-            self.browser.selected = Some(Selection::Shot(shot_name));
+            if reveal {
+                self.browser.reveal = Some(Reveal {
+                    shot: a_shot.name,
+                    dept: String::new(),
+                    group: String::new(),
+                    key: None,
+                    unfilter: false,
+                });
+                self.apply_reveal();
+            }
             return;
         };
         let pick = |app: &mut App, v: &Version, ext: &str| -> Option<Arc<Sequence>> {
@@ -130,7 +180,7 @@ impl App {
         };
         let seq = pick(self, &v, &seqx);
         self.load_version(&v, seq, true);
-        if let Some(vb) = find(self, &bdept, &bname, &bshort) {
+        if let Some(vb) = find(&b_shot, &bdept, &bname, &bshort) {
             if self.b.as_ref().map(|b| b.version.key()) != Some(vb.key()) {
                 let sq = pick(self, &vb, &bseqx);
                 self.set_b(Some(&vb), sq);
@@ -141,8 +191,16 @@ impl App {
             self.set_mode(mode);
         }
         self.set_frame(frame);
-        self.browser.selected = Some(Selection::Version(shot_name, v.key()));
-        self.browser.scroll_to_selected = true;
+        if reveal {
+            self.browser.reveal = Some(Reveal {
+                shot: v.shot.clone(),
+                dept: v.dept.clone(),
+                group: String::new(),
+                key: Some(v.key()),
+                unfilter: false,
+            });
+            self.apply_reveal();
+        }
     }
 }
 

@@ -9,6 +9,7 @@ use crate::cache::{CacheEvent, ClipShared, FrameCache, Request, Variant};
 use crate::color::{self, config, ColorTransform, FileKind, Meta};
 use crate::movie;
 use crate::pipeline::{self, Role};
+use crate::projects::Store;
 use crate::readers::{self, Frame};
 use crate::render::Snap;
 use crate::scanner::{self, SeqKind, Sequence, Shot, Version, VersionScan};
@@ -20,6 +21,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod annot;
+mod bookmarks;
 mod browser;
 pub mod clipboard;
 pub mod color_tools;
@@ -48,6 +50,7 @@ mod view;
 
 pub use crate::render::{Mode, MODES};
 pub use annot::*;
+pub use bookmarks::*;
 pub use browser::*;
 pub use colors::*;
 pub use compare::*;
@@ -161,8 +164,14 @@ pub enum BgMsg {
         Vec<(String, PrepResult)>,
         Vec<(PathBuf, Option<(Version, Arc<Sequence>)>)>,
     ),
-    /// shot list (root scan), scan number
-    ShotList(u64, Vec<Shot>),
+    /// shot list of the sub-folder shown: scan number, shots, the project root answered
+    ShotList(u64, Vec<Shot>, bool),
+    /// bookmarked shot: scan number, shot, its folder exists
+    Kept(u64, Shot, bool),
+    /// shots of the A and B of the last session, their versions read
+    Session(Vec<Shot>),
+    /// project id, its root answered
+    Reachable(String, bool),
     /// full metadata of a file
     Meta(PathBuf, Arc<Vec<(String, String)>>),
 }
@@ -174,6 +183,8 @@ pub struct Dialog {
 
 pub struct App {
     pub settings: Settings,
+    /// projects: roots, sub-folders and their settings, bookmarks
+    pub projects: Store,
     pub cache: FrameCache,
     pub store: AnnotationStore,
     pub tx: crossbeam_channel::Sender<BgMsg>,
@@ -207,17 +218,14 @@ pub struct App {
     pub missing: [Option<String>; 2],
     pub loading: bool,
     pub cache_mb_edit: u64,
-    pub root_prompt: Option<String>,
     pub settings_win: Option<crate::settings_ui::SettingsWin>,
     /// updates from GitHub (check and download in the background)
     pub updater: crate::updater::Updater,
     /// PR dev builds (list, download, side-by-side launch)
     pub dev_builds: crate::dev_builds::DevBuilds,
-    /// pipeline profile in use and its origin (shown in settings)
-    pub pipe_source: String,
     pub file_prompt: Option<String>,
     pub export_prompt: Option<String>,
-    /// Browser: root, shots, expanded tree, selection, filters.
+    /// Browser: shots, expanded tree, selection, filters.
     pub browser: BrowserState,
     /// Dragging a version outside (Explorer).
     pub dragout: DragOutState,
@@ -257,14 +265,18 @@ fn version_from_path(path: &Path) -> Version {
     Version::new("", "", &scanner::file_name(path), path.to_path_buf())
 }
 
-fn role(dept: &str) -> Role {
-    pipeline::current().role(dept)
+/// Role of a version's department, in the settings of the sub-folder it is in.
+fn role(v: &Version) -> Role {
+    if v.dept.is_empty() {
+        return Role::None;
+    }
+    pipeline::of(&v.path).role(&v.dept)
 }
 
 impl App {
-    /// `root`: project folder replacing the remembered one (perf benchmark).
+    /// `projects`: replaces the user's (benchmarks, tests).
     /// `launch`: paths of the command line (see `launch.rs`), opened instead of restoring the session.
-    pub fn new(ctx: egui::Context, root: Option<String>, launch: crate::instance::Request) -> Self {
+    pub fn new(ctx: egui::Context, projects: Option<Store>, launch: crate::instance::Request) -> Self {
         let mut settings = Settings::load();
         crate::i18n::init(&mut settings);
         let cache_8bit = settings.get_bool("cache/8bit", false);
@@ -279,8 +291,7 @@ impl App {
         if cfg.display(&display).is_none() {
             display = cfg.default_display.clone();
         }
-        let depts = pipeline::current().dept_names();
-        let (dept_filter, filter_active) = filter_from_settings(&settings, &depts);
+        let (projects, projects_msg) = projects.map(|p| (p, None)).unwrap_or_else(|| Store::load(&settings));
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
@@ -300,25 +311,10 @@ impl App {
         let l_cc_tools = color_tools::ColorTools::load(&settings);
         let l_cc_slots = [settings.get_bool("cc/a", true), settings.get_bool("cc/b", true)];
         let l_view_chan = 0u8;
-        let root = root.unwrap_or_else(|| settings.get_str("root", ""));
         let l_show_browser = settings.get_bool("layout/browser", true);
         let l_show_notes = settings.get_bool("layout/notes", true);
         let l_browser_w = (settings.get_f64("layout/browser_w", 380.0) as f32).max(crate::ui::splitter::BROWSER_MIN);
         let l_notes_w = (settings.get_f64("layout/notes_w", 260.0) as f32).max(crate::ui::splitter::NOTES_MIN);
-        let l_expanded = settings
-            .get_value("layout/expanded")
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect();
-        let l_collapsed_depts = settings
-            .get_value("layout/collapsed_depts")
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|x| x.as_str().and_then(|t| t.split_once('|')).map(|(a, b)| (a.to_string(), b.to_string())))
-            .collect();
         let l_hud = settings.get_bool("layout/hud", true);
         let l_hud_info = settings.get_bool("layout/hud_info", true);
         let l_show_tc = settings.get_bool("view/tc", false);
@@ -338,6 +334,7 @@ impl App {
         let l_show_annot_bar = settings.get_bool("view/annot_bar", true);
         let mut app = App {
             settings,
+            projects,
             cache,
             store: AnnotationStore::new(),
             tx,
@@ -355,7 +352,7 @@ impl App {
             defer_gen: 0,
             display,
             timeline: Timeline::default(),
-            dialog: None,
+            dialog: projects_msg.map(|body| Dialog { title: APP_NAME.into(), body }),
             cache_dialog: None,
             show_help: false,
             last_title: String::new(),
@@ -364,29 +361,31 @@ impl App {
             missing: [None, None],
             loading: false,
             cache_mb_edit: 0,
-            root_prompt: None,
             settings_win: None,
             updater: Default::default(),
             dev_builds: Default::default(),
-            pipe_source: String::new(),
             file_prompt: None,
             export_prompt: None,
             browser: BrowserState {
-                root_text: root.clone(),
                 shots: vec![],
+                kept: vec![],
                 shots_msg: String::new(),
-                expanded: l_expanded,
-                collapsed_depts: l_collapsed_depts,
+                expanded: HashSet::new(),
+                collapsed_depts: HashSet::new(),
                 collapsed_groups: HashSet::new(),
                 expanded_ignored: HashSet::new(),
                 scanning_shots: HashSet::new(),
                 selected: None,
                 scroll_to_selected: false,
                 filter_text: String::new(),
-                dept_filter,
-                filter_active,
+                dept_filter: HashSet::new(),
+                filter_active: false,
                 scan_gen: 0,
-                scan_keep_expanded: HashSet::new(),
+                gone: HashSet::new(),
+                listing: false,
+                reveal: None,
+                reachable: HashMap::new(),
+                reach_checked: None,
             },
             dragout: DragOutState { current: None, choice: None, copy_errors: Default::default(), fake_release: false },
             play: Playback {
@@ -515,12 +514,14 @@ impl App {
             scenes: Scenes::default(),
             launch: Default::default(),
         };
-        app.select_pipeline(Path::new(""));
+        app.use_projects();
         crate::updater::forget_legacy_token();
         crate::updater_ui::check_at_startup(&app, &app.ctx);
-        if !root.is_empty() {
+        if app.projects.active().is_some() {
             app.scan_root();
-            app.restore_pending = launch.paths.is_empty();
+            if launch.paths.is_empty() {
+                app.read_session();
+            }
         }
         app.queue_launch(launch);
         app
@@ -533,18 +534,9 @@ impl App {
     pub fn poll_background(&mut self) {
         while let Ok(m) = self.rx.try_recv() {
             match m {
-                BgMsg::ShotScanned(n, s) => {
-                    self.on_shot_scanned(n, s);
-                    if self.restore_pending {
-                        // the session can wait for the scan
-                    }
-                }
+                BgMsg::ShotScanned(n, s) => self.on_shot_scanned(n, s),
                 BgMsg::VersionScanned(shot, key, r) => {
-                    if let Some(v) = self.shot_mut(&shot).and_then(|s| s.find_version_mut(&key)) {
-                        if !v.scanned {
-                            scanner::apply_scan(v, r);
-                        }
-                    }
+                    self.apply_version_scan(&shot, &key, r);
                     self.after_version_scanned(&shot, &key);
                 }
                 BgMsg::ProbeCrypto(k, v) => self.crypto_probe_loaded(k, v),
@@ -563,7 +555,12 @@ impl App {
                     }
                 }
                 BgMsg::Audio(uid, t) => self.audio_decoded(uid, t),
-                BgMsg::ShotList(gen, shots) => self.on_shot_list(gen, shots),
+                BgMsg::ShotList(gen, shots, root_ok) => self.on_shot_list(gen, shots, root_ok),
+                BgMsg::Kept(gen, s, exists) => self.on_kept(gen, s, exists),
+                BgMsg::Session(shots) => self.restore_session(shots),
+                BgMsg::Reachable(id, ok) => {
+                    self.browser.reachable.insert(id, ok);
+                }
                 BgMsg::Meta(p, m) => {
                     self.meta.inflight = None;
                     if self.meta.cache.len() > 200 {
@@ -573,11 +570,7 @@ impl App {
                 }
                 BgMsg::Prepared(gen, scans, preps, medias) => {
                     for (shot, key, scan) in scans {
-                        if let Some(v) = self.shot_mut(&shot).and_then(|s| s.find_version_mut(&key)) {
-                            if !v.scanned {
-                                scanner::apply_scan(v, scan);
-                            }
-                        }
+                        self.apply_version_scan(&shot, &key, scan);
                         self.after_version_scanned(&shot, &key);
                     }
                     if self.prep_cache.len() > 300 {

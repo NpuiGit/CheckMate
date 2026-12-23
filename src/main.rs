@@ -29,6 +29,8 @@ mod ocio;
 mod pdf;
 mod perf;
 mod pipeline;
+mod project_settings_ui;
+mod projects;
 mod readers;
 mod render;
 mod scanner;

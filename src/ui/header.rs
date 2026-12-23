@@ -209,17 +209,7 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     let tag = if which == 0 { "A" } else { "B" };
     let (has, label) = {
         let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        (
-            c.is_some(),
-            c.map(|c| {
-                if c.version.shot.is_empty() {
-                    c.version.name.clone()
-                } else {
-                    format!("{} · {}", c.version.dept, c.version.short())
-                }
-            })
-            .unwrap_or_else(|| crate::i18n::tr("(aucune)").into()),
-        )
+        (c.is_some(), c.map(|c| c.version.label()).unwrap_or_else(|| crate::i18n::tr("(aucune)").into()))
     };
     ui.label(RichText::new(tag).color(col).strong());
     // optional menus (Settings > A-B bar), in `SlotMenu::ALL` order
@@ -270,8 +260,11 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
     if let Some(p) = pick {
         if which == 0 {
             if let Some(v) = p {
-                app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
-                app.browser.scroll_to_selected = true;
+                // A can come from another project or sub-folder than the one shown
+                if app.shot(&v.shot).is_some_and(|s| v.path.starts_with(&s.path)) {
+                    app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
+                    app.browser.scroll_to_selected = true;
+                }
                 app.defer(crate::app::Deferred::LoadA(v, None, true));
             }
         } else {

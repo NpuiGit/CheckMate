@@ -34,7 +34,7 @@ cliquez **Informations complémentaires**, puis **Exécuter quand même**.
 - **Mettre à jour** : lancez l'installateur de la nouvelle version, par-dessus (fermez CheckMate avant ; les
   raccourcis et le menu clic droit choisis la fois précédente sont repris).
 - **Désinstaller** : Paramètres > Applications > Applications installées > CheckMate.
-- Les réglages, annotations et profils (`%APPDATA%\CheckMate\`) sont conservés dans les deux cas.
+- Les réglages, annotations, projets et modèles (`%APPDATA%\CheckMate\`) sont conservés dans les deux cas.
 - **Déploiement sur plusieurs postes** : `CheckMate_vX.Y.Z_Setup.exe /S` installe sans question (ajouter
   `/DESKTOP` pour le raccourci sur le Bureau, `/NOSTARTMENU` pour ne pas en mettre dans le menu Démarrer,
   `/NOCONTEXTMENU` pour ne pas l'ajouter au menu clic droit, `/D=C:\chemin` en dernier pour un autre dossier) ; `Uninstall.exe /S` dans le dossier d'installation désinstalle.
@@ -52,7 +52,8 @@ En cas de plantage, le détail est écrit dans `%APPDATA%\CheckMate\crash.log` e
   .ocio, variable OCIO, règles de fichiers) ; appliquée par la carte graphique, vidéos HDR (PQ, HLG) reconnues.
 - **Annotations** sous forme de notes de review (commentaire, dessins, plage de frames, images de référence), export de la review en PDF.
 - **Export vidéo** : MP4 H.264, ProRes 422 HQ / 4444, avec comparaison, incrustations et son.
-- **Profils pipeline** : l'arborescence et la nomenclature d'un studio se décrivent sans toucher au code.
+- **Projets** : passage d'un projet et d'un sous-dossier (shots, assets…) à l'autre, bookmarks ; l'arborescence et la
+  nomenclature d'un studio se décrivent sans toucher au code et se réutilisent avec des modèles.
 
 | Annotations et notes de review | Roto en superposition sur la plate |
 |---|---|
@@ -68,7 +69,7 @@ Le guide d'utilisation existe en français ; la documentation technique est en a
 
 | Document | Contenu |
 |---|---|
-| [docs/usage.fr.md](docs/usage.fr.md) | Guide d'utilisation : fonctions, raccourcis, profils pipeline |
+| [docs/usage.fr.md](docs/usage.fr.md) | Guide d'utilisation : fonctions, raccourcis, projets et modèles |
 | [CHANGELOG.md](CHANGELOG.md) | Nouveautés de chaque version (en anglais) |
 | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/](docs/) | Contribuer, compiler, CI, publication (en anglais) |
 

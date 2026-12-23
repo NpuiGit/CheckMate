@@ -1,6 +1,8 @@
-//! Browser: shot / department / version tree, filters, version details.
+//! Browser: project and sub-folder menus, shot / department / version tree, filters, version details.
 
 use super::*;
+use crate::projects::Bookmark;
+use crate::scanner::Shot;
 
 // ====================================================================== browser
 pub(super) enum Row {
@@ -11,6 +13,18 @@ pub(super) enum Row {
     Version(String, String, f32),
     Ignored(String, String, usize),
     IgnoredItem(String),
+    /// folder of a free sub-folder
+    Folder(Folder),
+}
+
+/// Folder row of a free sub-folder. Folders that only hold one other folder are shown as one row.
+pub(super) struct Folder {
+    shot: String,
+    /// path below the date: "EXR/ACEScg/v001"
+    path: String,
+    /// "ACEScg / v001"
+    label: String,
+    indent: f32,
 }
 
 /// One row laid out right to left, `h` high. `ui.with_layout(right_to_left)` alone takes the whole height left
@@ -21,28 +35,27 @@ fn rtl_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
+    if app.projects.list.is_empty() {
+        add_project(app, ui);
+        return;
+    }
     ui.add_space(4.0);
-    // buttons laid out first, from the right: the text field takes exactly the width left, whatever the font,
-    // spacing or scale (a guessed width made the panel grow by itself at each frame when the buttons were wider)
+    // right to left: the menus share exactly the width left by the button, whatever the font, spacing or scale
+    // (a guessed width made the panel grow by itself at each frame when the buttons were wider)
     let row_h = ui.spacing().interact_size.y;
     rtl_row(ui, row_h, |ui| {
         if ui.button("⟳").on_hover_text(crate::i18n::tr("Rescanner")).clicked() {
             app.scan_root();
         }
-        if ui.button("…").on_hover_text(crate::i18n::tr("Choisir le dossier projet")).clicked() {
-            pick_root(app);
-        }
-        let r = ui.add(
-            egui::TextEdit::singleline(&mut app.browser.root_text)
-                .desired_width(ui.available_width())
-                .hint_text(r"\\serveur\projets\mon_projet"),
-        );
-        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-            app.scan_root();
-        }
+        let gap = ui.spacing().item_spacing.x;
+        let w = ui.available_width() - gap;
+        folder_menu(app, ui, (w * 0.4).floor());
+        let left = ui.available_width();
+        project_menu(app, ui, left);
     });
     // same height as the A / B buttons
     let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
+    let hint = filter_hint(&pipeline::current());
     rtl_row(ui, h, |ui| {
         dept_filter_button(app, ui);
         let w = ui.available_width();
@@ -51,16 +64,25 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
                 .desired_width(w)
                 .min_size(vec2(w, h))
                 .align(egui::Align2::LEFT_CENTER)
-                .hint_text(crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)")),
+                .hint_text(hint),
         );
     });
     ui.add_space(2.0);
+    bookmarks(app, ui);
     let rows = build_rows(app);
     let details_h = if matches!(app.browser.selected, Some(Selection::Version(..))) { 170.0 } else { 0.0 };
     let tree_h = (ui.available_height() - details_h).max(80.0);
     let row_h = 20.0;
     let sel_idx = if app.browser.scroll_to_selected {
-        rows.iter().position(|r| matches!((r, &app.browser.selected), (Row::Version(s, k, _), Some(Selection::Version(s2, k2))) if s == s2 && k == k2))
+        rows.iter().position(|r| match (r, &app.browser.selected) {
+            (Row::Version(s, k, _), Some(Selection::Version(s2, k2))) => s == s2 && k == k2,
+            (Row::Shot(s), Some(Selection::Shot(s2))) => s == s2,
+            // a bookmarked folder may be in the middle of a row
+            (Row::Folder(f), Some(Selection::Folder(s, p))) => {
+                f.shot == *s && (f.path == *p || scanner::in_folder(&f.path, p))
+            }
+            _ => false,
+        })
     } else {
         None
     };
@@ -87,27 +109,163 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Hint of the name filter: "shots" keeps its example, another sub-folder gets its name.
+fn filter_hint(pipe: &pipeline::Pipeline) -> String {
+    let folder = pipe.name.as_str();
+    if pipe.is_free() {
+        crate::i18n::tr("Filtrer les dossiers et les médias…").into()
+    } else if folder.eq_ignore_ascii_case("shots") {
+        crate::i18n::tr("Filtrer les shots… (ex. 20 → 0020, 0120)").into()
+    } else {
+        crate::tf!("Filtrer « {folder} »…", "Filter “{folder}”…")
+    }
+}
+
+/// No project yet: "+ Add a project" in the middle of the browser, which opens the settings.
+fn add_project(app: &mut App, ui: &mut egui::Ui) {
+    const SIDE: f32 = 46.0;
+    let area = ui.available_rect_before_wrap();
+    let r = ui.allocate_rect(area, Sense::hover()).rect;
+    let zone = Rect::from_center_size(r.center(), vec2((r.width() - 8.0).min(180.0), SIDE + 34.0));
+    let resp = ui.interact(zone, egui::Id::unique("add_project"), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let (bg, fg) = if resp.hovered() {
+        (Color32::from_gray(62), Color32::WHITE)
+    } else {
+        (Color32::from_gray(44), Color32::from_gray(220))
+    };
+    let sq = Rect::from_center_size(pos2(zone.center().x, zone.top() + SIDE / 2.0), vec2(SIDE, SIDE));
+    let p = ui.painter_at(r);
+    p.rect(sq, 8.0, bg, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+    let st = Stroke::new(2.5, fg);
+    p.line_segment([sq.center() - vec2(9.0, 0.0), sq.center() + vec2(9.0, 0.0)], st);
+    p.line_segment([sq.center() - vec2(0.0, 9.0), sq.center() + vec2(0.0, 9.0)], st);
+    p.text(
+        pos2(zone.center().x, zone.bottom() - 12.0),
+        Align2::CENTER_CENTER,
+        crate::i18n::tr("Ajouter un projet"),
+        FontId::proportional(14.0),
+        fg,
+    );
+    if resp.clicked() {
+        app.settings_win = Some(crate::settings_ui::SettingsWin::new_project(app));
+    }
+}
+
+/// Menu of the projects: it only chooses, everything else is in Settings > Projects.
+fn project_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
+    let Some(cur) = app.projects.active() else { return };
+    let (cur_id, name, root) = (cur.id.clone(), cur.name.clone(), cur.root.clone());
+    let mut pick = None;
+    let r = egui::ComboBox::from_id_salt("project").selected_text(name).width(w).truncate().show_ui(ui, |ui| {
+        app.check_reachable();
+        for p in &app.projects.list {
+            let off = app.browser.reachable.get(&p.id) == Some(&false);
+            let text = if off {
+                RichText::new(crate::tf!("{} (injoignable)", "{} (unreachable)", p.name)).color(Color32::from_gray(120))
+            } else {
+                RichText::new(&p.name)
+            };
+            if ui.selectable_label(p.id == cur_id, text).on_hover_text(&p.root).clicked() {
+                pick = Some(p.id.clone());
+            }
+        }
+    });
+    r.response.on_hover_text(root);
+    if let Some(id) = pick {
+        app.show_project(&id);
+    }
+}
+
+/// Menu of the project's sub-folders (shots, assets…).
+fn folder_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
+    let Some(p) = app.projects.active() else { return };
+    let cur = p.active().map(|f| f.name.clone()).unwrap_or_default();
+    let mut pick = None;
+    let r = egui::ComboBox::from_id_salt("project_folder").selected_text(&cur).width(w).truncate().show_ui(ui, |ui| {
+        for f in &p.folders {
+            if ui.selectable_label(f.name == cur, &f.name).clicked() {
+                pick = Some(f.name.clone());
+            }
+        }
+    });
+    if let Some(d) = p.shots_dir(&cur) {
+        r.response.on_hover_text(d.to_string_lossy());
+    }
+    if let Some(f) = pick {
+        app.show_folder(&f);
+    }
+}
+
+/// Star after the name of a row: yellow on a bookmarked element, outlined on the row under the mouse.
+fn star(
+    ui: &mut egui::Ui,
+    row: &egui::Response,
+    x: f32,
+    on: bool,
+    bookmark: impl FnOnce() -> Bookmark,
+    actions: &mut Vec<TreeAction>,
+) -> f32 {
+    const SIDE: f32 = 15.0;
+    if !on && !row.contains_pointer() {
+        return x;
+    }
+    let r = Rect::from_center_size(pos2(x + SIDE / 2.0, row.rect.center().y), vec2(SIDE, SIDE));
+    if r.right() > row.rect.right() {
+        return x;
+    }
+    let resp = ui.interact(r.expand(2.0), row.id.with("star"), Sense::click());
+    let (kind, col) = match (on, resp.hovered()) {
+        (true, _) => ("star", STAR_C),
+        (false, true) => ("star_outline", STAR_C),
+        (false, false) => ("star_outline", Color32::from_gray(170)),
+    };
+    icons::draw(&ui.painter_at(row.rect), r, kind, col);
+    if resp.on_hover_text(bookmark_label(on)).clicked() {
+        actions.push(TreeAction::Bookmark(bookmark()));
+    }
+    x + SIDE + 4.0
+}
+
+fn bookmark_label(on: bool) -> &'static str {
+    if on {
+        crate::i18n::tr("Retirer des bookmarks")
+    } else {
+        crate::i18n::tr("Ajouter aux bookmarks")
+    }
+}
+
 pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
     let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
+    let pipe = pipeline::current();
+    let free = pipe.is_free();
     let r = icons::button(
         ui,
         "funnel",
         vec2(h + 4.0, h),
         app.browser.filter_active,
-        crate::i18n::tr("Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements."),
+        if free {
+            crate::i18n::tr("Filtre par format.\nClic : activer / éteindre ; clic droit : choisir les formats.")
+        } else {
+            crate::i18n::tr(
+                "Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements.",
+            )
+        },
     );
     if r.clicked() {
         app.browser.filter_active = !app.browser.filter_active;
-        app.settings.set("filter/active", app.browser.filter_active);
+        save_filter(app);
     }
     menu_mark(ui, r.rect);
     // the menu stays open while ticking several departments (close: click outside)
     egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.label(RichText::new(crate::i18n::tr("Départements affichés")).strong());
+        let title =
+            if free { crate::i18n::tr("Formats affichés") } else { crate::i18n::tr("Départements affichés") };
+        ui.label(RichText::new(title).strong());
         ui.separator();
-        for d in pipeline::current().dept_names() {
+        for d in pipe.filter_names() {
             let mut on = app.browser.dept_filter.contains(&d);
-            if ui.checkbox(&mut on, &d).changed() {
+            if ui.checkbox(&mut on, if free { format_label(&d) } else { &d }).changed() {
                 if on {
                     app.browser.dept_filter.insert(d.clone());
                 } else {
@@ -120,7 +278,7 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
         ui.separator();
         ui.horizontal(|ui| {
             if ui.button(crate::i18n::tr("Tout")).clicked() {
-                app.browser.dept_filter = pipeline::current().dept_names().into_iter().collect();
+                app.browser.dept_filter = pipe.filter_names().into_iter().collect();
                 save_filter(app);
             }
             if ui.button(crate::i18n::tr("Aucun")).clicked() {
@@ -132,28 +290,31 @@ pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Format of the filter of a free sub-folder (`pipeline::FORMATS`).
+fn format_label(f: &str) -> &'static str {
+    match f {
+        "exr" => crate::i18n::tr("Séquences EXR"),
+        "images" => crate::i18n::tr("Autres images"),
+        "mov" => "MOV",
+        "mp4" => "MP4",
+        _ => crate::i18n::tr("Autres vidéos"),
+    }
+}
+
 pub fn save_filter(app: &mut App) {
-    let names = pipeline::current().dept_names();
-    let v = if names.iter().all(|d| app.browser.dept_filter.contains(d)) {
-        "__all__".to_string()
-    } else {
-        names.iter().filter(|d| app.browser.dept_filter.contains(*d)).cloned().collect::<Vec<_>>().join(",")
-    };
-    app.settings.set("filter/depts", v);
-    app.settings.set("filter/known", names.join(","));
-    app.settings.set("filter/active", app.browser.filter_active);
-    app.settings.save();
+    app.store_view();
+    app.projects.save();
 }
 
 pub(super) fn build_rows(app: &App) -> Vec<Row> {
     let mut rows = vec![];
     if app.browser.shots.is_empty() {
-        let msg = if app.browser.shots_msg.is_empty() {
-            crate::i18n::tr("Choisissez le dossier projet (Fichier > Ouvrir un projet).")
-        } else {
-            &app.browser.shots_msg
-        };
-        rows.push(Row::Info(msg.to_string(), UNK_C));
+        rows.push(Row::Info(app.browser.shots_msg.clone(), UNK_C));
+        return rows;
+    }
+    let pipe = pipeline::current();
+    if pipe.is_free() {
+        app.browser.shots.iter().for_each(|s| free_rows(app, s, &mut rows));
         return rows;
     }
     for s in &app.browser.shots {
@@ -169,12 +330,9 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
             continue;
         }
         if s.departments.is_empty() {
-            rows.push(Row::Info(
-                crate::i18n::tr("    (aucun département du profil pipeline trouvé dans ce shot)").into(),
-                UNK_C,
-            ));
+            rows.push(Row::Info(crate::i18n::tr("    (aucun des départements du projet trouvé ici)").into(), UNK_C));
         }
-        for dn in pipeline::current().dept_names().iter() {
+        for dn in pipe.dept_names().iter() {
             let Some(d) = s.dept(dn) else { continue };
             if app.browser.filter_active && !app.browser.dept_filter.contains(dn) {
                 continue;
@@ -212,6 +370,213 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
     rows
 }
 
+/// Rows of a date of a free sub-folder: its media, then its folders and what they hold.
+fn free_rows(app: &App, s: &Shot, rows: &mut Vec<Row>) {
+    let b = &app.browser;
+    let dept = s.departments.first();
+    // the text is searched in the date, then in the folders and media already read
+    let all = scanner::free_matches(&s.name, &b.filter_text);
+    let shown: Vec<&Version> = dept
+        .iter()
+        .flat_map(|d| &d.versions)
+        .filter(|v| !b.filter_active || b.dept_filter.contains(v.format()))
+        .filter(|v| all || scanner::free_matches(&v.short(), &b.filter_text))
+        .collect();
+    if !all && shown.is_empty() {
+        return;
+    }
+    rows.push(Row::Shot(s.name.clone()));
+    if !b.expanded.contains(&s.name) {
+        return;
+    }
+    if !s.scanned {
+        rows.push(Row::Info(crate::i18n::tr("    scan en cours…").into(), UNK_C));
+        return;
+    }
+    if !s.error.is_empty() {
+        rows.push(Row::Info(format!("    {}\n{}", crate::i18n::tr("erreur lecture"), s.error), ERR_C));
+    }
+    let Some(d) = dept else { return };
+    if shown.is_empty() && !d.versions.is_empty() {
+        rows.push(Row::Info(crate::i18n::tr("    (tout est masqué par le filtre)").into(), UNK_C));
+    }
+    folder_rows(app, &s.name, &shown, "", 0, rows);
+    if !d.ignored.is_empty() {
+        rows.push(Row::Ignored(s.name.clone(), String::new(), d.ignored.len()));
+        if b.expanded_ignored.contains(&(s.name.clone(), String::new())) {
+            rows.extend(d.ignored.iter().map(|n| Row::IgnoredItem(n.clone())));
+        }
+    }
+}
+
+/// Rows of the folder `at`, `level` rows below the date. `l`: everything it holds, in the order of the tree (its
+/// own media first, each folder in one piece).
+fn folder_rows(app: &App, shot: &str, l: &[&Version], at: &str, level: usize, rows: &mut Vec<Row>) {
+    const STEP: f32 = 14.0;
+    let indent = level as f32 * STEP;
+    let own = l.iter().take_while(|v| v.group == at).count();
+    rows.extend(l[..own].iter().map(|v| Row::Version(shot.into(), v.key(), 26.0 + indent)));
+    // first folder of `group` below `at`
+    fn child<'a>(group: &'a str, at: &str) -> &'a str {
+        let from = if at.is_empty() { 0 } else { at.len() + 1 };
+        let end = group[from..].find('/').map_or(group.len(), |i| from + i);
+        &group[..end]
+    }
+    let mut l = &l[own..];
+    while let Some(v) = l.first() {
+        let mut path = child(&v.group, at);
+        let n = l.iter().take_while(|x| child(&x.group, at) == path).count();
+        let (inside, rest) = l.split_at(n);
+        // same first and last folder, and no media of its own: nothing else in it
+        while v.group != path && child(&inside[n - 1].group, path) == child(&v.group, path) {
+            path = child(&v.group, path);
+        }
+        let from = if at.is_empty() { 0 } else { at.len() + 1 };
+        rows.push(Row::Folder(Folder {
+            shot: shot.into(),
+            path: path.into(),
+            label: path[from..].replace('/', " / "),
+            indent,
+        }));
+        let folded = app.browser.collapsed_groups.contains(&(shot.to_string(), String::new(), path.to_string()));
+        // what the text filter found is shown
+        if !folded || !app.browser.filter_text.trim().is_empty() {
+            folder_rows(app, shot, inside, path, level + 1, rows);
+        }
+        l = rest;
+    }
+}
+
+/// "Bookmarks" section above the tree, for every sub-folder of the project; nothing when there are none.
+fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
+    /// more bookmarks than that scroll
+    const MAX_ROWS: usize = 8;
+    let Some(p) = app.projects.active() else { return };
+    let (n, open) = (p.bookmarks.len(), !p.bookmarks_folded);
+    if n == 0 {
+        return;
+    }
+    let h = 20.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let paint = ui.painter_at(rect);
+    let y = rect.center().y;
+    if resp.hovered() {
+        paint.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+    }
+    arrow(&paint, pos2(rect.left() + 8.0, y), open, Color32::from_gray(220));
+    let at = pos2(rect.left() + 18.0, y);
+    paint.text(at, Align2::LEFT_CENTER, "Bookmarks", bold(13.0), Color32::from_gray(220));
+    let at = pos2(rect.right() - 6.0, y);
+    paint.text(at, Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.0), UNK_C);
+    let mut actions = vec![];
+    if open {
+        let gap = ui.spacing().item_spacing.y;
+        egui::ScrollArea::vertical()
+            .id_salt("bookmarks")
+            .max_height(MAX_ROWS as f32 * (h + gap))
+            .auto_shrink([false, true])
+            .show_rows(ui, h, n, |ui, range| {
+                for i in range {
+                    if let Some(b) = app.bookmarks().get(i) {
+                        bookmark_row(app, ui, b, h, &mut actions);
+                    }
+                }
+            });
+    }
+    ui.separator();
+    if resp.clicked() {
+        if let Some(p) = app.projects.active_mut() {
+            p.bookmarks_folded = open;
+        }
+        app.projects.save();
+    }
+    for a in actions {
+        apply_tree_action(app, a);
+    }
+}
+
+fn bookmark_row(app: &App, ui: &mut egui::Ui, b: &Bookmark, h: f32, actions: &mut Vec<TreeAction>) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let p = ui.painter_at(rect);
+    let y = rect.center().y;
+    if resp.contains_pointer() {
+        p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+    }
+    let state = app.marked(b);
+    let missing = matches!(state, Marked::Missing);
+    let grey = Color32::from_gray(110);
+    let star = Rect::from_center_size(pos2(rect.left() + 22.0, y), vec2(15.0, 15.0));
+    let sr = ui.interact(star.expand(2.0), resp.id.with("star"), Sense::click());
+    icons::draw(&p, star, "star", if missing { grey } else { STAR_C });
+    if sr.on_hover_text(bookmark_label(true)).clicked() {
+        actions.push(TreeAction::Bookmark(b.clone()));
+    }
+    let r = p.text(
+        pos2(rect.left() + 36.0, y),
+        Align2::LEFT_CENTER,
+        &b.shot,
+        FontId::proportional(13.0),
+        if missing { grey } else { Color32::from_gray(220) },
+    );
+    let small = FontId::proportional(11.0);
+    let folder = p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, &b.folder, small.clone(), UNK_C);
+    let version = match &state {
+        Marked::Version(v) => Some(*v),
+        _ => None,
+    };
+    let what = match (version, b.version.is_empty()) {
+        // a department plays its latest version: shown
+        (Some(v), true) => format!("{} → {}", b.dept, v.short()),
+        (Some(v), false) => format!("{} {}", b.dept, v.short()).trim().to_string(),
+        (None, _) => [&b.dept, &b.group, &b.version].map(|x| x.as_str()).join(" ").trim().to_string(),
+    };
+    let what = if missing { format!("{what} {}", crate::i18n::tr("introuvable")).trim().to_string() } else { what };
+    let avail = folder.left() - r.right() - 16.0;
+    if avail > 20.0 && !what.is_empty() {
+        let mut job = egui::text::LayoutJob::simple_singleline(what.clone(), small, if missing { grey } else { UNK_C });
+        job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+        let g = p.layout_job(job);
+        p.galley(pos2(r.right() + 8.0, y - g.size().y / 2.0), g, UNK_C);
+    }
+    let resp = resp.on_hover_text(format!(
+        "{} {what}\n{}",
+        b.shot,
+        crate::i18n::tr(
+            "Clic : montrer dans l'arborescence · Double-clic : lire en A (un département lit sa dernière version)"
+        )
+    ));
+    let vk = version.map(|v| (v.shot.clone(), v.key()));
+    if resp.double_clicked() {
+        if let Some((s, k)) = vk.clone() {
+            let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+            actions.push(if ctrl {
+                TreeAction::LoadB(s, k)
+            } else if shift && app.b.is_some() {
+                TreeAction::LoadAKeepB(s, k)
+            } else {
+                TreeAction::LoadA(s, k)
+            });
+        }
+    } else if resp.clicked() {
+        actions.push(TreeAction::OpenBookmark(b.clone()));
+    }
+    resp.context_menu(|ui| {
+        if let Some((s, k)) = &vk {
+            if ui.button(crate::i18n::tr("Lire en A")).clicked() {
+                actions.push(TreeAction::LoadA(s.clone(), k.clone()));
+            }
+            let b_button = egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"));
+            if ui.add_enabled(app.a.is_some(), b_button).clicked() {
+                actions.push(TreeAction::LoadB(s.clone(), k.clone()));
+            }
+            ui.separator();
+        }
+        if ui.button(bookmark_label(true)).clicked() {
+            actions.push(TreeAction::Bookmark(b.clone()));
+        }
+    });
+}
+
 pub(super) enum TreeAction {
     ToggleShot(String),
     ToggleDept(String, String),
@@ -224,8 +589,14 @@ pub(super) enum TreeAction {
     LoadB(String, String),
     OpenFolder(std::path::PathBuf),
     Validate(String, String, bool),
+    /// adds or removes a bookmark
+    Bookmark(Bookmark),
+    /// shows a bookmark in the tree
+    OpenBookmark(Bookmark),
     DragOut(String, String, Rect),
 }
+
+const STAR_C: Color32 = Color32::from_rgb(255, 210, 70);
 
 pub(super) fn arrow(p: &egui::Painter, c: Pos2, open: bool, col: Color32) {
     let pts = if open {
@@ -264,20 +635,25 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
             }
             arrow(&p, pos2(rect.left() + 8.0, y), open, txt);
-            p.text(pos2(rect.left() + 18.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
-            if app.browser.scanning_shots.contains(name) {
-                p.text(
-                    pos2(rect.right() - 6.0, y),
-                    Align2::RIGHT_CENTER,
-                    crate::i18n::tr("scan…"),
-                    FontId::proportional(11.0),
-                    UNK_C,
-                );
-            }
+            let r = p.text(pos2(rect.left() + 18.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
+            let on = app.is_bookmarked(name, "", None);
+            let mark = || app.bookmark_for(name, "", None);
+            star(ui, &resp, r.right() + 6.0, on, mark, actions);
+            let right = if app.browser.scanning_shots.contains(name) {
+                crate::i18n::tr("scan…").to_string()
+            } else {
+                media_count(app, name)
+            };
+            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, right, FontId::proportional(11.0), UNK_C);
             if resp.clicked() {
                 actions.push(TreeAction::ToggleShot(name.clone()));
                 actions.push(TreeAction::Select(Selection::Shot(name.clone())));
             }
+            resp.context_menu(|ui| {
+                if ui.button(bookmark_label(on)).clicked() {
+                    actions.push(TreeAction::Bookmark(mark()));
+                }
+            });
         }
         Row::Dept(s, d, n) => {
             let open = !app.browser.collapsed_depts.contains(&(s.clone(), d.clone()));
@@ -285,7 +661,11 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
             }
             arrow(&p, pos2(rect.left() + 22.0, y), open, txt);
-            p.text(pos2(rect.left() + 32.0, y), Align2::LEFT_CENTER, d, font.clone(), Color32::from_rgb(170, 200, 255));
+            let at = pos2(rect.left() + 32.0, y);
+            let r = p.text(at, Align2::LEFT_CENTER, d, font.clone(), Color32::from_rgb(170, 200, 255));
+            let on = app.is_bookmarked(s, d, None);
+            let mark = || app.bookmark_for(s, d, None);
+            star(ui, &resp, r.right() + 6.0, on, mark, actions);
             p.text(
                 pos2(rect.right() - 6.0, y),
                 Align2::RIGHT_CENTER,
@@ -296,6 +676,11 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             if resp.clicked() {
                 actions.push(TreeAction::ToggleDept(s.clone(), d.clone()));
             }
+            resp.context_menu(|ui| {
+                if ui.button(bookmark_label(on)).clicked() {
+                    actions.push(TreeAction::Bookmark(mark()));
+                }
+            });
         }
         Row::Group(s, d, g, n) => {
             let open = !app.browser.collapsed_groups.contains(&(s.clone(), d.clone(), g.clone()));
@@ -312,13 +697,52 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 actions.push(TreeAction::ToggleGroup(s.clone(), d.clone(), g.clone()));
             }
         }
+        Row::Folder(f) => {
+            let k = (f.shot.clone(), String::new(), f.path.clone());
+            let open = !app.browser.collapsed_groups.contains(&k);
+            if matches!(&app.browser.selected, Some(Selection::Folder(s, g)) if *s == f.shot && (*g == f.path || scanner::in_folder(&f.path, g)))
+            {
+                p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+            } else if resp.hovered() {
+                p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+            }
+            let x = rect.left() + 22.0 + f.indent;
+            arrow(&p, pos2(x, y), open, txt);
+            let at = pos2(x + 10.0, y);
+            let r = p.text(at, Align2::LEFT_CENTER, &f.label, font.clone(), Color32::from_rgb(200, 200, 160));
+            let mark = || app.bookmark_folder(&f.shot, &f.path);
+            let on = app.bookmarks().contains(&mark());
+            star(ui, &resp, r.right() + 6.0, on, mark, actions);
+            if resp.clicked() {
+                actions.push(TreeAction::ToggleGroup(k.0, k.1, k.2));
+            }
+            resp.context_menu(|ui| {
+                if ui.button(bookmark_label(on)).clicked() {
+                    actions.push(TreeAction::Bookmark(mark()));
+                }
+                ui.separator();
+                let Some(dir) = app.shot(&f.shot).map(|s| s.path.join(&f.path)) else { return };
+                if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
+                    actions.push(TreeAction::OpenFolder(dir.clone()));
+                }
+                if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
+                    ui.ctx().copy_text(shown_path(&dir));
+                }
+            });
+        }
         Row::Ignored(s, d, n) => {
+            // free sub-folder: only what is below the levels read
+            let deep = d.is_empty();
             let open = app.browser.expanded_ignored.contains(&(s.clone(), d.clone()));
             arrow(&p, pos2(rect.left() + 38.0, y), open, UNK_C);
             p.text(
                 pos2(rect.left() + 48.0, y),
                 Align2::LEFT_CENTER,
-                crate::tf!("hors nomenclature ({n})", "off-naming ({n})"),
+                if deep {
+                    crate::tf!("trop profond ({n})", "too deep ({n})")
+                } else {
+                    crate::tf!("hors nomenclature ({n})", "off-naming ({n})")
+                },
                 font.clone(),
                 Color32::from_gray(120),
             );
@@ -329,8 +753,11 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 FontId::proportional(11.0),
                 Color32::from_gray(110),
             );
-            let resp = resp
-                .on_hover_text(crate::i18n::tr("Dossiers ignorés (ne respectent pas <shot>-<dept>-<branche>_v###)"));
+            let resp = resp.on_hover_text(if deep {
+                crate::i18n::tr("Dossiers non lus : augmentez « Niveaux lus » dans Réglages > Projets")
+            } else {
+                crate::i18n::tr("Dossiers ignorés (ne respectent pas <shot>-<dept>-<branche>_v###)")
+            });
             if resp.clicked() {
                 actions.push(TreeAction::ToggleIgnored(s.clone(), d.clone()));
             }
@@ -356,7 +783,9 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             }
             let x = rect.left() + indent;
             p.circle_filled(pos2(x, y), 4.5, status_color(v.status()));
-            let short = if v.group.is_empty() {
+            let short = if v.in_free_tree() {
+                v.stem().to_string()
+            } else if v.group.is_empty() {
                 v.short()
             } else {
                 v.short().split_once('/').map(|x| x.1.to_string()).unwrap_or(v.short())
@@ -381,6 +810,9 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     tag_x += 12.0;
                 }
             }
+            let on = app.is_bookmarked(s, &v.dept, Some(v));
+            let mark = || app.bookmark_for(s, &v.dept, Some(v));
+            tag_x = star(ui, &resp, tag_x, on, mark, actions);
             let (right, col) = version_summary(app, v);
             let right_x = rect.right() - 6.0;
             let avail = right_x - tag_x - 8.0;
@@ -447,21 +879,47 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     actions.push(TreeAction::LoadAKeepB(s.clone(), k.clone()));
                 }
                 ui.separator();
+                if ui.button(bookmark_label(on)).clicked() {
+                    actions.push(TreeAction::Bookmark(mark()));
+                }
+                ui.separator();
                 if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
                     actions.push(TreeAction::OpenFolder(path.clone()));
                 }
                 if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
                     // folder path, without the file name for a single media
-                    let dir = if path.is_file() {
-                        path.parent().map(|p| p.to_path_buf()).unwrap_or(path.clone())
-                    } else {
-                        path.clone()
-                    };
-                    ui.ctx().copy_text(dir.to_string_lossy().to_string());
+                    ui.ctx().copy_text(shown_path(folder_of(&path)));
                 }
             });
         }
     }
+}
+
+/// "3 media", at the end of the row of a date (once read).
+fn media_count(app: &App, name: &str) -> String {
+    let Some(s) = app.shot(name).filter(|s| s.scanned && s.error.is_empty()) else { return String::new() };
+    match s.departments.as_slice() {
+        [d] if d.name.is_empty() => match d.versions.len() {
+            0 => crate::i18n::tr("vide").into(),
+            1 => crate::i18n::tr("1 média").into(),
+            n => crate::tf!("{n} médias", "{n} media"),
+        },
+        _ => String::new(),
+    }
+}
+
+/// Folder of a version: itself, or the one holding its files (single media, sequence of a free tree).
+fn folder_of(p: &std::path::Path) -> &std::path::Path {
+    if p.is_dir() {
+        p
+    } else {
+        p.parent().unwrap_or(p)
+    }
+}
+
+/// Path as Explorer writes it (the tree's sub-folders are joined with "/").
+fn shown_path(p: &std::path::Path) -> String {
+    p.components().collect::<std::path::PathBuf>().to_string_lossy().to_string()
 }
 
 pub(super) fn version_summary(app: &App, v: &Version) -> (String, Color32) {
@@ -473,7 +931,11 @@ pub(super) fn version_summary(app: &App, v: &Version) -> (String, Color32) {
     }
     let Some(seq) = v.best_sequence("EXR") else { return ("vide".into(), ERR_C) };
     if seq.kind == SeqKind::Movie {
-        return ("QuickTime".into(), Color32::from_gray(200));
+        let t = if v.in_free_tree() { seq.ext_upper() } else { "QuickTime".into() };
+        return (t, Color32::from_gray(200));
+    }
+    if v.in_free_tree() && seq.frames.len() == 1 && !seq.has_bad() {
+        return (seq.ext_upper(), Color32::from_gray(200));
     }
     let bad = seq.bad_frames().len();
     let others: usize = v
@@ -511,7 +973,7 @@ pub(super) fn version_tooltip(app: &App, v: &Version) -> String {
     let mut t = vec![v.name.clone()];
     if v.nonstandard {
         t.push(crate::i18n::tr("Nomenclature tolérée : « -v### » au lieu de « _v### »").into());
-    } else if v.loose {
+    } else if v.loose && !v.in_free_tree() {
         t.push(crate::tf!(
             "Nommage libre : version {}{} (sans suffixe _V = v1)",
             "Free naming: version {}{} (no _V suffix = v1)",
@@ -603,6 +1065,8 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
         }
         TreeAction::OpenFolder(p) => open_folder(&p),
         TreeAction::Validate(s, k, on) => app.set_validated(&s, &k, on),
+        TreeAction::Bookmark(b) => app.toggle_bookmark(b),
+        TreeAction::OpenBookmark(b) => app.open_bookmark(&b),
     }
 }
 
@@ -612,6 +1076,10 @@ pub fn open_folder(p: &std::path::Path) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        // a sequence of a free tree isn't a path on the disk: its folder
+        let p = if p.exists() { p } else { folder_of(p) };
+        // Explorer opens another folder when it gets a "/"
+        let p = &p.components().collect::<std::path::PathBuf>();
         if p.is_file() {
             let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
         } else {
@@ -620,8 +1088,7 @@ pub fn open_folder(p: &std::path::Path) {
     }
     #[cfg(not(windows))]
     {
-        let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        let _ = std::process::Command::new("xdg-open").arg(folder_of(p)).spawn();
     }
 }
 
@@ -635,8 +1102,9 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
     if !v.scanned {
         ui.label(crate::i18n::tr("scan en cours…"));
     }
+    let plate_dept = pipeline::of(&v.path).plate_dept();
     let prange = app
-        .shot(shot)
+        .shot_of(&v)
         .and_then(|s| s.plate(Some(&v)))
         .filter(|p| p.scanned)
         .and_then(|p| p.best_sequence("EXR"))
@@ -659,7 +1127,7 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
             );
         }
         if let Some(pr) = prange {
-            if v.dept != pipeline::current().plate_dept() && (s.first(), s.last()) != pr {
+            if v.dept != plate_dept && (s.first(), s.last()) != pr {
                 ui.colored_label(
                     WARN_C,
                     crate::tf!(
@@ -671,7 +1139,7 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
                 );
             }
         }
-        if s.directory != v.path {
+        if s.directory != v.path && !v.in_free_tree() {
             let rel = s
                 .directory
                 .strip_prefix(&v.path)

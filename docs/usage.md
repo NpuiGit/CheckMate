@@ -23,9 +23,12 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 <img src="images/browser.png" width="320" align="right" alt="Browser: shots, departments, versions and status badges">
 
-- Browser: project root, shot filter ("20" → 0020, 0120), department filter (funnel: click = on / off, right-click = choose), status badges (green OK, orange missing frames or range different from the previous version, red unreadable), folders outside the naming convention.
+- Browser: menu of the **project** and menu of its **sub-folder** (shots, assets…), shot filter ("20" → 0020, 0120), department filter (funnel: click = on / off, right-click = choose), status badges (green OK, orange missing frames or range different from the previous version, red unreadable), folders outside the naming convention.
+- Switching project or sub-folder keeps A and B displayed, to compare a shot and an asset for example. Each project comes back to its last sub-folder, expanded rows and filter. A project whose server doesn't answer stays in the list, greyed.
+- **Free sub-folder** (deliveries: OUT, IN…): each folder, usually a date, shows its real sub-folders and all their media. The latest are at the top; a chain of folders that only hold one other folder is shown on one row. A date is only read when expanded: its number of media then appears, and the text filter also searches its folders and media. The funnel filters by format (EXR, other images, MOV, MP4, other videos). The version menus of A and B list the media of the same date.
+- **Bookmarks**: the star shown when hovering a shot, an asset, a department or a version (or the right-click menu) adds it to the Bookmarks section, above the tree, shared by the whole project. Click: show it in the tree; double-click: play it in A. A department always plays its latest version (labo: the default plate). The section folds, and disappears when empty.
 - Double-click: play in A. **Ctrl+double-click**: play in B. Right-click: play in A / B, open folder, copy path.
-- **Open with CheckMate** (Explorer right-click, on a media file or a folder, or inside a folder): a media file or a folder of images opens in A, a project folder in the browser, as if dropped on the window. Two media files selected together open as A and B. On a media file, **Open as A in CheckMate** replaces A and keeps B, **Open as B in CheckMate** compares it with A (as a drop on the A or B frame). If CheckMate is already open, the file opens in that window, brought to the front (another install or a dev build has its own window; launching CheckMate without a file still opens a new window). The same works from a command line: `CheckMate.exe [--a | --b] <path> [<second path>]` (two paths: A and B). On Windows 11 the entry is under **Show more options**. Turned on or off by the installer or in Settings > General > **Explorer**.
+- **Open with CheckMate** (Explorer right-click, on a media file or a folder, or inside a folder): a media file or a folder of images opens in A, as if dropped on the window. Two media files selected together open as A and B. On a media file, **Open as A in CheckMate** replaces A and keeps B, **Open as B in CheckMate** compares it with A (as a drop on the A or B frame). If CheckMate is already open, the file opens in that window, brought to the front (another install or a dev build has its own window; launching CheckMate without a file still opens a new window). The same works from a command line: `CheckMate.exe [--a | --b] <path> [<second path>]` (two paths: A and B). On Windows 11 the entry is under **Show more options**. Turned on or off by the installer or in Settings > General > **Explorer**.
 - **.mov / .mp4 with CheckMate** (Windows, off by default): Settings > General > **Explorer** > **Offer CheckMate to open .mov and .mp4 files** adds CheckMate to "Open with" and to Windows' default apps; **Open Windows' default apps…** then lets you choose it (Windows asks you to confirm, an app can't make itself the default). A double-click on a .mov / .mp4 then opens it in CheckMate. Unchecking it, or uninstalling, gives the files back to Windows' own choice.
 - Roto loaded in A: the plate (lab) is put in B as an overlay; paint: plate in B as a split.
 - A/B comparison: A, B, side by side, split (rotatable line: drag the line, the yellow handle rotates it, Shift = 15° steps), difference (gain), overlay (colored matte, + outline, outline only, cutout, alpha only, blend; choice of R G B A channels).
@@ -164,26 +167,40 @@ newer build, **Update and launch** replaces it. **Delete** removes the copy. A d
 commit in the window title and in About. It shares settings and annotations with the installed version: it can
 change them.
 
-## Pipeline profiles
+## Projects and templates
 
-A profile describes how to read a project:
+Everything is managed in **Settings > Projects**; the browser only chooses. A project has a name, a root and
+**sub-folders** (`shots` and `assets` to start with), each with its own tab and settings:
 
-- **Department path** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}` (default), `shots/{shot}/{dept}`…
-- **Version names** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange).
-- **Departments** (display order): display name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), department-specific naming.
-- Built-in "CheckMate" profile: animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto. A department added to the built-in profile in a new version is added once to the already-saved default profile; if you delete it afterwards, it does not come back.
-- **Default plate**: sub-folder order (graded, (root), flat…), image / video **extensions** and preferred format.
+- **Path of a department** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` is called `{asset}` in the `assets` sub-folder and `{name}` in those you add. A sub-folder can also be outside `WORK`.
+- **Version name** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange). **Test a name**, just below, shows what CheckMate reads in a version name.
+- **Levels read**: sub-folders read in a version (1 to read `v003/jpg/`).
+- **Departments** (display order): displayed name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), naming specific to the department.
+- **Plates and formats** (folded, below the departments): default plate (order of the sub-folders: graded, (root), flat…), image / movie **extensions** and preferred format.
 
-![Settings > Pipeline: default profile, folder tree, naming and departments](images/pipeline-profile.png)
+![Settings > Projects: project, template, sub-folder tabs, naming and departments](images/project-settings.png)
 
-Management: *Duplicate* the built-in profile to create your own; *Apply* saves it and rescans the project.
-*Export / Import* exchanges a profile (.json) between machines or studios.
-The **Tip** at the top of the tab suggests the quickest start: export a profile, give it to an AI with your project's
-folder tree (a few real version paths, screenshots of your folders, or access to the folders), then import the profile
-it writes and adjust it as needed.
-*Save into the project* writes `checkmate_pipeline.json` at the project root: this file takes priority, so every
-machine that opens this project uses the same profile with no setup.
-This machine's profiles are in `%APPDATA%\CheckMate\pipelines\`; the built-in profile is written there as `CheckMate.json` at first launch. A new version refreshes that file only while you haven't changed it; a changed profile (or any other) is never overwritten.
+The **Layout** menu, at the right of the sub-folder's name, is set to **By departments**. Set to **Free**, the sub-folder is read without naming nor departments, like an `OUT` folder organized by dates:
+
+- **Path** from the root (`OUT`): each folder in it becomes a row of the browser, with the media found at every level. A media directly in `OUT`, outside a folder, isn't shown.
+- **Order**: latest dates first, from the folder names (`261205`, `2026-12-05`…; those that don't start with a digit come after), or A to Z.
+- **Levels read**: sub-folders read in each folder (6 by default).
+- Images named after shots (`sh_0010.jpg`, `sh_0020.jpg`…, always ten by ten) are single images, not a sequence.
+
+- **New project…** asks for the root, the name and a template to start from. **Duplicate…** copies a project's settings: only the name and the root are left to change. **Delete** removes the project from the list, never its files.
+- **+**, at the right of the tabs, creates a sub-folder with the settings of an existing one, or a **Free** sub-folder; **✕** removes a sub-folder, after a confirmation (its bookmarks go with it, never its files). Dragging a tab changes the order in the browser menu.
+- **Apply** saves the changes and reads the project again.
+- A **template** keeps the settings of every sub-folder, without a name nor a root, to create other projects: **Save as template…**, and the **Templates** menu to apply, export, rename, delete or import one (former pipeline profiles are accepted). Changing a template doesn't change the projects already created.
+- The built-in template, "CheckMate", is read-only: shots with animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto; assets without edit_cut, labo, paint and roto.
+- The **?** icon at the right of the Template row suggests the quickest start: export a template, give it to an AI with your project's folder tree, then import the one it writes.
+
+Projects belong to each user, are saved as soon as they change and come back at launch, even if the server doesn't
+answer. CheckMate writes nothing in the project's folder: to share settings, export a template. A
+`checkmate_pipeline.json` file left at the root by a former version is offered as a starting template when a project
+is created on that root.
+
+**Coming from a former version**, the path and the profile in use become the first project, and the other profiles
+become templates. A modified "CheckMate" profile is kept as the "CheckMate (modified)" template.
 
 ## Shortcuts
 
@@ -224,9 +241,8 @@ Everything is in `%APPDATA%\CheckMate\` (never on the project server):
 |---|---|
 | Settings, layout, session | `settings.json` |
 | Annotations, notes, shot-change notches and reference images | `annotations\` (images in `annotations\attachments\`) |
-| This machine's pipeline profiles | `pipelines\` |
+| Projects, their settings and bookmarks | `projects.json` |
+| Project templates | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
-
-A profile saved in the project (`checkmate_pipeline.json` at the root) takes priority over the machine's.
 
 Settings > Cache > Annotations: **Open the annotation cache folder** opens it in Explorer; **Clear the annotation cache…** deletes the notes (comments, drawings, general note), the reference images and the shot detection cut marks of every media. A confirmation first lists what will be deleted (number of media, images, size) and offers to keep the notes of the version open in A (checked by default). The files don't go to the Recycle Bin: export the review as a PDF first to keep a record of it.

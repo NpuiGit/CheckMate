@@ -90,21 +90,15 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     // path inputs (outside Windows: no native picker)
-    for kind in 0..3 {
-        let slot = match kind {
-            0 => &mut app.root_prompt,
-            1 => &mut app.file_prompt,
-            _ => &mut app.export_prompt,
-        };
+    for kind in 0..2 {
+        let slot = if kind == 0 { &mut app.file_prompt } else { &mut app.export_prompt };
         let Some(mut text) = slot.take() else { continue };
-        let title = [
-            crate::i18n::tr("Dossier projet"),
-            crate::i18n::tr("Ouvrir une image / un QuickTime"),
-            crate::i18n::tr("Dossier d'export de la review"),
-        ][kind];
+        let title =
+            [crate::i18n::tr("Ouvrir une image / un QuickTime"), crate::i18n::tr("Dossier d'export de la review")]
+                [kind];
         let mut keep = true;
         let mut ok = false;
-        let key = ["prompt_root", "prompt_file", "prompt_export"][kind];
+        let key = ["prompt_file", "prompt_export"][kind];
         let open = OsWindow::dialog(key, title, 460.0).show(&ctx, |ui| {
             let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(420.0));
             if text.is_empty() && !r.has_focus() {
@@ -124,19 +118,11 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         if ok {
             let p = std::path::PathBuf::from(text.trim().trim_matches('"'));
             match kind {
-                0 => {
-                    app.browser.root_text = p.to_string_lossy().to_string();
-                    app.scan_root();
-                }
-                1 => app.defer(crate::app::Deferred::OpenFile(p)),
+                0 => app.defer(crate::app::Deferred::OpenFile(p)),
                 _ => app.export_review(&p),
             }
         } else if keep {
-            *match kind {
-                0 => &mut app.root_prompt,
-                1 => &mut app.file_prompt,
-                _ => &mut app.export_prompt,
-            } = Some(text);
+            *if kind == 0 { &mut app.file_prompt } else { &mut app.export_prompt } = Some(text);
         }
     }
     if app.show_help {

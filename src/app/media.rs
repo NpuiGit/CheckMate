@@ -168,7 +168,7 @@ impl App {
                 }
             }
             if !v.scanned {
-                let r = scanner::scan_version_path(&v.path, pipeline::current().version_depth);
+                let r = scanner::scan_version(&v.path);
                 scanner::apply_scan(&mut v, r);
             }
         }
@@ -302,8 +302,8 @@ impl App {
             Deferred::LoadA(v, seq, auto) => {
                 add(self, v, seq.clone());
                 label = v.name.clone();
-                if *auto && matches!(role(&v.dept), Role::Roto | Role::Paint) {
-                    if let Some(p) = self.shot(&v.shot).and_then(|s| s.plate(Some(v)).cloned()) {
+                if *auto && matches!(role(v), Role::Roto | Role::Paint) {
+                    if let Some(p) = self.shot_of(v).and_then(|s| s.plate(Some(v)).cloned()) {
                         add(self, &p, None);
                     }
                 }
@@ -352,7 +352,6 @@ impl App {
             self.toast = Some((crate::tf!("Ouverture de {label}…", "Opening {label}…"), Instant::now()));
         }
         let known: HashSet<String> = self.prep_cache.keys().cloned().collect();
-        let depth = pipeline::current().version_depth;
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let mut scans = vec![];
@@ -371,7 +370,7 @@ impl App {
                     (Some(s), _) => Some(s),
                     (None, true) => None,
                     (None, false) => {
-                        let r = scanner::scan_version_path(&path, depth);
+                        let r = scanner::scan_version(&path);
                         let mut tv = Version::default();
                         scanner::apply_scan(
                             &mut tv,
@@ -459,8 +458,6 @@ impl App {
         self.set_mode(Mode::A);
     }
 
-    /// Drag and drop: a project folder becomes the browser root; a media file or an image
-    /// folder opens in A; a second item dropped at the same time opens in B.
     /// Media dropped on the B frame: loaded in B, A stays (without A: opened in A).
     pub fn open_dropped_b(&mut self, p: PathBuf) {
         if self.a.is_none() {
@@ -494,6 +491,7 @@ impl App {
         }
     }
 
+    /// Drag and drop: a media file or an image folder opens in A; a second item dropped at the same time opens in B.
     pub fn open_dropped(&mut self, paths: Vec<PathBuf>) {
         let mut slot = 0;
         for p in paths.into_iter().take(2) {
@@ -515,9 +513,8 @@ impl App {
                     slot += 1;
                 }
                 None if p.is_dir() && slot == 0 => {
-                    // no images directly inside: project folder
-                    self.browser.root_text = p.to_string_lossy().to_string();
-                    self.scan_root();
+                    // projects are only managed in the settings
+                    self.warn(crate::tf!("Aucun média directement dans ce dossier :\n{}\n\nPour ouvrir un projet, ajoutez-le dans Réglages > Projets.", "No media directly in this folder:\n{}\n\nTo open a project, add it in Settings > Projects.", p.display()));
                     return;
                 }
                 None => self.warn(crate::tf!("Rien de lisible dans :\n{}", "Nothing readable in:\n{}", p.display())),

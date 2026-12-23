@@ -42,7 +42,7 @@ Style is set by `rustfmt.toml` (120-column lines) and all code complies: run `ca
 ```
 src/              Rust code (one module per topic, see below)
 assets/           icons, logo, embedded in the exe
-packaging/        Windows installer (NSIS), assembly script, example pipeline profiles
+packaging/        Windows installer (NSIS), assembly script, example project template
 docs/             documentation (screenshots in docs/images/)
 tools/            helper scripts (demo project for screenshots)
 .github/          CI, Release, PR template, Dependabot, CODEOWNERS
@@ -61,8 +61,10 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
 | `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
 | `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
-| `scanner.rs` | reads the project tree and detects sequences (in the background) |
-| `pipeline.rs` | pipeline profiles (folder tree, departments, naming) |
+| `scanner.rs` | reads the project tree and detects sequences (in the background); free sub-folders (`scan_tree`): a date is a `Shot` with one department without a name, `Version::group` is the folder |
+| `pipeline.rs` | pipeline settings of a sub-folder (folder tree, departments, naming); `current()`: the one shown in the browser, `of(path)`: the one a media is in (A and B can come from another project) |
+| `projects/` | projects and their file (`projects.json`), templates (`templates.rs`), first project from the former settings (`migrate.rs`) |
+| `project_settings_ui.rs` | Settings > Projects tab |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
@@ -98,7 +100,8 @@ defined alongside the `App` methods that handle it:
 
 | File | `App` field | Contents |
 |---|---|---|
-| `browser.rs` | `browser: BrowserState` | root scan, shots, expanded tree, selection, filters, validation |
+| `browser.rs` | `browser: BrowserState` | project and sub-folder shown, their scan, shots, expanded tree, selection, filters, validation |
+| `bookmarks.rs` | (in `projects` and `browser`) | bookmarks: what they point to, background scan of their shots, jump in the tree |
 | `drag_out.rs` | `dragout: DragOutState` | dragging a version to Explorer |
 | `launch.rs` | `launch: LaunchQueue` | paths given on the command line (Explorer's "Open with CheckMate", `--a` / `--b`) or received from later launches, gathered for 400 ms (one process per selected file) and opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
@@ -220,7 +223,7 @@ through a variable (`MODES` array…) are not checked.
 ## User data
 
 Everything CheckMate stores is in `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` outside Windows):
-`settings.json`, `annotations\`, `pipelines\`, `checkmate.log`, `crash.log`. The GitHub token of versions 0.5.2
+`settings.json`, `projects.json`, `annotations\`, `pipelines\` (templates), `checkmate.log`, `crash.log`. The GitHub token of versions 0.5.2
 and 0.5.3 (Windows Credential Manager, "CheckMate/github"; outside Windows: `github_token` file) is erased at
 launch by `updater::forget_legacy_token`. The annotation format is the
 one from CheckMate 0.1: don't break it without a migration.

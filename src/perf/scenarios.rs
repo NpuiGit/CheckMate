@@ -170,9 +170,10 @@ fn color(r: &mut Runner, fx: &Fixtures) {
 // ------------------------------------------------------------------ scanning
 
 fn scan(r: &mut Runner, fx: &Fixtures) {
-    let root = fx.project();
-    r.measure(find("scan/shot-list"), SHORT, || timed(|| drop(scanner::scan_shot_list(root))), none);
-    let shots = scanner::scan_shot_list(root);
+    let pipe = crate::pipeline::Pipeline::default();
+    let dir = pipe.shots_dir(fx.project());
+    r.measure(find("scan/shot-list"), SHORT, || timed(|| drop(scanner::scan_shot_list(&dir, &pipe))), none);
+    let shots = scanner::scan_shot_list(&dir, &pipe);
     assert_eq!(shots.len(), super::fixtures::SHOTS);
     r.measure(
         find("scan/shots"),

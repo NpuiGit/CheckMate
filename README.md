@@ -34,7 +34,7 @@ The installer is not signed: Windows SmartScreen may show "Windows protected you
 - **Update**: run the new version's installer over the old one (close CheckMate first; the shortcuts and right-click
   menu chosen last time are kept).
 - **Uninstall**: Settings > Apps > Installed apps > CheckMate.
-- Settings, annotations and profiles (`%APPDATA%\CheckMate\`) are kept in both cases.
+- Settings, annotations, projects and templates (`%APPDATA%\CheckMate\`) are kept in both cases.
 - **Deploying to several machines**: `CheckMate_vX.Y.Z_Setup.exe /S` installs silently (add `/DESKTOP` for a
   Desktop shortcut, `/NOSTARTMENU` to skip the Start menu, `/NOCONTEXTMENU` to skip the right-click menu,
   `/D=C:\path` last for another folder);
@@ -53,7 +53,8 @@ After a crash, details are written to `%APPDATA%\CheckMate\crash.log` and errors
   file, OCIO variable, file rules); applied on the GPU, HDR videos (PQ, HLG) recognized.
 - **Annotations** as review notes (comment, drawings, frame range, reference images), PDF review export.
 - **Video export**: MP4 H.264, ProRes 422 HQ / 4444, with comparison, burn-ins and sound.
-- **Pipeline profiles**: describe a studio's folder tree and naming without touching the code.
+- **Projects**: switch between projects and their sub-folders (shots, assets…), bookmarks; describe a studio's folder
+  tree and naming without touching the code, reuse it with templates.
 
 | Annotations and review notes | Roto overlaid on the plate |
 |---|---|
@@ -67,7 +68,7 @@ More screenshots in the [user guide](docs/usage.md) (screenshots show the French
 
 | Document | Contents |
 |---|---|
-| [docs/usage.md](docs/usage.md) ([FR](docs/usage.fr.md)) | User guide: features, shortcuts, pipeline profiles |
+| [docs/usage.md](docs/usage.md) ([FR](docs/usage.fr.md)) | User guide: features, shortcuts, projects and templates |
 | [CHANGELOG.md](CHANGELOG.md) | What's new in each version |
 | [docs/development.md](docs/development.md) | Building, code architecture, translations, tests |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Proposing a change (branches, PRs, review) |
