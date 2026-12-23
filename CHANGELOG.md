@@ -34,6 +34,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **Export cropped to the crop mask: one medium only** (#149): "Crop to the ratio" is offered when exporting A or B
   alone; with A + B (split, difference, overlay) the mask is burnt into the full frame instead.
 
+### Fixed
+
+- Settings > A-B bar: the menus to show or hide go to the next line when the window is narrow, instead of being cut.
+
 ## [0.7.12]
 
 ### Added

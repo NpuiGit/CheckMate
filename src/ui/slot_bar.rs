@@ -88,37 +88,76 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
         .corner_radius(5)
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                chip(ui, "version", Chip::Locked, crate::i18n::tr("Version : toujours affichée"), |ui| {
-                    ui.label(RichText::new("A").color(A_C).strong());
-                    fake_menu(ui, &version);
-                });
-                for (m, text) in SlotMenu::ALL.into_iter().zip(&texts) {
-                    let on = app.slot_menu_shown(m);
-                    let (label, name) = menu_texts(m);
-                    let tip = format!(
-                        "{name}\n{}",
-                        if on { crate::i18n::tr("Clic : masquer") } else { crate::i18n::tr("Clic : afficher") }
-                    );
-                    let state = if on { Chip::On } else { Chip::Off };
-                    if chip(ui, m.key(), state, &tip, |ui| {
-                        if let Some(l) = label {
-                            ui.add(egui::Label::new(l).selectable(false));
+            // one line, or several when the window is too narrow. The version is 0, the menus follow
+            const GAP: f32 = 8.0;
+            let widths: Vec<f32> = std::iter::once(chip_width(ui, Some("A"), &version))
+                .chain(SlotMenu::ALL.iter().zip(&texts).map(|(m, t)| chip_width(ui, menu_texts(*m).0, t)))
+                .collect();
+            for row in rows(&widths, ui.available_width(), GAP) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    for i in row {
+                        if i == 0 {
+                            chip(ui, "version", Chip::Locked, crate::i18n::tr("Version : toujours affichée"), |ui| {
+                                ui.label(RichText::new("A").color(A_C).strong());
+                                fake_menu(ui, &version);
+                            });
+                            continue;
                         }
-                        fake_menu(ui, text);
-                    })
-                    .clicked()
-                    {
-                        toggle = Some((m, !on));
+                        let m = SlotMenu::ALL[i - 1];
+                        let on = app.slot_menu_shown(m);
+                        let (label, name) = menu_texts(m);
+                        let tip = format!(
+                            "{name}\n{}",
+                            if on { crate::i18n::tr("Clic : masquer") } else { crate::i18n::tr("Clic : afficher") }
+                        );
+                        let state = if on { Chip::On } else { Chip::Off };
+                        if chip(ui, m.key(), state, &tip, |ui| {
+                            if let Some(l) = label {
+                                ui.add(egui::Label::new(l).selectable(false));
+                            }
+                            fake_menu(ui, &texts[i - 1]);
+                        })
+                        .clicked()
+                        {
+                            toggle = Some((m, !on));
+                        }
                     }
-                }
-            });
+                });
+            }
         });
     if let Some((m, on)) = toggle {
         app.set_slot_menu(m, on);
     }
 }
+
+/// Items of these widths split into lines of at most `max` (at least one item per line).
+fn rows(widths: &[f32], max: f32, gap: f32) -> Vec<std::ops::Range<usize>> {
+    let mut out = vec![];
+    let (mut start, mut x) = (0, 0.0);
+    for (i, w) in widths.iter().enumerate() {
+        if i > start && x + w > max {
+            out.push(start..i);
+            (start, x) = (i, 0.0);
+        }
+        x += w + gap;
+    }
+    out.push(start..widths.len());
+    out
+}
+
+/// Width of a `chip` with a label and a `fake_menu`: margins, mark, texts, arrow.
+fn chip_width(ui: &egui::Ui, label: Option<&str>, text: &str) -> f32 {
+    let w = |t: &str| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        ui.painter().layout_no_wrap(t.to_string(), font, Color32::WHITE).size().x
+    };
+    let label = label.map_or(0.0, |l| w(l) + 5.0);
+    (14.0 + 12.0 + 5.0 + label + w(text).min(MENU_W) + 5.0 + 8.0 + 12.0 + 4.0).ceil()
+}
+
+/// Longest text of a `fake_menu`.
+const MENU_W: f32 = 170.0;
 
 /// Drawing of a closed menu (text and arrow), not clickable.
 fn fake_menu(ui: &mut egui::Ui, text: &str) {
@@ -129,7 +168,7 @@ fn fake_menu(ui: &mut egui::Ui, text: &str) {
         .corner_radius(3)
         .inner_margin(Margin::symmetric(6, 2))
         .show(ui, |ui| {
-            ui.set_max_width(170.0);
+            ui.set_max_width(MENU_W);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 ui.add(egui::Label::new(text).selectable(false).truncate());
@@ -209,5 +248,18 @@ fn mark(p: &egui::Painter, r: Rect, state: Chip) {
             p.circle_stroke(c + vec2(0.0, -1.5), 3.0, Stroke::new(1.5, col));
             p.rect_filled(Rect::from_center_size(c + vec2(0.0, 2.5), vec2(9.0, 6.5)), 1.5, col);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rows;
+
+    #[test]
+    fn chips_go_to_the_next_line() {
+        let w = [100.0, 50.0, 50.0, 80.0];
+        assert_eq!(rows(&w, 400.0, 8.0), [0..4]);
+        assert_eq!(rows(&w, 220.0, 8.0), [0..3, 3..4]);
+        assert_eq!(rows(&w, 60.0, 8.0), [0..1, 1..2, 2..3, 3..4]);
     }
 }
