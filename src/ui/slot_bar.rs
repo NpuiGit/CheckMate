@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn chips_go_to_the_next_line() {
         let w = [100.0, 50.0, 50.0, 80.0];
-        assert_eq!(rows(&w, 400.0, 8.0), [0..4]);
+        assert_eq!(rows(&w, 400.0, 8.0), vec![0..4; 1]);
         assert_eq!(rows(&w, 220.0, 8.0), [0..3, 3..4]);
         assert_eq!(rows(&w, 60.0, 8.0), [0..1, 1..2, 2..3, 3..4]);
     }
