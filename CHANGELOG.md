@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.8.0]
+
 ### Added
 
 - **Projects** (#155): the browser's path field is replaced by two menus, the project and its sub-folder (shots,
