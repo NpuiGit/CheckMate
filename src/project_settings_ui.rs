@@ -54,6 +54,7 @@ enum Confirm {
 }
 
 /// Path input outside Windows (no native picker there).
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Clone)]
 enum PathPrompt {
     Import,
