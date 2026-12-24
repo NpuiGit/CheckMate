@@ -227,7 +227,7 @@ fn star(
     x + SIDE + 4.0
 }
 
-fn bookmark_label(on: bool) -> &'static str {
+pub(super) fn bookmark_label(on: bool) -> &'static str {
     if on {
         crate::i18n::tr("Retirer des bookmarks")
     } else {
@@ -452,8 +452,10 @@ fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
     /// more bookmarks than that scroll
     const MAX_ROWS: usize = 8;
     let Some(p) = app.projects.active() else { return };
-    let (n, open) = (p.bookmarks.len(), !p.bookmarks_folded);
-    if n == 0 {
+    let (n, open) = (p.bookmarks.len() + p.media.len(), !p.bookmarks_folded);
+    let tree = p.bookmarks.len();
+    let dropped = app.dropped_media().len();
+    if n == 0 && dropped == 0 {
         return;
     }
     let h = 20.0;
@@ -479,9 +481,15 @@ fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
                 for i in range {
                     if let Some(b) = app.bookmarks().get(i) {
                         bookmark_row(app, ui, b, h, &mut actions);
+                    } else if let Some(m) = app.bookmarked_media().get(i - tree) {
+                        media_row(app, ui, m, None, h, &mut actions);
                     }
                 }
             });
+    }
+    // dropped media not kept yet: shown even when the section is folded, until another media replaces them
+    for (which, v) in app.dropped_media() {
+        media_row(app, ui, &v.path.to_string_lossy(), Some(which), h, &mut actions);
     }
     ui.separator();
     if resp.clicked() {
@@ -577,7 +585,132 @@ fn bookmark_row(app: &App, ui: &mut egui::Ui, b: &Bookmark, h: f32, actions: &mu
     });
 }
 
+/// Media outside the tree: a bookmarked one, or the one dropped in A (0) or B (1), which a click on its star keeps.
+fn media_row(app: &App, ui: &mut egui::Ui, path: &str, dropped: Option<usize>, h: f32, actions: &mut Vec<TreeAction>) {
+    let file = std::path::PathBuf::from(path);
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let p = ui.painter_at(rect);
+    let y = rect.center().y;
+    if dropped.is_some() {
+        p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+    } else if resp.contains_pointer() {
+        p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+    }
+    let missing = app.browser.media_there.get(path) == Some(&false);
+    let grey = Color32::from_gray(110);
+    let star = Rect::from_center_size(pos2(rect.left() + 22.0, y), vec2(15.0, 15.0));
+    let sr = ui.interact(star.expand(2.0), resp.id.with("star"), Sense::click());
+    let tip = if dropped.is_some() {
+        icons::draw(&p, star, "star_outline", STAR_C);
+        crate::i18n::tr("Garder dans les bookmarks")
+    } else {
+        icons::draw(&p, star, "star", if missing { grey } else { STAR_C });
+        bookmark_label(true)
+    };
+    let toggle = || match dropped {
+        Some(which) => TreeAction::KeepDropped(which),
+        None => TreeAction::RemoveMedia(path.to_string()),
+    };
+    if sr.on_hover_text(tip).clicked() {
+        actions.push(toggle());
+    }
+    // the label goes first: the name is cut, not it
+    let small = FontId::proportional(11.0);
+    let label = if dropped.is_some() { crate::i18n::tr("déposé") } else { crate::i18n::tr("externe") };
+    let label = p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, label, small.clone(), UNK_C);
+    let is_slot = |c: &Option<crate::app::ClipState>| c.as_ref().is_some_and(|c| c.version.path == file);
+    let (in_a, in_b) = (is_slot(&app.a), is_slot(&app.b));
+    let col = match (missing, in_a, in_b) {
+        (true, ..) => grey,
+        (_, true, _) => A_C,
+        (_, _, true) => B_C,
+        _ => Color32::from_gray(220),
+    };
+    let ext = scanner::ext_of(path).to_uppercase();
+    let name = scanner::file_name(&file);
+    let stem = match ext.len() {
+        0 => name.as_str(),
+        n => name[..name.len() - n - 1].trim_end_matches('#').trim_end_matches(['.', '_']),
+    };
+    let left = rect.left() + 36.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        if stem.is_empty() { &name } else { stem }.into(),
+        FontId::proportional(13.0),
+        col,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width((label.left() - left - 8.0).max(10.0));
+    let g = p.layout_job(job);
+    let mut x = left + g.size().x + 6.0;
+    p.galley(pos2(left, y - g.size().y / 2.0), g, col);
+    for (on, t, c) in [(in_a, "A", A_C), (in_b, "B", B_C)] {
+        if on && x + 12.0 < label.left() {
+            p.text(pos2(x, y), Align2::LEFT_CENTER, t, bold(11.0), c);
+            x += 12.0;
+        }
+    }
+    let what = if missing { crate::i18n::tr("introuvable").to_string() } else { ext };
+    let g = p.layout_no_wrap(what, small, if missing { grey } else { UNK_C });
+    if x + g.size().x + 8.0 < label.left() {
+        p.galley(pos2(x, y - g.size().y / 2.0), g, UNK_C);
+    }
+    let resp = resp.on_hover_text(format!(
+        "{}\n{}",
+        shown_path(&file),
+        crate::i18n::tr("Double-clic : lire en A · Ctrl+double-clic : lire en B")
+    ));
+    if resp.double_clicked() {
+        let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+        let slot = if ctrl {
+            MediaSlot::B
+        } else if shift && app.b.is_some() {
+            MediaSlot::KeepB
+        } else {
+            MediaSlot::A
+        };
+        actions.push(TreeAction::OpenMedia(file.clone(), slot));
+    }
+    resp.context_menu(|ui| {
+        if ui.button(crate::i18n::tr("Lire en A")).clicked() {
+            actions.push(TreeAction::OpenMedia(file.clone(), MediaSlot::A));
+        }
+        let b_button = egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"));
+        if ui.add_enabled(app.a.is_some(), b_button).clicked() {
+            actions.push(TreeAction::OpenMedia(file.clone(), MediaSlot::B));
+        }
+        ui.separator();
+        if ui.button(bookmark_label(dropped.is_none())).clicked() {
+            actions.push(toggle());
+        }
+        ui.separator();
+        path_entries(ui, &file, actions);
+    });
+}
+
+/// "Open folder" and "Copy path" of a media.
+fn path_entries(ui: &mut egui::Ui, path: &std::path::Path, actions: &mut Vec<TreeAction>) {
+    if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
+        actions.push(TreeAction::OpenFolder(path.to_path_buf()));
+    }
+    if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
+        // folder path, without the file name for a single media
+        ui.ctx().copy_text(shown_path(folder_of(path)));
+    }
+}
+
+/// Where a bookmarked media opens.
+pub(super) enum MediaSlot {
+    A,
+    B,
+    /// in A, B kept
+    KeepB,
+}
+
 pub(super) enum TreeAction {
+    OpenMedia(std::path::PathBuf, MediaSlot),
+    /// bookmarks the media dropped in A (0) or B (1)
+    KeepDropped(usize),
+    /// removes the bookmark of a media outside the tree
+    RemoveMedia(String),
     ToggleShot(String),
     ToggleDept(String, String),
     ToggleGroup(String, String, String),
@@ -596,7 +729,7 @@ pub(super) enum TreeAction {
     DragOut(String, String, Rect),
 }
 
-const STAR_C: Color32 = Color32::from_rgb(255, 210, 70);
+pub(super) const STAR_C: Color32 = Color32::from_rgb(255, 210, 70);
 
 pub(super) fn arrow(p: &egui::Painter, c: Pos2, open: bool, col: Color32) {
     let pts = if open {
@@ -883,13 +1016,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     actions.push(TreeAction::Bookmark(mark()));
                 }
                 ui.separator();
-                if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
-                    actions.push(TreeAction::OpenFolder(path.clone()));
-                }
-                if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
-                    // folder path, without the file name for a single media
-                    ui.ctx().copy_text(shown_path(folder_of(&path)));
-                }
+                path_entries(ui, &path, actions);
             });
         }
     }
@@ -909,7 +1036,7 @@ fn media_count(app: &App, name: &str) -> String {
 }
 
 /// Folder of a version: itself, or the one holding its files (single media, sequence of a free tree).
-fn folder_of(p: &std::path::Path) -> &std::path::Path {
+pub(super) fn folder_of(p: &std::path::Path) -> &std::path::Path {
     if p.is_dir() {
         p
     } else {
@@ -918,7 +1045,7 @@ fn folder_of(p: &std::path::Path) -> &std::path::Path {
 }
 
 /// Path as Explorer writes it (the tree's sub-folders are joined with "/").
-fn shown_path(p: &std::path::Path) -> String {
+pub(super) fn shown_path(p: &std::path::Path) -> String {
     p.components().collect::<std::path::PathBuf>().to_string_lossy().to_string()
 }
 
@@ -1063,6 +1190,13 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
                 app.defer(crate::app::Deferred::LoadB(v));
             }
         }
+        TreeAction::OpenMedia(p, slot) => app.defer(match slot {
+            MediaSlot::A => crate::app::Deferred::OpenDropped(vec![p]),
+            MediaSlot::B => crate::app::Deferred::OpenDroppedB(p),
+            MediaSlot::KeepB => crate::app::Deferred::OpenDroppedA(p),
+        }),
+        TreeAction::KeepDropped(which) => app.toggle_slot_bookmark(which),
+        TreeAction::RemoveMedia(p) => app.remove_media(&p),
         TreeAction::OpenFolder(p) => open_folder(&p),
         TreeAction::Validate(s, k, on) => app.set_validated(&s, &k, on),
         TreeAction::Bookmark(b) => app.toggle_bookmark(b),

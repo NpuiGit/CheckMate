@@ -385,20 +385,17 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         ctx.set_cursor_icon(egui::CursorIcon::None);
         draw_annot_cursor(&ctx, resp.rect, hp, app.annot.color);
     }
+    // right-click (a drag with that button pans)
+    let slots = pointer.filter(|_| resp.secondary_clicked()).map(|pos| {
+        let (vi, vp) = vp_at(pos);
+        slots_at(app, vi, to_image(app, vp, c, pos), wipe_c)
+    });
+    viewer_menu(app, &resp, slots);
     // color picker
     if app.probe.on {
         if let Some(hp) = resp.hover_pos() {
             let (vi, vp) = vp_at(hp);
             let ip = to_image(app, vp, c, hp);
-            let mut which = 0;
-            if app.cmp.mode == Mode::B {
-                which = 1;
-            } else if app.cmp.mode == Mode::Side {
-                which = vi;
-            } else if app.cmp.mode == Mode::Wipe && app.view.shown[1].is_some() {
-                let (_, n) = wipe_dir(app);
-                which = if (ip[0] - wipe_c[0]) * n.x + (ip[1] - wipe_c[1]) * n.y > 0.0 { 0 } else { 1 };
-            }
             // display coordinates -> file pixels (slot place, pixel aspect ratio)
             let to_file = |which: usize| -> Option<(f32, f32, usize)> {
                 let f = app.view.shown[which].as_ref()?;
@@ -406,12 +403,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 Some(((ip[0] - r[0]) * f.w as f32 / r[2], (ip[1] - r[1]) * f.h as f32 / r[3], which))
             };
             // overlay / difference: A and B are at the same place, give both
-            let both = matches!(app.cmp.mode, Mode::Overlay | Mode::Diff) && app.view.shown[1].is_some();
-            let pts: Vec<(f32, f32, usize)> = if both {
-                [0, 1].into_iter().filter_map(to_file).collect()
-            } else {
-                to_file(which).into_iter().collect()
-            };
+            let pts: Vec<(f32, f32, usize)> = slots_at(app, vi, ip, wipe_c).into_iter().filter_map(to_file).collect();
             app.probe.loupe = pts.first().map(|p| (hp, p.0, p.1, p.2));
             // click on a Cryptomatte view: selects the object (Shift / Ctrl: adds or removes it)
             if resp.clicked() && app.annot.tool.is_none() {

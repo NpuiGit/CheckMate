@@ -97,12 +97,14 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
     v.name = scanner::file_name(path);
     let r = scanner::scan_version_path(&dir, 0);
     scanner::apply_scan(&mut v, r);
+    let pattern = is_pattern(path);
     let same = |p: &Path| scanner::norm_key(p) == scanner::norm_key(path);
     let seq = v
         .sequences
         .iter()
         .find(|s| {
             (s.kind == SeqKind::Images && s.frames.values().any(|p| same(p)))
+                || (pattern && s.kind == SeqKind::Images && same(&dir.join(s.label())))
                 || (s.kind == SeqKind::Movie && same(&s.movie_path))
         })
         .cloned()
@@ -117,6 +119,11 @@ pub fn media_from_path(path: &Path, prefer: &str) -> Option<(Version, Arc<Sequen
     };
     v.loose = true;
     Some((v, seq))
+}
+
+/// Path of a sequence ("plate.####.exr"), which isn't a file?
+pub fn is_pattern(path: &Path) -> bool {
+    scanner::file_name(path).contains('#') && !path.exists()
 }
 
 /// A lone image without a frame number before its extension ("canary_wharf_2k.exr"): the folder

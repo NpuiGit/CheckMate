@@ -17,6 +17,8 @@ pub struct Layout {
     pub a_drop_rect: Option<egui::Rect>,
     /// header's B frame ("B" drop zone), updated every frame
     pub b_drop_rect: Option<egui::Rect>,
+    /// browser panel: files dropped on it are bookmarked
+    pub browser_rect: Option<egui::Rect>,
     /// full screen: cursor hidden after a second without mouse activity
     pub idle_cursor: IdleCursor,
 }

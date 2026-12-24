@@ -20,6 +20,9 @@ const HINT: Color32 = Color32::from_gray(185);
 const PAGE: Color32 = Color32::from_rgb(43, 44, 50);
 const EDGE: Color32 = Color32::from_rgb(74, 76, 85);
 
+/// Setting: name of the template preselected for new projects.
+const DEFAULT_TEMPLATE: &str = "projects/default_template";
+
 /// Settings a new project starts from.
 #[derive(Clone, PartialEq)]
 enum Start {
@@ -37,6 +40,8 @@ struct NewProject {
     /// typed by the user: no longer follows the root's folder name
     named: bool,
     root: String,
+    /// template preselected
+    default: usize,
     start: Start,
     /// root to look into for a former profile, once the typing stops
     look: Option<(String, Instant)>,
@@ -194,12 +199,14 @@ impl ProjectTab {
     }
 
     /// "New project" window, with the default template.
-    pub fn start_new(&mut self, _app: &App) {
+    pub fn start_new(&mut self, app: &App) {
+        let default = default_template(app, &self.templates);
         self.new = Some(NewProject {
             name: String::new(),
             named: false,
             root: String::new(),
-            start: Start::Template(0),
+            default,
+            start: Start::Template(default),
             look: None,
             found: None,
             answer: None,
@@ -229,7 +236,7 @@ impl ProjectTab {
             });
             ui.end_row();
             grid_label(ui, crate::i18n::tr("Modèle"));
-            ui.horizontal(|ui| self.template_row(ui));
+            ui.horizontal(|ui| self.template_row(app, ui));
             ui.end_row();
         });
         ui.add_space(4.0);
@@ -353,7 +360,7 @@ impl ProjectTab {
         });
     }
 
-    fn template_row(&mut self, ui: &mut egui::Ui) {
+    fn template_row(&mut self, app: &mut App, ui: &mut egui::Ui) {
         if ui
             .button(crate::i18n::tr("Enregistrer comme modèle…"))
             .on_hover_text(crate::i18n::tr(
@@ -368,42 +375,73 @@ impl ProjectTab {
                 }
             }
         }
-        ui.menu_button(crate::tf!("Modèles…", "Templates…"), |ui| {
+        let button = ui.button(crate::tf!("Modèles…", "Templates…"));
+        egui::Popup::menu(&button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| self.template_list(app, ui));
+        ai_tip(ui);
+    }
+
+    /// The templates, one per row, with everything that can be done with them.
+    fn template_list(&mut self, app: &mut App, ui: &mut egui::Ui) {
+        let default = default_template(app, &self.templates);
+        let mut done = false;
+        egui::Grid::new("templates").num_columns(6).spacing([8.0, 6.0]).show(ui, |ui| {
             for i in 0..self.templates.len() {
                 let t = self.templates[i].clone();
-                ui.menu_button(&t.name, |ui| {
-                    if ui
-                        .button(crate::i18n::tr("Appliquer à ce projet"))
-                        .on_hover_text(crate::i18n::tr("Remplace les sous-dossiers de ce projet par ceux du modèle"))
-                        .clicked()
-                    {
-                        self.use_template(&t);
+                let builtin = templates::is_builtin_name(&t.name);
+                let tip = crate::i18n::tr("Modèle proposé d'abord dans « Nouveau projet… »");
+                if ui.radio(i == default, "").on_hover_text(tip).clicked() {
+                    app.settings.set(DEFAULT_TEMPLATE, t.name.clone());
+                    app.settings.save();
+                }
+                ui.horizontal(|ui| {
+                    let folders = t.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", ");
+                    ui.label(&t.name).on_hover_text(folders);
+                    if i == default {
+                        hint(ui, crate::i18n::tr("par défaut"));
                     }
-                    if ui.button(crate::i18n::tr("Exporter…")).clicked() {
-                        self.export(&t);
+                    if builtin {
+                        hint(ui, crate::i18n::tr("fourni, lecture seule"))
                     }
-                    if templates::is_builtin_name(&t.name) {
-                        return;
-                    }
+                });
+                let r = ui.button(crate::i18n::tr("Appliquer"));
+                let tip = crate::i18n::tr("Remplace les sous-dossiers de ce projet par ceux du modèle");
+                if r.on_hover_text(tip).clicked() {
+                    self.use_template(&t);
+                    done = true;
+                }
+                if ui.button(crate::i18n::tr("Exporter…")).clicked() {
+                    self.export(&t);
+                    done = true;
+                }
+                if !builtin {
                     if ui.button(crate::i18n::tr("Renommer…")).clicked() {
                         let p = NamePrompt::Rename(t.name.clone());
                         self.name_prompt = Some((p, t.name.clone(), String::new()));
+                        done = true;
                     }
-                    if ui.button(crate::i18n::tr("Supprimer")).clicked() {
+                    let red = RichText::new(crate::i18n::tr("Supprimer")).color(Color32::from_rgb(255, 138, 128));
+                    if ui.button(red).clicked() {
                         self.confirm = Some(Confirm::Template(t.name.clone()));
+                        done = true;
                     }
-                });
-            }
-            ui.separator();
-            if ui
-                .button(crate::i18n::tr("Importer…"))
-                .on_hover_text(crate::i18n::tr("Charger un modèle (.json) reçu d'un autre poste ou d'un autre studio"))
-                .clicked()
-            {
-                self.import();
+                }
+                ui.end_row();
             }
         });
-        ai_tip(ui);
+        ui.separator();
+        if ui
+            .button(crate::i18n::tr("Importer…"))
+            .on_hover_text(crate::i18n::tr("Charger un modèle (.json) reçu d'un autre poste ou d'un autre studio"))
+            .clicked()
+        {
+            self.import();
+            done = true;
+        }
+        if done {
+            ui.close();
+        }
     }
 
     /// One tab per sub-folder of the project, in the order of the browser's menu: click to edit, drag to move, "✕" to
@@ -634,7 +672,7 @@ impl ProjectTab {
     // ------------------------------------------------ dialogs
     pub fn dialogs(&mut self, app: &mut App, ctx: &egui::Context) {
         self.new_window(app, ctx);
-        self.name_window(ctx);
+        self.name_window(app, ctx);
         self.confirm_window(app, ctx);
         self.path_window(ctx);
     }
@@ -733,7 +771,7 @@ impl ProjectTab {
         }
     }
 
-    fn name_window(&mut self, ctx: &egui::Context) {
+    fn name_window(&mut self, app: &mut App, ctx: &egui::Context) {
         let Some((what, mut name, mut error)) = self.name_prompt.take() else { return };
         let title = match &what {
             NamePrompt::Save => crate::i18n::tr("Enregistrer comme modèle").to_string(),
@@ -792,6 +830,11 @@ impl ProjectTab {
             };
             match done {
                 Ok(()) => {
+                    // a renamed template stays the default one
+                    if matches!(&what, NamePrompt::Rename(old) if app.settings.get_str(DEFAULT_TEMPLATE, "") == *old) {
+                        app.settings.set(DEFAULT_TEMPLATE, n.clone());
+                        app.settings.save();
+                    }
                     self.templates = templates::list();
                     self.msg = crate::tf!("Modèle « {n} » enregistré.", "Template “{n}” saved.");
                     return;
@@ -972,7 +1015,7 @@ impl NewProject {
         }
         self.found = None;
         if self.start == Start::AtRoot {
-            self.start = Start::Template(0);
+            self.start = Start::Template(self.default);
         }
         self.look = Some((root, Instant::now()));
     }
@@ -1002,6 +1045,11 @@ impl NewProject {
             }
         }
     }
+}
+
+/// Place in the list of the template preselected for new projects.
+fn default_template(app: &App, list: &[Template]) -> usize {
+    templates::default_index(list, &app.settings.get_str(DEFAULT_TEMPLATE, ""))
 }
 
 fn name_taken(app: &App, name: &str, but: Option<&str>) -> bool {

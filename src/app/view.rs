@@ -7,6 +7,8 @@ pub struct ViewState {
     pub zoom: f32,
     pub pan: egui::Vec2,
     pub need_fit: bool,
+    /// slots the right-click menu of the viewer is about
+    pub menu_slots: Vec<usize>,
     pub fit_auto: bool,
     pub fit_vp: egui::Vec2,
     /// size of the first viewport and of the displayed image (updated by the viewer each frame)

@@ -30,7 +30,8 @@ pub fn is_builtin_name(name: &str) -> bool {
 pub fn builtin() -> Template {
     let shots = Pipeline::default();
     let assets = Pipeline::assets_from(&shots);
-    Template { name: BUILTIN_NAME.into(), folders: vec![shots, assets], file: None }
+    let out = Pipeline::free_from(&shots, "OUT");
+    Template { name: BUILTIN_NAME.into(), folders: vec![shots, assets, out], file: None }
 }
 
 /// Template of a former pipeline profile: one sub-folder, named after the folder of its shots.
@@ -57,6 +58,11 @@ fn safe_file_name(name: &str) -> String {
 
 pub fn file_in(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{}.json", safe_file_name(name)))
+}
+
+/// Place in the list of the template preselected for new projects (the built-in one if it is gone).
+pub fn default_index(list: &[Template], name: &str) -> usize {
+    list.iter().position(|t| t.name == name).unwrap_or(0)
 }
 
 /// Reads a template, or a pipeline profile of a former version.
@@ -170,6 +176,19 @@ mod tests {
         assert_eq!(l.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["CheckMate", "Studio B"]);
         assert_eq!(l[1].folders.len(), 1);
         assert_eq!((l[1].folders[0].name.as_str(), l[1].folders[0].version_depth), ("sequences", 3));
+    }
+
+    #[test]
+    fn builtin_has_the_deliveries() {
+        let t = builtin();
+        assert_eq!(t.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["shots", "assets", "OUT"]);
+        assert_eq!(t.folders.iter().map(|f| f.is_free()).collect::<Vec<_>>(), [false, false, true]);
+    }
+
+    #[test]
+    fn default_template_falls_back_to_the_builtin_one() {
+        let l = [builtin(), Template { name: "Film".into(), ..builtin() }];
+        assert_eq!((default_index(&l, "Film"), default_index(&l, "gone"), default_index(&l, "")), (1, 0, 0));
     }
 
     #[test]

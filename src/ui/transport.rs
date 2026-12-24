@@ -49,11 +49,6 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
             let hi = app.hi();
             app.set_frame(hi);
         }
-        let mut f = app.play.frame;
-        if ui.add(egui::DragValue::new(&mut f).speed(0.3)).on_hover_text(crate::i18n::tr("Numéro de frame")).changed()
-        {
-            app.set_frame(f);
-        }
         ui.label("fps");
         let r = ui.add(egui::TextEdit::singleline(&mut app.play.fps_text).desired_width(50.0));
         if r.changed() {
@@ -68,25 +63,15 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
+        let mut f = app.play.frame;
+        if ui.add(egui::DragValue::new(&mut f).speed(0.3)).on_hover_text(crate::i18n::tr("Numéro de frame")).changed()
+        {
+            app.set_frame(f);
+        }
+        range_fields(app, ui);
         loop_mode_menu(app, ui);
         scenes_button(app, ui);
         audio_controls(app, ui);
-        if app.play.inp.is_some() || app.play.out.is_some() {
-            ui.label(
-                RichText::new(format!("in {} · out {}", app.lo(), app.hi())).color(Color32::from_rgb(150, 150, 220)),
-            )
-            .on_hover_text(crate::tf!(
-                "Points d'entrée / sortie ({} / {}, {} pour effacer)",
-                "In / out points ({} / {}, {} to clear)",
-                app.hotkeys.text(&HK_SET_IN),
-                app.hotkeys.text(&HK_SET_OUT),
-                app.hotkeys.text(&HK_CLEAR_IN_OUT)
-            ));
-            let tip = app.hotkeys.tip(crate::i18n::tr("Effacer in / out"), &HK_CLEAR_IN_OUT);
-            if ui.small_button("✕").on_hover_text(tip).clicked() {
-                app.clear_in_out();
-            }
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // cache + memory always whole and on the far right; the rest is truncated if room runs out
             let (left, right, tip) = status_text(app);
@@ -97,6 +82,63 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     format!("{left}\n\n{tip}")
                 });
+            }
+        });
+    });
+}
+
+/// In and out points: two fields, always there (the first and last frames in grey without a point), and "✕" to clear.
+fn range_fields(app: &mut App, ui: &mut egui::Ui) {
+    const RANGE_C: Color32 = Color32::from_rgb(150, 150, 220);
+    let set = app.play.inp.is_some() || app.play.out.is_some();
+    let grey = Color32::from_gray(125);
+    let edge = if set { RANGE_C } else { Color32::from_gray(65) };
+    let frame =
+        egui::Frame::NONE.stroke(Stroke::new(1.0, edge)).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 1));
+    let (first, last) = (app.play.first, app.play.last);
+    let loaded = app.a.is_some();
+    frame.show(ui, |ui| {
+        ui.add_enabled_ui(loaded, |ui| {
+            for out in [false, true] {
+                let (label, point, all, key) = if out {
+                    ("Out", app.play.out, last, &HK_SET_OUT)
+                } else {
+                    ("In", app.play.inp, first, &HK_SET_IN)
+                };
+                ui.label(RichText::new(label).small().color(if point.is_some() { RANGE_C } else { grey }));
+                let mut f = point.unwrap_or(all);
+                let r = ui
+                    .scope(|ui| {
+                        if point.is_none() {
+                            ui.visuals_mut().widgets.inactive.fg_stroke.color = grey;
+                        }
+                        // emptied: no point on this side
+                        let parse =
+                            move |s: &str| if s.trim().is_empty() { Some(all as f64) } else { s.trim().parse().ok() };
+                        ui.add(egui::DragValue::new(&mut f).speed(0.3).custom_parser(parse).update_while_editing(false))
+                    })
+                    .inner;
+                let tip = if out {
+                    crate::i18n::tr(
+                        "Point de sortie : cliquer pour taper un numéro, glisser pour le changer, vider pour l'enlever",
+                    )
+                } else {
+                    crate::i18n::tr(
+                        "Point d'entrée : cliquer pour taper un numéro, glisser pour le changer, vider pour l'enlever",
+                    )
+                };
+                let r = r.on_hover_text(app.hotkeys.tip(tip, key));
+                if r.changed() {
+                    if r.dragged() {
+                        // stopped by the other point; typed, it replaces it
+                        f = if out { f.max(app.lo()) } else { f.min(app.hi()) };
+                    }
+                    app.edit_range(out, f);
+                }
+            }
+            let tip = app.hotkeys.tip(crate::i18n::tr("Effacer in / out"), &HK_CLEAR_IN_OUT);
+            if ui.add_enabled(set, egui::Button::new("✕").small()).on_hover_text(tip).clicked() {
+                app.clear_in_out();
             }
         });
     });

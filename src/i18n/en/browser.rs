@@ -88,4 +88,17 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("vide", "empty"),
     ("1 média", "1 media"),
     ("{n} médias", "{n} media"),
+    ("Garder dans les bookmarks", "Keep in the bookmarks"),
+    ("déposé", "dropped"),
+    ("externe", "external"),
+    (
+        "Double-clic : lire en A · Ctrl+double-clic : lire en B",
+        "Double click: play in A · Ctrl+double click: play in B",
+    ),
+    ("Déposer ici → Bookmarks", "Drop here → Bookmarks"),
+    (
+        "Déposer : ajouté aux bookmarks (A et B restent en place)",
+        "Drop: added to the bookmarks (A and B stay in place)",
+    ),
+    ("Ajouté aux bookmarks", "Added to the bookmarks"),
 ];
