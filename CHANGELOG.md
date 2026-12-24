@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.9.0]
+
 ### Changed
 
 - **New look** for the whole application, floating windows included: neutral greys that don't bias how the picture is
