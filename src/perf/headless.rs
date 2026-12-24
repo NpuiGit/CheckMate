@@ -345,6 +345,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The built-in template has an OUT sub-folder; a project without that folder says so.
+    #[test]
+    fn missing_out_folder() {
+        let (dir, store) = two_projects("no_out");
+        let mut h = with_store(&dir, store);
+        h.app.show_folder("OUT");
+        assert!(h.until(WAIT, |a| a.browser.shots_msg.contains("« OUT »") || a.browser.shots_msg.contains("“OUT”")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// In and out points typed in the playback bar.
     #[test]
     fn in_out_fields() {

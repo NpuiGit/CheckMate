@@ -65,5 +65,10 @@ pub(super) fn viewer_menu(app: &mut App, resp: &egui::Response, slots: Option<Ve
 
 /// Zoom entry: ticked when active, its shortcut at the right.
 fn zoom_entry(app: &App, ui: &mut egui::Ui, a: &Action, on: bool) -> egui::Response {
-    ui.add(egui::Button::selectable(on, crate::i18n::tr(a.label)).shortcut_text(app.hotkeys.text(a)))
+    let mut key = RichText::new(app.hotkeys.text(a));
+    if on {
+        // the usual grey can't be read on the blue of the active entry
+        key = key.color(Color32::from_gray(225));
+    }
+    ui.add(egui::Button::selectable(on, crate::i18n::tr(a.label)).shortcut_text(key))
 }

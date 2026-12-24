@@ -397,7 +397,7 @@ impl ProjectTab {
                 }
                 ui.horizontal(|ui| {
                     let folders = t.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", ");
-                    ui.label(&t.name).on_hover_text(folders);
+                    ui.strong(&t.name).on_hover_text(folders);
                     if i == default {
                         hint(ui, crate::i18n::tr("par défaut"));
                     }

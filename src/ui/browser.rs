@@ -469,7 +469,9 @@ fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
     let at = pos2(rect.left() + 18.0, y);
     paint.text(at, Align2::LEFT_CENTER, "Bookmarks", bold(13.0), Color32::from_gray(220));
     let at = pos2(rect.right() - 6.0, y);
-    paint.text(at, Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.0), UNK_C);
+    if n > 0 {
+        paint.text(at, Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.0), UNK_C);
+    }
     let mut actions = vec![];
     if open {
         let gap = ui.spacing().item_spacing.y;
