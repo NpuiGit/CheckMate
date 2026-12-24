@@ -287,7 +287,12 @@ impl ExportWin {
 
     /// Active crop: (top fraction, bottom fraction).
     fn crop(&self) -> Option<(f32, f32)> {
-        self.bars.filter(|b| self.crop_bars && self.crop_mode() != CROP_TO_RATIO && b.0 + b.1 > 0.0)
+        self.bars.filter(|b| self.removes_bars() && b.0 + b.1 > 0.0)
+    }
+
+    /// Black bars to remove: offered for A + B only, so ignored for A or B alone.
+    fn removes_bars(&self) -> bool {
+        self.crop_bars && self.source == 2
     }
 
     /// "Original" size: the player's, minus black bars if the box is ticked.
@@ -543,7 +548,7 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
     if app.crop_burn(w.mode()).is_some() {
         setting(ui, tr("Recadrage"), |ui| crop_setting(app, w, ui));
     }
-    if w.crop_bars && !w.cropping(app) {
+    if w.removes_bars() {
         w.detect_bars(app);
     }
     setting(ui, tr("Taille"), |ui| size_setting(app, w, ui));
@@ -664,20 +669,19 @@ fn size_setting(app: &App, w: &mut ExportWin, ui: &mut Ui) {
             ui.check(&mut w.lock, tr("proportions"));
         });
     }
+    if w.source != 2 {
+        return;
+    }
     let was = w.crop_bars;
-    let cropping = w.cropping(app);
     row(ui, |ui| {
-        ui.add_enabled_ui(!cropping, |ui| {
-            ui.check(&mut w.crop_bars, tr("Supprimer les bandes noires en haut et en bas"))
-                .tip_disabled(tr("Sans effet quand la sortie est recadrée au ratio du masque"));
-        });
+        ui.check(&mut w.crop_bars, tr("Supprimer les bandes noires en haut et en bas"));
         theme::help(ui, tr("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
     });
     if w.crop_bars != was {
         w.detect_bars(app);
         (w.cw, w.ch) = w.base_size(app);
     }
-    if w.crop_bars && !cropping {
+    if w.crop_bars {
         let full = w.snap(app).native_size().1;
         let text = match w.crop() {
             Some((t, b)) => crate::tf!(

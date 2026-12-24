@@ -23,7 +23,8 @@ pub(super) fn transport_height(app: &App) -> f32 {
 }
 
 // ====================================================================== playback bar
-pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+/// `center`: middle of the viewer, where the play button goes.
+pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
     ui.painter().rect_filled(rect, theme::PANEL_R, theme::PANEL);
     let track = Rect::from_min_size(
         rect.min + vec2(PAD_X - crate::timeline::SIDE, PAD_TOP),
@@ -37,7 +38,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if !loaded {
         let r = Rect::from_min_max(pos2(row.left(), rect.top() + 16.0), pos2(row.right(), rect.top() + 46.0));
         ui.painter().rect_filled(r, 0.0, theme::FIELD);
-        buttons(app, ui, row.center(), false);
+        buttons(app, ui, pos2(center.round(), row.center().y), false);
         return;
     }
     let hit =
@@ -73,11 +74,11 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         range_fields(app, ui);
         scenes_button(app, ui);
     });
-    // middle: the buttons, centered on the window unless the left group needs the room; the frame right against them
+    // middle: the buttons, centered under the picture unless the left group needs the room; the frame right against them
     let half = (4.0 * (BTN + BTN_GAP) + PLAY) / 2.0;
     let digits = app.play.first.to_string().len().max(app.play.last.to_string().len()).max(3) as f32;
     let frame_w = digits * 8.3 + 28.0;
-    let cx = row.center().x.max(left.right() + GAP + frame_w + GAP + half).round();
+    let cx = center.max(left.right() + GAP + frame_w + GAP + half).round();
     let fr = Rect::from_center_size(pos2(cx - half - GAP - frame_w / 2.0, row.center().y), vec2(frame_w, theme::H));
     ui.scope_builder(egui::UiBuilder::new().id_salt("frame").max_rect(fr), |ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
@@ -359,19 +360,12 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
     let n = app.timeline.cached_count;
-    // memory always stays on the far right: variable info (loading, fps, missing) comes before
+    // memory always stays on the far right: variable info (loading, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();
     if let Some(tp) = app.cache.throughput() {
         parts.push(crate::tf!("chargement {:.1} img/s, {:.0} Mo/s", "loading {:.1} img/s, {:.0} MB/s", tp.0, tp.1));
         tip = crate::tf!("Moyenne sur 3 s : lecture + décodage {:.0} ms/image\n({} lecteurs en parallèle). Détail : Cache > Diagnostic de vitesse.", "3 s average: read + decode {:.0} ms/image\n({} parallel readers). Details: Cache > Speed diagnostic.", tp.2, app.cache.n_workers);
-    }
-    if app.play.playing {
-        parts.push(format!(
-            "{:.1} fps{}",
-            app.play.real_fps,
-            if app.play.waiting { crate::i18n::tr("  (attente)") } else { "" }
-        ));
     }
     // cache held below its size: the machine lacks memory (or the sound tracks take part of it)
     let limit = app.cache.limit_bytes() as f64 / (1u64 << 30) as f64;

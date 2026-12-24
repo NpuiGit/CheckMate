@@ -100,7 +100,8 @@ fn letters(ui: &mut egui::Ui, items: &[(&str, Color32, bool)], tip: impl Fn(usiz
 }
 
 // ====================================================================== comparison
-pub(super) fn params_row(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+/// `center`: middle of the viewer, where the settings of the mode go.
+pub(super) fn params_row(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
     ui.painter().rect_filled(rect, theme::PANEL_R, theme::PANEL);
     let id = match app.cmp.mode {
         Mode::Overlay => "overlay",
@@ -132,10 +133,11 @@ pub(super) fn params_row(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             app.request();
         }
     });
+    let mid = pos2(center, rect.center().y);
     let x = egui::Rangef::new(rect.left() + 12.0, side.response.rect.left() - 14.0);
     match app.cmp.mode {
-        Mode::Overlay => centered(ui, id, rect.center(), x, |ui| overlay_params(app, ui)),
-        Mode::Diff => centered(ui, id, rect.center(), x, |ui| {
+        Mode::Overlay => centered(ui, id, mid, x, |ui| overlay_params(app, ui)),
+        Mode::Diff => centered(ui, id, mid, x, |ui| {
             theme::hint(ui, crate::i18n::tr("Gain"));
             // most of the useful range is at the low end: the slider follows the square root
             let mut t = (app.cmp.diff_gain.max(1.0) - 1.0).sqrt();
@@ -145,7 +147,7 @@ pub(super) fn params_row(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             let dv = egui::DragValue::new(&mut app.cmp.diff_gain).range(1.0..=100.0).speed(0.1).fixed_decimals(1);
             theme::num(ui, 50.0, dv);
         }),
-        Mode::Wipe => centered(ui, id, rect.center(), x, |ui| {
+        Mode::Wipe => centered(ui, id, mid, x, |ui| {
             let r = theme::icon_text(ui, "center", crate::i18n::tr("Recentrer la ligne"));
             if r.tip(crate::i18n::tr("Remet la ligne de split au centre, verticale")).clicked() {
                 app.center_wipe();

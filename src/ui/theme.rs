@@ -214,16 +214,28 @@ impl Tip for Response {
     }
 }
 
-/// "?" beside a setting: its full explanation on hover.
+/// "?" beside a setting: its full explanation on hover, or on a click until the next one.
 pub fn help(ui: &mut Ui, text: &str) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
     let hot = resp.hovered();
     if hot {
         ui.painter().rect_filled(r, 4.0, Color32::from_gray(0x44));
     }
     icons::draw_sized(ui.painter(), r, "question", 15.0, if hot { Color32::WHITE } else { Color32::from_gray(0xa0) });
     let w = if text.chars().count() > 500 { 470.0 } else { 380.0 };
-    show_tip(egui::Tooltip::for_enabled(&resp), egui::Margin::symmetric(13, 10), w, |ui| {
+    let margin = egui::Margin::symmetric(13, 10);
+    // egui hides a tooltip as soon as its widget is clicked: the click keeps it open, any other click closes it
+    let key = resp.id.with("pinned");
+    let mut pinned = ui.data(|d| d.get_temp(key)).unwrap_or(false);
+    if resp.clicked() || (pinned && resp.clicked_elsewhere()) {
+        pinned = !pinned;
+        ui.data_mut(|d| d.insert_temp(key, pinned));
+    }
+    let mut tip = egui::Tooltip::for_enabled(&resp);
+    if pinned {
+        tip.popup = tip.popup.open(true);
+    }
+    show_tip(tip, margin, w, |ui| {
         ui.label(RichText::new(text).line_height(Some(19.5)));
     });
     resp

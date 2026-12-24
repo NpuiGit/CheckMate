@@ -1,4 +1,4 @@
-//! Viewer HUD: frame, warnings, name and size of the medias, zoom.
+//! Viewer HUD: frame, warnings, name and size of the medias, zoom, playback speed.
 
 use super::*;
 
@@ -135,17 +135,25 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
             crate::tf!("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}", a.version.range_warning);
         left.push(Line { runs: vec![cut(w, bold(13.0), WARN_C, rect.width() * 0.5)], tag: None });
     }
-    let zoom = vec![Line { runs: vec![run(format!("{:.0} %", app.view.zoom * 100.0), small, theme::TX2)], tag: None }];
+    let zoom = format!("{:.0} %", app.view.zoom * 100.0);
+    let zoom = vec![Line { runs: vec![run(zoom, small.clone(), theme::TX2)], tag: None }];
+    // measured playback speed
+    let mut fps = vec![];
+    if app.play.playing {
+        let runs = vec![run(format!("{:.1} fps", app.play.real_fps), small, theme::TX2)];
+        fps.push(Line { runs, tag: None });
+    }
 
     let size = |ls: &[Line]| {
         let w = ls.iter().map(|l| l.size().x).fold(0.0, f32::max);
         vec2(w, ls.iter().map(|l| l.size().y).sum::<f32>() + 2.0 * (ls.len() as f32 - 1.0))
     };
-    let (sl, sr, sz) = (size(&left), size(&right), size(&zoom));
+    let (sl, sr, sz, sf) = (size(&left), size(&right), size(&zoom), size(&fps));
     let blocks = [
         (Rect::from_min_size(rect.min + vec2(12.0, 10.0), sl), left, false),
         (Rect::from_min_size(pos2(rect.right() - 12.0 - sr.x, rect.top() + 14.0), sr), right, true),
         (Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 10.0 - sz.y), sz), zoom, false),
+        (Rect::from_min_size(rect.max - vec2(12.0, 10.0) - sf, sf), fps, true),
     ];
     let over = blocks.iter().any(|(r, l, _)| !l.is_empty() && images.iter().any(|i| i.intersects(*r)));
     for (r, lines, to_right) in blocks {

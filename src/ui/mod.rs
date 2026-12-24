@@ -241,23 +241,30 @@ fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
 
     // center column
     let col = Rect::from_min_max(pos2(x0, body.top()), pos2(x1.max(x0 + 100.0), body.bottom()));
-    let r = Rect::from_min_size(col.min, vec2(col.width(), HEADER_H));
-    block(ui, "header", r, |ui| header(app, ui, r));
-    let mut top = r.bottom() + theme::GAP;
-    if app.a.is_some() && app.b.is_some() {
-        let r = Rect::from_min_size(pos2(col.left(), top), vec2(col.width(), PARAMS_H));
-        block(ui, "params", r, |ui| params_row(app, ui, r));
+    let head = Rect::from_min_size(col.min, vec2(col.width(), HEADER_H));
+    let mut top = head.bottom() + theme::GAP;
+    let params = (app.a.is_some() && app.b.is_some())
+        .then(|| Rect::from_min_size(pos2(col.left(), top), vec2(col.width(), PARAMS_H)));
+    if let Some(r) = params {
         top = r.bottom() + theme::GAP;
     }
-    let h = transport_height(app);
-    let bar = Rect::from_min_max(pos2(col.left(), col.bottom() - h), col.max);
-    block(ui, "transport", bar, |ui| transport(app, ui, bar));
+    let bar = Rect::from_min_max(pos2(col.left(), col.bottom() - transport_height(app)), col.max);
     let mut view =
         Rect::from_min_max(pos2(col.left(), top), pos2(col.right(), (bar.top() - theme::GAP).max(top + 1.0)));
-    if app.layout.show_annot_bar {
+    let tool_area = app.layout.show_annot_bar.then(|| {
         let (w, ..) = tools_layout(view.height());
         let r = Rect::from_min_max(pos2(view.right() - w, view.top()), view.max);
         view.max.x = r.left() - theme::GAP;
+        r
+    });
+    // comparison modes, their settings and the play button are centered on the viewer, not on the column
+    let cx = view.center().x;
+    block(ui, "header", head, |ui| header(app, ui, head, cx));
+    if let Some(r) = params {
+        block(ui, "params", r, |ui| params_row(app, ui, r, cx));
+    }
+    block(ui, "transport", bar, |ui| transport(app, ui, bar, cx));
+    if let Some(r) = tool_area {
         block(ui, "tools", r, |ui| tools(app, ui, r));
     }
     block(ui, "viewer", view, |ui| viewer(app, ui));

@@ -3,6 +3,27 @@
 use super::theme::Tip as _;
 use super::*;
 
+/// Widths of a two-column list (names, values) no wider than `max` with its spacing: that of its longest texts, so
+/// that the window ends where the lines end. `heads`: titles above the list.
+fn list_widths<'a>(ui: &egui::Ui, max: f32, heads: f32, rows: impl Iterator<Item = (&'a str, &'a str)>) -> (f32, f32) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = |t: &str| ui.painter().layout_no_wrap(t.into(), font.clone(), theme::TX).size().x.ceil();
+    let (mut l, mut v) = (0f32, 0f32);
+    for (name, val) in rows {
+        (l, v) = (l.max(width(name)), v.max(width(val)));
+    }
+    (l, v.max(heads - l - LIST_GAP).max(l).min(max - l - LIST_GAP))
+}
+const LIST_GAP: f32 = 14.0;
+
+/// Value of a list, as wide as its column.
+fn list_value(ui: &mut egui::Ui, w: f32, val: &str) {
+    ui.horizontal(|ui| {
+        ui.set_width(w);
+        ui.add(egui::Label::new(val).wrap());
+    });
+}
+
 /// Full metadata window (same style as the general info).
 pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
     let slots: Vec<usize> = [0usize, 1]
@@ -28,6 +49,17 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                     ui.label(crate::i18n::tr("Aucun média chargé"));
                     return;
                 }
+                let name =
+                    |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let title = |t: String| RichText::new(t).color(Color32::WHITE).strong();
+                let head = |p: &std::path::Path| {
+                    let g = egui::WidgetText::from(title(name(p)));
+                    g.into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body).size().x + 28.0
+                };
+                let heads = data.iter().flat_map(|d| &d.1).map(|d| head(&d.0)).fold(0.0, f32::max);
+                let rows = data.iter().flat_map(|d| &d.1).flat_map(|d| d.1.iter());
+                let (lw, vw) = list_widths(ui, 640.0, heads, rows.map(|(l, v)| (l.as_str(), v.as_str())));
+                ui.set_max_width(lw + LIST_GAP + vw);
                 egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
                     for (k, (w, d)) in data.iter().enumerate() {
                         if k > 0 {
@@ -37,28 +69,24 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                         let Some((path, list)) = d else { continue };
                         ui.horizontal(|ui| {
                             theme::tag(ui, *w, 18.0);
-                            ui.label(
-                                RichText::new(
-                                    path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                                )
-                                .color(Color32::WHITE)
-                                .strong(),
-                            );
+                            ui.label(title(name(path)));
                         });
                         if list.is_empty() {
                             ui.label(RichText::new(crate::i18n::tr("Aucune métadonnée lisible")).color(theme::TX3));
                             continue;
                         }
-                        egui::Grid::new(("meta_grid", *w)).num_columns(2).spacing([14.0, 3.0]).striped(true).show(
-                            ui,
-                            |ui| {
+                        egui::Grid::new(("meta_grid", *w))
+                            .num_columns(2)
+                            .min_col_width(lw)
+                            .spacing([LIST_GAP, 3.0])
+                            .striped(true)
+                            .show(ui, |ui| {
                                 for (l, val) in list.iter() {
                                     ui.label(RichText::new(l).color(theme::TX3));
-                                    ui.add(egui::Label::new(RichText::new(val)).wrap());
+                                    list_value(ui, vw, val);
                                     ui.end_row();
                                 }
-                            },
-                        );
+                            });
                     }
                 });
             });
@@ -221,19 +249,26 @@ pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
                 ui.label(crate::i18n::tr("Aucun média chargé"));
                 return;
             }
-            for (k, w) in slots.iter().enumerate() {
+            let infos: Vec<_> = slots.iter().map(|w| (*w, media_info(app, *w))).collect();
+            let rows = infos.iter().flat_map(|i| &i.1).map(|(l, v)| (*l, v.as_str()));
+            let (lw, vw) = list_widths(ui, 520.0, 0.0, rows);
+            ui.set_max_width(lw + LIST_GAP + vw);
+            for (k, (w, info)) in infos.iter().enumerate() {
                 if k > 0 {
                     ui.add_space(6.0);
                     ui.separator();
                 }
                 theme::tag(ui, *w, 18.0);
-                egui::Grid::new(("info_grid", *w)).num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
-                    for (l, val) in media_info(app, *w) {
-                        ui.label(RichText::new(l).color(theme::TX3));
-                        ui.add(egui::Label::new(RichText::new(val)).wrap());
-                        ui.end_row();
-                    }
-                });
+                egui::Grid::new(("info_grid", *w)).num_columns(2).min_col_width(lw).spacing([LIST_GAP, 3.0]).show(
+                    ui,
+                    |ui| {
+                        for (l, val) in info {
+                            ui.label(RichText::new(*l).color(theme::TX3));
+                            list_value(ui, vw, val);
+                            ui.end_row();
+                        }
+                    },
+                );
             }
         });
     });

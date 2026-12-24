@@ -449,6 +449,12 @@ fn probe_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
 
 /// Crop mask button: click shows / hides it, right-click chooses the ratio, the darkness and recenters the frame.
 fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
+    // side by side, A and B aren't at the same place: no mask, its setting is kept for the other modes
+    if app.cmp.mode == Mode::Side {
+        let off = ui.add_enabled_ui(false, |ui| tool("crop_mask", s).menu(true).show(ui)).inner;
+        off.tip_disabled(crate::i18n::tr("Pas de masque en côte à côte"));
+        return;
+    }
     let label = app.crop.label();
     let tip = app.hotkeys.tip(
         &crate::tf!(
@@ -591,9 +597,6 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
             .color(theme::TX3)
             .size(12.0),
         );
-        if app.cmp.mode == Mode::Side {
-            ui.label(RichText::new(crate::i18n::tr("Pas de masque en côte à côte")).color(WARN_C).size(13.0));
-        }
     });
 }
 

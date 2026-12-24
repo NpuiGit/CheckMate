@@ -9,21 +9,27 @@ const TAG: f32 = 32.0;
 /// Mode button; the strip holds them with 2 points around and between.
 const MODE_W: f32 = 40.0;
 const LINE_H: f32 = 21.0;
+/// Room kept for A, its letter included, before the modes are centered on the viewer.
+const SLOT_MIN: f32 = 280.0;
 /// Gap between two lists of a line.
 const ITEM_GAP: f32 = 12.0;
 
 // ====================================================================== A / B header
-pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+/// `center`: middle of the viewer, where the comparison modes go.
+pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
     ui.painter().rect_filled(rect, theme::PANEL_R, theme::PANEL);
     let inner = rect.shrink2(vec2(12.0, 0.0));
     let n = MODES.len() as f32;
     // narrow window: the mode buttons give room to the names first
     let mw = if rect.width() < 760.0 { 28.0 } else { MODE_W };
-    let strip = Rect::from_center_size(rect.center(), vec2(n * (mw + 2.0) + 2.0, theme::H));
+    let w = n * (mw + 2.0) + 2.0;
+    // but not at the expense of A's names: up to the middle of the header when they lack room
+    let least = inner.left() + SLOT_MIN + ITEM_GAP + w / 2.0;
+    let cx = center.max(least.min(rect.center().x)).round();
+    let strip = Rect::from_center_size(pos2(cx, rect.center().y), vec2(w, theme::H));
     mode_strip(app, ui, strip, mw);
-    let half_w = strip.left() - ITEM_GAP - inner.left();
-    let a = Rect::from_min_size(inner.min, vec2(half_w, inner.height()));
-    let b = Rect::from_min_size(pos2(inner.right() - half_w, inner.top()), vec2(half_w, inner.height()));
+    let a = inner.with_max_x(strip.left() - ITEM_GAP);
+    let b = inner.with_min_x(strip.right() + ITEM_GAP);
     // drop zones: each side of the modes, as wide as the panel lets them
     app.layout.a_drop_rect = Some(Rect::from_min_max(rect.min, pos2(strip.left() - 2.0, rect.bottom())));
     app.layout.b_drop_rect = Some(Rect::from_min_max(pos2(strip.right() + 2.0, rect.top()), rect.max));

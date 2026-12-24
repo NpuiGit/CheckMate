@@ -592,9 +592,6 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         // side by side: each half shows the shapes drawn on it; the other modes show the A ones
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
         draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
-        if app.cmp.mode == Mode::Side {
-            side_title(app, &p, *vp, img_rect, i);
-        }
         images.push(img_rect.intersect(*vp));
     }
     if app.cmp.mode == Mode::Side && vps.len() > 1 {
@@ -614,25 +611,6 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     if app.probe.on {
         draw_loupe(app, &painter, rect);
     }
-}
-
-/// Side by side: slot letter and version above its picture, inside its top edge when there is no room above.
-fn side_title(app: &App, p: &egui::Painter, vp: Rect, img: Rect, which: usize) {
-    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
-    let x = img.left().max(vp.left()) + 1.0;
-    let mut job = egui::text::LayoutJob::simple_singleline(c.version.label(), FontId::proportional(13.0), theme::TX2);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((vp.right() - x - 40.0).max(40.0));
-    let g = p.layout_job(job);
-    // under the frame number and the names, which are at the top of the viewer
-    let over = img.top() < vp.top() + 80.0;
-    let y = if over { img.top().max(vp.top() + 60.0) + 18.0 } else { img.top() - 15.0 };
-    let x = if over { x + 12.0 } else { x };
-    if over {
-        let r = Rect::from_min_max(pos2(x - 8.0, y - 11.0), pos2(x + 31.0 + g.size().x, y + 11.0));
-        p.rect_filled(r, theme::R, Color32::from_black_alpha(158));
-    }
-    theme::paint_tag(p, Rect::from_center_size(pos2(x + 8.0, y), vec2(16.0, 16.0)), which);
-    p.galley(pos2(x + 23.0, y - g.size().y / 2.0), g, theme::TX2);
 }
 
 /// Color of the frame zoom ("×1.5") in the crop mask's label: light amber, apart from the white ratio and the orange

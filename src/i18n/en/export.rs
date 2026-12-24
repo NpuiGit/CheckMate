@@ -27,7 +27,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Image entière, hors cadre assombri avec la couleur et l'opacité du masque", "Full frame, outside the frame darkened with the mask's color and opacity"),
     ("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution.", "The file only contains the frame, with the viewer's offset and zoom.\nHalf and Custom sizes follow the new resolution."),
     ("Seulement en exportant A ou B seul", "Only when exporting A or B alone"),
-    ("Sans effet quand la sortie est recadrée au ratio du masque", "No effect when the output is cropped to the mask's ratio"),
     ("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution.", "Reduces the exported height to the rows that contain picture.\nHalf and Custom sizes follow the new resolution."),
     ("Aucune bande noire dans l'image : le noir autour de l'aperçu n'est pas exporté.", "No black bars in the picture: the black around the preview is not exported."),
     ("Exporter le son", "Export sound"),
