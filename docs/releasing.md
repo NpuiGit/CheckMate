@@ -1,7 +1,7 @@
 # Releasing a version
 
-Maintainer and Paul (collaborator in charge of releases) only. An AI agent may run these steps **only under the maintainer's direct control**: the maintainer
-follows the session and explicitly asks for the release, with the version number. An autonomous agent
+Npui and Paul only. An AI agent may run these steps **only under the direct control of one of them**: they
+follow the session live and explicitly ask for the release, with the version number. An autonomous agent
 (scheduled, triggered by a comment or by another agent) doesn't change the version, doesn't tag and doesn't run
 the Release. Full conditions: [AGENTS.md](../AGENTS.md#merge-and-release-only-under-direct-control).
 
@@ -36,7 +36,7 @@ notes just say "Version X.Y.Z-beta.N").
    ```
 
    or: **Actions > Release > Run workflow**, branch `main`, tag `vX.Y.Z` (the tag is created on publish).
-   `v*` tags are protected: once published, only the maintainer can move or delete one
+   `v*` tags are protected: once published, only the maintainer (Npui, admin) can move or delete one
    (see [ci-cd.md](ci-cd.md#main-and-tag-protection)).
 
 The `.github/workflows/release.yml` workflow:
@@ -88,7 +88,7 @@ GitHub attaches each version's sources to the Release automatically ("Source cod
 | `README.md`, `README.fr.md`, `CHANGELOG.md`, `docs\usage.md`, `docs\usage.fr.md` | repository |
 | `LICENSE.txt` | `LICENSE` (CheckMate's GPL-3.0-or-later) |
 | `third-party-licenses.txt` | `packaging/third-party-licenses.txt` |
-| `examples\` | `packaging/examples/` (example pipeline profile `example_other_studio.json`) |
+| `examples\` | `packaging/examples/` (example project template `example_other_studio.json`) |
 | `ffmpeg\` | ffmpeg.exe, ffprobe.exe and their DLLs, `LICENSE.txt` (not versioned here: heavy binaries) |
 | `Uninstall.exe` | created by the installer |
 

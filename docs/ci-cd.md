@@ -29,8 +29,10 @@ OpenColorIO, built by `build.rs` (see [development.md](development.md#color)), i
 about 2 extra minutes only when `build.rs` changes. Jobs that build the Windows exe (Windows exe, Dev build,
 Release) also install `g++-mingw-w64-x86-64`.
 
-Everything runs on a **pinned Rust version** (`RUST_VERSION` at the top of `ci.yml`): a new Rust release brings
-new lints and must not break `main`. To bump it: change `RUST_VERSION`, run
+The CI job, the dev builds and the Perf job run on a **pinned Rust version** (`RUST_VERSION` at the top of each
+workflow): a new Rust release brings new lints and must not break `main`. The on-demand Windows exe uses the latest
+stable Rust, and the Release the version installed on the GitHub runner. To bump the pinned version: change `RUST_VERSION` in the three
+workflows, run
 `cargo +<version> clippy --all-targets -- -D warnings`, fix, all in a `chore/` PR.
 
 Same check locally, before pushing:
@@ -163,4 +165,4 @@ gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/main.js
 gh api -X POST repos/NpuiGit/CheckMate/rulesets --input .github/rulesets/tags.json
 ```
 
-An agent driven live by the maintainer can merge on request; the rules apply to it as to a human, bypass excluded.
+An agent driven live by Npui or Paul can merge on request; the rules apply to it as to a human, bypass excluded.

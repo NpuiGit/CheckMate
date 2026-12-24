@@ -39,7 +39,7 @@ Are you an AI agent? Also read [AGENTS.md](AGENTS.md).
   [docs/ci-cd.md](docs/ci-cd.md)). A red **Perf** job is a slowdown to explain: re-run it to rule out noise, then
   fix it, or accept the cost with the `perf-ok` label (see [docs/performance.md](docs/performance.md)). To test a branch's Windows exe: **Actions > CI > Run workflow**.
 - **Squash** merge: the PR title becomes the commit message, so make it a good one.
-- Merging is done by the maintainer, or by an agent they drive live and explicitly ask to
+- Merging is done by Npui or Paul, or by an agent one of them drives live and explicitly asks to
   (see [AGENTS.md](AGENTS.md#merge-and-release-only-under-direct-control)).
 
 ## Issues, todo and ideas
@@ -54,7 +54,7 @@ asked) instead of adding it to a PR.
 
 ## Not in a PR
 
-- Changing `version` in `Cargo.toml`, tagging, publishing a Release: the maintainer (or Paul) publishes, themselves or
+- Changing `version` in `Cargo.toml`, tagging, publishing a Release: Npui or Paul publishes, themselves or
   through an agent under their direct control (see [docs/releasing.md](docs/releasing.md)).
 - Mixing several topics, or changing the formatting rules (`rustfmt.toml`) in a feature PR.
 - Committing binaries (`*.exe`, `*.dll`, `*.zip`, `ffmpeg/` folder) or project media.
