@@ -192,14 +192,16 @@ mod tests {
             out.shapes.iter().for_each(|c| walk(&c.shape, &mut all));
             all
         };
-        let labels = [crate::i18n::tr("Pxl :"), crate::i18n::tr("Entrée :"), crate::i18n::tr("View :")];
+        // pixel ratio, input and view: a menu shows its value alone, without a label
+        let a = h.app.a.as_ref().unwrap();
+        let menus = ["Pxl ".to_string(), a.colorspace.clone(), a.view.chars().take(8).collect()];
         let shown = texts(&mut h);
-        assert!(labels.iter().all(|l| shown.iter().any(|t| t == l)), "labels missing: {shown:?}");
+        assert!(menus.iter().all(|l| shown.iter().any(|t| t.starts_with(l))), "menus missing: {shown:?}");
         for m in [SlotMenu::Par, SlotMenu::Input, SlotMenu::View] {
             h.app.set_slot_menu(m, false);
         }
         let shown = texts(&mut h);
-        assert!(labels.iter().all(|l| !shown.iter().any(|t| t == l)), "hidden labels drawn: {shown:?}");
+        assert!(menus.iter().all(|l| !shown.iter().any(|t| t.starts_with(l))), "hidden menus drawn: {shown:?}");
         assert!(shown.iter().any(|t| t.starts_with("plate.")), "version menu gone: {shown:?}");
     }
 }

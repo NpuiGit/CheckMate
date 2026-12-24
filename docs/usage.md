@@ -16,6 +16,11 @@ resize the panel; **double-click** it to fold the panel (the bar stays at the wi
 to unfold it at the same width. Dragged past the panel's minimum width, the bar snaps the panel closed. The
 **View** menu shows which panels are open; checking one reopens it at its last width.
 
+**A and B face to face**: A's settings are on the left of the header, B's on the right, the comparison modes in the
+middle. With both loaded, a row under the header holds the settings of the mode and the alignment of B.
+
+**?** next to a setting: hover it to read what the setting does.
+
 **Language**: on first install, the interface follows the system language (French if Windows is in French,
 English otherwise). Change it in **Settings > General > Language**; installs from before this choice keep French.
 
@@ -45,7 +50,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   is centered and the unused space stays black.
 - Header menus (version, AOV, input, view) with a single choice show it as plain text, without ▼: an EXR with only
   RGBA, a shot with one version. The menu comes back as soon as there is a second choice.
-- **Settings > Slot A-B** chooses which header menus A and B show: click a menu on the copy of the header to show or
+- **Settings > Slot A-B** chooses which header menus A and B show: click a menu in the list to show or
   hide it (sequence, AOV, Pxl, input, view; the version menu always stays); the A and B headers change at once.
   **Show all** brings everything back. Handy for reviewers who only check QuickTimes. A hidden menu stays on
   automatic: the detected value applies (colorspace from the metadata, the file's pixel ratio, default view) and a
@@ -95,9 +100,10 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
   ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
-- **In / Out** (playback bar, right of the frame number): the in and out points, always shown, grey without a range. Click to type a frame number, drag to change it, empty the field to remove that point; ✕ clears both. A number outside the media is brought back to its first or last frame.
-- Playback mode (icon button right of In / Out): shows the current mode, a click opens the three icons: no loop (stop at the end), loop, ping-pong (back and forth). Remembered.
-- Scene detection (button right of the playback mode button, movies only: greyed out for image sequences): analyses the edit in A (or in B when A isn't a movie; when A and B are both movies, right-click the button to choose A or B, A by default) in the background and puts a small notch on the timeline's cache bar at each shot change (a line under the button shows the progress; click it to cancel). The button then turns blue. While scrubbing, the playhead snaps to a nearby notch (hold Alt to move freely). Drag a notch to move it, right-click it to delete it, double-click the timeline to add one. Click the button again to hide or show the notches; right-click it to analyse again or delete all notches. Notches are saved with the movie's notes.
+- Playback bar, from left to right: frame rate, In / Out range, scene detection, current frame, the five playback buttons in the middle, playback mode, then the sound and the cache on the right.
+- **In / Out**: the `I` and `O` keys set the in and out points; their fields then appear right of the frame rate and go away with the range. Click a field to type a frame number, drag to change it, empty it to remove that point; ✕ clears both. A number outside the media is brought back to its first or last frame.
+- Playback mode (icon button right of the playback buttons): shows the current mode, a click opens the three icons: no loop (stop at the end), loop, ping-pong (back and forth). Remembered.
+- Scene detection (button right of In / Out, or of the frame rate without a range; movies only: greyed out for image sequences): analyses the edit in A (or in B when A isn't a movie; when A and B are both movies, right-click the button to choose A or B, A by default) in the background and puts a small notch on the timeline's cache bar at each shot change (a line under the button shows the progress; click it to cancel). The button then lights up. While scrubbing, the playhead snaps to a nearby notch (hold Alt to move freely). Drag a notch to move it, right-click it to delete it, double-click the timeline to add one. Click the button again to hide or show the notches; right-click it to analyse again or delete all notches. Notches are saved with the movie's notes.
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom), "Remove black bars at top and bottom" checkbox that crops the height to the rows containing image. Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
 
   ![Video export window: preview, range, size, frame rate, format, burn-ins, color, sound](images/export-video.png)
@@ -138,7 +144,7 @@ doesn't count. The reason for the choice is shown next to the input.
 ## Updates
 
 At launch, CheckMate checks GitHub for a new version (in the background; nothing is installed without asking).
-If it finds one, a **⬆ CheckMate X.Y.Z available** button appears on the right of the menu bar.
+If it finds one, a **CheckMate X.Y.Z available** button appears on the right of the menu bar.
 **Help > Check for updates…** opens the same window: release notes, **Download**, then **Install and restart**
 (CheckMate closes, the installer silently replaces the files and restarts it; session and settings are kept).
 Only a copy set up by the installer can update itself this way.
@@ -166,7 +172,7 @@ Settings > General > Updates: check at launch (on by default) and **Also offer p
 **Help > Dev builds…** lists the Windows build of **main** (the latest merged code, not released yet; always
 first) and the open PRs that have one (`dev-build` label on GitHub): branch, PR number, commit, date. **Download and launch** runs that build **next to** the installed version, which is left
 untouched; the copy stays on the machine (`%LOCALAPPDATA%\CheckMate\dev\`) for later launches. If the PR got a
-newer build, **Update and launch** replaces it. **Delete** removes the copy. A dev build shows its branch and
+newer build, **Update and launch** replaces it. The bin removes the copy. A dev build shows its branch and
 commit in the window title and in About. It shares settings and annotations with the installed version: it can
 change them.
 
@@ -178,7 +184,7 @@ Everything is managed in **Settings > Projects**; the browser only chooses. A pr
 - **Path of a department** from the root, with `{shot}` and `{dept}`: `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` is called `{asset}` in the `assets` sub-folder and `{name}` in those you add. A sub-folder can also be outside `WORK`.
 - **Version name** with `{shot}` `{dept}` `{branch}` `{ver}`: `{shot}-{dept}-{branch}_v{ver}` (default), `{shot}_{dept}_v{ver}`… "_v" also accepts "-v" (flagged in orange). **Test a name**, just below, shows what CheckMate reads in a version name.
 - **Levels read**: sub-folders read in a version (1 to read `v003/jpg/`).
-- **Departments** (display order): displayed name, folder, code used in names, layout (Standard; With sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), naming specific to the department.
+- **Departments** (display order): displayed name, folder, code used in names, layout (Standard; Sub-folders flat/graded… and free names; Free like ia), role (Plate, Roto, Paint: the plate is put in B automatically), default color Input (e.g. Raw for roto), loose QuickTimes (motion), naming specific to the department.
 - **Plates and formats** (folded, below the departments): default plate (order of the sub-folders: graded, (root), flat…), image / movie **extensions** and preferred format.
 
 ![Settings > Projects: project, template, sub-folder tabs, naming and departments](images/project-settings.png)
@@ -195,7 +201,7 @@ The **Layout** menu, at the right of the sub-folder's name, is set to **By depar
 - **Apply** saves the changes and reads the project again.
 - A **template** keeps the settings of every sub-folder, without a name nor a root, to create other projects: **Save as template…**, and **Templates…**, the list of templates, to apply, export, rename or delete each one, or import one (former pipeline profiles are accepted). The button at the left of a template makes it the one offered first in **New project…**. Changing a template doesn't change the projects already created.
 - The built-in template, "CheckMate", is read-only: shots with animation, compositing, edit_cut (free), flame, fx, ia (free), labo, lighting, motion, paint, roto; assets without edit_cut, labo, paint and roto; OUT (free, latest dates first). A project without an `OUT` folder keeps the entry in the browser menu, with a message.
-- The **?** icon at the right of the Template row suggests the quickest start: export a template, give it to an AI with your project's folder tree, then import the one it writes.
+- The **?** next to **Templates…** suggests the quickest start: export a template, give it to an AI with your project's folder tree, then import the one it writes.
 
 Projects belong to each user, are saved as soon as they change and come back at launch, even if the server doesn't
 answer. CheckMate writes nothing in the project's folder: to share settings, export a template. A

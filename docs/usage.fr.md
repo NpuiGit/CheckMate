@@ -18,6 +18,11 @@ nouveau double-clic le déplie à la même largeur. Tirée au-delà de la largeu
 referme d'un coup (aimantation). Le menu **Affichage** coche les panneaux ouverts ; cocher un panneau le rouvre à sa
 dernière largeur.
 
+**A et B face à face** : les réglages de A sont à gauche de l'en-tête, ceux de B à droite, les modes de comparaison au
+centre. Quand les deux sont chargés, une ligne sous l'en-tête porte les réglages du mode et l'alignement de B.
+
+**?** à côté d'un réglage : le survoler pour lire ce que fait le réglage.
+
 **Langue** : à la première installation, l'interface suit la langue du système (français si Windows est en
 français, anglais sinon). Elle se change dans **Réglages > Général > Langue** ; les installations antérieures à
 ce choix restent en français.
@@ -48,8 +53,8 @@ ce choix restent en français.
   l'image, la grille est centrée et la place restante reste noire.
 - Les menus de l'en-tête (version, AOV, entrée, view) qui n'ont qu'un choix l'affichent en simple texte, sans ▼ : EXR
   avec seulement RGBA, shot à une seule version. Le menu revient dès qu'il y a un second choix.
-- **Réglages > Barre A-B** choisit les menus affichés dans les en-têtes de A et B : clic sur un menu de la copie de
-  l'en-tête pour l'afficher ou le masquer (séquence, AOV, Pxl, entrée, view ; le menu de version reste toujours) ;
+- **Réglages > Barre A-B** choisit les menus affichés dans les en-têtes de A et B : clic sur un menu de la
+  liste pour l'afficher ou le masquer (séquence, AOV, Pxl, entrée, view ; le menu de version reste toujours) ;
   les en-têtes de A et B changent aussitôt. **Tout afficher** remet tout. Pratique pour qui ne vérifie que des
   QuickTime. Un menu masqué reste en automatique : la valeur détectée s'applique (colorspace d'après les
   métadonnées, pixel ratio du fichier, view par défaut) et un réglage fait à la main est abandonné.
@@ -100,9 +105,10 @@ ce choix restent en français.
 
   ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
-- **In / Out** (barre de lecture, à droite du numéro de frame) : les points d'entrée et de sortie, toujours affichés, en gris sans plage. Cliquer pour taper un numéro de frame, glisser pour le changer, vider le champ pour enlever ce point ; ✕ efface les deux. Un numéro hors du média est ramené à sa première ou dernière frame.
-- Mode de lecture (bouton icône à droite de In / Out) : affiche le mode en cours, un clic ouvre les trois icônes : pas de boucle (arrêt à la fin), boucle, ping-pong (aller-retour). Mémorisé.
-- Détection des plans (bouton à droite du bouton de mode de lecture, vidéos seulement : grisé pour les séquences d'images) : analyse le montage en A (ou en B quand A n'est pas une vidéo ; quand A et B sont deux vidéos, clic droit sur le bouton pour choisir A ou B, A par défaut) en arrière-plan et pose une petite encoche sur la barre de cache de la timeline à chaque changement de plan (un trait sous le bouton montre l'avancement ; clic pour annuler). Le bouton passe alors en bleu. En se baladant dans la timeline, le curseur s'aimante à une encoche proche (Alt maintenu pour le déplacer librement). Glisser une encoche pour la déplacer, clic droit dessus pour la supprimer, double-clic sur la timeline pour en ajouter une. Un nouveau clic sur le bouton masque ou réaffiche les encoches ; clic droit sur le bouton pour relancer l'analyse ou supprimer toutes les encoches. Les encoches sont enregistrées avec les notes de la vidéo.
+- Barre de lecture, de gauche à droite : cadence, plage In / Out, détection des plans, frame active, les cinq boutons de lecture au centre, mode de lecture, puis le son et le cache à droite.
+- **In / Out** : les touches `I` et `O` posent les points d'entrée et de sortie ; leurs champs apparaissent alors à droite de la cadence et disparaissent avec la plage. Cliquer dans un champ pour taper un numéro de frame, glisser pour le changer, le vider pour enlever ce point ; ✕ efface les deux. Un numéro hors du média est ramené à sa première ou dernière frame.
+- Mode de lecture (bouton icône à droite des boutons de lecture) : affiche le mode en cours, un clic ouvre les trois icônes : pas de boucle (arrêt à la fin), boucle, ping-pong (aller-retour). Mémorisé.
+- Détection des plans (bouton à droite de In / Out, ou de la cadence sans plage ; vidéos seulement : grisé pour les séquences d'images) : analyse le montage en A (ou en B quand A n'est pas une vidéo ; quand A et B sont deux vidéos, clic droit sur le bouton pour choisir A ou B, A par défaut) en arrière-plan et pose une petite encoche sur la barre de cache de la timeline à chaque changement de plan (un trait sous le bouton montre l'avancement ; clic pour annuler). Le bouton s'allume alors. En se baladant dans la timeline, le curseur s'aimante à une encoche proche (Alt maintenu pour le déplacer librement). Glisser une encoche pour la déplacer, clic droit dessus pour la supprimer, double-clic sur la timeline pour en ajouter une. Un nouveau clic sur le bouton masque ou réaffiche les encoches ; clic droit sur le bouton pour relancer l'analyse ou supprimer toutes les encoches. Les encoches sont enregistrées avec les notes de la vidéo.
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée), case « Supprimer les bandes noires en haut et en bas » qui réduit la hauteur aux lignes contenant de l'image. Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
 
   ![Fenêtre d'export vidéo : aperçu, plage, taille, cadence, format, incrustations, couleur, son](images/export-video.png)
@@ -143,7 +149,7 @@ type de fichier. Une règle « Default » seule ne compte pas. La raison du choi
 ## Mises à jour
 
 CheckMate cherche une nouvelle version sur GitHub au lancement (tâche de fond, rien n'est installé sans le
-demander). S'il en trouve une, un bouton **⬆ CheckMate X.Y.Z disponible** apparaît à droite de la barre de menus.
+demander). S'il en trouve une, un bouton **CheckMate X.Y.Z disponible** apparaît à droite de la barre de menus.
 **Aide > Rechercher une mise à jour…** ouvre la même fenêtre : notes de version, **Télécharger**, puis
 **Installer et redémarrer** (CheckMate se ferme, l'installateur remplace les fichiers en silencieux et le relance ;
 la session et les réglages sont conservés). Seule une copie posée par l'installateur peut se mettre à jour ainsi.
@@ -175,7 +181,7 @@ préversions (bêta)** (versions `X.Y.Z-beta.N`, publiées avant la version fina
 toujours en tête) et les PR en cours qui en ont un (étiquette `dev-build` sur GitHub) : branche, numéro de PR,
 commit, date. **Télécharger et lancer** ouvre ce build **à côté** de la version
 installée, qui n'est pas modifiée ; la copie reste sur le poste (`%LOCALAPPDATA%\CheckMate\dev\`) pour les
-lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. **Effacer**
+lancements suivants. Si la PR a reçu un build plus récent, **Mettre à jour et lancer** le remplace. La corbeille
 retire la copie. Un build de dev affiche sa branche et son commit dans le titre de la fenêtre et dans À propos.
 Il partage les réglages et les annotations avec la version installée : il peut les modifier.
 
@@ -187,7 +193,7 @@ Tout se gère dans **Réglages > Projets** ; le navigateur sert seulement à cho
 - **Chemin d'un département** depuis la racine, avec `{shot}` et `{dept}` : `WORK/shots/{shot}/images/{dept}`, `WORK/assets/{asset}/images/{dept}`… `{shot}` s'appelle `{asset}` dans le sous-dossier `assets` et `{nom}` dans ceux que vous ajoutez. Un sous-dossier peut aussi être en dehors de `WORK`.
 - **Nom des versions** avec `{shot}` `{dept}` `{branch}` `{ver}` : `{shot}-{dept}-{branch}_v{ver}` (défaut), `{shot}_{dept}_v{ver}`… « _v » accepte aussi « -v » (signalé en orange). **Tester un nom**, juste en dessous, montre ce que CheckMate lit dans un nom de version.
 - **Niveaux lus** : sous-dossiers lus dans une version (1 pour lire `v003/jpg/`).
-- **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Avec sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
+- **Départements** (ordre d'affichage) : nom affiché, dossier, code utilisé dans les noms, organisation (Standard ; Sous-dossiers flat/graded… et noms libres ; Libre comme ia), rôle (Plate, Roto, Paint : la plate est mise en B automatiquement), Entrée couleur par défaut (ex. Raw pour la roto), QuickTime en vrac (motion), nomenclature propre au département.
 - **Plates et formats** (replié, sous les départements) : plate par défaut (ordre des sous-dossiers : graded, (racine), flat…), **extensions** d'images / vidéos et format préféré.
 
 ![Réglages > Projets : projet, modèle, onglets des sous-dossiers, nomenclature et départements](images/project-settings.png)
@@ -204,7 +210,7 @@ Le menu **Organisation**, à droite du nom du sous-dossier, est sur **Par dépar
 - **Appliquer** enregistre les changements et relit le projet.
 - Un **modèle** garde les réglages de tous les sous-dossiers, sans nom ni racine, pour créer d'autres projets : **Enregistrer comme modèle…**, et **Modèles…**, la liste des modèles, pour appliquer, exporter, renommer ou supprimer chacun, ou en importer un (les anciens profils pipeline sont acceptés). Le bouton à gauche d'un modèle en fait celui proposé d'abord dans **Nouveau projet…**. Changer un modèle ne change pas les projets déjà créés.
 - Le modèle fourni, « CheckMate », ne se modifie pas : shots avec animation, compositing, edit_cut (libre), flame, fx, ia (libre), labo, lighting, motion, paint, roto ; assets sans edit_cut, labo, paint ni roto ; OUT (libre, dates récentes en haut). Un projet sans dossier `OUT` garde l'entrée dans le menu du navigateur, avec un message.
-- L'icône **?** à droite de la ligne Modèle propose le départ le plus rapide : exporter un modèle, le donner à une IA avec l'arborescence de votre projet, puis importer celui qu'elle écrit.
+- Le **?** à côté de **Modèles…** propose le départ le plus rapide : exporter un modèle, le donner à une IA avec l'arborescence de votre projet, puis importer celui qu'elle écrit.
 
 Les projets sont propres à chaque utilisateur, enregistrés dès qu'ils changent et retrouvés au lancement, même si le
 serveur ne répond pas. CheckMate n'écrit rien dans le dossier du projet : pour partager des réglages, exportez un modèle.

@@ -30,7 +30,7 @@ pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
 }
 
 pub(super) fn fit_zoom(vp: Rect, c: Vec2) -> f32 {
-    ((vp.width() - 20.0) / c.x).min((vp.height() - 20.0) / c.y).max(0.01)
+    ((vp.width() - 2.0) / c.x).min((vp.height() - 2.0) / c.y).max(0.01)
 }
 
 pub(super) fn fit(app: &mut App, vp: Rect, c: Vec2) {
@@ -66,13 +66,16 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     app.view.rect = rect;
     let painter = ui.painter_at(rect);
     if app.a.is_none() {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            crate::i18n::tr("Double-cliquez une version dans le navigateur\n(Ctrl+double-clic : charger en B)"),
-            FontId::proportional(16.0),
-            Color32::from_gray(150),
-        );
+        let c = rect.center();
+        let icon = Rect::from_center_size(c - vec2(0.0, 46.0), vec2(46.0, 46.0));
+        icons::draw(&painter, icon, "film-strip", theme::TX3);
+        let at = |dy: f32, t: &str, size: f32, col: Color32| {
+            painter.text(c + vec2(0.0, dy), Align2::CENTER_CENTER, t, FontId::proportional(size), col);
+        };
+        let tr = crate::i18n::tr;
+        at(1.0, tr("Aucun média ouvert"), 16.0, theme::TX);
+        at(29.0, tr("Double-cliquez une version dans le navigateur pour l'ouvrir en A"), 13.0, theme::TX2);
+        at(55.0, tr("Ctrl + double-clic : l'ouvrir en B · ou déposez un fichier ici"), 13.0, theme::TX3);
         return;
     }
     // Cryptomatte selection into the cache variants (after an AOV change, a click…)
@@ -514,6 +517,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         vec![]
     };
     let crop = app.crop_frame();
+    let mut images: Vec<Rect> = vec![];
     for (i, vp) in vps.iter().enumerate() {
         let p = painter.with_clip_rect(*vp);
         let img_rect = Rect::from_min_max(to_screen(app, *vp, c, [0.0, 0.0]), to_screen(app, *vp, c, [c.x, c.y]));
@@ -538,24 +542,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             }
         };
         if let Some(m) = which_missing {
-            p.text(
-                img_rect.center(),
-                Align2::CENTER_CENTER,
-                m,
-                bold((img_rect.height() / 14.0).clamp(12.0, 48.0)),
-                Color32::from_rgb(255, 80, 80),
-            );
+            p.text(img_rect.center(), Align2::CENTER_CENTER, m, bold(20.0), WARN_C);
         } else if matches!(app.cmp.mode, Mode::Diff | Mode::Overlay) {
             if let Some(m) = &app.missing[1] {
                 let h = (img_rect.height() / 25.0).max(12.0);
                 let r = Rect::from_min_size(img_rect.min, vec2(img_rect.width(), h * 2.0));
-                p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 200));
+                p.rect_filled(r, 0.0, Color32::from_black_alpha(200));
                 p.text(
                     r.center(),
                     Align2::CENTER_CENTER,
                     format!("B : {}", m.replace('\n', " ")),
-                    bold(h),
-                    Color32::from_rgb(255, 200, 200),
+                    bold(h.min(20.0)),
+                    WARN_C,
                 );
             }
         }
@@ -595,40 +593,51 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
         draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
         if app.cmp.mode == Mode::Side {
-            let r = Rect::from_min_size(pos2(vp.right() - 34.0, vp.bottom() - 30.0), vec2(26.0, 22.0));
-            p.rect_filled(r, 0.0, Color32::from_black_alpha(160));
-            p.text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                if i == 0 { "A" } else { "B" },
-                bold(14.0),
-                if i == 0 { A_C } else { B_C },
-            );
+            side_title(app, &p, *vp, img_rect, i);
         }
+        images.push(img_rect.intersect(*vp));
     }
     if app.cmp.mode == Mode::Side && vps.len() > 1 {
         let sep = Rect::from_min_max(pos2(vps[0].right(), rect.top()), pos2(vps[1].left(), rect.bottom()));
-        painter.rect_filled(sep, 0.0, Color32::from_gray(10));
-        painter.vline(sep.center().x, rect.y_range(), Stroke::new(1.0, Color32::from_rgb(90, 90, 95)));
+        painter.rect_filled(sep, 0.0, BG);
     }
     if app.cmp.mode == Mode::Wipe && app.b.is_some() {
         let cs = to_screen(app, vps[0], c, wipe_c);
         let (d, n) = wipe_dir(app);
-        painter.line_segment([cs - d * 4000.0, cs + d * 4000.0], Stroke::new(1.5, Color32::from_white_alpha(220)));
-        painter.circle_filled(cs, 6.0, Color32::from_white_alpha(200));
-        painter.circle_filled(cs - d * 90.0, 7.0, Color32::from_rgba_unmultiplied(255, 200, 0, 230));
-        painter.text(cs + n * 40.0 + d * 30.0, Align2::CENTER_CENTER, "A", bold(12.0), Color32::WHITE);
-        painter.text(cs - n * 40.0 + d * 30.0, Align2::CENTER_CENTER, "B", bold(12.0), Color32::WHITE);
+        painter.line_segment([cs - d * 4000.0, cs + d * 4000.0], Stroke::new(2.0, Color32::WHITE));
+        painter.circle_filled(cs, 6.0, Color32::WHITE);
+        painter.circle_filled(cs - d * 90.0, 7.0, theme::AMBER);
+        painter.text(cs + n * 34.0 + d * 190.0, Align2::CENTER_CENTER, "A", bold(13.0), Color32::WHITE);
+        painter.text(cs - n * 34.0 + d * 190.0, Align2::CENTER_CENTER, "B", bold(13.0), Color32::WHITE);
     }
-    hud(app, &painter, rect);
+    hud(app, &painter, rect, &images);
     if app.probe.on {
         draw_loupe(app, &painter, rect);
     }
 }
 
+/// Side by side: slot letter and version above its picture, inside its top edge when there is no room above.
+fn side_title(app: &App, p: &egui::Painter, vp: Rect, img: Rect, which: usize) {
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
+    let x = img.left().max(vp.left()) + 1.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(c.version.label(), FontId::proportional(13.0), theme::TX2);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((vp.right() - x - 40.0).max(40.0));
+    let g = p.layout_job(job);
+    // under the frame number and the names, which are at the top of the viewer
+    let over = img.top() < vp.top() + 80.0;
+    let y = if over { img.top().max(vp.top() + 60.0) + 18.0 } else { img.top() - 15.0 };
+    let x = if over { x + 12.0 } else { x };
+    if over {
+        let r = Rect::from_min_max(pos2(x - 8.0, y - 11.0), pos2(x + 31.0 + g.size().x, y + 11.0));
+        p.rect_filled(r, theme::R, Color32::from_black_alpha(158));
+    }
+    theme::paint_tag(p, Rect::from_center_size(pos2(x + 8.0, y), vec2(16.0, 16.0)), which);
+    p.galley(pos2(x + 23.0, y - g.size().y / 2.0), g, theme::TX2);
+}
+
 /// Color of the frame zoom ("×1.5") in the crop mask's label: light amber, apart from the white ratio and the orange
 /// of warnings.
-const CROP_ZOOM_C: Color32 = Color32::from_rgb(255, 214, 90);
+const CROP_ZOOM_C: Color32 = theme::AMBER;
 
 /// Crop mask: the image outside the frame `fr` covered with `color` at `opacity`, a thin line around the frame, its
 /// ratio and, when the frame is zoomed, the zoom (`CROP_ZOOM_C`).

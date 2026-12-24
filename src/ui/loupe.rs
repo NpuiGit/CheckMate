@@ -29,6 +29,7 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
             pix.push(Color32::from_rgb(q(d[0]), q(d[1]), q(d[2])));
         }
     }
+    let pix_center = pix[pix.len() / 2];
     let ci = egui::ColorImage::new([LOUPE_N, LOUPE_N], pix);
     match &mut app.probe.loupe_tex {
         Some(t) => t.set(ci, egui::TextureOptions::NEAREST),
@@ -60,18 +61,76 @@ pub(super) fn draw_loupe(app: &mut App, p: &egui::Painter, rect: Rect) {
     let cr = Rect::from_center_size(pos, vec2(cell, cell));
     p.rect_stroke(cr, 0.0, Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Outside);
     p.rect_stroke(cr, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
-    // values below the circle (above if at the bottom of the screen)
+    // values below the circle (above if at the bottom of the viewer)
     if app.probe.text.is_empty() {
         return;
     }
-    let g = p.layout_no_wrap(app.probe.text.clone(), FontId::monospace(12.0), Color32::WHITE);
-    let size = g.size() + vec2(14.0, 10.0);
-    let mut top = pos.y + r + 8.0;
+    let rows: Vec<Vec<Run>> = app.probe.text.lines().map(|l| runs(p, l)).collect();
+    let row_w = |r: &[Run]| r.iter().map(Run::width).sum::<f32>() + 8.0 * (r.len() as f32 - 1.0);
+    let w = rows.iter().map(|r| row_w(r)).fold(0.0, f32::max).max(212.0) + 24.0;
+    const ROW: f32 = 24.0;
+    let size = vec2(w.max(row_w(&rows[0]) + 90.0), rows.len() as f32 * ROW + 16.0);
+    let mut top = pos.y + r + 10.0;
     if top + size.y > rect.bottom() - 4.0 {
-        top = pos.y - r - 8.0 - size.y;
+        top = pos.y - r - 10.0 - size.y;
     }
     let left = (pos.x - size.x / 2.0).clamp(rect.left() + 4.0, (rect.right() - size.x - 4.0).max(rect.left() + 4.0));
     let br = Rect::from_min_size(pos2(left, top), size);
-    p.rect_filled(br, 4.0, Color32::from_black_alpha(190));
-    p.galley(br.min + vec2(7.0, 5.0), g, Color32::WHITE);
+    p.rect(br, theme::WIN_R, theme::WIN, Stroke::new(1.0, theme::WIN_LINE), egui::StrokeKind::Inside);
+    for (i, row) in rows.into_iter().enumerate() {
+        let y = br.top() + 8.0 + (i as f32 + 0.5) * ROW;
+        let mut x = br.left() + 12.0;
+        if i == 0 {
+            // displayed color of the pixel
+            let sw = Rect::from_center_size(pos2(br.right() - 26.0, y), vec2(28.0, 18.0));
+            p.rect_filled(sw, 2.0, pix_center);
+        }
+        for run in row {
+            let w = run.width();
+            run.paint(p, pos2(x, y));
+            x += w + 8.0;
+        }
+    }
+}
+
+/// Piece of a line of values.
+enum Run {
+    Tag(usize),
+    Text(Arc<egui::Galley>, Color32),
+}
+
+impl Run {
+    fn width(&self) -> f32 {
+        match self {
+            Run::Tag(_) => 16.0,
+            Run::Text(g, _) => g.size().x,
+        }
+    }
+    fn paint(self, p: &egui::Painter, at: Pos2) {
+        match self {
+            Run::Tag(w) => theme::paint_tag(p, Rect::from_center_size(pos2(at.x + 8.0, at.y), vec2(16.0, 16.0)), w),
+            Run::Text(g, c) => {
+                let y = at.y - g.size().y / 2.0;
+                p.galley(pos2(at.x, y), g, c);
+            }
+        }
+    }
+}
+
+/// A line of the color picker's text: slot letter as a tag, position in bold, channels in their color.
+fn runs(p: &egui::Painter, line: &str) -> Vec<Run> {
+    let text = |t: String, font: FontId, c: Color32| Run::Text(p.layout_no_wrap(t, font, c), c);
+    let words: Vec<&str> = line.split_whitespace().collect();
+    match words.as_slice() {
+        // "A  x 12  y 34"
+        [tag @ ("A" | "B"), "x", rest @ ..] => {
+            vec![Run::Tag((*tag == "B") as usize), text(format!("x {}", rest.join(" ")), bold(13.0), theme::TX)]
+        }
+        // "R 0.1  V 0.2  B 0.3  A 1.0"
+        ["R", r, "V" | "G", g, "B", b, "A", a] => {
+            let n = |t: &str, c| text(t.to_string(), FontId::monospace(13.0), c);
+            vec![n(r, theme::CH_R), n(g, theme::CH_G), n(b, theme::CH_B), n(a, theme::TX2)]
+        }
+        _ => vec![text(line.to_string(), FontId::proportional(13.0), theme::TX3)],
+    }
 }

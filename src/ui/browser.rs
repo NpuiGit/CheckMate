@@ -1,5 +1,6 @@
 //! Browser: project and sub-folder menus, shot / department / version tree, filters, version details.
 
+use super::theme::Tip as _;
 use super::*;
 use crate::projects::Bookmark;
 use crate::scanner::Shot;
@@ -39,40 +40,55 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
         add_project(app, ui);
         return;
     }
-    ui.add_space(4.0);
-    // right to left: the menus share exactly the width left by the button, whatever the font, spacing or scale
-    // (a guessed width made the panel grow by itself at each frame when the buttons were wider)
-    let row_h = ui.spacing().interact_size.y;
-    rtl_row(ui, row_h, |ui| {
-        if ui.button("⟳").on_hover_text(crate::i18n::tr("Rescanner")).clicked() {
-            app.scan_root();
-        }
-        let gap = ui.spacing().item_spacing.x;
-        let w = ui.available_width() - gap;
-        folder_menu(app, ui, (w * 0.4).floor());
-        let left = ui.available_width();
-        project_menu(app, ui, left);
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 4 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        // right to left: the menus share exactly the width left by the button, whatever the font or the scale
+        rtl_row(ui, theme::H, |ui| {
+            let tip = crate::i18n::tr("Rescanner");
+            if icons::Button::new("arrows-clockwise", [28.0, 28.0], 16.0).tip(tip).show(ui).clicked() {
+                app.scan_root();
+            }
+            // the sub-folder doesn't stretch: its names are short
+            let w = ui.available_width() - 6.0;
+            ui.add_space((w * 0.05).floor());
+            folder_menu(app, ui, (w * 0.33).floor());
+            let left = ui.available_width();
+            project_menu(app, ui, left);
+        });
+        let hint = filter_hint(&pipeline::current());
+        rtl_row(ui, theme::H, |ui| {
+            dept_filter_button(app, ui);
+            let w = ui.available_width();
+            let edit = theme::field(&mut app.browser.filter_text, w).margin(egui::Margin {
+                left: 32,
+                right: 9,
+                top: 4,
+                bottom: 4,
+            });
+            let r = ui.add(edit.hint_text(hint));
+            let i = Rect::from_min_size(r.rect.min + vec2(8.0, 0.0), vec2(16.0, r.rect.height()));
+            icons::draw_sized(ui.painter(), i, "magnifying-glass", 14.0, theme::TX2);
+        });
     });
-    // same height as the A / B buttons
-    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
-    let hint = filter_hint(&pipeline::current());
-    rtl_row(ui, h, |ui| {
-        dept_filter_button(app, ui);
-        let w = ui.available_width();
-        ui.add(
-            egui::TextEdit::singleline(&mut app.browser.filter_text)
-                .desired_width(w)
-                .min_size(vec2(w, h))
-                .align(egui::Align2::LEFT_CENTER)
-                .hint_text(hint),
-        );
+    // the rows reach 4 points from the edges, and touch each other
+    let tree = ui.available_rect_before_wrap().shrink2(vec2(4.0, 0.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(tree), |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        tree_and_details(app, ui);
     });
-    ui.add_space(2.0);
+}
+
+/// Row under the mouse.
+const ROW_HOVER: Color32 = theme::CARD;
+/// Height of a row of the tree.
+const ROW_H: f32 = 25.0;
+
+fn tree_and_details(app: &mut App, ui: &mut egui::Ui) {
     bookmarks(app, ui);
     let rows = build_rows(app);
-    let details_h = if matches!(app.browser.selected, Some(Selection::Version(..))) { 170.0 } else { 0.0 };
+    let details_h = if matches!(app.browser.selected, Some(Selection::Version(..))) { 150.0 } else { 0.0 };
     let tree_h = (ui.available_height() - details_h).max(80.0);
-    let row_h = 20.0;
+    let row_h = ROW_H;
     let sel_idx = if app.browser.scroll_to_selected {
         rows.iter().position(|r| match (r, &app.browser.selected) {
             (Row::Version(s, k, _), Some(Selection::Version(s2, k2))) => s == s2 && k == k2,
@@ -101,11 +117,15 @@ pub(super) fn browser(app: &mut App, ui: &mut egui::Ui) {
         apply_tree_action(app, a);
     }
     if let Some(Selection::Version(s, k)) = app.browser.selected.clone() {
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .id_salt("details")
-            .auto_shrink([false, false])
-            .show(ui, |ui| details(app, ui, &s, &k));
+        let x = ui.max_rect().x_range().expand(4.0);
+        ui.painter().hline(x, ui.cursor().top(), Stroke::new(1.0, theme::LINE));
+        ui.add_space(9.0);
+        egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).show(ui, |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                details(app, ui, &s, &k)
+            });
+        });
     }
 }
 
@@ -129,17 +149,11 @@ fn add_project(app: &mut App, ui: &mut egui::Ui) {
     let zone = Rect::from_center_size(r.center(), vec2((r.width() - 8.0).min(180.0), SIDE + 34.0));
     let resp = ui.interact(zone, egui::Id::unique("add_project"), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let (bg, fg) = if resp.hovered() {
-        (Color32::from_gray(62), Color32::WHITE)
-    } else {
-        (Color32::from_gray(44), Color32::from_gray(220))
-    };
+    let (bg, fg) = if resp.hovered() { (theme::HOVER, Color32::WHITE) } else { (theme::RAISE, theme::TX) };
     let sq = Rect::from_center_size(pos2(zone.center().x, zone.top() + SIDE / 2.0), vec2(SIDE, SIDE));
     let p = ui.painter_at(r);
-    p.rect(sq, 8.0, bg, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
-    let st = Stroke::new(2.5, fg);
-    p.line_segment([sq.center() - vec2(9.0, 0.0), sq.center() + vec2(9.0, 0.0)], st);
-    p.line_segment([sq.center() - vec2(0.0, 9.0), sq.center() + vec2(0.0, 9.0)], st);
+    p.rect_filled(sq, theme::WIN_R, bg);
+    icons::draw_sized(&p, sq, "plus", 24.0, fg);
     p.text(
         pos2(zone.center().x, zone.bottom() - 12.0),
         Align2::CENTER_CENTER,
@@ -157,21 +171,21 @@ fn project_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
     let Some(cur) = app.projects.active() else { return };
     let (cur_id, name, root) = (cur.id.clone(), cur.name.clone(), cur.root.clone());
     let mut pick = None;
-    let r = egui::ComboBox::from_id_salt("project").selected_text(name).width(w).truncate().show_ui(ui, |ui| {
+    let r = theme::combo("project").selected_text(name).width(w).truncate().show_ui(ui, |ui| {
         app.check_reachable();
         for p in &app.projects.list {
             let off = app.browser.reachable.get(&p.id) == Some(&false);
             let text = if off {
-                RichText::new(crate::tf!("{} (injoignable)", "{} (unreachable)", p.name)).color(Color32::from_gray(120))
+                RichText::new(crate::tf!("{} (injoignable)", "{} (unreachable)", p.name)).color(theme::TX3)
             } else {
                 RichText::new(&p.name)
             };
-            if ui.selectable_label(p.id == cur_id, text).on_hover_text(&p.root).clicked() {
+            if ui.selectable_label(p.id == cur_id, text).tip(&p.root).clicked() {
                 pick = Some(p.id.clone());
             }
         }
     });
-    r.response.on_hover_text(root);
+    r.response.tip(root);
     if let Some(id) = pick {
         app.show_project(&id);
     }
@@ -182,7 +196,7 @@ fn folder_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
     let Some(p) = app.projects.active() else { return };
     let cur = p.active().map(|f| f.name.clone()).unwrap_or_default();
     let mut pick = None;
-    let r = egui::ComboBox::from_id_salt("project_folder").selected_text(&cur).width(w).truncate().show_ui(ui, |ui| {
+    let r = theme::combo("project_folder").selected_text(&cur).width(w).truncate().show_ui(ui, |ui| {
         for f in &p.folders {
             if ui.selectable_label(f.name == cur, &f.name).clicked() {
                 pick = Some(f.name.clone());
@@ -190,7 +204,7 @@ fn folder_menu(app: &mut App, ui: &mut egui::Ui, w: f32) {
         }
     });
     if let Some(d) = p.shots_dir(&cur) {
-        r.response.on_hover_text(d.to_string_lossy());
+        r.response.tip(d.to_string_lossy());
     }
     if let Some(f) = pick {
         app.show_folder(&f);
@@ -206,7 +220,7 @@ fn star(
     bookmark: impl FnOnce() -> Bookmark,
     actions: &mut Vec<TreeAction>,
 ) -> f32 {
-    const SIDE: f32 = 15.0;
+    const SIDE: f32 = 12.0;
     if !on && !row.contains_pointer() {
         return x;
     }
@@ -216,15 +230,28 @@ fn star(
     }
     let resp = ui.interact(r.expand(2.0), row.id.with("star"), Sense::click());
     let (kind, col) = match (on, resp.hovered()) {
-        (true, _) => ("star", STAR_C),
-        (false, true) => ("star_outline", STAR_C),
-        (false, false) => ("star_outline", Color32::from_gray(170)),
+        (true, _) => ("star-fill", STAR_C),
+        (false, true) => ("star", STAR_C),
+        (false, false) => ("star", theme::TX3),
     };
     icons::draw(&ui.painter_at(row.rect), r, kind, col);
-    if resp.on_hover_text(bookmark_label(on)).clicked() {
+    if resp.tip(bookmark_label(on)).clicked() {
         actions.push(TreeAction::Bookmark(bookmark()));
     }
     x + SIDE + 4.0
+}
+
+fn star_icon(on: bool) -> &'static str {
+    if on {
+        "star-fill"
+    } else {
+        "star"
+    }
+}
+
+/// Menu entry greyed out unless `on`; true when clicked.
+fn item_if(ui: &mut egui::Ui, on: bool, text: &str) -> bool {
+    ui.add_enabled_ui(on, |ui| theme::item(ui, "", text, "").clicked()).inner
 }
 
 pub(super) fn bookmark_label(on: bool) -> &'static str {
@@ -236,57 +263,47 @@ pub(super) fn bookmark_label(on: bool) -> &'static str {
 }
 
 pub(super) fn dept_filter_button(app: &mut App, ui: &mut egui::Ui) {
-    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
     let pipe = pipeline::current();
     let free = pipe.is_free();
-    let r = icons::button(
-        ui,
-        "funnel",
-        vec2(h + 4.0, h),
-        app.browser.filter_active,
-        if free {
-            crate::i18n::tr("Filtre par format.\nClic : activer / éteindre ; clic droit : choisir les formats.")
-        } else {
-            crate::i18n::tr(
-                "Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements.",
-            )
-        },
-    );
+    let tip = if free {
+        crate::i18n::tr("Filtre par format.\nClic : activer / éteindre ; clic droit : choisir les formats.")
+    } else {
+        crate::i18n::tr("Filtre par département.\nClic : activer / éteindre ; clic droit : choisir les départements.")
+    };
+    let on = app.browser.filter_active;
+    let r = icons::Button::new("funnel", [28.0, 28.0], 16.0).on(on).menu(true).tip(tip).show(ui);
     if r.clicked() {
         app.browser.filter_active = !app.browser.filter_active;
         save_filter(app);
     }
-    menu_mark(ui, r.rect);
     // the menu stays open while ticking several departments (close: click outside)
     egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let title =
             if free { crate::i18n::tr("Formats affichés") } else { crate::i18n::tr("Départements affichés") };
-        ui.label(RichText::new(title).strong());
-        ui.separator();
+        theme::menu(ui, 200.0);
+        theme::heading(ui, None, title);
         for d in pipe.filter_names() {
-            let mut on = app.browser.dept_filter.contains(&d);
-            if ui.checkbox(&mut on, if free { format_label(&d) } else { &d }).changed() {
+            let on = app.browser.dept_filter.contains(&d);
+            if theme::item_check(ui, on, if free { format_label(&d) } else { &d }, "").clicked() {
                 if on {
-                    app.browser.dept_filter.insert(d.clone());
-                } else {
                     app.browser.dept_filter.remove(&d);
+                } else {
+                    app.browser.dept_filter.insert(d.clone());
                 }
                 app.browser.filter_active = true;
                 save_filter(app);
             }
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(crate::i18n::tr("Tout")).clicked() {
-                app.browser.dept_filter = pipe.filter_names().into_iter().collect();
-                save_filter(app);
-            }
-            if ui.button(crate::i18n::tr("Aucun")).clicked() {
-                app.browser.dept_filter.clear();
-                app.browser.filter_active = true;
-                save_filter(app);
-            }
-        });
+        theme::menu_line(ui);
+        if theme::item(ui, "", crate::i18n::tr("Tout"), "").clicked() {
+            app.browser.dept_filter = pipe.filter_names().into_iter().collect();
+            save_filter(app);
+        }
+        if theme::item(ui, "", crate::i18n::tr("Aucun"), "").clicked() {
+            app.browser.dept_filter.clear();
+            app.browser.filter_active = true;
+            save_filter(app);
+        }
     });
 }
 
@@ -352,9 +369,9 @@ pub(super) fn build_rows(app: &App) -> Vec<Row> {
                     if app.browser.collapsed_groups.contains(&(s.name.clone(), d.name.clone(), v.group.clone())) {
                         continue;
                     }
-                    rows.push(Row::Version(s.name.clone(), v.key(), 48.0));
+                    rows.push(Row::Version(s.name.clone(), v.key(), 58.0));
                 } else {
-                    rows.push(Row::Version(s.name.clone(), v.key(), 32.0));
+                    rows.push(Row::Version(s.name.clone(), v.key(), 42.0));
                 }
             }
             if !d.ignored.is_empty() {
@@ -415,7 +432,7 @@ fn folder_rows(app: &App, shot: &str, l: &[&Version], at: &str, level: usize, ro
     const STEP: f32 = 14.0;
     let indent = level as f32 * STEP;
     let own = l.iter().take_while(|v| v.group == at).count();
-    rows.extend(l[..own].iter().map(|v| Row::Version(shot.into(), v.key(), 26.0 + indent)));
+    rows.extend(l[..own].iter().map(|v| Row::Version(shot.into(), v.key(), 42.0 + indent)));
     // first folder of `group` below `at`
     fn child<'a>(group: &'a str, at: &str) -> &'a str {
         let from = if at.is_empty() { 0 } else { at.len() + 1 };
@@ -458,19 +475,19 @@ fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
     if n == 0 && dropped == 0 {
         return;
     }
-    let h = 20.0;
+    let h = ROW_H;
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let paint = ui.painter_at(rect);
     let y = rect.center().y;
     if resp.hovered() {
-        paint.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+        paint.rect_filled(rect, 4.0, ROW_HOVER);
     }
-    arrow(&paint, pos2(rect.left() + 8.0, y), open, Color32::from_gray(220));
-    let at = pos2(rect.left() + 18.0, y);
-    paint.text(at, Align2::LEFT_CENTER, "Bookmarks", bold(13.0), Color32::from_gray(220));
+    arrow(&paint, pos2(rect.left() + 9.0, y), open, theme::TX2);
+    let at = pos2(rect.left() + 21.0, y);
+    paint.text(at, Align2::LEFT_CENTER, "Bookmarks", bold(13.0), theme::TX);
     let at = pos2(rect.right() - 6.0, y);
     if n > 0 {
-        paint.text(at, Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.0), UNK_C);
+        paint.text(at, Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.5), UNK_C);
     }
     let mut actions = vec![];
     if open {
@@ -493,7 +510,7 @@ fn bookmarks(app: &mut App, ui: &mut egui::Ui) {
     for (which, v) in app.dropped_media() {
         media_row(app, ui, &v.path.to_string_lossy(), Some(which), h, &mut actions);
     }
-    ui.separator();
+    ui.add_space(8.0);
     if resp.clicked() {
         if let Some(p) = app.projects.active_mut() {
             p.bookmarks_folded = open;
@@ -510,25 +527,25 @@ fn bookmark_row(app: &App, ui: &mut egui::Ui, b: &Bookmark, h: f32, actions: &mu
     let p = ui.painter_at(rect);
     let y = rect.center().y;
     if resp.contains_pointer() {
-        p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+        p.rect_filled(rect, 4.0, ROW_HOVER);
     }
     let state = app.marked(b);
     let missing = matches!(state, Marked::Missing);
-    let grey = Color32::from_gray(110);
-    let star = Rect::from_center_size(pos2(rect.left() + 22.0, y), vec2(15.0, 15.0));
+    let grey = Color32::from_gray(0x78);
+    let star = Rect::from_center_size(pos2(rect.left() + 24.0, y), vec2(13.0, 13.0));
     let sr = ui.interact(star.expand(2.0), resp.id.with("star"), Sense::click());
-    icons::draw(&p, star, "star", if missing { grey } else { STAR_C });
-    if sr.on_hover_text(bookmark_label(true)).clicked() {
+    icons::draw(&p, star, "star-fill", if missing { grey } else { STAR_C });
+    if sr.tip(bookmark_label(true)).clicked() {
         actions.push(TreeAction::Bookmark(b.clone()));
     }
     let r = p.text(
-        pos2(rect.left() + 36.0, y),
+        pos2(rect.left() + 39.0, y),
         Align2::LEFT_CENTER,
         &b.shot,
         FontId::proportional(13.0),
-        if missing { grey } else { Color32::from_gray(220) },
+        if missing { grey } else { theme::TX },
     );
-    let small = FontId::proportional(11.0);
+    let small = FontId::proportional(11.5);
     let folder = p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, &b.folder, small.clone(), UNK_C);
     let version = match &state {
         Marked::Version(v) => Some(*v),
@@ -548,7 +565,7 @@ fn bookmark_row(app: &App, ui: &mut egui::Ui, b: &Bookmark, h: f32, actions: &mu
         let g = p.layout_job(job);
         p.galley(pos2(r.right() + 8.0, y - g.size().y / 2.0), g, UNK_C);
     }
-    let resp = resp.on_hover_text(format!(
+    let resp = resp.tip(format!(
         "{} {what}\n{}",
         b.shot,
         crate::i18n::tr(
@@ -571,17 +588,17 @@ fn bookmark_row(app: &App, ui: &mut egui::Ui, b: &Bookmark, h: f32, actions: &mu
         actions.push(TreeAction::OpenBookmark(b.clone()));
     }
     resp.context_menu(|ui| {
+        theme::menu(ui, 230.0);
         if let Some((s, k)) = &vk {
-            if ui.button(crate::i18n::tr("Lire en A")).clicked() {
+            if theme::item(ui, "", crate::i18n::tr("Lire en A"), "").clicked() {
                 actions.push(TreeAction::LoadA(s.clone(), k.clone()));
             }
-            let b_button = egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"));
-            if ui.add_enabled(app.a.is_some(), b_button).clicked() {
+            if item_if(ui, app.a.is_some(), crate::i18n::tr("Lire en B (Ctrl+double-clic)")) {
                 actions.push(TreeAction::LoadB(s.clone(), k.clone()));
             }
-            ui.separator();
+            theme::menu_line(ui);
         }
-        if ui.button(bookmark_label(true)).clicked() {
+        if theme::item(ui, star_icon(true), bookmark_label(true), "").clicked() {
             actions.push(TreeAction::Bookmark(b.clone()));
         }
     });
@@ -594,47 +611,42 @@ fn media_row(app: &App, ui: &mut egui::Ui, path: &str, dropped: Option<usize>, h
     let p = ui.painter_at(rect);
     let y = rect.center().y;
     if dropped.is_some() {
-        p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+        p.rect_filled(rect, 4.0, theme::SEL);
     } else if resp.contains_pointer() {
-        p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+        p.rect_filled(rect, 4.0, ROW_HOVER);
     }
     let missing = app.browser.media_there.get(path) == Some(&false);
-    let grey = Color32::from_gray(110);
-    let star = Rect::from_center_size(pos2(rect.left() + 22.0, y), vec2(15.0, 15.0));
+    let grey = Color32::from_gray(0x78);
+    let star = Rect::from_center_size(pos2(rect.left() + 24.0, y), vec2(13.0, 13.0));
     let sr = ui.interact(star.expand(2.0), resp.id.with("star"), Sense::click());
     let tip = if dropped.is_some() {
-        icons::draw(&p, star, "star_outline", STAR_C);
+        icons::draw(&p, star, "star", STAR_C);
         crate::i18n::tr("Garder dans les bookmarks")
     } else {
-        icons::draw(&p, star, "star", if missing { grey } else { STAR_C });
+        icons::draw(&p, star, "star-fill", if missing { grey } else { STAR_C });
         bookmark_label(true)
     };
     let toggle = || match dropped {
         Some(which) => TreeAction::KeepDropped(which),
         None => TreeAction::RemoveMedia(path.to_string()),
     };
-    if sr.on_hover_text(tip).clicked() {
+    if sr.tip(tip).clicked() {
         actions.push(toggle());
     }
     // the label goes first: the name is cut, not it
-    let small = FontId::proportional(11.0);
+    let small = FontId::proportional(11.5);
     let label = if dropped.is_some() { crate::i18n::tr("déposé") } else { crate::i18n::tr("externe") };
     let label = p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, label, small.clone(), UNK_C);
     let is_slot = |c: &Option<crate::app::ClipState>| c.as_ref().is_some_and(|c| c.version.path == file);
     let (in_a, in_b) = (is_slot(&app.a), is_slot(&app.b));
-    let col = match (missing, in_a, in_b) {
-        (true, ..) => grey,
-        (_, true, _) => A_C,
-        (_, _, true) => B_C,
-        _ => Color32::from_gray(220),
-    };
+    let col = if missing { grey } else { theme::TX };
     let ext = scanner::ext_of(path).to_uppercase();
     let name = scanner::file_name(&file);
     let stem = match ext.len() {
         0 => name.as_str(),
         n => name[..name.len() - n - 1].trim_end_matches('#').trim_end_matches(['.', '_']),
     };
-    let left = rect.left() + 36.0;
+    let left = rect.left() + 39.0;
     let mut job = egui::text::LayoutJob::simple_singleline(
         if stem.is_empty() { &name } else { stem }.into(),
         FontId::proportional(13.0),
@@ -644,10 +656,10 @@ fn media_row(app: &App, ui: &mut egui::Ui, path: &str, dropped: Option<usize>, h
     let g = p.layout_job(job);
     let mut x = left + g.size().x + 6.0;
     p.galley(pos2(left, y - g.size().y / 2.0), g, col);
-    for (on, t, c) in [(in_a, "A", A_C), (in_b, "B", B_C)] {
-        if on && x + 12.0 < label.left() {
-            p.text(pos2(x, y), Align2::LEFT_CENTER, t, bold(11.0), c);
-            x += 12.0;
+    for (which, on) in [in_a, in_b].into_iter().enumerate() {
+        if on && x + 20.0 < label.left() {
+            theme::paint_tag(&p, Rect::from_center_size(pos2(x + 8.0, y), vec2(14.0, 14.0)), which);
+            x += 20.0;
         }
     }
     let what = if missing { crate::i18n::tr("introuvable").to_string() } else { ext };
@@ -655,7 +667,7 @@ fn media_row(app: &App, ui: &mut egui::Ui, path: &str, dropped: Option<usize>, h
     if x + g.size().x + 8.0 < label.left() {
         p.galley(pos2(x, y - g.size().y / 2.0), g, UNK_C);
     }
-    let resp = resp.on_hover_text(format!(
+    let resp = resp.tip(format!(
         "{}\n{}",
         shown_path(&file),
         crate::i18n::tr("Double-clic : lire en A · Ctrl+double-clic : lire en B")
@@ -672,28 +684,28 @@ fn media_row(app: &App, ui: &mut egui::Ui, path: &str, dropped: Option<usize>, h
         actions.push(TreeAction::OpenMedia(file.clone(), slot));
     }
     resp.context_menu(|ui| {
-        if ui.button(crate::i18n::tr("Lire en A")).clicked() {
+        theme::menu(ui, 230.0);
+        if theme::item(ui, "", crate::i18n::tr("Lire en A"), "").clicked() {
             actions.push(TreeAction::OpenMedia(file.clone(), MediaSlot::A));
         }
-        let b_button = egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"));
-        if ui.add_enabled(app.a.is_some(), b_button).clicked() {
+        if item_if(ui, app.a.is_some(), crate::i18n::tr("Lire en B (Ctrl+double-clic)")) {
             actions.push(TreeAction::OpenMedia(file.clone(), MediaSlot::B));
         }
-        ui.separator();
-        if ui.button(bookmark_label(dropped.is_none())).clicked() {
+        theme::menu_line(ui);
+        if theme::item(ui, star_icon(dropped.is_none()), bookmark_label(dropped.is_none()), "").clicked() {
             actions.push(toggle());
         }
-        ui.separator();
+        theme::menu_line(ui);
         path_entries(ui, &file, actions);
     });
 }
 
 /// "Open folder" and "Copy path" of a media.
 fn path_entries(ui: &mut egui::Ui, path: &std::path::Path, actions: &mut Vec<TreeAction>) {
-    if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
+    if theme::item(ui, "folder-open", crate::i18n::tr("Ouvrir le dossier"), "").clicked() {
         actions.push(TreeAction::OpenFolder(path.to_path_buf()));
     }
-    if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
+    if theme::item(ui, "copy", crate::i18n::tr("Copier le chemin"), "").clicked() {
         // folder path, without the file name for a single media
         ui.ctx().copy_text(shown_path(folder_of(path)));
     }
@@ -731,46 +743,42 @@ pub(super) enum TreeAction {
     DragOut(String, String, Rect),
 }
 
-pub(super) const STAR_C: Color32 = Color32::from_rgb(255, 210, 70);
+pub(super) const STAR_C: Color32 = theme::AMBER;
 
 pub(super) fn arrow(p: &egui::Painter, c: Pos2, open: bool, col: Color32) {
-    let pts = if open {
-        vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)]
-    } else {
-        vec![c + vec2(-2.0, -4.0), c + vec2(3.0, 0.0), c + vec2(-2.0, 4.0)]
-    };
-    p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+    let kind = if open { "caret-down" } else { "caret-right" };
+    icons::draw(p, Rect::from_center_size(c, vec2(10.0, 10.0)), kind, col);
 }
 
 pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<TreeAction>) {
     let sense = if matches!(row, Row::Version(..)) { Sense::click_and_drag() } else { Sense::click() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), sense);
     let p = ui.painter_at(rect);
-    let txt = Color32::from_gray(220);
+    let txt = theme::TX;
     let font = FontId::proportional(13.0);
     let y = rect.center().y;
     match row {
         Row::Info(t, c) => {
             p.text(
-                pos2(rect.left() + 8.0, y),
+                pos2(rect.left() + 9.0, y),
                 Align2::LEFT_CENTER,
                 t.lines().next().unwrap_or(""),
                 FontId::proportional(12.0),
                 *c,
             );
             if t.contains('\n') {
-                resp.on_hover_text(t);
+                resp.tip(t);
             }
         }
         Row::Shot(name) => {
             let open = app.browser.expanded.contains(name);
             if matches!(&app.browser.selected, Some(Selection::Shot(s)) if s == name) {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+                p.rect_filled(rect, 4.0, theme::SEL);
             } else if resp.hovered() {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+                p.rect_filled(rect, 4.0, ROW_HOVER);
             }
-            arrow(&p, pos2(rect.left() + 8.0, y), open, txt);
-            let r = p.text(pos2(rect.left() + 18.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
+            arrow(&p, pos2(rect.left() + 9.0, y), open, theme::TX2);
+            let r = p.text(pos2(rect.left() + 21.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
             let on = app.is_bookmarked(name, "", None);
             let mark = || app.bookmark_for(name, "", None);
             star(ui, &resp, r.right() + 6.0, on, mark, actions);
@@ -779,13 +787,14 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             } else {
                 media_count(app, name)
             };
-            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, right, FontId::proportional(11.0), UNK_C);
+            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, right, FontId::proportional(11.5), UNK_C);
             if resp.clicked() {
                 actions.push(TreeAction::ToggleShot(name.clone()));
                 actions.push(TreeAction::Select(Selection::Shot(name.clone())));
             }
             resp.context_menu(|ui| {
-                if ui.button(bookmark_label(on)).clicked() {
+                theme::menu(ui, 230.0);
+                if theme::item(ui, star_icon(on), bookmark_label(on), "").clicked() {
                     actions.push(TreeAction::Bookmark(mark()));
                 }
             });
@@ -793,41 +802,30 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
         Row::Dept(s, d, n) => {
             let open = !app.browser.collapsed_depts.contains(&(s.clone(), d.clone()));
             if resp.hovered() {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+                p.rect_filled(rect, 4.0, ROW_HOVER);
             }
-            arrow(&p, pos2(rect.left() + 22.0, y), open, txt);
-            let at = pos2(rect.left() + 32.0, y);
-            let r = p.text(at, Align2::LEFT_CENTER, d, font.clone(), Color32::from_rgb(170, 200, 255));
+            arrow(&p, pos2(rect.left() + 23.0, y), open, theme::TX2);
+            let at = pos2(rect.left() + 35.0, y);
+            let r = p.text(at, Align2::LEFT_CENTER, d, font.clone(), theme::TX2);
             let on = app.is_bookmarked(s, d, None);
             let mark = || app.bookmark_for(s, d, None);
             star(ui, &resp, r.right() + 6.0, on, mark, actions);
-            p.text(
-                pos2(rect.right() - 6.0, y),
-                Align2::RIGHT_CENTER,
-                crate::tf!("{n} version(s)", "{n} version(s)"),
-                FontId::proportional(11.0),
-                UNK_C,
-            );
+            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.5), UNK_C);
             if resp.clicked() {
                 actions.push(TreeAction::ToggleDept(s.clone(), d.clone()));
             }
             resp.context_menu(|ui| {
-                if ui.button(bookmark_label(on)).clicked() {
+                theme::menu(ui, 230.0);
+                if theme::item(ui, star_icon(on), bookmark_label(on), "").clicked() {
                     actions.push(TreeAction::Bookmark(mark()));
                 }
             });
         }
         Row::Group(s, d, g, n) => {
             let open = !app.browser.collapsed_groups.contains(&(s.clone(), d.clone(), g.clone()));
-            arrow(&p, pos2(rect.left() + 38.0, y), open, txt);
-            p.text(pos2(rect.left() + 48.0, y), Align2::LEFT_CENTER, g, font.clone(), Color32::from_rgb(200, 200, 160));
-            p.text(
-                pos2(rect.right() - 6.0, y),
-                Align2::RIGHT_CENTER,
-                crate::tf!("{n} version(s)", "{n} version(s)"),
-                FontId::proportional(11.0),
-                UNK_C,
-            );
+            arrow(&p, pos2(rect.left() + 39.0, y), open, theme::TX2);
+            p.text(pos2(rect.left() + 51.0, y), Align2::LEFT_CENTER, g, font.clone(), theme::TX2);
+            p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(11.5), UNK_C);
             if resp.clicked() {
                 actions.push(TreeAction::ToggleGroup(s.clone(), d.clone(), g.clone()));
             }
@@ -837,14 +835,14 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             let open = !app.browser.collapsed_groups.contains(&k);
             if matches!(&app.browser.selected, Some(Selection::Folder(s, g)) if *s == f.shot && (*g == f.path || scanner::in_folder(&f.path, g)))
             {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+                p.rect_filled(rect, 4.0, theme::SEL);
             } else if resp.hovered() {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+                p.rect_filled(rect, 4.0, ROW_HOVER);
             }
-            let x = rect.left() + 22.0 + f.indent;
-            arrow(&p, pos2(x, y), open, txt);
-            let at = pos2(x + 10.0, y);
-            let r = p.text(at, Align2::LEFT_CENTER, &f.label, font.clone(), Color32::from_rgb(200, 200, 160));
+            let x = rect.left() + 23.0 + f.indent;
+            arrow(&p, pos2(x, y), open, theme::TX2);
+            let at = pos2(x + 12.0, y);
+            let r = p.text(at, Align2::LEFT_CENTER, &f.label, font.clone(), theme::TX2);
             let mark = || app.bookmark_folder(&f.shot, &f.path);
             let on = app.bookmarks().contains(&mark());
             star(ui, &resp, r.right() + 6.0, on, mark, actions);
@@ -852,15 +850,16 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 actions.push(TreeAction::ToggleGroup(k.0, k.1, k.2));
             }
             resp.context_menu(|ui| {
-                if ui.button(bookmark_label(on)).clicked() {
+                theme::menu(ui, 230.0);
+                if theme::item(ui, star_icon(on), bookmark_label(on), "").clicked() {
                     actions.push(TreeAction::Bookmark(mark()));
                 }
-                ui.separator();
+                theme::menu_line(ui);
                 let Some(dir) = app.shot(&f.shot).map(|s| s.path.join(&f.path)) else { return };
-                if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
+                if theme::item(ui, "folder-open", crate::i18n::tr("Ouvrir le dossier"), "").clicked() {
                     actions.push(TreeAction::OpenFolder(dir.clone()));
                 }
-                if ui.button(crate::i18n::tr("Copier le chemin")).clicked() {
+                if theme::item(ui, "copy", crate::i18n::tr("Copier le chemin"), "").clicked() {
                     ui.ctx().copy_text(shown_path(&dir));
                 }
             });
@@ -869,9 +868,9 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             // free sub-folder: only what is below the levels read
             let deep = d.is_empty();
             let open = app.browser.expanded_ignored.contains(&(s.clone(), d.clone()));
-            arrow(&p, pos2(rect.left() + 38.0, y), open, UNK_C);
+            arrow(&p, pos2(rect.left() + 39.0, y), open, UNK_C);
             p.text(
-                pos2(rect.left() + 48.0, y),
+                pos2(rect.left() + 51.0, y),
                 Align2::LEFT_CENTER,
                 if deep {
                     crate::tf!("trop profond ({n})", "too deep ({n})")
@@ -879,16 +878,16 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     crate::tf!("hors nomenclature ({n})", "off-naming ({n})")
                 },
                 font.clone(),
-                Color32::from_gray(120),
+                Color32::from_gray(0x78),
             );
             p.text(
                 pos2(rect.right() - 6.0, y),
                 Align2::RIGHT_CENTER,
                 crate::i18n::tr("ignoré"),
-                FontId::proportional(11.0),
-                Color32::from_gray(110),
+                FontId::proportional(11.5),
+                Color32::from_gray(0x78),
             );
-            let resp = resp.on_hover_text(if deep {
+            let resp = resp.tip(if deep {
                 crate::i18n::tr("Dossiers non lus : augmentez « Niveaux lus » dans Réglages > Projets")
             } else {
                 crate::i18n::tr("Dossiers ignorés (ne respectent pas <shot>-<dept>-<branche>_v###)")
@@ -903,7 +902,7 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                 Align2::LEFT_CENTER,
                 n,
                 FontId::proportional(12.0),
-                Color32::from_gray(110),
+                Color32::from_gray(0x78),
             );
         }
         Row::Version(s, k, indent) => {
@@ -912,12 +911,18 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             let in_a = app.a.as_ref().map(|a| a.version.key() == *k).unwrap_or(false);
             let in_b = app.b.as_ref().map(|b| b.version.key() == *k).unwrap_or(false);
             if sel {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(40, 60, 90));
+                p.rect_filled(rect, 4.0, theme::SEL);
             } else if resp.hovered() {
-                p.rect_filled(rect, 3.0, Color32::from_rgb(38, 39, 45));
+                p.rect_filled(rect, 4.0, ROW_HOVER);
             }
             let x = rect.left() + indent;
-            p.circle_filled(pos2(x, y), 4.5, status_color(v.status()));
+            let warn = v.status() == Status::Warn;
+            if warn {
+                let r = Rect::from_center_size(pos2(x, y), vec2(13.0, 13.0));
+                icons::draw(&p, r, "warning-fill", WARN_C);
+            } else {
+                p.circle_filled(pos2(x, y), 3.5, status_color(v.status()));
+            }
             let short = if v.in_free_tree() {
                 v.stem().to_string()
             } else if v.group.is_empty() {
@@ -925,51 +930,31 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             } else {
                 v.short().split_once('/').map(|x| x.1.to_string()).unwrap_or(v.short())
             };
-            let galley = p.layout_no_wrap(
-                short.clone(),
-                font.clone(),
-                if in_a {
-                    A_C
-                } else if in_b {
-                    B_C
-                } else {
-                    txt
-                },
-            );
+            let galley = p.layout_no_wrap(short, font.clone(), if warn { WARN_C } else { txt });
             let name_w = galley.size().x;
-            p.galley(pos2(x + 10.0, y - galley.size().y / 2.0), galley, txt);
-            let mut tag_x = x + 14.0 + name_w;
-            for (on, t, c) in [(in_a, "A", A_C), (in_b, "B", B_C)] {
+            p.galley(pos2(x + 14.0, y - galley.size().y / 2.0), galley, txt);
+            let mut tag_x = x + 20.0 + name_w;
+            for (which, on) in [in_a, in_b].into_iter().enumerate() {
                 if on {
-                    p.text(pos2(tag_x, y), Align2::LEFT_CENTER, t, bold(11.0), c);
-                    tag_x += 12.0;
+                    theme::paint_tag(&p, Rect::from_center_size(pos2(tag_x + 7.0, y), vec2(14.0, 14.0)), which);
+                    tag_x += 19.0;
                 }
             }
             let on = app.is_bookmarked(s, &v.dept, Some(v));
             let mark = || app.bookmark_for(s, &v.dept, Some(v));
             tag_x = star(ui, &resp, tag_x, on, mark, actions);
-            let (right, col) = version_summary(app, v);
             let right_x = rect.right() - 6.0;
             let avail = right_x - tag_x - 8.0;
             if avail > 30.0 {
-                let g = p.layout(right, FontId::proportional(11.0), col, f32::INFINITY);
-                let g = if g.size().x > avail {
-                    let mut job = egui::text::LayoutJob::simple_singleline(
-                        version_summary(app, v).0,
-                        FontId::proportional(11.0),
-                        col,
-                    );
-                    job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
-                    p.layout_job(job)
-                } else {
-                    g
-                };
-                p.galley(pos2(right_x - g.size().x, y - g.size().y / 2.0), g, col);
+                let mut job = version_summary(app, v);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+                let g = p.layout_job(job);
+                p.galley(pos2(right_x - g.size().x, y - g.size().y / 2.0), g, theme::TX3);
             }
             if resp.drag_started() && app.dragout.current.is_none() {
                 actions.push(TreeAction::DragOut(s.clone(), k.clone(), rect));
             }
-            let resp = if app.dragout.current.is_some() { resp } else { resp.on_hover_text(version_tooltip(app, v)) };
+            let resp = if app.dragout.current.is_some() { resp } else { resp.tip(version_tooltip(app, v)) };
             if resp.double_clicked() {
                 let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
                 actions.push(if ctrl {
@@ -985,39 +970,37 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             let path = v.path.clone();
             let has_a = app.a.is_some();
             let has_b = app.b.is_some();
-            let (validated, warn) = (v.validated, v.status() == Status::Warn);
+            let validated = v.validated;
             resp.context_menu(|ui| {
+                theme::menu(ui, 230.0);
                 if validated {
-                    if ui.button(crate::i18n::tr("Annuler la validation (réafficher l'avertissement)")).clicked() {
+                    if theme::item(ui, "", crate::i18n::tr("Annuler la validation (réafficher l'avertissement)"), "")
+                        .clicked()
+                    {
                         actions.push(TreeAction::Validate(s.clone(), k.clone(), false));
                     }
-                    ui.separator();
+                    theme::menu_line(ui);
                 } else if warn {
-                    if ui
-                        .button(RichText::new(crate::i18n::tr("✓ Valider (ignorer l'avertissement)")).color(OK_C))
-                        .clicked()
+                    if theme::item(ui, "check-bold", crate::i18n::tr("Valider (ignorer l'avertissement)"), "").clicked()
                     {
                         actions.push(TreeAction::Validate(s.clone(), k.clone(), true));
                     }
-                    ui.separator();
+                    theme::menu_line(ui);
                 }
-                if ui.button(crate::i18n::tr("Lire en A")).clicked() {
+                if theme::item(ui, "", crate::i18n::tr("Lire en A"), "").clicked() {
                     actions.push(TreeAction::LoadA(s.clone(), k.clone()));
                 }
-                if ui.add_enabled(has_a, egui::Button::new(crate::i18n::tr("Lire en B (Ctrl+double-clic)"))).clicked() {
+                if item_if(ui, has_a, crate::i18n::tr("Lire en B (Ctrl+double-clic)")) {
                     actions.push(TreeAction::LoadB(s.clone(), k.clone()));
                 }
-                if ui
-                    .add_enabled(has_b, egui::Button::new(crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)")))
-                    .clicked()
-                {
+                if item_if(ui, has_b, crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)")) {
                     actions.push(TreeAction::LoadAKeepB(s.clone(), k.clone()));
                 }
-                ui.separator();
-                if ui.button(bookmark_label(on)).clicked() {
+                theme::menu_line(ui);
+                if theme::item(ui, star_icon(on), bookmark_label(on), "").clicked() {
                     actions.push(TreeAction::Bookmark(mark()));
                 }
-                ui.separator();
+                theme::menu_line(ui);
                 path_entries(ui, &path, actions);
             });
         }
@@ -1051,20 +1034,32 @@ pub(super) fn shown_path(p: &std::path::Path) -> String {
     p.components().collect::<std::path::PathBuf>().to_string_lossy().to_string()
 }
 
-pub(super) fn version_summary(app: &App, v: &Version) -> (String, Color32) {
+/// End of a version's row: warnings, then its formats and its range.
+pub(super) fn version_summary(app: &App, v: &Version) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob { break_on_newline: false, ..Default::default() };
+    let mut add = |t: &str, col: Color32| {
+        let lead = if job.text.is_empty() { 0.0 } else { 9.0 };
+        job.append(t, lead, egui::TextFormat::simple(FontId::proportional(11.5), col));
+    };
     if !v.scanned {
-        return ("…".into(), UNK_C);
+        add("…", UNK_C);
+        return job;
     }
     if !v.error.is_empty() {
-        return (crate::i18n::tr("erreur lecture").into(), ERR_C);
+        add(crate::i18n::tr("erreur lecture"), ERR_C);
+        return job;
     }
-    let Some(seq) = v.best_sequence("EXR") else { return ("vide".into(), ERR_C) };
+    let Some(seq) = v.best_sequence("EXR") else {
+        add(crate::i18n::tr("vide"), ERR_C);
+        return job;
+    };
     if seq.kind == SeqKind::Movie {
-        let t = if v.in_free_tree() { seq.ext_upper() } else { "QuickTime".into() };
-        return (t, Color32::from_gray(200));
+        add(&seq.ext_upper(), UNK_C);
+        return job;
     }
     if v.in_free_tree() && seq.frames.len() == 1 && !seq.has_bad() {
-        return (seq.ext_upper(), Color32::from_gray(200));
+        add(&seq.ext_upper(), UNK_C);
+        return job;
     }
     let bad = seq.bad_frames().len();
     let others: usize = v
@@ -1073,29 +1068,35 @@ pub(super) fn version_summary(app: &App, v: &Version) -> (String, Color32) {
         .filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &seq))
         .map(|s| s.bad_frames().len())
         .sum();
-    let fmts: Vec<String> = v.sequences.iter().map(|s| s.ext_upper()).collect();
-    let mut t = format!("{} {}-{}", fmts.join("+"), seq.first(), seq.last());
-    if bad > 0 {
-        t += &format!("  ⚠ {bad}");
-    }
-    if others > 0 {
-        t += &crate::tf!("  (+{others} autres séq.)", "  (+{others} other seq.)");
-    }
+    let col = if v.status() == Status::Error { ERR_C } else { WARN_C };
+    let mut warned = true;
     if v.validated && (bad > 0 || others > 0 || !v.range_warning.is_empty()) {
-        t = format!("{} {}-{}  ✓", fmts.join("+"), seq.first(), seq.last());
-    } else if !v.range_warning.is_empty() {
-        if let Some(p) = app.prev_version(v) {
-            if let Some(pr) = p.image_range() {
-                t += &crate::tf!("  ⚠ plage ≠ {} ({}-{})", "  ⚠ range ≠ {} ({}-{})", p.short(), pr.0, pr.1);
-            }
+        add("✓", OK_C);
+    } else if bad > 0 || others > 0 {
+        if bad > 0 {
+            let pl = if bad > 1 { "s" } else { "" };
+            add(&crate::tf!("{bad} manquante{pl}", "{bad} missing"), col);
         }
+        if others > 0 {
+            add(&crate::tf!("+{others} autres séq.", "+{others} other seq."), col);
+        }
+    } else if let Some((p, r)) = (!v.range_warning.is_empty())
+        .then(|| app.prev_version(v))
+        .flatten()
+        .and_then(|p| p.image_range().map(|r| (p, r)))
+    {
+        add(&crate::tf!("plage ≠ {} ({}-{})", "range ≠ {} ({}-{})", p.short(), r.0, r.1), col);
+    } else {
+        warned = false;
     }
-    let col = match v.status() {
-        Status::Warn => WARN_C,
-        Status::Error => ERR_C,
-        _ => Color32::from_gray(200),
-    };
-    (t, col)
+    // the format, how many others the version holds (all named in the tooltip); left out beside a warning
+    if !warned {
+        let n = v.sequences.len() - 1;
+        let more = if n > 0 { format!(" +{n}") } else { String::new() };
+        add(&format!("{}{more}", seq.ext_upper()), UNK_C);
+    }
+    add(&format!("{}-{}", seq.first(), seq.last()), UNK_C);
+    job
 }
 
 pub(super) fn version_tooltip(app: &App, v: &Version) -> String {
@@ -1230,8 +1231,8 @@ pub fn open_folder(p: &std::path::Path) {
 
 pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
     let Some(v) = app.version(shot, key).cloned() else { return };
-    ui.label(RichText::new(&v.name).strong());
-    ui.label(RichText::new(v.path.to_string_lossy()).small().color(Color32::from_gray(160)));
+    theme::title(ui, &v.name);
+    ui.label(RichText::new(shown_path(&v.path)).size(11.0).color(theme::TX3));
     if v.nonstandard {
         ui.colored_label(WARN_C, crate::i18n::tr("Séparateur « -v » au lieu de « _v » (toléré)."));
     }
@@ -1248,8 +1249,9 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
         .map(|s| (s.first(), s.last()));
     for s in &v.sequences {
         ui.add_space(4.0);
-        ui.label(RichText::new(s.label()).strong());
-        ui.label(s.summary());
+        ui.add_space(3.0);
+        ui.label(s.label());
+        ui.label(RichText::new(s.summary()).size(12.0).color(if s.has_bad() { WARN_C } else { theme::TX3 }));
         if s.kind != SeqKind::Images {
             continue;
         }
@@ -1289,7 +1291,7 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
     }
     if !v.range_warning.is_empty() {
         ui.colored_label(
-            if v.validated { Color32::from_gray(150) } else { WARN_C },
+            if v.validated { theme::TX3 } else { WARN_C },
             crate::tf!(
                 "⚠ Plage différente de la version précédente : {}",
                 "⚠ Range differs from the previous version: {}",

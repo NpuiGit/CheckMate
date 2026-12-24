@@ -121,22 +121,6 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn setup_style(ctx: &egui::Context) {
-    // always dark, whatever the system theme (egui follows it by default: light Windows 10 → light interface)
-    ctx.set_theme(egui::ThemePreference::Dark);
-    ctx.set_visuals_of(egui::Theme::Dark, egui::Visuals::dark());
-    ctx.style_mut_of(egui::Theme::Dark, |s| {
-        s.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        s.spacing.button_padding = egui::vec2(6.0, 3.0);
-        s.visuals.panel_fill = egui::Color32::from_rgb(32, 33, 38);
-        s.visuals.window_fill = egui::Color32::from_rgb(36, 37, 43);
-        s.visuals.extreme_bg_color = egui::Color32::from_rgb(22, 22, 26);
-        s.visuals.selection.bg_fill = egui::Color32::from_rgb(30, 123, 242);
-        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(13.0));
-        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
-    });
-}
-
 /// Setting: vertical sync of the display (on by default), applied at launch.
 pub const VSYNC_KEY: &str = "display/vsync";
 
@@ -230,7 +214,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
-            setup_style(&cc.egui_ctx);
+            ui::theme::setup(&cc.egui_ctx);
             cursor::install(cc);
             ui::install_os_windows(cc);
             if let Some(rs) = &cc.wgpu_render_state {

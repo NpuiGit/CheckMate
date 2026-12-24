@@ -15,7 +15,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Frame suivante (→)", "Next frame (→)"),
     ("Dernière frame (Fin)", "Last frame (End)"),
     ("Numéro de frame", "Frame number"),
-    ("cache {n}/{}  ·  {used:.1}/{tot:.0} Go", "cache {n}/{}  ·  {used:.1}/{tot:.0} GB"),
     ("  (attente)", "  (waiting)"),
     ("cache limité à {limit:.1} Go (mémoire de la machine, son)", "cache limited to {limit:.1} GB (machine memory, sound)"),
     ("⚠ {} manquante(s)", "⚠ {} missing"),

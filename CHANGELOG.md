@@ -11,6 +11,21 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- **New look** for the whole application, floating windows included: neutral greys that don't bias how the picture is
+  perceived, and one icon set, [Phosphor](https://phosphoricons.com) (#153). Color only carries a meaning: green for A,
+  blue for B, amber for notes and bookmarks, orange and red for warnings.
+- **A and B face to face**: A on the left of the header, B on the right, comparison modes in the middle. The settings of
+  the mode and the alignment of B are on a row below, shown only when both are loaded.
+- **Playback bar**: the five playback buttons are centered, with the current frame on their left and the playback mode
+  on their right; sound and cache stay on the right. Scene detection follows In / Out.
+- **In / Out fields** only show when a range is set (`I` and `O` keys).
+- Tools are in two blocks right of the picture, side by side when the window isn't tall enough.
+- Correction: each changed setting shows an arrow that resets it. "Apply to" is a pair of A / B squares, lit or not.
+- Settings: the explanations are in the tooltip of a **?** next to the setting; each sub-folder tab has its own ✕.
+- Settings > Projects: the "With sub-folders" department layout is now named "Sub-folders".
+
 ## [0.8.1]
 
 ### Added

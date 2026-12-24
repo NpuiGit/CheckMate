@@ -1,223 +1,258 @@
-//! A / B header: slot blocks (media, input, view, display).
+//! A / B header: slot A on the left, the comparison modes in the middle, slot B mirrored on the right.
 
+use super::theme::Tip as _;
 use super::*;
 
+pub(super) const HEADER_H: f32 = 58.0;
+/// Side of the big A / B squares.
+const TAG: f32 = 32.0;
+/// Mode button; the strip holds them with 2 points around and between.
+const MODE_W: f32 = 40.0;
+const LINE_H: f32 = 21.0;
+/// Gap between two lists of a line.
+const ITEM_GAP: f32 = 12.0;
+
 // ====================================================================== A / B header
-pub(super) fn header(app: &mut App, ui: &mut egui::Ui) {
-    ui.add_space(3.0);
-    ui.horizontal_wrapped(|ui| {
-        // A button: show A alone
-        let a_on = app.cmp.mode == Mode::A || app.b.is_none() || app.cmp.mode != Mode::B;
-        let ra = ab_button(
-            ui,
-            "A",
-            a_on,
-            A_C,
-            crate::i18n::tr("Image A (toujours active). Clic : afficher A seule.\nGlisser sur B : copier A dans B."),
-        );
-        if ra.clicked() {
-            app.set_mode(Mode::A);
-        }
-        let rb = ab_button(
-            ui,
-            "B",
-            app.cmp.b_enabled && app.b.is_some(),
-            B_C,
-            crate::i18n::tr("Activer / désactiver l'image B de comparaison"),
-        );
-        if rb.clicked() {
-            let on = !(app.cmp.b_enabled && app.b.is_some());
-            if on && app.b.is_none() {
-                app.defer(crate::app::Deferred::BOn);
-            } else {
-                app.b_toggled(on);
-            }
-        }
-        // drag A onto B: copies slot A into B
-        if ra.dragged() && app.a.is_some() {
-            if let Some(pos) = ui.ctx().pointer_interact_pos() {
-                let over = rb.rect.contains(pos);
-                if over {
-                    ui.painter().rect_stroke(
-                        rb.rect.expand(2.0),
-                        4.0,
-                        Stroke::new(2.0, Color32::WHITE),
-                        egui::StrokeKind::Outside,
-                    );
-                }
-                let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_a")));
-                let r = Rect::from_center_size(pos, ra.rect.size() * 0.8);
-                p.rect(r, 4.0, A_C.gamma_multiply(0.6), Stroke::new(1.0, A_C), egui::StrokeKind::Inside);
-                p.text(r.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::WHITE);
-                let tip = if over {
-                    crate::i18n::tr("Copier A dans B")
-                } else {
-                    crate::i18n::tr("Déposer sur B pour copier A dans B")
-                };
-                p.text(
-                    r.right_center() + vec2(8.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    tip,
-                    FontId::proportional(13.0),
-                    Color32::WHITE,
-                );
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            }
-        }
-        if ra.drag_stopped() && app.a.is_some() {
-            if let Some(pos) = ui.ctx().pointer_latest_pos() {
-                if rb.rect.contains(pos) {
-                    app.copy_a_to_b();
-                }
-            }
-        }
-        ui.add_space(4.0);
-        fit_menus(app, ui);
-        let av = wrap_before(ui, "hdrA", 820.0);
-        let a_left = ui.cursor().min.x;
-        let r = slot_frame(A_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 0)));
-        app.layout.a_drop_rect = Some(r.response.rect);
-        ui.data_mut(|d| d.insert_temp(egui::Id::unique("hdrH"), r.response.rect.height()));
-        remember_width(ui, "hdrA", r.response.rect.width(), av);
-        let av = wrap_before_at(ui, "hdrB", 820.0, Some(a_left));
-        let r = slot_frame(B_C).show(ui, |ui| slot_row(ui, |ui| slot_controls(app, ui, 1)));
-        app.layout.b_drop_rect = Some(r.response.rect);
-        remember_width(ui, "hdrB", r.response.rect.width(), av);
-    });
-    ui.add_space(3.0);
+pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+    ui.painter().rect_filled(rect, theme::PANEL_R, theme::PANEL);
+    let inner = rect.shrink2(vec2(12.0, 0.0));
+    let n = MODES.len() as f32;
+    // narrow window: the mode buttons give room to the names first
+    let mw = if rect.width() < 760.0 { 28.0 } else { MODE_W };
+    let strip = Rect::from_center_size(rect.center(), vec2(n * (mw + 2.0) + 2.0, theme::H));
+    mode_strip(app, ui, strip, mw);
+    let half_w = strip.left() - ITEM_GAP - inner.left();
+    let a = Rect::from_min_size(inner.min, vec2(half_w, inner.height()));
+    let b = Rect::from_min_size(pos2(inner.right() - half_w, inner.top()), vec2(half_w, inner.height()));
+    // drop zones: each side of the modes, as wide as the panel lets them
+    app.layout.a_drop_rect = Some(Rect::from_min_max(rect.min, pos2(strip.left() - 2.0, rect.bottom())));
+    app.layout.b_drop_rect = Some(Rect::from_min_max(pos2(strip.right() + 2.0, rect.top()), rect.max));
+    tags(app, ui, a, b);
+    slot(app, ui, 0, a.with_min_x(a.left() + TAG + ITEM_GAP));
+    slot(app, ui, 1, b.with_max_x(b.right() - TAG - ITEM_GAP));
 }
 
-/// Width of A and B's Input / View menus: full width (whole text) as long as both blocks
-/// fit on one line; otherwise they're shortened just as needed (down to a minimum).
-pub(super) fn fit_menus(app: &App, ui: &mut egui::Ui) {
-    const MIN: [f32; 2] = [90.0, 90.0];
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let natural =
-        |t: &str| -> f32 { ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x + 34.0 };
-    // hidden menus (Settings > A-B bar) take no room
-    let shown = [SlotMenu::Input, SlotMenu::View].map(|m| app.slot_menu_shown(m));
-    let mut nat = [[0f32; 2]; 2];
-    for w in 0..2 {
-        let c = if w == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        if let Some(c) = c {
-            nat[w] = [natural(&c.colorspace).max(MIN[0]), natural(&c.view).max(MIN[1])];
+/// Comparison modes: A, B, side by side, wipe, difference, overlay.
+fn mode_strip(app: &mut App, ui: &mut egui::Ui, strip: Rect, w: f32) {
+    ui.painter().rect_filled(strip, theme::R, theme::FIELD);
+    let (has_a, has_b) = (app.a.is_some(), app.b.is_some());
+    for (i, (m, key, label)) in MODES.iter().enumerate() {
+        let min = strip.min + vec2(2.0 + i as f32 * (w + 2.0), 2.0);
+        let r = Rect::from_min_size(min, vec2(w, strip.height() - 4.0));
+        let enabled = has_a && (*m == Mode::A || has_b);
+        let on = enabled && app.cmp.mode == *m;
+        let resp =
+            ui.interact(r, ui.scope_id().with(("mode", i)), if enabled { Sense::click() } else { Sense::hover() });
+        let (bg, fg) = match (on, enabled && resp.hovered(), enabled) {
+            (true, ..) => (theme::ON, theme::ON_FG),
+            (_, true, _) => (theme::HOVER, Color32::WHITE),
+            (.., true) => (Color32::TRANSPARENT, theme::TX2),
+            _ => (Color32::TRANSPARENT, Color32::from_gray(0x5c)),
+        };
+        ui.painter().rect_filled(r, theme::R - 1.0, bg);
+        match *key {
+            "A" | "B" => icons::draw_letter(ui.painter(), r, key, 14.0, fg),
+            k => icons::draw_sized(ui.painter(), r, k, 17.0, fg),
+        }
+        let tip = app.hotkeys.tip(crate::i18n::tr(label), &HK_MODES[i]);
+        if resp.tip(tip).clicked() {
+            app.set_mode(*m);
         }
     }
-    // current widths of the menus and blocks (previous frame)
-    let get = |k: &str| -> f32 { ui.data(|d| d.get_temp(egui::Id::unique(k))).unwrap_or(0.0) };
-    let cur: [[f32; 2]; 2] =
-        [0, 1].map(|w| ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", w)))).unwrap_or([100.0, 110.0]));
-    let left = ui.cursor().min.x - ui.max_rect().min.x;
-    let avail = ui.max_rect().width() - left - 12.0;
-    let blocks = [get("hdrA"), if app.b.is_some() { get("hdrB") } else { 0.0 }];
-    let mut used = blocks[0] + blocks[1] + if app.b.is_some() { ui.spacing().item_spacing.x } else { 0.0 };
-    let mut slack = 0.0;
-    for w in 0..2 {
-        if blocks[w] > 0.0 {
-            for k in (0..2).filter(|&k| shown[k]) {
-                used += nat[w][k] - cur[w][k];
-                slack += (nat[w][k] - MIN[k]).max(0.0);
-            }
+}
+
+/// Big A / B squares: filled when the slot holds a media, outlined otherwise.
+fn tags(app: &mut App, ui: &mut egui::Ui, a: Rect, b: Rect) {
+    let square = |ui: &mut egui::Ui, x: f32, which: usize, on: bool, sense: Sense| {
+        let r = Rect::from_center_size(pos2(x, a.center().y), vec2(TAG, TAG));
+        let resp = ui.interact(r, ui.scope_id().with(("slot_tag", which)), sense);
+        let col = theme::slot_color(which);
+        let (bg, fg) = if on { (col, Color32::from_gray(0x10)) } else { (theme::RAISE, col) };
+        ui.painter().rect_filled(r, theme::R, bg);
+        if !on {
+            ui.painter().rect_stroke(r, theme::R, Stroke::new(1.5, col), egui::StrokeKind::Inside);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(r, theme::R, Color32::from_white_alpha(30));
         }
-    }
-    let over = (used - avail).max(0.0);
-    let t = if slack > 0.0 { (over / slack).min(1.0) } else { 0.0 };
-    for w in 0..2 {
-        let m = [0, 1].map(|k| {
-            if nat[w][k] > 0.0 {
-                (nat[w][k] - (nat[w][k] - MIN[k]).max(0.0) * t).round()
-            } else {
-                cur[w][k]
-            }
-        });
-        ui.data_mut(|d| d.insert_temp(egui::Id::unique(("menu_w", w)), m));
-    }
-}
-
-/// Wraps if the block no longer fits (remembered natural width, otherwise an estimate).
-/// Returns the available width, for `remember_width`.
-pub(super) fn wrap_before(ui: &mut egui::Ui, key: &str, guess: f32) -> f32 {
-    wrap_before_at(ui, key, guess, None)
-}
-
-/// Like `wrap_before`, but when wrapping the block aligns with the `indent` x position
-/// (e.g. the B block stays under the A block, right of the A / B buttons).
-pub(super) fn wrap_before_at(ui: &mut egui::Ui, key: &str, guess: f32, indent: Option<f32>) -> f32 {
-    let w: f32 = ui.data(|d| d.get_temp(egui::Id::unique(key))).unwrap_or(guess);
-    // in a horizontal_wrapped, available_width() gives the whole line: compute the remainder
-    let rest = |ui: &egui::Ui| ui.max_rect().max.x - ui.cursor().min.x;
-    if rest(ui) < w + 4.0 && ui.cursor().min.x > ui.max_rect().min.x + 1.0 {
-        ui.end_row();
-        if let Some(x) = indent {
-            let dx = x - ui.cursor().min.x;
-            // only if the block still fits at this place
-            if dx > 0.0 && ui.max_rect().max.x - x >= w.min(ui.max_rect().width() * 0.5) {
-                ui.add_space(dx);
-            }
-        }
-    }
-    rest(ui)
-}
-/// Remembers the block's natural width: if the block was squeezed (it fills all the room),
-/// that reduced width isn't kept.
-pub(super) fn remember_width(ui: &mut egui::Ui, key: &str, w: f32, avail: f32) {
-    let id = egui::Id::unique(key);
-    let old: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-    let v = if w + 2.0 < avail { w } else { w.max(old) };
-    ui.data_mut(|d| d.insert_temp(id, v));
-}
-
-/// Fixed content height of the header blocks: the A, B and Display frames all have the same height.
-pub(super) const SLOT_H: f32 = 24.0;
-pub(super) fn slot_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), SLOT_H),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.set_min_height(SLOT_H);
-            ui.set_max_height(SLOT_H);
-            add(ui)
-        },
-    )
-    .inner
-}
-
-/// Colored frame of a header block (A green, B blue, display grey), like the A / B buttons.
-pub(super) fn slot_frame(col: Color32) -> egui::Frame {
-    egui::Frame::NONE.stroke(Stroke::new(1.5, col)).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 2))
-}
-
-pub(crate) fn ab_button(ui: &mut egui::Ui, t: &str, on: bool, col: Color32, tip: &str) -> egui::Response {
-    // same height as the A / B frames
-    let h: f32 = ui.data(|d| d.get_temp(egui::Id::unique("hdrH"))).unwrap_or(SLOT_H + 7.0);
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(h, h), if t == "A" { Sense::click_and_drag() } else { Sense::click() });
-    let bg = if on { col.gamma_multiply(0.55) } else { Color32::from_rgb(36, 37, 43) };
-    ui.painter().rect(
-        rect,
-        4.0,
-        bg,
-        Stroke::new(1.0, if on { col } else { Color32::from_rgb(60, 60, 66) }),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, t, bold(16.0), if on { Color32::WHITE } else { col });
-    resp.on_hover_text(tip)
-}
-
-pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
-    let col = if which == 0 { A_C } else { B_C };
-    let tag = if which == 0 { "A" } else { "B" };
-    let (has, label) = {
-        let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        (c.is_some(), c.map(|c| c.version.label()).unwrap_or_else(|| crate::i18n::tr("(aucune)").into()))
+        icons::draw_letter(ui.painter(), r, theme::slot_name(which), 18.0, fg);
+        resp
     };
-    ui.label(RichText::new(tag).color(col).strong());
-    // optional menus (Settings > A-B bar), in `SlotMenu::ALL` order
-    let [show_seq, show_aov, show_par, show_input, show_view] = SlotMenu::ALL.map(|m| app.slot_menu_shown(m));
-    // version
+    let ra = square(ui, a.left() + TAG / 2.0, 0, app.a.is_some(), Sense::click_and_drag());
+    let rb = square(ui, b.right() - TAG / 2.0, 1, app.b.is_some(), Sense::click());
+    let ra = ra
+        .tip(crate::i18n::tr("Image A (toujours active). Clic : afficher A seule.\nGlisser sur B : copier A dans B."));
+    let rb = rb.tip(crate::i18n::tr("Activer / désactiver l'image B de comparaison"));
+    if ra.clicked() {
+        app.set_mode(Mode::A);
+    }
+    if rb.clicked() {
+        let on = !(app.cmp.b_enabled && app.b.is_some());
+        if on && app.b.is_none() {
+            app.defer(crate::app::Deferred::BOn);
+        } else {
+            app.b_toggled(on);
+        }
+    }
+    // drag A onto B: copies slot A into B
+    if ra.dragged() && app.a.is_some() {
+        if let Some(pos) = ui.ctx().pointer_interact_pos() {
+            let over = rb.rect.contains(pos);
+            if over {
+                let edge = Stroke::new(2.0, Color32::WHITE);
+                ui.painter().rect_stroke(rb.rect.expand(2.0), theme::R, edge, egui::StrokeKind::Outside);
+            }
+            let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_a")));
+            let r = Rect::from_center_size(pos, vec2(26.0, 26.0));
+            theme::paint_tag(&p, r, 0);
+            let tip = if over {
+                crate::i18n::tr("Copier A dans B")
+            } else {
+                crate::i18n::tr("Déposer sur B pour copier A dans B")
+            };
+            // to the left of the pointer: B is at the right end of the window
+            let at = r.left_center() - vec2(8.0, 0.0);
+            p.text(at, Align2::RIGHT_CENTER, tip, FontId::proportional(13.0), Color32::WHITE);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+    }
+    if ra.drag_stopped() && app.a.is_some() {
+        if let Some(pos) = ui.ctx().pointer_latest_pos() {
+            if rb.rect.contains(pos) {
+                app.copy_a_to_b();
+            }
+        }
+    }
+}
+
+// ====================================================================== slots
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum What {
+    Version,
+    Seq,
+    Aov,
+    Input,
+    View,
+    Par,
+}
+
+/// One list of a slot: its current value as text, an arrow when there is something to choose.
+struct Item {
+    what: What,
+    text: String,
+    color: Color32,
+    strong: bool,
+    menu: bool,
+    tip: String,
+}
+
+impl Item {
+    fn new(what: What, text: impl Into<String>, menu: bool, tip: impl Into<String>) -> Self {
+        Self { what, text: text.into(), color: theme::TX2, strong: false, menu, tip: tip.into() }
+    }
+    fn font(&self) -> FontId {
+        if self.strong {
+            bold(13.0)
+        } else {
+            FontId::proportional(13.0)
+        }
+    }
+    /// Room beside the text: the arrow and its margins.
+    fn tail(&self) -> f32 {
+        if self.menu {
+            20.0
+        } else {
+            3.0
+        }
+    }
+}
+
+/// Shortens the widest entries first until the line fits in `avail`; none goes under `min`.
+fn fit_line(w: &mut [f32], avail: f32, min: f32) {
+    loop {
+        let over = w.iter().sum::<f32>() - avail;
+        let Some(max) = w.iter().copied().reduce(f32::max) else { return };
+        if over <= 0.5 || max <= min {
+            return;
+        }
+        let widest = w.iter().filter(|x| **x >= max - 0.01).count() as f32;
+        let next = w.iter().copied().filter(|x| *x < max - 0.01).fold(min, f32::max);
+        let to = next.max(max - over / widest);
+        for x in w.iter_mut().filter(|x| **x >= max - 0.01) {
+            *x = to;
+        }
+    }
+}
+
+/// Name and settings of a slot, on two lines; B is aligned to the right.
+fn slot(app: &mut App, ui: &mut egui::Ui, which: usize, area: Rect) {
+    let lines = slot_items(app, which);
+    let y0 = area.center().y - LINE_H - 0.5;
+    for (l, items) in lines.iter().enumerate() {
+        let gaps = ITEM_GAP * items.len().saturating_sub(1) as f32;
+        let galleys = items.iter().map(|it| {
+            let g = ui.painter().layout_no_wrap(it.text.clone(), it.font(), it.color);
+            g.size().x + it.tail()
+        });
+        let mut w: Vec<f32> = galleys.collect();
+        fit_line(&mut w, area.width() - gaps, 44.0);
+        let total = w.iter().sum::<f32>() + gaps;
+        let mut x = if which == 0 { area.left() } else { area.right() - total };
+        for (it, w) in items.iter().zip(w) {
+            let r = Rect::from_min_size(pos2(x, y0 + l as f32 * (LINE_H + 1.0)), vec2(w, LINE_H));
+            x += w + ITEM_GAP;
+            slot_item(app, ui, which, it, r);
+        }
+    }
+    if (if which == 0 { &app.a } else { &app.b }).is_none() {
+        let text = if which == 0 {
+            crate::i18n::tr("Déposer un média ici, ou le choisir à gauche")
+        } else {
+            crate::i18n::tr("Déposer un média ici pour comparer")
+        };
+        let (x, align) =
+            if which == 0 { (area.left(), Align2::LEFT_CENTER) } else { (area.right(), Align2::RIGHT_CENTER) };
+        let p = ui.painter_at(area);
+        p.text(pos2(x, y0 + LINE_H * 1.5 + 1.0), align, text, FontId::proportional(13.0), theme::TX3);
+    }
+}
+
+fn slot_item(app: &mut App, ui: &mut egui::Ui, which: usize, it: &Item, r: Rect) {
+    let sense = if it.menu { Sense::click() } else { Sense::hover() };
+    let resp = ui.interact(r, ui.scope_id().with(("slot_item", which, it.what as u8)), sense);
+    let hot = it.menu && resp.hovered();
+    let mut job = egui::text::LayoutJob::simple_singleline(it.text.clone(), it.font(), it.color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - it.tail()).max(10.0));
+    let g = ui.painter().layout_job(job);
+    let col = if hot { Color32::WHITE } else { it.color };
+    ui.painter().galley_with_override_text_color(pos2(r.left(), r.center().y - g.size().y / 2.0), g, col);
+    if it.menu {
+        let a = Rect::from_center_size(pos2(r.right() - 8.5, r.center().y), vec2(11.0, 11.0));
+        icons::draw(ui.painter(), a, "caret-down", if hot { Color32::WHITE } else { theme::TX2 });
+    }
+    let resp = if it.tip.is_empty() { resp } else { resp.tip(&it.tip) };
+    if !it.menu {
+        return;
+    }
+    let align = if which == 0 { egui::RectAlign::BOTTOM_START } else { egui::RectAlign::BOTTOM_END };
+    egui::Popup::menu(&resp).align(align).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| match it.what {
+            What::Version => version_menu(app, ui, which),
+            What::Seq => seq_menu(app, ui, which),
+            What::Aov => aov_menu(app, ui, which),
+            What::Input => input_menu(app, ui, which),
+            What::View => view_menu(app, ui, which),
+            What::Par => par_menu(app, ui, which),
+        });
+    });
+}
+
+/// Lists of a slot, line by line; those hidden in Settings > A-B bar are left out.
+fn slot_items(app: &App, which: usize) -> [Vec<Item>; 2] {
+    let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
     let items = app.version_items();
-    let cur_key = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.version.key());
-    let mut pick: Option<Option<Version>> = None;
+    let a_key = app.a.as_ref().map(|a| a.version.key());
+    // entries the menu would list: B offers "(aucune)" + the versions other than A's
+    let n = if which == 0 { items.len() } else { 1 + items.iter().filter(|(_, v)| Some(v.key()) != a_key).count() };
     let tip = if which == 0 {
         crate::i18n::tr("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.")
             .to_string()
@@ -230,255 +265,232 @@ pub(super) fn slot_controls(app: &mut App, ui: &mut egui::Ui, which: usize) {
             down
         )
     };
-    let a_key = app.a.as_ref().map(|a| a.version.key());
-    // entries the menu would list: B offers "(aucune)" + the versions other than A's
-    let n_ver = if which == 0 { items.len() } else { 1 + items.iter().filter(|(_, v)| Some(v.key()) != a_key).count() };
-    let ver_combo =
-        || egui::ComboBox::from_id_salt(("ver", which)).selected_text(label.clone()).width(160.0).truncate();
-    ui.add_enabled_ui(app.a.is_some(), |ui| {
-        if n_ver <= 1 {
-            static_menu(ui, label.clone(), |ui| ver_combo().show_ui(ui, |_| {}).response).on_hover_text(&tip);
-            return;
-        }
-        ver_combo()
-            .show_ui(ui, |ui| {
-                if which == 1 && ui.selectable_label(cur_key.is_none(), crate::i18n::tr("(aucune)")).clicked() {
-                    pick = Some(None);
-                }
-                for (l, v) in &items {
-                    if which == 1 && Some(v.key()) == a_key {
-                        continue;
-                    }
-                    if ui.selectable_label(Some(v.key()) == cur_key, l).clicked() {
-                        pick = Some(Some(v.clone()));
-                    }
-                }
-            })
-            .response
-            .on_hover_text(&tip);
-    });
-    if let Some(p) = pick {
-        if which == 0 {
-            if let Some(v) = p {
-                // A can come from another project or sub-folder than the one shown
-                if app.shot(&v.shot).is_some_and(|s| v.path.starts_with(&s.path)) {
-                    app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
-                    app.browser.scroll_to_selected = true;
-                }
-                app.defer(crate::app::Deferred::LoadA(v, None, true));
-            }
+    let Some(c) = c else {
+        return [vec![Item::new(What::Version, crate::i18n::tr("(aucune)"), app.a.is_some() && n > 1, tip)], vec![]];
+    };
+    let [show_seq, show_aov, show_par, show_input, show_view] = SlotMenu::ALL.map(|m| app.slot_menu_shown(m));
+    let ver = Item::new(What::Version, c.version.label(), n > 1, tip);
+    let (mut one, mut two) = (vec![Item { color: theme::TX, strong: true, ..ver }], vec![]);
+    // sequence (EXR / JPG…): a movie has a single one, already named by its version
+    if c.version.sequences.len() > 1 && show_seq {
+        let tip = crate::i18n::tr("Séquence lue (ex. EXR ou JPG pour le compositing)");
+        one.push(Item::new(What::Seq, c.seq.ext_upper(), true, tip));
+    }
+    if c.seq.ext.eq_ignore_ascii_case(".exr") && show_aov {
+        let cur = c.layer.as_deref().unwrap_or("");
+        let many = aov_layers(app, which).len() > 1;
+        let tip = if many {
+            crate::i18n::tr("AOV / calque de l'EXR à afficher")
         } else {
-            app.defer(crate::app::Deferred::BChanged(p));
-        }
-        return;
+            crate::i18n::tr("Un seul calque dans cet EXR")
+        };
+        let it = Item::new(What::Aov, crate::readers::layer_label(cur), many, tip);
+        let color = if crate::cryptomatte::layer_name(cur).is_some() { CRYPTO_C } else { it.color };
+        one.push(Item { color, ..it });
     }
-    if !has {
-        return;
-    }
-    // sequence (EXR / JPG…)
-    let (seqs, cur_seq) = {
-        let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        (c.version.sequences.clone(), c.seq.clone())
-    };
-    if seqs.len() > 1 && show_seq {
-        let mut ns = None;
-        egui::ComboBox::from_id_salt(("seq", which))
-            .selected_text(cur_seq.ext_upper())
-            .width(60.0)
-            .show_ui(ui, |ui| {
-                for s in &seqs {
-                    if ui
-                        .selectable_label(Arc::ptr_eq(s, &cur_seq), format!("{} {}", s.ext_upper(), s.label()))
-                        .clicked()
-                    {
-                        ns = Some(s.clone());
-                    }
-                }
-            })
-            .response
-            .on_hover_text(crate::i18n::tr("Séquence lue (ex. EXR ou JPG pour le compositing)"));
-        if let Some(s) = ns {
-            let v = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).unwrap().version.clone();
-            if which == 0 {
-                app.defer(crate::app::Deferred::SeqA(v, s));
-            } else {
-                app.defer(crate::app::Deferred::SeqB(v, s));
-            }
-            return;
-        }
-    }
-    // AOV
-    let show_raw = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
-    let (layers, cur_layer, is_exr) = {
-        let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        let mut layers = c.layers.clone();
-        // the layers making up a Cryptomatte are hidden behind its computed view (Settings > A-B bar)
-        if !c.crypto.is_empty() && !show_raw {
-            let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
-            let cur = c.layer.as_deref();
-            layers = layers
-                .into_iter()
-                .enumerate()
-                .filter(|(i, l)| *i == 0 || cur == Some(l) || !crate::cryptomatte::is_raw_layer(l, &names))
-                .map(|(_, l)| l)
-                .collect();
-        }
-        (layers, c.layer.clone(), c.seq.ext.eq_ignore_ascii_case(".exr"))
-    };
-    if is_exr && show_aov {
-        let mut nl: Option<Option<String>> = None;
-        ui.label(crate::i18n::tr("AOV :"));
-        let aov_text = layer_text(cur_layer.as_deref().unwrap_or(""));
-        let aov_combo = || egui::ComboBox::from_id_salt(("aov", which)).selected_text(aov_text.clone()).width(70.0);
-        if layers.len() <= 1 {
-            static_menu(ui, aov_text.clone(), |ui| aov_combo().show_ui(ui, |_| {}).response)
-                .on_hover_text(crate::i18n::tr("Un seul calque dans cet EXR"));
-        } else {
-            aov_combo()
-                .show_ui(ui, |ui| {
-                    let cs = Some(crate::readers::contact_id(show_raw).to_string());
-                    if ui
-                        .selectable_label(cur_layer.as_deref().is_some_and(crate::readers::is_contact), "ContactSheet")
-                        .on_hover_text(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom"))
-                        .clicked()
-                    {
-                        nl = Some(cs);
-                    }
-                    ui.separator();
-                    for (i, l) in layers.iter().enumerate() {
-                        let val = if i == 0 { None } else { Some(l.clone()) };
-                        let mut r = ui.selectable_label(val == cur_layer, layer_text(l));
-                        if crate::cryptomatte::layer_name(l).is_some() {
-                            r = r.on_hover_text(crate::i18n::tr(
-                                "Cryptomatte : un ID par couleur, mélangées selon leur couverture",
-                            ));
-                        }
-                        if r.clicked() {
-                            nl = Some(val);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(crate::i18n::tr("AOV / calque de l'EXR à afficher"));
-        }
-        if let Some(l) = nl {
-            app.change_aov(which, l);
-        }
-    }
-    // pixel aspect ratio (anamorphic)
-    if show_par {
-        par_menu(app, ui, which);
-    }
-    // Input / View
-    let (cs, auto, why, view) = {
-        let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        (c.colorspace.clone(), c.colorspace_auto.clone(), c.reason.clone(), c.view.clone())
-    };
-    let mw: [f32; 2] = ui.data(|d| d.get_temp(egui::Id::unique(("menu_w", which)))).unwrap_or([100.0, 110.0]);
     if show_input {
-        input_menu(app, ui, which, mw[0], (cs, auto, why));
+        let (cs, auto, why) = (&c.colorspace, &c.colorspace_auto, &c.reason);
+        let tip = crate::tf!(
+            "Entrée : {cs}\nDétecté automatiquement : {auto}\n({why})",
+            "Input: {cs}\nDetected automatically: {auto}\n({why})"
+        );
+        two.push(Item::new(What::Input, cs, config().colorspace_count() > 1, tip));
     }
     if show_view {
-        view_menu(app, ui, which, mw[1], view);
+        let many = config().view_count(&app.display) > 1;
+        two.push(Item::new(What::View, &c.view, many, crate::tf!("View : {}", "View: {}", c.view)));
     }
+    if show_par {
+        two.push(par_item(c));
+    }
+    [one, two]
 }
 
-/// Input colorspace menu of a slot (`menu_w`: width given by `fit_menus`).
-fn input_menu(app: &mut App, ui: &mut egui::Ui, which: usize, menu_w: f32, (cs, auto, why): (String, String, String)) {
-    ui.label(crate::i18n::tr("Entrée :"));
-    let mut ncs = None;
-    let cs_tip =
-        crate::tf!("{cs}\nDétecté automatiquement : {auto}\n({why})", "{cs}\nDetected automatically: {auto}\n({why})");
-    let n_cs = config().colorspace_count();
-    narrow(ui, menu_w, |ui| {
-        let combo = || egui::ComboBox::from_id_salt(("cs", which)).selected_text(&cs).width(menu_w).truncate();
-        if n_cs <= 1 {
-            static_menu(ui, cs.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&cs_tip);
-            return;
+/// Cryptomatte views in the AOV list, apart from the raw layers.
+const CRYPTO_C: Color32 = Color32::from_rgb(0xc3, 0xb1, 0xf0);
+
+/// Layers offered in a slot's AOV list; those making up a Cryptomatte are hidden behind its computed view unless
+/// asked (Settings > A-B bar).
+fn aov_layers(app: &App, which: usize) -> Vec<String> {
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return vec![] };
+    if c.crypto.is_empty() || app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false) {
+        return c.layers.clone();
+    }
+    let names: Vec<&str> = c.crypto.iter().map(|i| i.name.as_str()).collect();
+    let layers = c.layers.iter().enumerate();
+    layers
+        .filter(|(i, l)| *i == 0 || c.layer.as_ref() == Some(l) || !crate::cryptomatte::is_raw_layer(l, &names))
+        .map(|(_, l)| l.clone())
+        .collect()
+}
+
+fn version_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 300.0);
+    let cur = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.version.key());
+    let a_key = app.a.as_ref().map(|a| a.version.key());
+    let mut pick: Option<Option<Version>> = None;
+    if which == 1 {
+        if theme::item_check(ui, cur.is_none(), crate::i18n::tr("(aucune)"), "").clicked() {
+            pick = Some(None);
         }
-        combo()
-            .height(500.0)
-            .show_ui(ui, |ui| {
-                for n in config().colorspace_names() {
-                    let mut t = RichText::new(&n);
-                    if n == auto {
-                        t = t.strong();
-                    }
-                    if ui.selectable_label(n == cs, t).clicked() {
-                        ncs = Some(n);
-                    }
-                }
-            })
-            .response
-            .on_hover_text(&cs_tip);
-    });
-    if let Some(n) = ncs {
-        app.change_colorspace(which, n);
+        theme::menu_line(ui);
     }
-}
-
-/// View menu of a slot (`menu_w`: width given by `fit_menus`).
-fn view_menu(app: &mut App, ui: &mut egui::Ui, which: usize, menu_w: f32, view: String) {
-    ui.label(crate::i18n::tr("View :"));
-    let mut nv = None;
-    let n_view = config().view_count(&app.display);
-    narrow(ui, menu_w, |ui| {
-        let combo = || egui::ComboBox::from_id_salt(("view", which)).selected_text(&view).width(menu_w).truncate();
-        if n_view <= 1 {
-            static_menu(ui, view.as_str(), |ui| combo().show_ui(ui, |_| {}).response).on_hover_text(&view);
-            return;
+    let mut dept = String::new();
+    for (l, v) in app.version_items() {
+        // grouped by department, as in the browser
+        let grouped = !v.dept.is_empty() && !v.in_free_tree();
+        if grouped && v.dept != dept {
+            dept = v.dept.clone();
+            theme::heading(ui, None, &dept);
         }
-        combo()
-            .show_ui(ui, |ui| {
-                for n in config().views(&app.display) {
-                    if ui.selectable_label(n == view, &n).clicked() {
-                        nv = Some(n);
-                    }
-                }
-            })
-            .response
-            .on_hover_text(&view);
-    });
-    if let Some(n) = nv {
-        app.change_view(which, n);
+        let name = if grouped { v.short() } else { l };
+        let formats = match v.sequences.as_slice() {
+            [] => String::new(),
+            [s] => s.ext_upper(),
+            [s, rest @ ..] => format!("{} +{}", s.ext_upper(), rest.len()),
+        };
+        if which == 1 && Some(v.key()) == a_key {
+            // the version in A stays in the list, but can't be compared with itself
+            let r = ui.add_enabled_ui(false, |ui| theme::item(ui, "", &name, "")).inner.rect;
+            let t = Rect::from_center_size(pos2(r.right() - 17.0, r.center().y), vec2(14.0, 14.0));
+            theme::paint_tag(ui.painter(), t, 0);
+        } else if theme::item_check(ui, Some(v.key()) == cur, &name, &formats).clicked() {
+            pick = Some(Some(v));
+        }
+    }
+    let Some(p) = pick else { return };
+    ui.close();
+    if which == 1 {
+        app.defer(crate::app::Deferred::BChanged(p));
+    } else if let Some(v) = p {
+        // A can come from another project or sub-folder than the one shown
+        if app.shot(&v.shot).is_some_and(|s| v.path.starts_with(&s.path)) {
+            app.browser.selected = Some(Selection::Version(v.shot.clone(), v.key()));
+            app.browser.scroll_to_selected = true;
+        }
+        app.defer(crate::app::Deferred::LoadA(v, None, true));
     }
 }
 
-/// Menu with a single entry: the current value as plain text, no ▼ and no popup. `combo` draws the real
-/// menu invisible (disabled, so it can't open) to take its exact size: neighbouring controls don't move
-/// when a menu switches between the two states. The returned response carries the hover tooltip.
-pub(super) fn static_menu(
-    ui: &mut egui::Ui,
-    text: impl Into<egui::WidgetText>,
-    combo: impl FnOnce(&mut egui::Ui) -> egui::Response,
-) -> egui::Response {
-    let hidden = ui.scope_builder(egui::UiBuilder::new().invisible(), combo).inner;
-    let rect = hidden.rect;
-    let pad = ui.spacing().button_padding.x;
-    // same text slot as the combo: the space of its arrow stays empty
-    let wrap = (rect.width() - 2.0 * pad - ui.spacing().icon_width - ui.spacing().icon_spacing).max(0.0);
-    let galley = text.into().into_galley(ui, Some(egui::TextWrapMode::Truncate), wrap, egui::TextStyle::Button);
-    let pos = egui::pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(pos, galley, ui.visuals().widgets.inactive.text_color());
-    ui.interact(rect, hidden.id.with("static_menu"), egui::Sense::hover())
+fn seq_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 260.0);
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
+    let (v, cur) = (c.version.clone(), c.seq.clone());
+    for s in &v.sequences {
+        if theme::item_check(ui, Arc::ptr_eq(s, &cur), &s.label(), &s.ext_upper()).clicked() {
+            ui.close();
+            app.defer(if which == 0 {
+                crate::app::Deferred::SeqA(v.clone(), s.clone())
+            } else {
+                crate::app::Deferred::SeqB(v.clone(), s.clone())
+            });
+        }
+    }
 }
 
-/// Fixed-width menu: overly long text is truncated instead of widening the bar.
-pub(super) fn narrow<R>(ui: &mut egui::Ui, w: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(w, SLOT_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.set_max_width(w);
-        add(ui)
-    })
-    .inner
+fn aov_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 200.0);
+    let Some(cur) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.layer.clone()) else { return };
+    let show_raw = app.settings.get_bool(crate::cryptomatte::SHOW_RAW_KEY, false);
+    let mut pick: Option<Option<String>> = None;
+    let on = cur.as_deref().is_some_and(crate::readers::is_contact);
+    let r = theme::item_check(ui, on, "ContactSheet", "");
+    if r.tip(crate::i18n::tr("Mosaïque de tous les AOV de l'EXR, avec leur nom")).clicked() {
+        pick = Some(Some(crate::readers::contact_id(show_raw).to_string()));
+    }
+    theme::menu_line(ui);
+    for (i, l) in aov_layers(app, which).into_iter().enumerate() {
+        let val = (i > 0).then(|| l.clone());
+        let mut r = theme::item_check(ui, val == cur, &crate::readers::layer_label(&l), "");
+        if crate::cryptomatte::layer_name(&l).is_some() {
+            r = r.tip(crate::i18n::tr("Cryptomatte : un ID par couleur, mélangées selon leur couverture"));
+        }
+        if r.clicked() {
+            pick = Some(val);
+        }
+    }
+    if let Some(l) = pick {
+        ui.close();
+        app.change_aov(which, l);
+    }
 }
 
-/// Name of a layer in the AOV menu: the Cryptomatte views marked and tinted, apart from the raw layers.
-fn layer_text(l: &str) -> RichText {
-    let t = RichText::new(crate::readers::layer_label(l));
-    if crate::cryptomatte::layer_name(l).is_some() {
-        t.color(Color32::from_rgb(190, 165, 255))
-    } else {
-        t
+/// Input colorspaces; the one detected from the file is marked "auto".
+fn input_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 280.0);
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
+    let (cs, auto) = (c.colorspace.clone(), c.colorspace_auto.clone());
+    for n in config().colorspace_names() {
+        if theme::item_check(ui, n == cs, &n, if n == auto { "auto" } else { "" }).clicked() {
+            ui.close();
+            app.change_colorspace(which, n);
+        }
+    }
+}
+
+fn view_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 280.0);
+    let Some(view) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }).map(|c| c.view.clone()) else { return };
+    for n in config().views(&app.display) {
+        if theme::item_check(ui, n == view, &n, "").clicked() {
+            ui.close();
+            app.change_view(which, n);
+        }
+    }
+}
+
+/// "Pxl 1.5" when the pixels aren't square by themselves or by choice.
+fn par_item(c: &crate::app::ClipState) -> Item {
+    let (auto, over) = (c.par_auto, c.par_over);
+    let tip = crate::tf!(
+        "Pixel aspect ratio (anamorphique : 2, 1.8…)\nMétadonnées : {}{}\nLe choix forcé est mémorisé pour ce média.",
+        "Pixel aspect ratio (anamorphic: 2, 1.8…)\nMetadata: {}{}\nA forced value is remembered for this media.",
+        fmt_par(auto),
+        match (over.is_some(), crate::i18n::en()) {
+            (true, true) => "  ·  forced",
+            (true, false) => "  ·  forcé",
+            _ => "",
+        }
+    );
+    let it = Item::new(What::Par, format!("Pxl {}", fmt_par(over.unwrap_or(auto))), true, tip);
+    let color = if over.is_some() { theme::WARN } else { it.color };
+    Item { color, ..it }
+}
+
+fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
+    theme::menu(ui, 180.0);
+    let Some(c) = (if which == 0 { app.a.as_ref() } else { app.b.as_ref() }) else { return };
+    let (auto, over) = (c.par_auto, c.par_over);
+    let cur = over.unwrap_or(auto);
+    let mut pick: Option<Option<f32>> = None;
+    let id = egui::Id::unique(("par_custom", which));
+    theme::heading(ui, None, "Pixel ratio");
+    if theme::item_check(ui, over.is_none(), &format!("Auto ({})", fmt_par(auto)), "").clicked() {
+        pick = Some(None);
+    }
+    theme::menu_line(ui);
+    for p in PAR_PRESETS {
+        if theme::item_check(ui, over.is_some_and(|o| (o - p).abs() < 1e-3), &fmt_par(p), "").clicked() {
+            pick = Some(Some(p));
+        }
+    }
+    theme::menu_line(ui);
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        theme::dim(ui, crate::i18n::tr("Autre"));
+        let mut v: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(cur);
+        let dv = egui::DragValue::new(&mut v).range(0.1..=10.0).speed(0.01).fixed_decimals(3);
+        let r = theme::num(ui, 60.0, dv);
+        ui.data_mut(|d| d.insert_temp(id, v));
+        let ok = ui.button("OK").clicked();
+        if (r.lost_focus() || r.drag_stopped() || ok) && (v - cur).abs() > 1e-4 {
+            pick = Some(Some(v));
+        }
+    });
+    if let Some(p) = pick {
+        ui.close();
+        ui.data_mut(|d| d.remove::<f32>(id));
+        app.set_par(which, p);
     }
 }
 
@@ -486,43 +498,18 @@ fn layer_text(l: &str) -> RichText {
 mod tests {
     use super::*;
 
-    fn combo() -> egui::ComboBox<'static> {
-        egui::ComboBox::from_id_salt("m").selected_text("RGBA").width(70.0)
-    }
-
-    /// Draws `add` in a row, hovers then clicks the centre of what it returns; gives its rect and
-    /// whether a popup is open afterwards.
-    fn click(add: &dyn Fn(&mut egui::Ui) -> egui::Response) -> (egui::Rect, bool) {
-        let ctx = egui::Context::default();
-        let frame = |events: Vec<egui::Event>| {
-            let input = egui::RawInput { events, ..Default::default() };
-            let mut rect = egui::Rect::NOTHING;
-            let mut out = ctx.run_ui(input, |ui| {
-                ui.horizontal(|ui| rect = add(ui).rect);
-            });
-            out.textures_delta.clear(); // no GPU to upload to
-            rect
-        };
-        let rect = frame(vec![]);
-        let at = rect.center();
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
-        for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
-            frame(events);
-        }
-        (rect, egui::Popup::is_any_open(&ctx))
-    }
-
     #[test]
-    fn static_menu_keeps_the_combo_size_and_never_opens() {
-        let (real, real_open) = click(&|ui| combo().show_ui(ui, |ui| ui.label("x")).response);
-        let (label, label_open) = click(&|ui| static_menu(ui, "RGBA", |ui| combo().show_ui(ui, |_| {}).response));
-        assert!(real_open, "the click reaches the real menu");
-        assert!(!label_open, "a click on the label opens nothing");
-        assert_eq!(real, label, "the label takes the combo's exact place");
+    fn widest_entries_give_their_room_first() {
+        let mut w = [300.0, 40.0, 60.0];
+        fit_line(&mut w, 500.0, 44.0);
+        assert_eq!(w, [300.0, 40.0, 60.0], "it fits: nothing changes");
+        fit_line(&mut w, 200.0, 44.0);
+        assert_eq!(w, [100.0, 40.0, 60.0]);
+        let mut w = [300.0, 200.0, 60.0];
+        fit_line(&mut w, 260.0, 44.0);
+        assert!((w[0] - 100.0).abs() < 0.1 && (w[1] - 100.0).abs() < 0.1 && w[2] == 60.0, "{w:?}");
+        let mut w = [300.0, 200.0];
+        fit_line(&mut w, 10.0, 44.0);
+        assert_eq!(w, [44.0, 44.0], "never under the minimum");
     }
 }

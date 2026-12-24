@@ -29,7 +29,7 @@ impl Headless {
         let _one = one_at_a_time();
         let ctx = egui::Context::default();
         crate::setup_fonts(&ctx);
-        crate::setup_style(&ctx);
+        crate::ui::theme::setup(&ctx);
         let projects = crate::projects::Store::transient(root.as_deref());
         let app = App::new(ctx.clone(), Some(projects), Default::default());
         Headless {
@@ -186,7 +186,7 @@ mod tests {
         let _one = one_at_a_time();
         let ctx = egui::Context::default();
         crate::setup_fonts(&ctx);
-        crate::setup_style(&ctx);
+        crate::ui::theme::setup(&ctx);
         let mut app = App::new(ctx.clone(), Some(store), Default::default());
         app.settings = crate::settings::Settings::load_from(dir.join("settings.json"));
         Headless { ctx, app, t0: Instant::now(), _one }

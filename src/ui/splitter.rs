@@ -1,4 +1,4 @@
-//! Side-panel splitters: the 6 px bar between the project browser or the review notes and the viewer.
+//! Side-panel splitters: the 8 px gap between the project browser or the review notes and the viewer.
 //!
 //! Drag it to resize the panel; double-click it to fold or unfold the panel. Dragged past the panel's minimum
 //! width, a short magnet zone folds the panel at once. A folded panel keeps its bar at the window edge, so it can
@@ -8,7 +8,7 @@
 use egui::{pos2, vec2, Color32, CursorIcon, Id, Rect, Sense};
 
 /// Bar width (points).
-pub const WIDTH: f32 = 6.0;
+pub const WIDTH: f32 = 8.0;
 /// Magnet zone: dragged this far past its minimum width, the panel folds.
 pub const SNAP: f32 = 12.0;
 /// Smallest open width of the project browser / the review notes (points).
@@ -17,13 +17,9 @@ pub const NOTES_MIN: f32 = 120.0;
 /// An open panel never takes more than this share of the window width.
 pub const MAX_SHARE: f32 = 0.45;
 
-const FILL: Color32 = Color32::from_rgb(44, 45, 51);
-const FILL_HOVER: Color32 = Color32::from_rgb(66, 68, 77);
-const FILL_DRAG: Color32 = Color32::from_rgb(52, 92, 160);
-const EDGE: Color32 = Color32::from_rgb(13, 14, 17);
-const GRIP: Color32 = Color32::from_rgb(104, 106, 116);
-/// Grip: 8 squares of 2 points, one every 4 points.
-const GRIP_DOTS: usize = 8;
+const GRIP: Color32 = Color32::from_gray(0x77);
+/// Grip: two columns of 4 squares of 2 points, one every 4 points.
+const GRIP_DOTS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -96,29 +92,20 @@ pub fn splitter(ui: &mut egui::Ui, id: &str, side: Side, open: &mut bool, width:
     if resp.hovered() || resp.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
-    paint(
-        ui.painter(),
-        rect,
-        if resp.dragged() {
-            FILL_DRAG
-        } else if resp.hovered() {
-            FILL_HOVER
-        } else {
-            FILL
-        },
-    );
+    paint(ui.painter(), rect, resp.hovered() || resp.dragged());
 }
 
-/// Bar: fill, a dark 1 point line on each edge, the grip in the middle of its height.
-fn paint(p: &egui::Painter, r: Rect, fill: Color32) {
-    p.rect_filled(r, 0.0, fill);
-    p.rect_filled(Rect::from_min_max(r.min, pos2(r.left() + 1.0, r.bottom())), 0.0, EDGE);
-    p.rect_filled(Rect::from_min_max(pos2(r.right() - 1.0, r.top()), r.max), 0.0, EDGE);
-    let cx = r.center().x.round();
+/// The grip in the middle of the gap's height; pointed at or dragged, the whole gap lights up.
+fn paint(p: &egui::Painter, r: Rect, hot: bool) {
+    if hot {
+        p.rect_filled(r.shrink2(vec2(2.0, 0.0)), 2.0, super::theme::HOVER);
+    }
+    let left = r.center().x.round() - 3.0;
     let top = (r.center().y - (GRIP_DOTS as f32 * 4.0) / 2.0).round() + 1.0;
-    for i in 0..GRIP_DOTS {
-        let min = pos2(cx - 1.0, top + i as f32 * 4.0);
-        p.rect_filled(Rect::from_min_size(min, vec2(2.0, 2.0)), 0.0, GRIP);
+    for i in 0..2 * GRIP_DOTS {
+        let min = pos2(left + (i % 2) as f32 * 4.0, top + (i / 2) as f32 * 4.0);
+        let col = if hot { Color32::WHITE } else { GRIP };
+        p.rect_filled(Rect::from_min_size(min, vec2(2.0, 2.0)), 0.0, col);
     }
 }
 
@@ -190,10 +177,10 @@ mod tests {
             frame(h, t + 0.08, vec![button(p, false)]);
             frame(h, t + 0.10, vec![]);
         };
-        double(&mut h, 300.0 + WIDTH / 2.0, 1.0);
+        double(&mut h, 6.0 + 300.0 + WIDTH / 2.0, 1.0);
         assert!(!h.app.layout.show_browser, "browser not folded");
         assert_eq!(h.app.layout.browser_w, 300.0);
-        double(&mut h, WIDTH / 2.0, 3.0);
+        double(&mut h, 6.0 + WIDTH / 2.0, 3.0);
         assert!(h.app.layout.show_browser, "browser not unfolded");
         assert_eq!(h.app.layout.browser_w, 300.0);
     }
@@ -205,7 +192,7 @@ mod tests {
         h.app.layout.notes_w = 260.0;
         frame(&mut h, 0.0, vec![]);
         frame(&mut h, 0.1, vec![]);
-        let x0 = 1600.0 - 260.0 - WIDTH / 2.0;
+        let x0 = 1600.0 - 6.0 - 260.0 - WIDTH / 2.0;
         let mut t = 1.0;
         frame(&mut h, t, vec![egui::Event::PointerMoved(pos2(x0, 500.0))]);
         frame(&mut h, t + 0.02, vec![button(pos2(x0, 500.0), true)]);

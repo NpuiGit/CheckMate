@@ -8,7 +8,9 @@ use crate::movie::MovieInfo;
 use crate::readers::{self, Frame};
 use crate::render::{draw_annotations, draw_frame_info, Snap};
 use crate::scanner::{SeqKind, Sequence};
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke};
+use crate::settings_ui::{row, status};
+use crate::ui::theme::{self, Controls as _, Tip as _};
+use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::io::Write;
@@ -365,12 +367,8 @@ impl ExportWin {
 /// Draws the export window.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.export_win.take() else { return };
-    let win = crate::ui::OsWindow::new(
-        "export_window",
-        crate::i18n::tr("Export vidéo"),
-        vec2(960.0, 640.0),
-        vec2(900.0, 560.0),
-    );
+    let title = crate::i18n::tr("Exporter une vidéo");
+    let win = crate::ui::OsWindow::new("export_window", title, vec2(900.0, 580.0), vec2(820.0, 520.0)).icon("export");
     let open = win.show(ctx, |ui| body(app, &mut w, ui));
     let busy = w.job.as_ref().map(|j| !j.finished.load(Ordering::SeqCst)).unwrap_or(false);
     if open || busy {
@@ -378,18 +376,29 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-fn label(ui: &mut egui::Ui, t: &str) {
-    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-        ui.add_space(3.0);
-        ui.add(egui::Label::new(t).extend());
+/// Setting: its name, then its controls one under the other.
+fn setting(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        theme::name(ui, name, 86.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
+            add(ui)
+        });
     });
 }
 
-fn hint(ui: &mut egui::Ui, t: &str) {
-    ui.label(RichText::new(t).color(Color32::from_gray(175)));
+/// Second name inside a setting (quality, preset…).
+fn sub_name(ui: &mut Ui, t: &str) {
+    theme::name(ui, t, 86.0);
 }
 
-fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
+/// Width left for a list with a "?" after it.
+fn before_help(ui: &Ui) -> f32 {
+    ui.available_width() - 32.0
+}
+
+fn body(app: &mut App, w: &mut ExportWin, ui: &mut Ui) {
     if app.a.is_none() {
         ui.label(crate::i18n::tr("Chargez d'abord une version."));
         return;
@@ -400,33 +409,49 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
         w.source = 0;
     }
     // the window is resizable: the preview takes all the room left by the settings
-    let side = 440.0;
-    let left = (ui.available_width() - side - 40.0).max(440.0);
-    let ph = (ui.available_height() - 40.0 - 56.0 - 128.0).max(220.0);
+    const SIDE: f32 = 446.0;
+    const GAP: f32 = 22.0;
+    let area = ui.available_rect_before_wrap();
+    let state = w.job.is_some() || !w.msg.is_empty();
+    let foot = 28.0 + theme::H + if state { 34.0 } else { 0.0 };
+    let main = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - foot));
+    let left = Rect::from_min_max(main.min, pos2(main.right() - SIDE - GAP, main.bottom()));
+    let side = Rect::from_min_max(pos2(main.right() - SIDE, main.top()), main.max);
     ui.add_enabled_ui(!busy, |ui| {
-        ui.horizontal_top(|ui| {
-            // ------------------------------------------------ preview + range
-            ui.vertical(|ui| {
-                ui.set_width(left);
-                preview(app, w, ui, left, ph);
-                ui.add_space(4.0);
-                range_bar(app, w, ui, left);
-            });
-            ui.add_space(14.0);
-            // ------------------------------------------------ settings
-            ui.vertical(|ui| {
-                ui.set_max_width(side);
+        // ------------------------------------------------ preview + range
+        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let h = (left.height() - 28.0 - 18.0 - theme::H - 30.0).max(160.0);
+            preview(app, w, ui, left.width(), h);
+            range_bar(app, w, ui, left.width());
+        });
+        // ------------------------------------------------ settings
+        ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
+            egui::ScrollArea::vertical().id_salt("export_settings").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 11.0;
                 settings(app, w, ui, b_ok);
             });
         });
-        ui.add_space(8.0);
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Fichier :"));
-            ui.add(egui::TextEdit::singleline(&mut w.out).desired_width(ui.available_width() - 60.0));
-            if ui.button("…").on_hover_text(crate::i18n::tr("Choisir le fichier de sortie")).clicked() {
-                pick_out(app, w);
-            }
+    });
+    let bottom = Rect::from_min_max(pos2(area.left(), main.bottom() + 28.0), area.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| {
+        if state {
+            ui.horizontal(|ui| job_state(w, ui));
+        }
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.horizontal(|ui| {
+                theme::dim(ui, crate::i18n::tr("Fichier"));
+                crate::ui::right(ui, |ui| {
+                    if theme::primary(ui, "export", crate::i18n::tr("Exporter")).clicked() {
+                        start(app, w);
+                    }
+                    let pick = crate::icons::Button::new("folder-open", vec2(28.0, 28.0), 16.0).bg(theme::RAISE);
+                    if pick.tip(crate::i18n::tr("Choisir le fichier de sortie")).show(ui).clicked() {
+                        pick_out(app, w);
+                    }
+                    ui.add(theme::field(&mut w.out, ui.available_width()));
+                });
+            });
         });
     });
     // extension consistent with the format
@@ -435,354 +460,365 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui) {
     if !w.out.is_empty() && p.extension().map(|e| e.to_string_lossy().to_lowercase()) != Some(ext.to_string()) {
         w.out = p.with_extension(ext).to_string_lossy().to_string();
     }
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.set_min_height(30.0);
-        if let Some(j) = w.job.clone() {
-            let done = j.done.load(Ordering::SeqCst);
-            let finished = j.finished.load(Ordering::SeqCst);
-            if !finished {
-                ui.add(
-                    egui::ProgressBar::new(done as f32 / j.total.max(1) as f32)
-                        .desired_width((ui.available_width() - 260.0).max(200.0))
-                        .text(crate::tf!("{done} / {} images", "{done} / {} frames", j.total)),
-                );
-                if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                    j.cancel.store(true, Ordering::SeqCst);
-                }
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-                return;
-            }
-            match j.error.lock().unwrap().clone() {
-                Some(e) => {
-                    ui.colored_label(Color32::from_rgb(235, 90, 80), e);
-                }
-                None => {
-                    let name = j.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    if ui.button(crate::i18n::tr("Ouvrir le dossier")).clicked() {
-                        crate::ui::open_folder(&j.out);
-                    }
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(crate::tf!("✔ Export terminé : {name}", "✔ Export done: {name}"))
-                                .color(Color32::from_rgb(80, 200, 120)),
-                        )
-                        .truncate(),
-                    )
-                    .on_hover_text(j.out.display().to_string());
-                }
-            }
-            ui.add_space(12.0);
-        }
-        if !w.msg.is_empty() {
-            ui.colored_label(Color32::from_rgb(235, 90, 80), w.msg.clone());
-        }
-    });
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui
-            .add_enabled(
-                !busy,
-                egui::Button::new(RichText::new(crate::i18n::tr("Exporter")).strong()).min_size(vec2(110.0, 28.0)),
-            )
-            .clicked()
-        {
-            start(app, w);
-        }
-    });
 }
 
-fn settings(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, b_ok: bool) {
-    egui::Grid::new("export_grid").num_columns(2).spacing([14.0, 14.0]).show(ui, |ui| {
-        // source
-        label(ui, crate::i18n::tr("Source"));
-        // output name followed until the user changes it
-        let auto_out = w.out == w.default_out(app).to_string_lossy();
-        ui.vertical(|ui| {
-            // two buttons like those of the slot row: A, B or both (at least one stays on)
-            ui.horizontal(|ui| {
-                let (on_a, on_b) = (w.source != 1, w.source != 0);
-                if crate::ui::ab_button(ui, "A", on_a, crate::ui::A_C, crate::i18n::tr("Exporter A (avec B allumé : comparaison A + B)")).clicked() {
-                    if !on_a {
+/// Progress of the export, or its result.
+fn job_state(w: &mut ExportWin, ui: &mut Ui) {
+    if let Some(j) = w.job.clone() {
+        let done = j.done.load(Ordering::SeqCst);
+        if !j.finished.load(Ordering::SeqCst) {
+            crate::ui::right(ui, |ui| {
+                if theme::icon_text(ui, "", crate::i18n::tr("Annuler")).clicked() {
+                    j.cancel.store(true, Ordering::SeqCst);
+                }
+                theme::dim(ui, crate::tf!("{done} / {} images", "{done} / {} frames", j.total));
+                theme::progress(ui, ui.available_width(), done as f32 / j.total.max(1) as f32);
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+        match j.error.lock().unwrap().clone() {
+            Some(e) => status(ui, "warning", theme::RED, &e),
+            None => {
+                let name = j.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                if theme::icon_text(ui, "folder-open", crate::i18n::tr("Ouvrir le dossier")).clicked() {
+                    crate::ui::open_folder(&j.out);
+                }
+                let (r, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
+                crate::icons::draw_sized(ui.painter(), r, "check-circle-fill", 16.0, theme::A);
+                let text = crate::tf!("Export terminé : {name}", "Export done: {name}");
+                ui.add(egui::Label::new(text).truncate()).tip(j.out.display().to_string());
+            }
+        }
+    }
+    if !w.msg.is_empty() {
+        status(ui, "warning", theme::RED, &w.msg);
+    }
+}
+
+fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
+    let tr = crate::i18n::tr;
+    // output name followed until the user changes it
+    let auto_out = w.out == w.default_out(app).to_string_lossy();
+    setting(ui, tr("Source"), |ui| {
+        // two buttons like those of the slot row: A, B or both (at least one stays on)
+        row(ui, |ui| {
+            let (on_a, on_b) = (w.source != 1, w.source != 0);
+            let tip = tr("Exporter A (avec B allumé : comparaison A + B)");
+            if theme::slot_toggle(ui, 0, on_a, 28.0).tip(tip).clicked() {
+                if !on_a {
+                    w.source = 2;
+                } else if on_b {
+                    w.source = 1;
+                }
+            }
+            ui.add_enabled_ui(b_ok, |ui| {
+                let tip = tr("Exporter B (avec A allumé : comparaison A + B)");
+                if theme::slot_toggle(ui, 1, on_b, 28.0).tip(tip).clicked() {
+                    if !on_b {
                         w.source = 2;
-                    } else if on_b {
-                        w.source = 1;
+                    } else if on_a {
+                        w.source = 0;
                     }
                 }
-                ui.add_enabled_ui(b_ok, |ui| {
-                    if crate::ui::ab_button(ui, "B", on_b, crate::ui::B_C, crate::i18n::tr("Exporter B (avec A allumé : comparaison A + B)")).clicked() {
-                        if !on_b {
-                            w.source = 2;
-                        } else if on_a {
-                            w.source = 0;
-                        }
-                    }
-                });
             });
             if w.source == 2 {
-                egui::ComboBox::from_id_salt("exp_cmp").selected_text(w.cmp.label()).width(220.0).show_ui(ui, |ui| {
+                let list = theme::combo("exp_cmp").selected_text(w.cmp.label()).width(before_help(ui));
+                list.show_ui(ui, |ui| {
                     for m in [Mode::Wipe, Mode::Side, Mode::Diff, Mode::Overlay] {
                         ui.selectable_value(&mut w.cmp, m, m.label());
                     }
                 });
-                hint(ui, crate::i18n::tr("Avec les réglages du lecteur (position du split, style de superposition…)"));
+                theme::help(ui, tr("Avec les réglages du lecteur (position du split, style de superposition…)"));
             }
         });
-        if auto_out {
-            let d = w.default_out(app).to_string_lossy().to_string();
-            if d != w.out {
-                w.out = d;
-            }
+    });
+    if auto_out {
+        let d = w.default_out(app).to_string_lossy().to_string();
+        if d != w.out {
+            w.out = d;
         }
-        ui.end_row();
-        // crop mask: ignored, burnt in, or the output cropped to its frame
-        if app.crop_burn(w.mode()).is_some() {
-            label(ui, crate::i18n::tr("Masque de recadrage"));
-            ui.vertical(|ui| {
-                let was = w.crop_mode;
-                let ratio = app.crop.frame_label();
-                let names = [
-                    crate::i18n::tr("Ignorer").to_string(),
-                    crate::i18n::tr("Incruster le masque").to_string(),
-                    crate::tf!("Recadrer au ratio ({})", "Crop to the ratio ({})", ratio),
-                ];
-                let tips = [
-                    crate::i18n::tr("Image entière, sans le masque"),
-                    crate::i18n::tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"),
-                    crate::i18n::tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."),
-                ];
-                // cropping to the ratio: one medium only (A or B alone), not A + B
-                let single = matches!(w.mode(), Mode::A | Mode::B);
-                let i = (w.crop_mode() as usize).min(2);
-                egui::ComboBox::from_id_salt("exp_crop_mode").selected_text(names[i].clone()).width(220.0).show_ui(ui, |ui| {
-                    for (k, n) in names.iter().enumerate() {
-                        if k as u8 == CROP_TO_RATIO && !single {
-                            ui.add_enabled(false, egui::Button::selectable(false, n.as_str()))
-                                .on_disabled_hover_text(crate::i18n::tr("Seulement en exportant A ou B seul"));
-                        } else {
-                            ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).on_hover_text(tips[k]);
-                        }
-                    }
-                }).response.on_hover_text(tips[i]);
-                if w.crop_mode != was {
-                    let (bw, bh) = w.base_size(app);
-                    w.cw = bw;
-                    w.ch = bh;
-                }
-            });
-            ui.end_row();
-        }
-        // size
-        if w.crop_bars && !w.cropping(app) {
-            w.detect_bars(app);
-        }
-        let (nw, nh) = w.base_size(app);
-        label(ui, crate::i18n::tr("Taille"));
-        ui.vertical(|ui| {
-            let names = [crate::tf!("Originale ({nw}×{nh})", "Original ({nw}×{nh})"), crate::tf!("Moitié ({}×{})", "Half ({}×{})", nw / 2, nh / 2), crate::i18n::tr("Personnalisée").to_string()];
-            egui::ComboBox::from_id_salt("exp_size").selected_text(names[w.size_mode.min(2) as usize].clone()).width(220.0).show_ui(ui, |ui| {
-                for (i, n) in names.iter().enumerate() {
-                    ui.selectable_value(&mut w.size_mode, i as u8, n.as_str());
-                }
-            });
-            if w.size_mode == 2 {
-                ui.horizontal(|ui| {
-                    let ratio = nh as f64 / nw.max(1) as f64;
-                    if ui.add(egui::DragValue::new(&mut w.cw).range(16..=8192)).changed() && w.lock {
-                        w.ch = ((w.cw as f64 * ratio).round() as u32).max(16);
-                    }
-                    ui.label("×");
-                    if ui.add(egui::DragValue::new(&mut w.ch).range(16..=8192)).changed() && w.lock {
-                        w.cw = ((w.ch as f64 / ratio).round() as u32).max(16);
-                    }
-                    ui.checkbox(&mut w.lock, crate::i18n::tr("proportions"));
-                });
-            }
-            let was = w.crop_bars;
-            let cropping = w.cropping(app);
-            ui.add_enabled(!cropping, egui::Checkbox::new(&mut w.crop_bars, crate::i18n::tr("Supprimer les bandes noires en haut et en bas")))
-                .on_disabled_hover_text(crate::i18n::tr("Sans effet quand la sortie est recadrée au ratio du masque"))
-                .on_hover_text(crate::i18n::tr("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
-            if w.crop_bars != was {
-                w.detect_bars(app);
-                let (bw, bh) = w.base_size(app);
-                w.cw = bw;
-                w.ch = bh;
-            }
-            if w.crop_bars && !cropping {
-                let full = w.snap(app).native_size().1;
-                match w.crop() {
-                    Some((t, b)) => hint(ui, &crate::tf!(
-                        "Recadré : {} px en haut, {} px en bas ({}×{} → {}×{})",
-                        "Cropped: {} px top, {} px bottom ({}×{} → {}×{})",
-                        (t * full as f32).round(), (b * full as f32).round(), nw, full, nw, nh
-                    )),
-                    None => hint(ui, crate::i18n::tr("Aucune bande noire dans l'image : le noir autour de l'aperçu n'est pas exporté.")),
-                }
-            }
-        });
-        ui.end_row();
-        // frame rate
-        label(ui, crate::i18n::tr("Cadence"));
-        ui.horizontal(|ui| {
-            // same input as the player: free field + menu of common frame rates
-            ui.add(egui::TextEdit::singleline(&mut w.fps_text).desired_width(50.0));
-            egui::ComboBox::from_id_salt("exp_fps_presets").selected_text("").width(14.0).show_ui(ui, |ui| {
+    }
+    // crop mask: ignored, burnt in, or the output cropped to its frame
+    if app.crop_burn(w.mode()).is_some() {
+        setting(ui, tr("Recadrage"), |ui| crop_setting(app, w, ui));
+    }
+    if w.crop_bars && !w.cropping(app) {
+        w.detect_bars(app);
+    }
+    setting(ui, tr("Taille"), |ui| size_setting(app, w, ui));
+    setting(ui, tr("Cadence"), |ui| {
+        // same input as the player: free field + menu of common frame rates
+        let (_, arrow) = theme::unit(ui, 40.0, "fps", |ui| theme::unit_text(ui, &mut w.fps_text), true);
+        if let Some(arrow) = arrow {
+            egui::Popup::menu(&arrow).id(egui::Id::unique("exp_fps_presets")).show(|ui| {
+                theme::menu(ui, 90.0);
                 for v in ["23.976", "24", "25", "30", "50", "60"] {
-                    if ui.selectable_label(w.fps_text == v, v).clicked() {
+                    if theme::item_check(ui, w.fps_text == v, v, "").clicked() {
                         w.fps_text = v.into();
                     }
                 }
             });
-            ui.label("fps");
-            if let Ok(v) = w.fps_text.trim().replace(',', ".").parse::<f64>() {
-                if v > 0.0 && v <= 240.0 {
-                    w.fps = v;
-                }
-            }
-        });
-        ui.end_row();
-        // format
-        label(ui, crate::i18n::tr("Format"));
-        ui.vertical(|ui| {
-            egui::ComboBox::from_id_salt("exp_fmt").selected_text(FORMATS[w.format as usize]).width(220.0).show_ui(ui, |ui| {
-                for (i, f) in FORMATS.iter().enumerate() {
-                    if ui.selectable_value(&mut w.format, i as u8, *f).changed() {
-                        w.acodec = 0;
-                    }
-                }
-            });
-            match w.format {
-                0 => {
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::tr("Qualité (CRF)"));
-                        ui.add(egui::Slider::new(&mut w.crf, 0..=40)).on_hover_text(crate::i18n::tr("Plus petit = meilleure qualité, fichier plus gros. 18 : quasi sans perte visible ; 23 : défaut ; 28 : léger."));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::tr("Préréglage"));
-                        egui::ComboBox::from_id_salt("exp_preset").selected_text(PRESETS[w.preset]).width(110.0).show_ui(ui, |ui| {
-                            for (i, p) in PRESETS.iter().enumerate() {
-                                ui.selectable_value(&mut w.preset, i, *p);
-                            }
-                        });
-                    })
-                    .response
-                    .on_hover_text(crate::i18n::tr("Vitesse d'encodage : plus lent = fichier plus petit à qualité égale"));
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::tr("Chroma"));
-                        let names = [crate::i18n::tr("4:2:0 (compatible partout)"), crate::i18n::tr("4:4:4 (couleurs plus fines)")];
-                        egui::ComboBox::from_id_salt("exp_chroma").selected_text(names[w.yuv444 as usize]).width(180.0).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut w.yuv444, false, names[0]);
-                            ui.selectable_value(&mut w.yuv444, true, names[1]);
-                        });
-                    })
-                    .response
-                    .on_hover_text(crate::i18n::tr("4:2:0 : couleur en demi-résolution, lu par tous les lecteurs.\n4:4:4 : couleur en pleine résolution, bords colorés plus nets, mais non lu par beaucoup de lecteurs (QuickTime, navigateurs, téléphones)."));
-                }
-                1 => hint(ui, crate::i18n::tr("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD")),
-                _ => hint(ui, crate::i18n::tr("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD")),
-            }
-        });
-        ui.end_row();
-        // burn-ins
-        label(ui, crate::i18n::tr("Incrustations"));
-        ui.vertical(|ui| {
-            // only when the exported version has drawings
-            if app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()) {
-                ui.checkbox(&mut w.burn_annot, crate::i18n::tr("Annotations"));
-            }
-            ui.checkbox(&mut w.burn_frame, crate::i18n::tr("N° de frame / timecode (comme le viewer)"));
-        });
-        ui.end_row();
-        // color correction: only when one is set in the player
-        if !app.cc_full().is_identity() {
-            label(ui, crate::i18n::tr("Couleur"));
-            ui.vertical(|ui| {
-                ui.checkbox(&mut w.apply_cc, crate::i18n::tr("Appliquer la correction couleur"))
-                    .on_hover_text(crate::i18n::tr("Réglages des fenêtres Correction couleur, Niveaux et Courbes, sur les slots qui y sont cochés"));
-                let on: Vec<&str> = [(0usize, "A"), (1, "B")].into_iter().filter(|(i, _)| app.cc.slots[*i]).map(|(_, t)| t).collect();
-                if on.is_empty() {
-                    hint(ui, crate::i18n::tr("Aucun slot coché dans la fenêtre Correction couleur"));
-                } else {
-                    hint(ui, &crate::tf!("Sur {}", "On {}", on.join(" + ")));
-                }
-            });
-            ui.end_row();
         }
-        // sound: only when the source has a track
-        let ac = w.audio_clip(app);
-        if ac.is_none() {
-            return;
+        if let Ok(v) = w.fps_text.trim().replace(',', ".").parse::<f64>() {
+            if v > 0.0 && v <= 240.0 {
+                w.fps = v;
+            }
         }
-        label(ui, crate::i18n::tr("Son"));
-        ui.vertical(|ui| {
-            let has = |k: usize| (if k == 0 { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).map(|m| m.audio.is_some()).unwrap_or(false);
-            let both = w.source == 2 && has(0) && has(1);
-            if both {
-                ui.checkbox(&mut w.audio, crate::i18n::tr("Exporter le son"));
-                if w.audio {
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::tr("Bande son de :"));
-                        let mut k = ac.unwrap_or(0);
-                        let a = ui.radio_value(&mut k, 0, "A").changed();
-                        let b = ui.radio_value(&mut k, 1, "B").changed();
-                        if a || b {
-                            w.audio_from = Some(k);
-                        }
-                    });
-                }
+    });
+    setting(ui, tr("Format"), |ui| format_setting(w, ui));
+    setting(ui, tr("Incruster"), |ui| {
+        // only when the exported version has drawings
+        if app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()) {
+            row(ui, |ui| ui.check(&mut w.burn_annot, tr("Annotations")));
+        }
+        row(ui, |ui| {
+            ui.check(&mut w.burn_frame, tr("N° de frame / timecode"))
+                .tip(tr("N° de frame / timecode (comme le viewer)"));
+        });
+    });
+    // color correction: only when one is set in the player
+    if !app.cc_full().is_identity() {
+        setting(ui, tr("Couleur"), |ui| {
+            row(ui, |ui| {
+                ui.check(&mut w.apply_cc, tr("Appliquer la correction couleur"));
+                theme::help(
+                    ui,
+                    tr("Réglages des fenêtres Correction, Niveaux et Courbes, sur les slots qui y sont allumés"),
+                );
+            });
+            let on: Vec<&str> = (0..2).filter(|i| app.cc.slots[*i]).map(theme::slot_name).collect();
+            if on.is_empty() {
+                theme::hint(ui, tr("Aucun slot allumé dans la fenêtre Correction"));
             } else {
-                ui.checkbox(&mut w.audio, crate::tf!("Exporter le son (piste de {})", "Export sound (track of {})", if ac == Some(0) { "A" } else { "B" }));
+                theme::hint(ui, crate::tf!("Sur {}", "On {}", on.join(" + ")));
             }
-            let ac = w.audio_clip(app);
-            let src_codec = (if ac == Some(0) { app.a.as_ref() } else { app.b.as_ref() }).and_then(|c| c.shared.movie.as_ref()).and_then(|m| m.audio.as_ref()).map(|a| a.codec.clone()).unwrap_or_default();
-            if w.audio {
-                let codecs = audio_codecs(w.format);
-                let can_copy = copy_ok(w.format, &src_codec);
-                w.acodec = w.acodec.min(codecs.len() - 1);
-                if w.acodec == 0 && !can_copy {
-                    w.acodec = 1;
+        });
+    }
+    // sound: only when the source has a track
+    if w.audio_clip(app).is_some() {
+        setting(ui, tr("Son"), |ui| sound_setting(app, w, ui));
+    }
+}
+
+/// Crop mask: ignored, burnt in, or the output cropped to its frame.
+fn crop_setting(app: &App, w: &mut ExportWin, ui: &mut Ui) {
+    let tr = crate::i18n::tr;
+    let was = w.crop_mode;
+    let ratio = app.crop.frame_label();
+    let names = [
+        tr("Ignorer").to_string(),
+        tr("Incruster le masque").to_string(),
+        crate::tf!("Recadrer au ratio ({})", "Crop to the ratio ({})", ratio),
+    ];
+    let tips = [
+        tr("Image entière, sans le masque"),
+        tr("Image entière, hors cadre assombri avec la couleur et l'opacité du masque"),
+        tr("Le fichier ne contient que le cadre, avec le décalage et le zoom du viewer.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."),
+    ];
+    // cropping to the ratio: one medium only (A or B alone), not A + B
+    let single = matches!(w.mode(), Mode::A | Mode::B);
+    let i = (w.crop_mode() as usize).min(2);
+    row(ui, |ui| {
+        theme::combo("exp_crop_mode").selected_text(names[i].clone()).width(before_help(ui)).show_ui(ui, |ui| {
+            for (k, n) in names.iter().enumerate() {
+                if k as u8 == CROP_TO_RATIO && !single {
+                    ui.add_enabled(false, egui::Button::selectable(false, n.as_str()))
+                        .tip_disabled(tr("Seulement en exportant A ou B seul"));
+                } else {
+                    ui.selectable_value(&mut w.crop_mode, k as u8, n.as_str()).tip(tips[k]);
                 }
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("exp_acodec").selected_text(codecs[w.acodec].0).width(250.0).show_ui(ui, |ui| {
-                        for (i, c) in codecs.iter().enumerate() {
-                            let ok = i > 0 || can_copy;
-                            ui.add_enabled_ui(ok, |ui| ui.selectable_value(&mut w.acodec, i, c.0));
-                        }
-                    });
-                    if codecs[w.acodec].2 {
-                        egui::ComboBox::from_id_salt("exp_abr").selected_text(format!("{} kb/s", w.abitrate)).width(90.0).show_ui(ui, |ui| {
-                            for b in [128u32, 192, 256, 320] {
-                                ui.selectable_value(&mut w.abitrate, b, format!("{b} kb/s"));
-                            }
-                        });
+            }
+        });
+        theme::help(ui, tips[i]);
+    });
+    if w.crop_mode != was {
+        (w.cw, w.ch) = w.base_size(app);
+    }
+}
+
+fn size_setting(app: &App, w: &mut ExportWin, ui: &mut Ui) {
+    let tr = crate::i18n::tr;
+    let (nw, nh) = w.base_size(app);
+    let names = [
+        crate::tf!("Originale ({nw}×{nh})", "Original ({nw}×{nh})"),
+        crate::tf!("Moitié ({}×{})", "Half ({}×{})", nw / 2, nh / 2),
+        tr("Personnalisée").to_string(),
+    ];
+    let list = theme::combo("exp_size").selected_text(names[w.size_mode.min(2) as usize].clone());
+    list.width(ui.available_width()).show_ui(ui, |ui| {
+        for (i, n) in names.iter().enumerate() {
+            ui.selectable_value(&mut w.size_mode, i as u8, n.as_str());
+        }
+    });
+    if w.size_mode == 2 {
+        row(ui, |ui| {
+            let ratio = nh as f64 / nw.max(1) as f64;
+            if theme::num(ui, 64.0, egui::DragValue::new(&mut w.cw).range(16..=8192)).changed() && w.lock {
+                w.ch = ((w.cw as f64 * ratio).round() as u32).max(16);
+            }
+            theme::dim(ui, "×");
+            if theme::num(ui, 64.0, egui::DragValue::new(&mut w.ch).range(16..=8192)).changed() && w.lock {
+                w.cw = ((w.ch as f64 / ratio).round() as u32).max(16);
+            }
+            ui.check(&mut w.lock, tr("proportions"));
+        });
+    }
+    let was = w.crop_bars;
+    let cropping = w.cropping(app);
+    row(ui, |ui| {
+        ui.add_enabled_ui(!cropping, |ui| {
+            ui.check(&mut w.crop_bars, tr("Supprimer les bandes noires en haut et en bas"))
+                .tip_disabled(tr("Sans effet quand la sortie est recadrée au ratio du masque"));
+        });
+        theme::help(ui, tr("Réduit la hauteur de l'image exportée aux lignes qui contiennent de l'image.\nLes tailles Moitié et Personnalisée suivent la nouvelle résolution."));
+    });
+    if w.crop_bars != was {
+        w.detect_bars(app);
+        (w.cw, w.ch) = w.base_size(app);
+    }
+    if w.crop_bars && !cropping {
+        let full = w.snap(app).native_size().1;
+        let text = match w.crop() {
+            Some((t, b)) => crate::tf!(
+                "Recadré : {} px en haut, {} px en bas ({}×{} → {}×{})",
+                "Cropped: {} px top, {} px bottom ({}×{} → {}×{})",
+                (t * full as f32).round(),
+                (b * full as f32).round(),
+                nw,
+                full,
+                nw,
+                nh
+            ),
+            None => tr("Aucune bande noire dans l'image : le noir autour de l'aperçu n'est pas exporté.").into(),
+        };
+        theme::hint(ui, text);
+    }
+}
+
+fn format_setting(w: &mut ExportWin, ui: &mut Ui) {
+    let tr = crate::i18n::tr;
+    let list = theme::combo("exp_fmt").selected_text(FORMATS[w.format as usize]).width(ui.available_width());
+    list.show_ui(ui, |ui| {
+        for (i, f) in FORMATS.iter().enumerate() {
+            if ui.selectable_value(&mut w.format, i as u8, *f).changed() {
+                w.acodec = 0;
+            }
+        }
+    });
+    match w.format {
+        0 => {
+            row(ui, |ui| {
+                sub_name(ui, tr("Qualité (CRF)"));
+                theme::slider(ui, &mut w.crf, 0..=40, before_help(ui) - 54.0, None);
+                theme::num(ui, 44.0, egui::DragValue::new(&mut w.crf).range(0..=40));
+                theme::help(ui, tr("Plus petit = meilleure qualité, fichier plus gros. 18 : quasi sans perte visible ; 23 : défaut ; 28 : léger."));
+            });
+            row(ui, |ui| {
+                sub_name(ui, tr("Préréglage"));
+                theme::combo("exp_preset").selected_text(PRESETS[w.preset]).width(before_help(ui)).show_ui(ui, |ui| {
+                    for (i, p) in PRESETS.iter().enumerate() {
+                        ui.selectable_value(&mut w.preset, i, *p);
                     }
                 });
-                if w.acodec == 0 {
-                    hint(ui, &crate::tf!("Piste {} recopiée telle quelle", "Track {} copied as is", src_codec));
-                } else if !can_copy {
-                    hint(ui, &crate::tf!(
-                        "Le son source ({}) ne peut pas être recopié dans ce format : il est réencodé.",
-                        "The source sound ({}) cannot be copied into this format: it is re-encoded.",
-                        src_codec
-                    ));
-                }
-                let c = if ac == Some(0) { app.a.as_ref() } else { app.b.as_ref() };
-                if let Some(m) = c.and_then(|c| c.shared.movie.as_ref()) {
-                    if (m.fps - w.fps).abs() > 0.01 {
-                        ui.colored_label(Color32::from_rgb(230, 180, 80), crate::tf!("⚠ cadence ≠ celle du film ({:.3} fps) : le son ne sera pas synchrone", "⚠ rate ≠ the movie's ({:.3} fps): the sound will drift", m.fps));
+                theme::help(ui, tr("Vitesse d'encodage : plus lent = fichier plus petit à qualité égale"));
+            });
+            row(ui, |ui| {
+                sub_name(ui, tr("Chroma"));
+                let names = [tr("4:2:0 (compatible partout)"), tr("4:4:4 (couleurs plus fines)")];
+                let list = theme::combo("exp_chroma").selected_text(names[w.yuv444 as usize]).width(before_help(ui));
+                list.show_ui(ui, |ui| {
+                    ui.selectable_value(&mut w.yuv444, false, names[0]);
+                    ui.selectable_value(&mut w.yuv444, true, names[1]);
+                });
+                theme::help(ui, tr("4:2:0 : couleur en demi-résolution, lu par tous les lecteurs.\n4:4:4 : couleur en pleine résolution, bords colorés plus nets, mais non lu par beaucoup de lecteurs (QuickTime, navigateurs, téléphones)."));
+            });
+        }
+        1 => {
+            theme::hint(ui, tr("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD"));
+        }
+        _ => {
+            theme::hint(ui, tr("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD"));
+        }
+    }
+}
+
+fn sound_setting(app: &App, w: &mut ExportWin, ui: &mut Ui) {
+    let tr = crate::i18n::tr;
+    let clip = |k: usize| if k == 0 { app.a.as_ref() } else { app.b.as_ref() };
+    let movie = |k: usize| clip(k).and_then(|c| c.shared.movie.as_ref());
+    let has = |k: usize| movie(k).is_some_and(|m| m.audio.is_some());
+    let mut ac = w.audio_clip(app).unwrap_or(0);
+    row(ui, |ui| {
+        if w.source == 2 && has(0) && has(1) {
+            ui.check(&mut w.audio, tr("Exporter le son"));
+            if w.audio {
+                ui.add_space(6.0);
+                theme::dim(ui, tr("Bande son de"));
+                for k in 0..2 {
+                    if theme::slot_toggle(ui, k, ac == k, 22.0).clicked() {
+                        w.audio_from = Some(k);
                     }
                 }
             }
-        });
-        ui.end_row();
+        } else {
+            let slot = theme::slot_name(ac);
+            ui.check(&mut w.audio, crate::tf!("Exporter le son (piste de {slot})", "Export sound (track of {slot})"));
+        }
     });
+    if !w.audio {
+        return;
+    }
+    ac = w.audio_clip(app).unwrap_or(ac);
+    let src_codec = movie(ac).and_then(|m| m.audio.as_ref()).map(|a| a.codec.clone()).unwrap_or_default();
+    let codecs = audio_codecs(w.format);
+    let can_copy = copy_ok(w.format, &src_codec);
+    w.acodec = w.acodec.min(codecs.len() - 1);
+    if w.acodec == 0 && !can_copy {
+        w.acodec = 1;
+    }
+    row(ui, |ui| {
+        let rate = codecs[w.acodec].2;
+        let width = ui.available_width() - if rate { 110.0 } else { 0.0 };
+        theme::combo("exp_acodec").selected_text(codecs[w.acodec].0).width(width).show_ui(ui, |ui| {
+            for (i, c) in codecs.iter().enumerate() {
+                let ok = i > 0 || can_copy;
+                ui.add_enabled_ui(ok, |ui| ui.selectable_value(&mut w.acodec, i, c.0));
+            }
+        });
+        if rate {
+            theme::combo("exp_abr").selected_text(format!("{} kb/s", w.abitrate)).width(100.0).show_ui(ui, |ui| {
+                for b in [128u32, 192, 256, 320] {
+                    ui.selectable_value(&mut w.abitrate, b, format!("{b} kb/s"));
+                }
+            });
+        }
+    });
+    if w.acodec == 0 {
+        theme::hint(ui, crate::tf!("Piste {} recopiée telle quelle", "Track {} copied as is", src_codec));
+    } else if !can_copy {
+        let text = crate::tf!(
+            "Le son source ({}) ne peut pas être recopié dans ce format : il est réencodé.",
+            "The source sound ({}) cannot be copied into this format: it is re-encoded.",
+            src_codec
+        );
+        theme::hint(ui, text);
+    }
+    if let Some(m) = movie(ac).filter(|m| (m.fps - w.fps).abs() > 0.01) {
+        let text = crate::tf!(
+            "cadence ≠ celle du film ({:.3} fps) : le son ne sera pas synchrone",
+            "rate ≠ the movie's ({:.3} fps): the sound will drift",
+            m.fps
+        );
+        status(ui, "warning", theme::WARN, &text);
+    }
 }
 
 /// Preview of the chosen frame, rendered like the export (mode, annotations, label).
 fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32) {
     let (ow, oh) = w.out_size(app);
     let (rect, _) = ui.allocate_exact_size(vec2(pw, ph), Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, Color32::from_gray(12));
+    ui.painter().rect_filled(rect, 0.0, Color32::from_gray(0x0a));
     let key = format!(
         "{:?}|{:?}|{:?}|{}|{:?}|{}|{}|{}|{}x{}|{:?}|{}",
         w.snap(app).grade,
@@ -871,42 +907,24 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
 /// Mini-timeline: start and end handles to drag, click to pick the preview frame.
 fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     let (first, last) = (app.play.first, app.play.last.max(app.play.first));
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click_and_drag());
-    let p = ui.painter_at(rect.expand(2.0));
-    let bar =
-        Rect::from_min_max(pos2(rect.left() + 8.0, rect.top() + 12.0), pos2(rect.right() - 8.0, rect.bottom() - 6.0));
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
+    let p = ui.painter();
+    // room for the handles at both ends
+    let bar = rect.shrink2(vec2(4.0, 0.0));
     let n = (last - first).max(1) as f32;
     let x_of = |f: i64| bar.left() + (f - first) as f32 / n * bar.width();
     let f_of = |x: f32| (first as f32 + ((x - bar.left()) / bar.width()).clamp(0.0, 1.0) * n).round() as i64;
-    p.rect_filled(bar, 3.0, Color32::from_gray(45));
-    let sel = Rect::from_min_max(pos2(x_of(w.r_in), bar.top()), pos2(x_of(w.r_out), bar.bottom()));
-    p.rect_filled(sel, 3.0, Color32::from_rgb(30, 90, 170));
-    // graduations
-    let step =
-        [1i64, 5, 10, 25, 50, 100, 250, 500, 1000].into_iter().find(|s| (last - first) / s <= 12).unwrap_or(1000);
-    let mut t = (first + step - 1) / step * step;
-    while t <= last {
-        let x = x_of(t);
-        p.line_segment([pos2(x, bar.top() - 4.0), pos2(x, bar.top())], Stroke::new(1.0, Color32::from_gray(110)));
-        p.text(
-            pos2(x + 2.0, bar.top() - 3.0),
-            Align2::LEFT_BOTTOM,
-            t.to_string(),
-            FontId::proportional(9.0),
-            Color32::from_gray(140),
-        );
-        t += step;
-    }
-    // handles
-    for (f, tag) in [(w.r_in, "["), (w.r_out, "]")] {
-        let x = x_of(f);
-        let h = Rect::from_center_size(pos2(x, bar.center().y), vec2(8.0, bar.height() + 8.0));
-        p.rect_filled(h, 2.0, Color32::from_rgb(255, 200, 0));
-        p.text(h.center(), Align2::CENTER_CENTER, tag, FontId::proportional(11.0), Color32::BLACK);
+    p.rect_filled(rect, 0.0, theme::FIELD);
+    let (xi, xo) = (x_of(w.r_in), x_of(w.r_out));
+    p.rect_filled(Rect::from_min_max(pos2(xi, bar.top()), pos2(xo, bar.bottom())), 0.0, Color32::from_gray(0x6a));
+    // handles, outside the range they hold
+    for h in [Rect::from_x_y_ranges(xi - 4.0..=xi, bar.y_range()), Rect::from_x_y_ranges(xo..=xo + 4.0, bar.y_range())]
+    {
+        p.rect_filled(h, 0.0, theme::TX);
     }
     // preview frame
     let xp = x_of(w.preview_f);
-    p.line_segment([pos2(xp, bar.top() - 2.0), pos2(xp, bar.bottom() + 2.0)], Stroke::new(2.0, Color32::WHITE));
+    p.vline(xp, rect.top() - 3.0..=rect.bottom() + 3.0, Stroke::new(2.0, Color32::WHITE));
     if resp.drag_started() || resp.clicked() {
         if let Some(pos) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
             let (di, do_) = ((pos.x - x_of(w.r_in)).abs(), (pos.x - x_of(w.r_out)).abs());
@@ -937,35 +955,35 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         w.drag = 0;
     }
     let cnt = w.r_out - w.r_in + 1;
-    ui.label(crate::tf!(
-        "Début {}   ·   Fin {}   ·   {cnt} images ({:.2} s)   ·   aperçu : {}",
-        "In {}   ·   Out {}   ·   {cnt} frames ({:.2} s)   ·   preview: {}",
+    let text = crate::tf!(
+        "{} à {} · {cnt} images · {:.1} s",
+        "{} to {} · {cnt} frames · {:.1} s",
         w.r_in,
         w.r_out,
-        cnt as f64 / w.fps.max(1.0),
-        w.preview_f
-    ));
+        cnt as f64 / w.fps.max(1.0)
+    );
     ui.horizontal(|ui| {
-        let br = |t: &str| egui::Button::new(RichText::new(t).strong().size(15.0)).min_size(vec2(26.0, 22.0));
-        if ui.add(br("[")).on_hover_text(crate::i18n::tr("Début ici")).clicked() {
+        theme::dim(ui, text);
+        crate::ui::right(ui, |ui| theme::hint(ui, crate::tf!("aperçu : {}", "preview: {}", w.preview_f)));
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if theme::icon_text(ui, "arrow-line-left", crate::i18n::tr("Début ici")).clicked() {
             w.r_in = w.preview_f.min(w.r_out);
         }
-        if ui.add(br("]")).on_hover_text(crate::i18n::tr("Fin ici")).clicked() {
+        if theme::icon_text(ui, "arrow-line-right", crate::i18n::tr("Fin ici")).clicked() {
             w.r_out = w.preview_f.max(w.r_in);
         }
-        if ui
-            .add_enabled(
-                app.play.inp.is_some() || app.play.out.is_some(),
-                egui::Button::new(crate::i18n::tr("In / Out du lecteur")).small(),
-            )
-            .clicked()
-        {
-            w.r_in = app.lo();
-            w.r_out = app.hi();
-        }
-        if ui.small_button(crate::i18n::tr("Tout le shot")).clicked() {
+        if theme::icon_text(ui, "", crate::i18n::tr("Tout le média")).clicked() {
             w.r_in = first;
             w.r_out = last;
+        }
+        if app.play.inp.is_some() || app.play.out.is_some() {
+            let button = theme::icon_text(ui, "", "In / Out");
+            if button.tip(crate::i18n::tr("In / Out du lecteur")).clicked() {
+                w.r_in = app.lo();
+                w.r_out = app.hi();
+            }
         }
     });
 }

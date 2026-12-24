@@ -1,18 +1,9 @@
 //! Right-hand toolbar (annotation, color picker, info…) and its menus.
 
+use super::theme::Tip as _;
 use super::*;
 
 // ====================================================================== annotation bar
-/// Small triangle at a button's top right: a menu is available (long press / right-click).
-pub(super) fn menu_mark(ui: &egui::Ui, r: Rect) {
-    let (x, y) = (r.right() - 3.0, r.top() + 3.0);
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![pos2(x - 6.0, y), pos2(x, y), pos2(x, y + 6.0)],
-        Color32::from_gray(200),
-        Stroke::NONE,
-    ));
-}
-
 /// Long press (0.4 s) or right-click on a button: opens its menu.
 /// Returns (normal click to handle, menu open).
 pub(super) fn hold_menu(ui: &egui::Ui, resp: &egui::Response, id: &str) -> (bool, bool) {
@@ -62,37 +53,9 @@ pub(super) fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &st
         .constrain(true)
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                let w = items
-                    .iter()
-                    .map(|(_, l)| {
-                        ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(14.0), Color32::WHITE).size().x
-                    })
-                    .fold(0.0, f32::max)
-                    + 44.0;
+                theme::menu(ui, 120.0);
                 for (i, (icon, label)) in items.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(w.max(120.0), 28.0), Sense::click());
-                    let bg = if i == cur {
-                        Color32::from_rgb(30, 123, 242)
-                    } else if resp.hovered() {
-                        Color32::from_gray(60)
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    ui.painter().rect_filled(r, 4.0, bg);
-                    icons::draw(
-                        ui.painter(),
-                        Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(20.0, 20.0)),
-                        icon,
-                        icons::FG,
-                    );
-                    ui.painter().text(
-                        pos2(r.left() + 32.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        *label,
-                        FontId::proportional(14.0),
-                        Color32::WHITE,
-                    );
-                    if resp.clicked() {
+                    if theme::item_on(ui, icon, label, "", i == cur).clicked() {
                         pick = Some(i);
                     }
                 }
@@ -108,105 +71,195 @@ pub(super) fn popup_menu(ui: &egui::Ui, id: &str, btn: Rect, items: &[(&str, &st
     pick
 }
 
-/// Separator line between two toolbar groups.
+/// Separator line between two groups of a block.
 pub(super) fn bar_sep(ui: &mut egui::Ui) {
-    ui.add_space(6.0);
-    let (r, _) = ui.allocate_exact_size(vec2(30.0, 2.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.5, Color32::from_gray(95)));
-    ui.add_space(6.0);
+    let (r, _) = ui.allocate_exact_size(vec2(20.0, 13.0), Sense::hover());
+    ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(20.0, 1.0)), 0.0, theme::ROW_LINE);
 }
 
-pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
-    let s = vec2(34.0, 30.0);
-    ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
-        let tip = app.hotkeys.tip(crate::i18n::tr("Naviguer"), &HK_LEAVE);
-        if icons::button(ui, "hand", s, app.annot.tool.is_none(), &tip).clicked() {
-            app.annot.tool = None;
-        }
-        // tool button tip: label and shortcut, both from the tool's action
-        let tool_tip = |t: &str| tool_hotkey(t).map(|a| app.hotkeys.tip(crate::i18n::tr(a.label), a)).unwrap_or_default();
-        let free_tip = tool_tip("free");
-        let erase_tip = tool_tip("erase");
-        for (k, tip) in [("free", free_tip.as_str()), ("shape", ""), ("erase", erase_tip.as_str())] {
-            if k == "shape" {
-                // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
-                let sk = app.annot.shape_kind;
-                let tips = ["rect", "ellipse", "arrow", "text"].map(|t| (t, tool_tip(t)));
-                let items = tips.each_ref().map(|(t, tip)| (*t, tip.as_str()));
-                let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
-                let all = items.map(|it| it.1).join(", ");
-                let tip = crate::tf!("{} — maintenir le clic (ou clic droit) pour choisir {}", "{} — hold the click (or right-click) to choose {}", items[cur].1, all);
-                let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
-                let r = icons::button(ui, sk, s, app.annot.tool == Some(sk), if busy { "" } else { &tip });
-                menu_mark(ui, r.rect);
-                let (clicked, open) = hold_menu(ui, &r, "shape_menu");
-                if clicked {
-                    app.annot.tool = Some(sk);
+/// Width of a block of tools, gap between the two blocks.
+const BLOCK_W: f32 = 42.0;
+/// Heights of the two blocks for buttons of side `s`: annotation tools, then analysis and output.
+fn block_heights(s: f32) -> [f32; 2] {
+    [70.0 + 8.0 * s, 34.0 + 9.0 * s]
+}
+
+/// Tools column for an area `h` high: the blocks one above the other, or side by side when they don't fit; the
+/// buttons shrink on very low windows. Returns (column width, blocks side by side, button side).
+pub(super) fn tools_layout(h: f32) -> (f32, bool, f32) {
+    const SIDE: f32 = 34.0;
+    let [a, b] = block_heights(SIDE);
+    if a + theme::GAP + b <= h {
+        return (BLOCK_W, false, SIDE);
+    }
+    let s = ((h - 70.0) / 8.0).min((h - 34.0) / 9.0).floor().clamp(22.0, SIDE);
+    (2.0 * BLOCK_W + theme::GAP, true, s)
+}
+
+/// Tools right of the viewer, in `area` (sized by [`tools_layout`]).
+pub(super) fn tools(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    let (_, side, s) = tools_layout(area.height());
+    let [ha, hb] = block_heights(s);
+    let a = Rect::from_min_size(area.min, vec2(BLOCK_W, ha));
+    let at = if side { pos2(a.right() + theme::GAP, a.top()) } else { pos2(a.left(), a.bottom() + theme::GAP) };
+    let b = Rect::from_min_size(at, vec2(BLOCK_W, hb));
+    let loaded = app.a.is_some();
+    for (r, second) in [(a, false), (b, true)] {
+        ui.painter().rect_filled(r, theme::PANEL_R, theme::PANEL);
+        let b = egui::UiBuilder::new()
+            .id_salt(("tools", second))
+            .max_rect(r.shrink2(vec2(0.0, 6.0)))
+            .layout(egui::Layout::top_down(egui::Align::Center));
+        ui.scope_builder(b, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+            if second {
+                analysis_tools(app, ui, vec2(s, s), loaded);
+            } else {
+                annot_tools(app, ui, vec2(s, s), loaded);
+            }
+        });
+    }
+}
+
+fn annot_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
+    let tip = app.hotkeys.tip(crate::i18n::tr("Naviguer"), &HK_LEAVE);
+    if icons::button(ui, "hand", s, app.annot.tool.is_none(), &tip).clicked() {
+        app.annot.tool = None;
+    }
+    if !loaded {
+        ui.disable();
+    }
+    // tool button tip: label and shortcut, both from the tool's action
+    let tool_tip = |t: &str| tool_hotkey(t).map(|a| app.hotkeys.tip(crate::i18n::tr(a.label), a)).unwrap_or_default();
+    let free_tip = tool_tip("free");
+    let erase_tip = tool_tip("erase");
+    for (k, tip) in [("free", free_tip.as_str()), ("shape", ""), ("erase", erase_tip.as_str())] {
+        if k == "shape" {
+            // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
+            let sk = app.annot.shape_kind;
+            let tips = ["rect", "ellipse", "arrow", "text"].map(|t| (t, tool_tip(t)));
+            let items = tips.each_ref().map(|(t, tip)| (*t, tip.as_str()));
+            let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
+            let all = items.map(|it| it.1).join(", ");
+            let tip = crate::tf!(
+                "{} — maintenir le clic (ou clic droit) pour choisir {}",
+                "{} — hold the click (or right-click) to choose {}",
+                items[cur].1,
+                all
+            );
+            let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
+            let r = tool(sk, s).on(app.annot.tool == Some(sk)).menu(true).tip(if busy { "" } else { &tip }).show(ui);
+            let (clicked, open) = hold_menu(ui, &r, "shape_menu");
+            if clicked {
+                app.annot.tool = Some(sk);
+            }
+            if open {
+                if let Some(i) = popup_menu(ui, "shape_menu", r.rect, &items, cur) {
+                    app.annot.shape_kind = items[i].0;
+                    app.annot.tool = Some(items[i].0);
+                    app.settings.set("view/shape", items[i].0);
                 }
-                if open {
-                    if let Some(i) = popup_menu(ui, "shape_menu", r.rect, &items, cur) {
-                        app.annot.shape_kind = items[i].0;
-                        app.annot.tool = Some(items[i].0);
-                        app.settings.set("view/shape", items[i].0);
-                    }
-                }
-                continue;
             }
-            if icons::button(ui, k, s, app.annot.tool == Some(k), tip).clicked() {
-                app.annot.tool = Some(k);
-            }
+            continue;
         }
-        ui.add_space(6.0);
-        color_palette_button(app, ui);
-        ui.add(egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0)).on_hover_text(crate::i18n::tr("Épaisseur du trait"));
-        bar_sep(ui);
-        if icons::button(ui, "eye", s, app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
-            app.annot.show = !app.annot.show;
+        if icons::button(ui, k, s, app.annot.tool == Some(k), tip).clicked() {
+            app.annot.tool = Some(k);
         }
-        let tip = app.hotkeys.tip(crate::i18n::tr(HK_UNDO.label), &HK_UNDO);
-        if icons::button(ui, "undo", s, false, &tip).clicked() {
-            app.undo_shape();
-        }
-        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
-        let tip = crate::i18n::tr("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations");
-        let r = icons::button(ui, "trash", s, false, if busy { "" } else { tip });
-        menu_mark(ui, r.rect);
-        let (clicked, open) = hold_menu(ui, &r, "trash_menu");
-        if clicked {
-            app.clear_shapes();
-        }
-        if open {
-            let items = [("trash", crate::i18n::tr("Effacer cette frame")), ("trash_all", crate::i18n::tr("Effacer toutes les annotations"))];
-            if let Some(i) = popup_menu(ui, "trash_menu", r.rect, &items, usize::MAX) {
-                if i == 0 {
-                    app.clear_shapes();
-                } else {
-                    app.annot.confirm_clear_all = true;
-                }
-            }
-        }
-        if app.annot.confirm_clear_all {
-            confirm_clear_all(app, ui.ctx(), r.rect);
-        }
-        ui.add_space(6.0);
-        // previous / next on one row: two half-buttons within the others' width, the pair centered like them
-        let (row, _) = ui.allocate_exact_size(s, Sense::hover());
-        let hw = (s.x - 2.0) / 2.0;
-        for (d, tip) in [(-1i64, crate::i18n::tr("Frame annotée précédente ([)")), (1, crate::i18n::tr("Frame annotée suivante (])"))] {
-            let x0 = if d < 0 { row.left() } else { row.right() - hw };
-            let half = Rect::from_min_size(pos2(x0, row.top()), vec2(hw, s.y));
-            // button without icon, triangle drawn at the other icons' size (not shrunk to half width)
-            let r = ui.put(half, |ui: &mut egui::Ui| icons::button(ui, "", half.size(), false, tip));
-            let c = r.rect.center();
-            let (w, h) = (-6.5 * d as f32, 9.5);
-            let pts = vec![pos2(c.x - w / 2.0, c.y), pos2(c.x + w / 2.0, c.y - h / 2.0), pos2(c.x + w / 2.0, c.y + h / 2.0)];
-            ui.painter().add(egui::Shape::convex_polygon(pts, icons::FG, Stroke::NONE));
-            if r.clicked() {
-                app.jump_annot(d);
+    }
+    color_palette_button(app, ui, vec2(s.x, s.y - 6.0));
+    ui.scope(|ui| {
+        // plain text until pointed at
+        ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = theme::TX2;
+        ui.spacing_mut().button_padding = Vec2::ZERO;
+        ui.spacing_mut().interact_size = vec2(s.x, 22.0);
+        let dv = egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0);
+        ui.add_sized(vec2(s.x, 22.0), dv.suffix(" px")).tip(crate::i18n::tr("Épaisseur du trait"));
+    });
+    bar_sep(ui);
+    // the crossed-out eye tells they are hidden: nothing lit when they show, as usual
+    let eye = if app.annot.show { "eye" } else { "eye-slash" };
+    if icons::button(ui, eye, s, !app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
+        app.annot.show = !app.annot.show;
+    }
+    let tip = app.hotkeys.tip(crate::i18n::tr(HK_UNDO.label), &HK_UNDO);
+    if icons::button(ui, "undo", s, false, &tip).clicked() {
+        app.undo_shape();
+    }
+    let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
+    let tip = crate::i18n::tr("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations");
+    let r = tool("trash", s).menu(true).tip(if busy { "" } else { tip }).show(ui);
+    let (clicked, open) = hold_menu(ui, &r, "trash_menu");
+    if clicked {
+        app.clear_shapes();
+    }
+    if open {
+        let items = [
+            ("trash", crate::i18n::tr("Effacer cette frame")),
+            ("trash_all", crate::i18n::tr("Effacer toutes les annotations")),
+        ];
+        if let Some(i) = popup_menu(ui, "trash_menu", r.rect, &items, usize::MAX) {
+            if i == 0 {
+                app.clear_shapes();
+            } else {
+                app.annot.confirm_clear_all = true;
             }
         }
-        bar_sep(ui);
+    }
+    if app.annot.confirm_clear_all {
+        confirm_clear_all(app, ui.ctx(), r.rect);
+    }
+    // previous / next on one row
+    let (row, _) = ui.allocate_exact_size(vec2(38.0, 19.0), Sense::hover());
+    for (i, (d, icon, tip)) in [
+        (-1i64, "prev", crate::i18n::tr("Frame annotée précédente ([)")),
+        (1, "next", crate::i18n::tr("Frame annotée suivante (])")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let half = Rect::from_min_size(row.min + vec2(i as f32 * 19.0, 0.0), vec2(19.0, 19.0));
+        if ui.put(half, icons::Button::new(icon, half.size(), 13.0).tip(tip)).clicked() {
+            app.jump_annot(d);
+        }
+    }
+}
+
+/// General infos or metadata; also without media (it says so).
+fn info_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
+    let tip = if app.meta.kind == 0 {
+        crate::i18n::tr(
+            "Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées",
+        )
+    } else {
+        crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées")
+    };
+    let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
+    let r = tool("info", s).on(app.meta.open).menu(true).tip(if busy { "" } else { tip }).show(ui);
+    let (clicked, open) = hold_menu(ui, &r, "info_menu");
+    if clicked {
+        app.meta.open = !app.meta.open;
+    }
+    if open {
+        let items = [("info", crate::i18n::tr("Infos générales")), ("meta", crate::i18n::tr("Métadonnées"))];
+        if let Some(i) = popup_menu(ui, "info_menu", r.rect, &items, app.meta.kind as usize) {
+            app.meta.kind = i as u8;
+            app.meta.open = true;
+            app.settings.set("view/info_kind", i as i64);
+        }
+    }
+    if app.meta.open && !open {
+        if app.meta.kind == 0 {
+            info_overlay(app, ui.ctx(), r.rect);
+        } else {
+            meta_overlay(app, ui.ctx(), r.rect);
+        }
+    }
+}
+
+/// Correction, picker and scopes, zebras, crop mask, infos, Cryptomatte, timecode; then copy and export.
+fn analysis_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
+    ui.add_enabled_ui(loaded, |ui| {
         color_tools::cc_button(app, ui, s);
         probe_button(app, ui, s);
         let tip = if app.view.zebra_style == 1 {
@@ -214,56 +267,43 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
         } else {
             crate::i18n::tr("Zébras : aplat fuchsia là où les hautes lumières sont écrêtées aux bornes du colorspace d'entrée, cyan sur les noirs écrêtés — clic droit pour choisir zébras ou aplats de couleur")
         };
-        let r = icons::button(ui, "zebra", s, app.view.zebra_on, tip);
+        let r = tool("zebra", s).on(app.view.zebra_on).menu(true).tip(tip).show(ui);
         if r.clicked() {
             app.view.zebra_on = !app.view.zebra_on;
         }
-        menu_mark(ui, r.rect);
-        r.context_menu(|ui| {
-            ui.label(RichText::new(crate::i18n::tr("Type de zébras")).color(Color32::from_gray(170)));
+        options_menu(&r, |ui| {
+            theme::heading(ui, None, crate::i18n::tr("Type de zébras"));
             let mut z = app.view.zebra_style;
-            ui.radio_value(&mut z, 1, crate::i18n::tr("Zébras animés"));
-            ui.radio_value(&mut z, 2, crate::i18n::tr("Aplats de couleur (fuchsia / cyan)"));
+            for (v, l) in [
+                (1, crate::i18n::tr("Zébras animés")),
+                (2, crate::i18n::tr("Aplats de couleur (fuchsia / cyan)")),
+            ] {
+                if theme::item_check(ui, z == v, l, "").clicked() {
+                    z = v;
+                }
+            }
             if z != app.view.zebra_style {
                 app.view.zebra_style = z;
                 app.view.zebra_on = true;
                 app.settings.set("view/zebra_style", z as i64);
             }
-            ui.separator();
-            ui.label(RichText::new(crate::i18n::tr("Zones marquées")).color(Color32::from_gray(170)));
-            if ui.checkbox(&mut app.view.zebra_high, crate::i18n::tr("Hautes lumières écrêtées")).changed() {
+            theme::menu_line(ui);
+            theme::heading(ui, None, crate::i18n::tr("Zones marquées"));
+            if theme::item_check(ui, app.view.zebra_high, crate::i18n::tr("Hautes lumières écrêtées"), "").clicked() {
+                app.view.zebra_high = !app.view.zebra_high;
                 app.view.zebra_on = true;
                 app.settings.set("view/zebra_high", app.view.zebra_high);
             }
-            if ui.checkbox(&mut app.view.zebra_low, crate::i18n::tr("Noirs écrêtés")).changed() {
+            if theme::item_check(ui, app.view.zebra_low, crate::i18n::tr("Noirs écrêtés"), "").clicked() {
+                app.view.zebra_low = !app.view.zebra_low;
                 app.view.zebra_on = true;
                 app.settings.set("view/zebra_low", app.view.zebra_low);
             }
         });
         crop_mask_button(app, ui, s);
-        let tip = if app.meta.kind == 0 { crate::i18n::tr("Infos générales sur le ou les médias — maintenir le clic pour choisir Infos générales ou Métadonnées") } else { crate::i18n::tr("Métadonnées du ou des médias — maintenir le clic pour choisir Infos générales ou Métadonnées") };
-        let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("info_menu", "open")))).unwrap_or(false);
-        let r = icons::button(ui, "info", s, app.meta.open, if busy { "" } else { tip });
-        menu_mark(ui, r.rect);
-        let (clicked, open) = hold_menu(ui, &r, "info_menu");
-        if clicked {
-            app.meta.open = !app.meta.open;
-        }
-        if open {
-            let items = [("info", crate::i18n::tr("Infos générales")), ("meta", crate::i18n::tr("Métadonnées"))];
-            if let Some(i) = popup_menu(ui, "info_menu", r.rect, &items, app.meta.kind as usize) {
-                app.meta.kind = i as u8;
-                app.meta.open = true;
-                app.settings.set("view/info_kind", i as i64);
-            }
-        }
-        if app.meta.open && !open {
-            if app.meta.kind == 0 {
-                info_overlay(app, ui.ctx(), r.rect);
-            } else {
-                meta_overlay(app, ui.ctx(), r.rect);
-            }
-        }
+    });
+    info_button(app, ui, s);
+    ui.add_enabled_ui(loaded, |ui| {
         let has_crypto = [app.a.as_ref(), app.b.as_ref()].iter().flatten().any(|c| !c.crypto.is_empty());
         let tip = if has_crypto {
             crate::i18n::tr("Cryptomatte : liste des objets et matériaux de l'image, avec filtre")
@@ -275,17 +315,22 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             app.toggle_outliner();
         }
         let tip = crate::i18n::tr("Timecode HH:MM:SS:FF à la place du n° de frame (celui du média s'il existe, sinon 00:00:00:00 au début du shot)");
-        let r = icons::button(ui, "tc", s, app.view.show_tc, tip);
+        let r = tool("tc", s).on(app.view.show_tc).menu(true).tip(tip).show(ui);
         if r.clicked() {
             app.view.show_tc = !app.view.show_tc;
             app.settings.set("view/tc", app.view.show_tc);
         }
-        menu_mark(ui, r.rect);
-        r.context_menu(|ui| {
-            ui.label(RichText::new(crate::i18n::tr("Départ du timecode")).color(Color32::from_gray(170)));
+        options_menu(&r, |ui| {
+            theme::heading(ui, None, crate::i18n::tr("Départ du timecode"));
             let mut z = app.play.tc_zero;
-            ui.radio_value(&mut z, false, crate::i18n::tr("Timecode du média (métadonnées)"));
-            ui.radio_value(&mut z, true, crate::i18n::tr("Depuis 00:00:00:00 (début du shot)"));
+            for (v, l) in [
+                (false, crate::i18n::tr("Timecode du média (métadonnées)")),
+                (true, crate::i18n::tr("Depuis 00:00:00:00 (début du shot)")),
+            ] {
+                if theme::item_check(ui, z == v, l, "").clicked() {
+                    z = v;
+                }
+            }
             if z != app.play.tc_zero {
                 app.play.tc_zero = z;
                 app.view.show_tc = true;
@@ -309,8 +354,7 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
             crate::tf!("Copier le viewport tel qu'affiché, zoom compris — {}. Maintenir le clic (ou clic droit) pour copier l'image à 100 %", "Copy the viewport as displayed, zoom included — {}. Hold the click (or right-click) to copy the image at 100 %", k_view)
         };
         let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("copy_menu", "open")))).unwrap_or(false);
-        let r = icons::button(ui, items[cur].0, s, false, if busy { "" } else { &tip });
-        menu_mark(ui, r.rect);
+        let r = tool(items[cur].0, s).menu(true).tip(if busy { "" } else { &tip }).show(ui);
         let (clicked, open) = hold_menu(ui, &r, "copy_menu");
         let mut run = clicked.then_some(app.view.copy_full);
         if open {
@@ -337,6 +381,28 @@ pub(super) fn annot_bar(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Button of the tools column; its icon follows the button on low windows.
+fn tool(kind: &str, s: Vec2) -> icons::Button<'_> {
+    icons::Button::new(kind, s, if s.y >= 32.0 { 20.0 } else { (s.y * 0.66).round() })
+}
+
+/// Right-click menu that stays open while options are ticked.
+fn options_menu(r: &egui::Response, add: impl FnOnce(&mut egui::Ui)) {
+    beside(r).show(|ui| {
+        theme::menu(ui, 230.0);
+        add(ui)
+    });
+}
+
+/// Right-click menu of a tool, on the left of its button: over the image, not over the notes.
+pub(super) fn beside(r: &egui::Response) -> egui::Popup<'_> {
+    egui::Popup::context_menu(r)
+        .anchor(r.rect)
+        .align(egui::RectAlign::LEFT_START)
+        .gap(8.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
 /// Color picker and scopes in a single button: a click toggles the function shown, right-click or long press chooses it.
 fn probe_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
     let scopes = app.probe.button_scopes;
@@ -349,8 +415,7 @@ fn probe_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
         ("probe", app.probe.on, app.hotkeys.tip(tip, &HK_PROBE))
     };
     let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("probe_menu", "open")))).unwrap_or(false);
-    let r = icons::button(ui, icon, s, on, if busy { "" } else { &tip });
-    menu_mark(ui, r.rect);
+    let r = tool(icon, s).on(on).menu(true).tip(if busy { "" } else { &tip }).show(ui);
     let (clicked, open) = hold_menu(ui, &r, "probe_menu");
     if clicked {
         if !scopes {
@@ -393,52 +458,65 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
         ),
         &crate::app::HK_CROP,
     );
-    let r = icons::button(ui, "crop_mask", s, app.crop.on, &tip);
+    let r = tool("crop_mask", s).on(app.crop.on).menu(true).tip(&tip).show(ui);
     if r.clicked() {
         app.crop.on = !app.crop.on;
     }
-    menu_mark(ui, r.rect);
     // stays open while choosing (swatches, color picker, sliders): closes on a click outside or Escape
-    egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        // 50 % wider than its content alone (user's request): room for the slider and the color
-        ui.set_min_width(240.0);
-        ui.spacing_mut().slider_width = 170.0;
-        ui.label(RichText::new(crate::i18n::tr("Ratio")).color(Color32::from_gray(170)));
+    beside(&r).show(|ui| {
+        const W: f32 = 264.0;
+        ui.set_width(W);
+        ui.spacing_mut().item_spacing = vec2(5.0, 8.0);
+        theme::title(ui, crate::i18n::tr("Masque de recadrage"));
         let mut pick = None;
-        for (i, (l, _)) in crate::app::CROP_RATIOS.iter().enumerate() {
-            if ui.radio(app.crop.ratio == i, *l).clicked() {
-                pick = Some(i);
-            }
+        // ratios in two rows of four, the free one last
+        let free = (crate::app::CROP_CUSTOM, crate::i18n::tr("Libre"));
+        let all: Vec<(usize, &str)> =
+            crate::app::CROP_RATIOS.iter().enumerate().map(|(i, r)| (i, r.0)).chain([free]).collect();
+        for row in all.chunks(4) {
+            ui.horizontal(|ui| {
+                for &(i, l) in row {
+                    let (r, resp) = ui.allocate_exact_size(vec2((W - 15.0) / 4.0, theme::H), Sense::click());
+                    let (bg, fg) = match (app.crop.ratio == i, resp.hovered()) {
+                        (true, _) => (theme::ON, theme::ON_FG),
+                        (_, true) => (theme::HOVER, Color32::WHITE),
+                        _ => (theme::RAISE, theme::TX),
+                    };
+                    ui.painter().rect_filled(r, theme::R, bg);
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, l, FontId::proportional(13.0), fg);
+                    if resp.clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
         }
-        ui.horizontal(|ui| {
-            if ui.radio(app.crop.ratio == crate::app::CROP_CUSTOM, crate::i18n::tr("Libre")).clicked() {
-                pick = Some(crate::app::CROP_CUSTOM);
-            }
-            let [mut w, mut h] = app.crop.custom;
-            let a = ui.add(egui::DragValue::new(&mut w).range(0.1..=100.0).speed(0.05).max_decimals(2));
-            ui.label(":");
-            let b = ui.add(egui::DragValue::new(&mut h).range(0.1..=100.0).speed(0.05).max_decimals(2));
-            if a.changed() || b.changed() {
-                app.crop_set_custom(w, h);
-                pick = Some(crate::app::CROP_CUSTOM);
-            }
-        });
+        if app.crop.ratio == crate::app::CROP_CUSTOM {
+            ui.horizontal(|ui| {
+                theme::name(ui, crate::i18n::tr("Ratio libre"), 80.0);
+                let [mut w, mut h] = app.crop.custom;
+                let dv = |v| egui::DragValue::new(v).range(0.1..=100.0).speed(0.05).max_decimals(2);
+                let a = theme::num(ui, 56.0, dv(&mut w));
+                ui.label(":");
+                let b = theme::num(ui, 56.0, dv(&mut h));
+                if a.changed() || b.changed() {
+                    app.crop_set_custom(w, h);
+                    pick = Some(crate::app::CROP_CUSTOM);
+                }
+            });
+        }
         if let Some(i) = pick {
             app.crop_set_ratio(i);
         }
-        ui.separator();
-        ui.label(RichText::new(crate::i18n::tr("Masque")).color(Color32::from_gray(170)));
         // color: preset swatches, then the custom color on the right; a click on it shows a picker under the row
         // (drawn in the menu: a separate popup would close it)
         let k_pick = egui::Id::unique("crop_color_picker_open");
         let mut picking: bool = ui.data(|d| d.get_temp(k_pick)).unwrap_or(false);
         ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Couleur"));
-            ui.add_space(4.0);
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = 6.0;
+            theme::name(ui, crate::i18n::tr("Couleur"), 54.0);
             let swatch = |ui: &mut egui::Ui, c: [u8; 3], cur: bool| {
                 let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-                ui.painter().rect_filled(r, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
+                ui.painter().rect_filled(r, 4.0, Color32::from_rgb(c[0], c[1], c[2]));
                 let edge = if cur {
                     Color32::WHITE
                 } else if resp.hovered() {
@@ -461,7 +539,6 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
                     picking = false;
                 }
             }
-            ui.add_space(6.0);
             // custom color: its own swatch with a small "+" corner
             let custom = app.crop.custom_color;
             let is_cur = picking || (app.crop.color == custom && !CROP_SWATCHES.contains(&custom));
@@ -469,7 +546,7 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
             let lum = custom[0] as u32 * 3 + custom[1] as u32 * 6 + custom[2] as u32;
             let ink = if lum > 1280 { Color32::BLACK } else { Color32::WHITE };
             ui.painter().text(r.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), ink);
-            if resp.on_hover_text(crate::i18n::tr("Couleur personnalisée")).clicked() {
+            if resp.tip(crate::i18n::tr("Couleur personnalisée")).clicked() {
                 picking = !picking;
                 app.crop_set_color(custom);
                 app.crop.on = true;
@@ -485,34 +562,34 @@ fn crop_mask_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
             }
         }
         ui.data_mut(|d| d.insert_temp(k_pick, picking));
-        ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Opacité"));
-            let mut pct = (app.crop.opacity * 100.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").max_decimals(0)).changed() {
-                app.crop_set_opacity(pct / 100.0);
-                app.crop.on = true;
-            }
-        });
-        ui.separator();
-        ui.label(RichText::new(crate::i18n::tr("Cadre")).color(Color32::from_gray(170)));
-        ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Zoom"));
-            let mut z = (app.crop.zoom() * 100.0).round();
-            let max = crate::app::CROP_ZOOM_MAX * 100.0;
-            if ui.add(egui::Slider::new(&mut z, 100.0..=max).suffix(" %").max_decimals(0)).changed() {
-                app.crop_set_zoom(z / 100.0);
-                app.crop.on = true;
-            }
-        });
-        if ui.button(crate::i18n::tr("Recentrer le cadre")).clicked() {
+        let row = |ui: &mut egui::Ui, name: &str, v: &mut f32, lo: f32, hi: f32, def: f32| -> bool {
+            ui.horizontal(|ui| {
+                theme::name(ui, name, 60.0);
+                let a = theme::slider(ui, v, lo..=hi, 130.0, Some(def)).changed();
+                let dv = egui::DragValue::new(v).range(lo..=hi).suffix(" %").max_decimals(0);
+                a | theme::num(ui, 58.0, dv).changed()
+            })
+            .inner
+        };
+        let mut pct = (app.crop.opacity * 100.0).round();
+        if row(ui, crate::i18n::tr("Opacité"), &mut pct, 0.0, 100.0, 50.0) {
+            app.crop_set_opacity(pct / 100.0);
+            app.crop.on = true;
+        }
+        let mut z = (app.crop.zoom() * 100.0).round();
+        if row(ui, crate::i18n::tr("Zoom"), &mut z, 100.0, crate::app::CROP_ZOOM_MAX * 100.0, 100.0) {
+            app.crop_set_zoom(z / 100.0);
+            app.crop.on = true;
+        }
+        if theme::wide(ui, "full_exit", crate::i18n::tr("Recentrer le cadre")).clicked() {
             app.crop_recenter();
         }
         ui.label(
             RichText::new(crate::i18n::tr(
                 "Maj + glisser : déplacer le cadre\nMaj + molette : zoomer le cadre\nMaj + double-clic : recentrer",
             ))
-            .color(Color32::from_gray(200))
-            .size(13.0),
+            .color(theme::TX3)
+            .size(12.0),
         );
         if app.cmp.mode == Mode::Side {
             ui.label(RichText::new(crate::i18n::tr("Pas de masque en côte à côte")).color(WARN_C).size(13.0));

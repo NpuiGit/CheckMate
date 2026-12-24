@@ -9,6 +9,8 @@
 
 use crate::app::{App, Mode};
 use crate::color::config;
+use crate::ui::theme::{self, Tip as _};
+use crate::ui::Part;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
 use rayon::prelude::*;
 
@@ -404,20 +406,22 @@ fn histogram(s: &Samples) -> [Vec<f32>; 3] {
     h
 }
 
-const GRID: Color32 = Color32::from_rgb(120, 95, 45);
-const LABEL: Color32 = Color32::from_rgb(220, 170, 80);
+const GRID: Color32 = Color32::from_gray(0x38);
+/// Outline and targets of the vectorscope.
+const MARK: Color32 = Color32::from_gray(0x77);
+const LABEL: Color32 = theme::TX3;
 
 /// Level graduations (vertical axis) left of the plot: 0..1023, or nits on a PQ display.
 fn draw_levels_axis(p: &egui::Painter, r: Rect, signal: Signal) {
     for (v, t, main) in ticks(signal) {
         let y = r.bottom() - v * r.height();
-        p.hline(r.x_range(), y, Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.6 })));
+        p.hline(r.x_range(), y, Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.7 })));
         p.text(pos2(r.left() - 4.0, y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), LABEL);
     }
 }
 
 fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32, wide: bool) {
-    p.circle_stroke(c, rad, Stroke::new(1.0, GRID));
+    p.circle_stroke(c, rad, Stroke::new(1.0, MARK));
     p.hline(c.x - rad..=c.x + rad, c.y, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
     p.vline(c.x, c.y - rad..=c.y + rad, Stroke::new(1.0, GRID.gamma_multiply(0.6)));
     for i in 0..72 {
@@ -426,7 +430,7 @@ fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32, wide: bool)
         let (s, co) = a.sin_cos();
         p.line_segment(
             [pos2(c.x + co * rad, c.y + s * rad), pos2(c.x + co * (rad - l), c.y + s * (rad - l))],
-            Stroke::new(1.0, GRID),
+            Stroke::new(1.0, MARK),
         );
     }
     // 75 % targets: R, Mg, B, Cy, G, Yl
@@ -443,8 +447,8 @@ fn draw_vector_graticule(p: &egui::Painter, c: egui::Pos2, rad: f32, wide: bool)
         let b = 7.0;
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let o = pos2(q.x + sx * b, q.y + sy * b);
-            p.line_segment([o, pos2(o.x - sx * 4.0, o.y)], Stroke::new(1.0, LABEL));
-            p.line_segment([o, pos2(o.x, o.y - sy * 4.0)], Stroke::new(1.0, LABEL));
+            p.line_segment([o, pos2(o.x - sx * 4.0, o.y)], Stroke::new(1.0, MARK));
+            p.line_segment([o, pos2(o.x, o.y - sy * 4.0)], Stroke::new(1.0, MARK));
         }
         p.text(pos2(q.x + b + 2.0, q.y + b), Align2::LEFT_TOP, name, FontId::proportional(10.0), LABEL);
     }
@@ -484,31 +488,30 @@ impl ScopesWin {
     ) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 3.0, Color32::from_rgb(14, 14, 16));
+        p.rect_filled(rect, theme::R, Color32::from_gray(0x0c));
         // title: scope type menu
-        let title = Rect::from_min_size(rect.min, vec2(rect.width(), 24.0));
-        p.rect_filled(title, 3.0, Color32::from_rgb(30, 31, 36));
+        let title = Rect::from_min_size(rect.min, vec2(rect.width(), 30.0));
         let mut k = self.kinds[idx];
         let mut child = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(title.shrink2(vec2(6.0, 1.0)))
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                .max_rect(title.shrink2(vec2(3.0, 3.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        egui::ComboBox::from_id_salt(("scope_kind", idx)).selected_text(k.label()).width(130.0).show_ui(
-            &mut child,
-            |ui| {
-                for kk in Kind::ALL {
-                    ui.selectable_value(&mut k, kk, kk.label());
-                }
-            },
-        );
+        child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        child.spacing_mut().interact_size.y = 24.0;
+        child.spacing_mut().button_padding = vec2(9.0, 2.0);
+        theme::combo(("scope_kind", idx)).selected_text(k.label()).width(124.0).show_ui(&mut child, |ui| {
+            for kk in Kind::ALL {
+                ui.selectable_value(&mut k, kk, kk.label());
+            }
+        });
         if k != self.kinds[idx] {
             self.kinds[idx] = k;
             settings.set(&format!("scopes/p{idx}"), k.code());
         }
         let area = Rect::from_min_max(
-            pos2(rect.left() + 38.0, title.bottom() + 10.0),
-            pos2(rect.right() - 10.0, rect.bottom() - 10.0),
+            pos2(rect.left() + 44.0, title.bottom() + 6.0),
+            pos2(rect.right() - 10.0, rect.bottom() - 14.0),
         );
         if area.width() < 20.0 || area.height() < 20.0 {
             return;
@@ -519,7 +522,7 @@ impl ScopesWin {
                 Align2::CENTER_CENTER,
                 crate::i18n::tr("Aucune image"),
                 FontId::proportional(13.0),
-                Color32::GRAY,
+                theme::TX3,
             );
             return;
         }
@@ -555,7 +558,7 @@ impl ScopesWin {
             Kind::Histogram => {
                 for (v, t, main) in ticks(signal) {
                     let x = area.left() + area.width() * v;
-                    p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.6 })));
+                    p.vline(x, area.y_range(), Stroke::new(1.0, GRID.gamma_multiply(if main { 1.0 } else { 0.7 })));
                     p.text(pos2(x, area.top() - 2.0), Align2::CENTER_BOTTOM, t, FontId::proportional(10.0), LABEL);
                 }
                 if let (Some(g), Some(_)) = (crate::scopes_gpu::textures(), self.gpu_cols) {
@@ -564,10 +567,13 @@ impl ScopesWin {
                 }
                 let Some(h) = self.hist.as_ref() else { return };
                 let band = area.height() / 3.0;
-                for (k, col) in
-                    [Color32::from_rgb(200, 70, 70), Color32::from_rgb(70, 190, 70), Color32::from_rgb(70, 110, 220)]
-                        .iter()
-                        .enumerate()
+                for (k, col) in [
+                    Color32::from_rgb(0xb9, 0x56, 0x4f),
+                    Color32::from_rgb(0x5a, 0x9b, 0x66),
+                    Color32::from_rgb(0x55, 0x78, 0xc4),
+                ]
+                .iter()
+                .enumerate()
                 {
                     let base = area.top() + band * (k + 1) as f32 - 2.0;
                     let hh = band - 6.0;
@@ -584,13 +590,71 @@ impl ScopesWin {
                         p.rect_filled(
                             Rect::from_min_max(pos2(x - dx / 2.0, base - v * hh), pos2(x + dx / 2.0, base)),
                             0.0,
-                            col.gamma_multiply(0.45),
+                            *col,
                         );
                     }
                     p.line(pts, Stroke::new(1.2, *col));
                 }
             }
         }
+    }
+}
+
+/// Title bar: what is analysed, and the number of scopes. Drawn from the right.
+fn head(app: &mut App, w: &mut ScopesWin, ui: &mut egui::Ui, which: usize, signal: Signal) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    ui.add_space(6.0);
+    for n in [4usize, 2, 1] {
+        let (r, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
+        let (bg, fg) = match (w.layout == n, resp.hovered()) {
+            (true, _) => (theme::ON, theme::ON_FG),
+            (_, true) => (theme::HOVER, Color32::WHITE),
+            _ => (Color32::TRANSPARENT, theme::TX2),
+        };
+        ui.painter().rect_filled(r, theme::R, bg);
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, n.to_string(), FontId::proportional(13.0), fg);
+        if resp.tip(crate::tf!("{n} scope(s)", "{n} scope(s)")).clicked() {
+            w.layout = n;
+            app.settings.set("scopes/layout", n as i64);
+        }
+    }
+    ui.add_space(12.0);
+    let src = theme::slot_name(which);
+    let (text, tip) = match signal {
+        Signal::Pq => (
+            crate::tf!("{src}, valeurs affichées, nits", "{src}, displayed values, nits"),
+            crate::tf!(
+                "Image analysée : {src} (valeurs affichées, PQ, échelle en nits)",
+                "Analysed image: {src} (displayed values, PQ, scale in nits)"
+            ),
+        ),
+        Signal::Hlg => (
+            crate::tf!("{src}, valeurs affichées 0-1023, HLG", "{src}, displayed values 0-1023, HLG"),
+            crate::tf!(
+                "Image analysée : {src} (valeurs affichées, HLG, 0-1023)",
+                "Analysed image: {src} (displayed values, HLG, 0-1023)"
+            ),
+        ),
+        Signal::Sdr => (
+            crate::tf!("{src}, valeurs affichées 0-1023", "{src}, displayed values 0-1023"),
+            crate::tf!(
+                "Image analysée : {src} (valeurs affichées, 0-1023)",
+                "Analysed image: {src} (displayed values, 0-1023)"
+            ),
+        ),
+    };
+    ui.add(egui::Label::new(egui::RichText::new(text).weak()).selectable(false)).tip(tip);
+    // values outside the display range, clipped in the scopes
+    let (o, u) = (w.range.0 * 100.0, w.range.1 * 100.0);
+    if o > 0.0 || u > 0.0 {
+        ui.add_space(10.0);
+        let text = crate::tf!("hors écran {:.1} %", "off display {:.1} %", o + u);
+        let tip = crate::tf!(
+            "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
+            "outside the display: {o:.1} % above, {u:.1} % below"
+        );
+        let label = egui::Label::new(egui::RichText::new(text).color(theme::WARN)).selectable(false).truncate();
+        ui.add(label).tip(format!("{tip}\n{}", crate::i18n::tr(OUT_OF_RANGE_HELP)));
     }
 }
 
@@ -655,52 +719,18 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         }
     }
     let (signal, _) = display_signal(&app.display);
-    let win = crate::ui::OsWindow::new("scopes_win", crate::i18n::tr("Scopes"), vec2(780.0, 540.0), vec2(280.0, 200.0));
-    let open = win.show(ctx, |ui| {
+    let win = crate::ui::OsWindow::new("scopes_win", crate::i18n::tr("Scopes"), vec2(674.0, 516.0), vec2(420.0, 240.0))
+        .icon("waveform");
+    let open = win.show_parts(ctx, |ui, part| {
+        if part == Part::Head {
+            head(app, &mut w, ui, which, signal);
+            return;
+        }
         if let Some(cb) = gpu_cb.take() {
             ui.painter().add(eframe::egui_wgpu::Callback::new_paint_callback(ui.max_rect(), cb));
         }
-        ui.horizontal(|ui| {
-            let src = if which == 1 { "B" } else { "A" };
-            let text = match signal {
-                Signal::Pq => crate::tf!(
-                    "Image analysée : {src} (valeurs affichées, PQ, échelle en nits)",
-                    "Analysed image: {src} (displayed values, PQ, scale in nits)"
-                ),
-                Signal::Hlg => crate::tf!(
-                    "Image analysée : {src} (valeurs affichées, HLG, 0-1023)",
-                    "Analysed image: {src} (displayed values, HLG, 0-1023)"
-                ),
-                Signal::Sdr => crate::tf!(
-                    "Image analysée : {src} (valeurs affichées, 0-1023)",
-                    "Analysed image: {src} (displayed values, 0-1023)"
-                ),
-            };
-            ui.label(egui::RichText::new(text).color(Color32::from_gray(160)));
-            // values outside the display range, clipped in the scopes
-            if w.range.0 > 0.0 || w.range.1 > 0.0 {
-                let (o, u) = (w.range.0 * 100.0, w.range.1 * 100.0);
-                ui.label(
-                    egui::RichText::new(crate::tf!(
-                        "hors de l'écran : {o:.1} % au-dessus, {u:.1} % en dessous",
-                        "outside the display: {o:.1} % above, {u:.1} % below"
-                    ))
-                    .color(Color32::from_rgb(230, 150, 60)),
-                )
-                .on_hover_text(crate::i18n::tr(OUT_OF_RANGE_HELP));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for n in [4usize, 2, 1] {
-                    let t = crate::tf!("{n} scope(s)", "{n} scope(s)");
-                    if ui.selectable_label(w.layout == n, n.to_string()).on_hover_text(t).clicked() {
-                        w.layout = n;
-                        app.settings.set("scopes/layout", n as i64);
-                    }
-                }
-            });
-        });
         let avail = ui.available_size();
-        let gap = 6.0;
+        let gap = 8.0;
         let (cols, rows) = match w.layout {
             1 => (1, 1),
             2 => (2, 1),

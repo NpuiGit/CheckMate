@@ -319,8 +319,8 @@ impl App {
         let l_view_chan = 0u8;
         let l_show_browser = settings.get_bool("layout/browser", true);
         let l_show_notes = settings.get_bool("layout/notes", true);
-        let l_browser_w = (settings.get_f64("layout/browser_w", 380.0) as f32).max(crate::ui::splitter::BROWSER_MIN);
-        let l_notes_w = (settings.get_f64("layout/notes_w", 260.0) as f32).max(crate::ui::splitter::NOTES_MIN);
+        let l_browser_w = (settings.get_f64("layout/browser_w", 352.0) as f32).max(crate::ui::splitter::BROWSER_MIN);
+        let l_notes_w = (settings.get_f64("layout/notes_w", 292.0) as f32).max(crate::ui::splitter::NOTES_MIN);
         let l_hud = settings.get_bool("layout/hud", true);
         let l_hud_info = settings.get_bool("layout/hud_info", true);
         let l_show_tc = settings.get_bool("view/tc", false);
