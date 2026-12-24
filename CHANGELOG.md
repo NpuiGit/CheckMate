@@ -42,7 +42,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 ### Fixed
 
 - "Open folder" and "Copy path" on an image sequence of a free-tree department use its folder, not the sequence's name.
-- Settings > A-B bar: the menus to show or hide go to the next line when the window is narrow, instead of being cut.
+- Settings > Slot A-B: the menus to show or hide go to the next line when the window is narrow, instead of being cut.
 
 ## [0.7.12]
 

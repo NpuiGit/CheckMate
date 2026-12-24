@@ -175,7 +175,7 @@ own file:
 | `menus.rs` | menu bar, folder and file pickers |
 | `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
-| `slot_bar.rs` | Settings > A-B bar tab: clickable copy of the header, Cryptomatte |
+| `slot_bar.rs` | Settings > Slot A-B tab: clickable copy of the header, Cryptomatte |
 | `compare.rs` | comparison bar |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
@@ -225,13 +225,14 @@ through a variable (`MODES` array…) are not checked.
 Everything CheckMate stores is in `%APPDATA%\CheckMate\` (`~/.local/share/CheckMate` outside Windows):
 `settings.json`, `projects.json`, `annotations\`, `pipelines\` (templates), `checkmate.log`, `crash.log`. The GitHub token of versions 0.5.2
 and 0.5.3 (Windows Credential Manager, "CheckMate/github"; outside Windows: `github_token` file) is erased at
-launch by `updater::forget_legacy_token`. The annotation format is the
-one from CheckMate 0.1: don't break it without a migration.
+launch by `updater::forget_legacy_token`. The annotation files are in
+format 2 (notes over frame ranges, since 0.7.0); those of CheckMate 0.1 to 0.6 are converted when opened, the old
+file kept as `.v1.json.bak`. Don't break the format without a migration.
 
 ## Documentation screenshots
 
 Screenshots for `README.md` and `docs/usage.md` are in `docs/images/`, taken in the French interface, window
-1600 × 950, on a demo project (synthetic images, default profile, never real project media) created by
+1600 × 950, on a demo project (synthetic images, default template, never real project media) created by
 `tools/demo_project.py` (Python 3 with numpy and Pillow):
 
 ```bash
@@ -260,7 +261,7 @@ minizip-ng) once per target into `target/ocio/<target>/` (about 2 minutes, share
 (already downloaded sources). To change version or options, edit `VERSION` / `REV` in `build.rs`.
 
 Under clippy (`RUSTC_WORKSPACE_WRAPPER` contains `clippy-driver`), `build.rs` doesn't build OpenColorIO: clippy
-doesn't link, so CI checks the Windows code without MinGW.
+doesn't link, so CI checks the Windows code with only the MinGW C compiler (for mimalloc), not the C++ one.
 
 OCIO doesn't run while displaying: `color_ocio.rs` reduces each input to "1D curve then matrix" to the
 `scene_linear` role (otherwise a full 3D LUT per view), each view to "matrix then display curve" (shader mode 1,

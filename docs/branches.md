@@ -48,7 +48,7 @@ Rules:
   rewriting a branch that's already pushed and shared.
 - No force-push on a branch whose PR is under review, unless the reviewer agrees.
 - The branch is deleted after merging (automatic repo setting).
-- Merging is done by the maintainer, or by an agent under their direct control that was explicitly asked to
+- Merging is done by Npui or Paul, or by an agent one of them drives live and explicitly asks to
   (conditions in [AGENTS.md](../AGENTS.md#merge-and-release-only-under-direct-control)).
 
 ## Commits
@@ -61,7 +61,7 @@ Rules:
 ## Tags and versions
 
 - `vX.Y.Z`, identical to `version` in `Cargo.toml`, only on `main`.
-- Set **only by the maintainer or a collaborator in charge of releases** (Paul), or by an agent one of them drives
+- Set **only by Npui or Paul**, or by an agent one of them drives
   live and explicitly asks to (never in a PR nor by an autonomous agent): they trigger the Release.
 - Protected by a ruleset: nobody but the maintainer (admin) can move or delete a published `v*` tag; anyone
   with write access (and the Release workflow) can create one.

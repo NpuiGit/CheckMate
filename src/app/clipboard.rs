@@ -6,7 +6,7 @@
 
 use egui::ColorImage;
 
-/// Default largest PNG put in the clipboard (5 MB, Discord's limit).
+/// Default largest PNG put in the clipboard (5 MB: pastes into chat apps such as Discord).
 pub const MAX_BYTES: usize = 5_000_000;
 /// Weight limit choices in the settings (MB).
 pub const DEFAULT_MB: f64 = 5.0;
