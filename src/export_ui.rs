@@ -362,6 +362,7 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut Ui) {
         });
     });
     let bottom = Rect::from_min_max(pos2(area.left(), main.bottom() + 28.0), area.max);
+    let mut typing = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| {
         if state {
             ui.horizontal(|ui| job_state(w, ui));
@@ -377,16 +378,26 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut Ui) {
                     if pick.tip(crate::i18n::tr("Choisir le fichier de sortie")).show(ui).clicked() {
                         pick_out(app, w);
                     }
-                    ui.add(theme::field(&mut w.out, ui.available_width()));
+                    typing = ui.add(theme::field(&mut w.out, ui.available_width())).has_focus();
                 });
             });
         });
     });
-    // extension consistent with the format
-    let ext = w.ext();
-    let p = PathBuf::from(&w.out);
-    if !w.out.is_empty() && p.extension().map(|e| e.to_string_lossy().to_lowercase()) != Some(ext.to_string()) {
-        w.out = p.with_extension(ext).to_string_lossy().to_string();
+    // extension consistent with the format, once the name is typed
+    if !typing && !w.out.is_empty() {
+        w.out = with_video_ext(&w.out, w.ext());
+    }
+}
+
+/// Output name with the extension of the format: replaces the one of the other format, else added at the end
+/// (a dot can be part of the name: `shot.v002`).
+fn with_video_ext(out: &str, ext: &str) -> String {
+    let out = out.trim_end();
+    let cur = std::path::Path::new(out).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match cur.as_str() {
+        c if c == ext => out.to_string(),
+        "mp4" | "mov" => format!("{}{ext}", &out[..out.len() - 3]),
+        _ => format!("{}.{ext}", out.trim_end_matches('.')),
     }
 }
 
@@ -1004,7 +1015,8 @@ fn start(app: &mut App, w: &mut ExportWin) {
         w.msg = crate::i18n::tr("Choisissez le fichier de sortie.").into();
         return;
     }
-    let out = PathBuf::from(w.out.trim());
+    w.out = with_video_ext(w.out.trim(), w.ext());
+    let out = PathBuf::from(&w.out);
     if let Some(d) = out.parent() {
         if !d.as_os_str().is_empty() && !d.is_dir() {
             w.msg = crate::tf!("Dossier introuvable : {}", "Folder not found: {}", d.display());
@@ -1263,4 +1275,19 @@ fn rate_arg(fps: f64) -> String {
         }
     }
     format!("{fps}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_video_ext;
+
+    #[test]
+    fn output_extension_follows_the_format() {
+        assert_eq!(with_video_ext("/r/a.mp4", "mp4"), "/r/a.mp4");
+        assert_eq!(with_video_ext("/r/a.MP4", "mp4"), "/r/a.MP4");
+        assert_eq!(with_video_ext("/r/a.mp4", "mov"), "/r/a.mov");
+        assert_eq!(with_video_ext("/r/a", "mp4"), "/r/a.mp4");
+        assert_eq!(with_video_ext("/r/a.", "mp4"), "/r/a.mp4");
+        assert_eq!(with_video_ext("/r/shot.v002", "mp4"), "/r/shot.v002.mp4");
+    }
 }

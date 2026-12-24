@@ -35,5 +35,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Recentrer la ligne", "Re-center the line"),
     ("Déposer un média ici, ou le choisir à gauche", "Drop a media here, or pick it on the left"),
     ("Déposer un média ici pour comparer", "Drop a media here to compare"),
+    ("Déposer un média ici", "Drop a media here"),
+    ("Déposer ici", "Drop here"),
     ("Autre", "Other"),
 ];
