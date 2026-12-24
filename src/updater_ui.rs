@@ -2,10 +2,10 @@
 
 use crate::app::App;
 use crate::i18n::tr;
+use crate::settings_ui::{row, status};
+use crate::ui::theme::{self, Controls as _, Tip as _};
 use crate::updater::{self, State};
-use egui::{Color32, RichText};
-
-const GREY: Color32 = Color32::from_gray(185);
+use egui::RichText;
 
 pub fn include_prereleases(app: &App) -> bool {
     app.settings.get_bool("update/prereleases", false)
@@ -22,17 +22,10 @@ pub fn check_at_startup(app: &App, ctx: &egui::Context) {
 /// Discreet button on the right of the menu bar when a newer version exists.
 pub fn menu_bar_button(app: &mut App, ui: &mut egui::Ui) {
     let Some(v) = app.updater.offered() else { return };
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let text = RichText::new(crate::tf!("⬆ CheckMate {v} disponible", "⬆ CheckMate {v} available"))
-            .color(Color32::from_rgb(120, 200, 255));
-        if ui
-            .add(egui::Button::new(text).frame(false))
-            .on_hover_text(tr("Voir la nouvelle version et l'installer"))
-            .clicked()
-        {
-            app.updater.window_open = true;
-        }
-    });
+    let text = crate::tf!("CheckMate {v} disponible", "CheckMate {v} available");
+    if theme::icon_text(ui, "download-simple", &text).tip(tr("Voir la nouvelle version et l'installer")).clicked() {
+        app.updater.window_open = true;
+    }
 }
 
 /// Help menu entry.
@@ -54,12 +47,12 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let mut install_and_close = None;
-    let open = crate::ui::OsWindow::dialog("update_window", tr("Mise à jour"), 560.0).show(ctx, |ui| {
-        ui.label(crate::tf!("Version installée : {}", "Installed version: {}", crate::app::VERSION));
-        ui.add_space(6.0);
-        match app.updater.state() {
+    let win = crate::ui::OsWindow::dialog("update_window", tr("Mise à jour"), 560.0).icon("download-simple");
+    let open = win.show(ctx, |ui| {
+        let state = app.updater.state();
+        match &state {
             State::Idle => {
-                ui.label(tr("Pas encore de recherche."));
+                theme::title(ui, tr("Pas encore de recherche."));
             }
             State::Checking => {
                 ui.horizontal(|ui| {
@@ -68,56 +61,64 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 });
             }
             State::UpToDate => {
-                ui.label(RichText::new(tr("CheckMate est à jour.")).strong());
+                theme::title(ui, tr("CheckMate est à jour."));
             }
             State::Error(e) => {
-                ui.label(RichText::new(e).color(Color32::from_rgb(255, 140, 120)));
+                ui.label(RichText::new(e).color(theme::RED));
             }
-            State::Available(r) => {
-                header(ui, &r);
-                release_notes(ui, &r);
-                ui.add_space(6.0);
-                if ui.button(crate::tf!("Télécharger ({})", "Download ({})", format_size(r.size))).clicked() {
-                    app.updater.download(ctx);
-                }
+            State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => {
+                header(ui, r)
             }
+        }
+        theme::dim(ui, crate::tf!("Version installée : {}", "Installed version: {}", crate::app::VERSION));
+        match &state {
+            State::Available(r) => release_notes(ui, r),
             State::Downloading { release, received } => {
-                header(ui, &release);
-                let f = if release.size > 0 { received as f32 / release.size as f32 } else { 0.0 };
-                ui.add(egui::ProgressBar::new(f.min(1.0)).text(format!(
-                    "{} / {}",
-                    format_size(received),
-                    format_size(release.size)
-                )));
+                let f = if release.size > 0 { *received as f32 / release.size as f32 } else { 0.0 };
+                ui.add_space(6.0);
+                theme::progress(ui, ui.available_width(), f);
+                theme::hint(ui, format!("{} / {}", format_size(*received), format_size(release.size)));
             }
             State::Ready { release, path } => {
-                header(ui, &release);
-                release_notes(ui, &release);
-                ui.add_space(6.0);
-                if updater::installed_dir().is_some() && cfg!(windows) {
-                    ui.label(
-                        RichText::new(tr(
-                            "CheckMate va se fermer, s'installer et se relancer. La session est enregistrée.",
-                        ))
-                        .color(GREY),
+                release_notes(ui, release);
+                ui.add_space(4.0);
+                if installable() {
+                    theme::hint(
+                        ui,
+                        tr("CheckMate va se fermer, s'installer et se relancer. La session est enregistrée."),
                     );
-                    if ui.button(RichText::new(tr("Installer et redémarrer")).strong()).clicked() {
-                        install_and_close = Some(path);
-                    }
                 } else {
-                    ui.label(RichText::new(tr("Cette copie de CheckMate n'a pas été posée par l'installateur : lancez l'installateur téléchargé vous-même.")).color(GREY));
+                    theme::hint(ui, tr("Cette copie de CheckMate n'a pas été posée par l'installateur : lancez l'installateur téléchargé vous-même."));
                     ui.label(path.display().to_string());
                 }
             }
+            _ => {}
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!app.updater.busy(), egui::Button::new(tr("Rechercher à nouveau"))).clicked() {
-                app.updater.check(ctx, include_prereleases(app));
-            }
-            if ui.button(tr("Réglages des mises à jour…")).clicked() {
+        crate::ui::footer(ui, |ui| {
+            if theme::ghost(ui, "", tr("Réglages des mises à jour…")).clicked() {
                 app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
             }
+            crate::ui::right(ui, |ui| {
+                match &state {
+                    State::Available(r) => {
+                        let text = crate::tf!("Télécharger ({})", "Download ({})", format_size(r.size));
+                        if theme::primary(ui, "", &text).clicked() {
+                            app.updater.download(ctx);
+                        }
+                    }
+                    State::Ready { path, .. }
+                        if installable() && theme::primary(ui, "", tr("Installer et redémarrer")).clicked() =>
+                    {
+                        install_and_close = Some(path.clone());
+                    }
+                    _ => {}
+                }
+                ui.add_enabled_ui(!app.updater.busy(), |ui| {
+                    if theme::icon_text(ui, "", tr("Rechercher à nouveau")).clicked() {
+                        app.updater.check(ctx, include_prereleases(app));
+                    }
+                });
+            });
         });
     });
     if let Some(path) = install_and_close {
@@ -132,11 +133,16 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// This copy was put there by the installer, which can replace it.
+fn installable() -> bool {
+    updater::installed_dir().is_some() && cfg!(windows)
+}
+
 fn header(ui: &mut egui::Ui, r: &updater::Release) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&r.title).strong().size(15.0));
+        theme::title(ui, r.title.as_str());
         if r.prerelease || r.version.is_prerelease() {
-            ui.label(RichText::new(tr("préversion")).color(Color32::from_rgb(255, 190, 90)));
+            ui.label(RichText::new(tr("préversion")).color(theme::WARN));
         }
         if !r.page.is_empty() {
             ui.hyperlink_to(tr("page GitHub"), &r.page);
@@ -148,46 +154,46 @@ fn release_notes(ui: &mut egui::Ui, r: &updater::Release) {
     if r.notes.trim().is_empty() {
         return;
     }
+    ui.add_space(6.0);
     egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-        ui.label(RichText::new(r.notes.trim()).color(Color32::from_gray(215)));
+        ui.label(RichText::new(r.notes.trim()).color(theme::TX2));
     });
 }
 
-/// "Updates" section of Settings > General (in the two-column grid).
+/// "Updates" group of Settings > General.
 pub fn settings_section(app: &mut App, ui: &mut egui::Ui) {
-    crate::settings_ui::grid_label(ui, tr("Mises à jour"));
-    ui.vertical(|ui| {
+    row(ui, |ui| {
         let mut auto = app.settings.get_bool("update/auto", true);
-        if ui.checkbox(&mut auto, tr("Rechercher une nouvelle version au lancement")).changed() {
+        if ui.check(&mut auto, tr("Rechercher une nouvelle version au lancement")).changed() {
             app.settings.set("update/auto", auto);
             app.settings.save();
         }
+    });
+    row(ui, |ui| {
         let mut pre = include_prereleases(app);
-        if ui
-            .checkbox(&mut pre, tr("Proposer aussi les préversions (bêta)"))
-            .on_hover_text(tr("Versions de test publiées avant la version finale : plus récentes, moins éprouvées."))
-            .changed()
-        {
+        if ui.check(&mut pre, tr("Proposer aussi les préversions (bêta)")).changed() {
             app.settings.set("update/prereleases", pre);
             app.settings.save();
             app.updater.check(ui.ctx(), pre);
         }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!app.updater.busy(), egui::Button::new(tr("Rechercher maintenant"))).clicked() {
+        theme::help(ui, tr("Versions de test publiées avant la version finale : plus récentes, moins éprouvées."));
+    });
+    row(ui, |ui| {
+        ui.add_enabled_ui(!app.updater.busy(), |ui| {
+            if theme::icon_text(ui, "", tr("Rechercher maintenant")).clicked() {
                 check_from_menu(app, ui.ctx());
             }
-            let (text, c) = match app.updater.state() {
-                State::Idle => (String::new(), GREY),
-                State::Checking => (tr("recherche…").to_string(), GREY),
-                State::UpToDate => (tr("CheckMate est à jour.").to_string(), GREY),
-                State::Error(e) => (e, Color32::from_rgb(255, 140, 120)),
-                State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => (
-                    crate::tf!("Version {} disponible", "Version {} available", r.version),
-                    Color32::from_rgb(120, 200, 255),
-                ),
-            };
-            ui.label(RichText::new(text).color(c));
         });
+        match app.updater.state() {
+            State::Idle => {}
+            State::Checking => {
+                theme::hint(ui, tr("recherche…"));
+            }
+            State::UpToDate => status(ui, "check-circle-fill", theme::A, tr("CheckMate est à jour.")),
+            State::Error(e) => status(ui, "warning", theme::RED, &e),
+            State::Available(r) | State::Downloading { release: r, .. } | State::Ready { release: r, .. } => {
+                ui.label(crate::tf!("Version {} disponible", "Version {} available", r.version));
+            }
+        }
     });
-    ui.end_row();
 }

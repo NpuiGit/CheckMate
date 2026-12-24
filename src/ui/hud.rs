@@ -1,24 +1,6 @@
-//! Viewer HUD and PAR menu.
+//! Viewer HUD: frame, warnings, name and size of the medias, zoom, playback speed.
 
 use super::*;
-
-pub(super) fn hud_box(
-    p: &egui::Painter,
-    pos: Pos2,
-    text: &str,
-    font: FontId,
-    col: Color32,
-    bg: Color32,
-    h: f32,
-    align_right: bool,
-) -> f32 {
-    let g = p.layout_no_wrap(text.to_string(), font, col);
-    let w = g.size().x + 14.0;
-    let x = if align_right { pos.x - w } else { pos.x };
-    p.rect_filled(Rect::from_min_size(pos2(x, pos.y), vec2(w, h)), 0.0, bg);
-    p.galley(pos2(x + 7.0, pos.y + (h - g.size().y) / 2.0), g, col);
-    w
-}
 
 /// "· PAR 2" in the HUD when pixels aren't square.
 pub(super) fn par_suffix(c: Option<&crate::app::ClipState>) -> String {
@@ -34,70 +16,87 @@ pub(super) fn fmt_par(p: f32) -> String {
 /// Common anamorphic values offered in the PAR menu.
 pub(super) const PAR_PRESETS: [f32; 6] = [1.0, 1.25, 1.33, 1.5, 1.8, 2.0];
 
-pub(super) fn par_menu(app: &mut App, ui: &mut egui::Ui, which: usize) {
-    let (auto, over) = {
-        let c = if which == 0 { app.a.as_ref().unwrap() } else { app.b.as_ref().unwrap() };
-        (c.par_auto, c.par_over)
-    };
-    let cur = over.unwrap_or(auto);
-    let mut text = RichText::new(fmt_par(cur));
-    if over.is_some() {
-        text = text.color(Color32::from_rgb(255, 170, 60));
+/// One line of text on the picture: its runs (text, font, color) side by side.
+struct Line {
+    runs: Vec<(Arc<egui::Galley>, Color32)>,
+    tag: Option<usize>,
+}
+const TAG_W: f32 = 23.0;
+
+impl Line {
+    fn size(&self) -> Vec2 {
+        let w: f32 = self.runs.iter().map(|(g, _)| g.size().x).sum::<f32>() + 9.0 * (self.runs.len() as f32 - 1.0);
+        let h = self.runs.iter().map(|(g, _)| g.size().y).fold(0.0, f32::max);
+        vec2(w + if self.tag.is_some() { TAG_W } else { 0.0 }, h.max(if self.tag.is_some() { 18.0 } else { 0.0 }))
     }
-    ui.label(crate::i18n::tr("Pxl :"));
-    let mut pick: Option<Option<f32>> = None;
-    let id = egui::Id::unique(("par_custom", which));
-    egui::ComboBox::from_id_salt(("par", which))
-        .selected_text(text)
-        .width(44.0)
-        .height(400.0)
-        .show_ui(ui, |ui| {
-            ui.label(RichText::new("pixel ratio").small().weak());
-            if ui.selectable_label(over.is_none(), crate::tf!("Auto ({})", "Auto ({})", fmt_par(auto))).clicked() {
-                pick = Some(None);
-            }
-            ui.separator();
-            for p in PAR_PRESETS {
-                if ui.selectable_label(over.map(|o| (o - p).abs() < 1e-3).unwrap_or(false), fmt_par(p)).clicked() {
-                    pick = Some(Some(p));
-                }
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::tr("Autre :"));
-                let mut v: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(cur);
-                let r = ui.add(egui::DragValue::new(&mut v).range(0.1..=10.0).speed(0.01).fixed_decimals(3));
-                ui.data_mut(|d| d.insert_temp(id, v));
-                if (r.lost_focus() || r.drag_stopped() || ui.button("OK").clicked()) && (v - cur).abs() > 1e-4 {
-                    pick = Some(Some(v));
-                }
-            });
-        })
-        .response
-        .on_hover_text(crate::tf!(
-        "Pixel aspect ratio (anamorphique : 2, 1.8…)\nMétadonnées : {}{}\nLe choix forcé est mémorisé pour ce média.",
-        "Pixel aspect ratio (anamorphic: 2, 1.8…)\nMetadata: {}{}\nA forced value is remembered for this media.",
-        fmt_par(auto),
-        if over.is_some() { if crate::i18n::en() { "  ·  forced" } else { "  ·  forcé" } } else { "" }
-    ));
-    if let Some(p) = pick {
-        ui.data_mut(|d| d.remove::<f32>(id));
-        app.set_par(which, p);
+    /// Runs on a common baseline, the first one being the largest.
+    fn paint(self, p: &egui::Painter, at: Pos2) {
+        let h = self.size().y;
+        let mut x = at.x;
+        if let Some(w) = self.tag {
+            theme::paint_tag(p, Rect::from_center_size(pos2(x + 8.0, at.y + h / 2.0), vec2(16.0, 16.0)), w);
+            x += TAG_W;
+        }
+        for (g, col) in self.runs {
+            let small = g.size().y < h * 0.8;
+            let y = if small { at.y + h - g.size().y - 4.0 } else { at.y + (h - g.size().y) / 2.0 };
+            let w = g.size().x;
+            p.galley(pos2(x, y), g, col);
+            x += w + 9.0;
+        }
     }
 }
 
-pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
+/// `images`: where the picture(s) are; the texts get a dark box when one of them would lie over a picture.
+pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
     if !app.view.hud {
         return;
     }
     let Some(a) = &app.a else { return };
     let f = app.play.frame;
-    let bg = Color32::from_black_alpha(150);
-    let x0 = rect.left() + 8.0;
-    let y0 = rect.top() + 8.0;
+    let run = |t: String, font: FontId, col: Color32| (p.layout_no_wrap(t, font, col), col);
+    let cut = |t: String, font: FontId, col: Color32, w: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(t, font, col);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w.max(60.0));
+        (p.layout_job(job), col)
+    };
+    let small = FontId::proportional(13.0);
+    // right: one line per slot shown
+    let res = |which: usize| -> String {
+        let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
+        if let Some(fr) = &app.view.shown[which] {
+            return format!("{}×{}", fr.w, fr.h);
+        }
+        c.and_then(|c| *c.shared.size.lock()).map(|(w, h)| format!("{w}×{h}")).unwrap_or_else(|| "…".into())
+    };
+    let mut right: Vec<Line> = vec![];
+    if app.view.hud_info {
+        for (w, c) in [(0, app.a.as_ref()), (1, app.b.as_ref().filter(|_| app.cmp.mode != Mode::A))] {
+            let Some(c) = c else { continue };
+            let t = format!("{} · {}{}", res(w), c.label(), par_suffix(Some(c)));
+            right.push(Line {
+                runs: vec![cut(t, small.clone(), theme::TX2, rect.width() * 0.45 - TAG_W)],
+                tag: Some(w),
+            });
+        }
+    }
+    let right_w = right.iter().map(|l| l.size().x).fold(0.0, f32::max);
+    // left: frame, position in the shot, state, missing frames
     let big = if app.view.show_tc { app.timecode(f) } else { format!("{f}") };
-    let fw = hud_box(p, pos2(x0, y0), &big, bold(22.0), Color32::WHITE, bg, 30.0, false).max(120.0);
-    // missing frames
+    let n = f - app.play.first + 1;
+    let tot = app.play.last - app.play.first + 1;
+    let mut sub = format!("{n} / {tot}");
+    if app.b.is_some() && app.b_offset() != 0 {
+        let fb = f + app.b_offset();
+        sub += &format!(" · B : {}", app.b.as_ref().map(|b| b.shared.map(fb)).unwrap_or(fb));
+    }
+    if app.loading {
+        sub += crate::i18n::tr(" · chargement…");
+    }
+    if app.play.playing && app.play.waiting {
+        sub += crate::i18n::tr(" · attente du cache");
+    }
+    let mut runs = vec![run(big, bold(22.0), Color32::WHITE), run(sub, small.clone(), theme::TX2)];
     let bad: Vec<i64> =
         a.shared.bad_frames().into_iter().filter(|b| *b >= app.play.first && *b <= app.play.last).collect();
     let mut miss = String::new();
@@ -121,93 +120,54 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect) {
         miss += &crate::tf!(
             "{}+{nb} dans {} autre{} séq.",
             "{}+{nb} in {} other{} seq.",
-            if miss.is_empty() { crate::i18n::tr("Séquence lue complète   ·   ") } else { "   ·   " },
+            if miss.is_empty() { crate::i18n::tr("Séquence lue complète · ") } else { " · " },
             other.len(),
             if other.len() > 1 { "s" } else { "" }
         );
     }
-    // right-hand lines
-    let res = |which: usize| -> String {
-        let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-        if let Some(fr) = &app.view.shown[which] {
-            return format!("{}×{}{}", fr.w, fr.h, par_suffix(c));
-        }
-        c.and_then(|c| *c.shared.size.lock())
-            .map(|(w, h)| format!("{w}×{h}{}", par_suffix(c)))
-            .unwrap_or_else(|| "…".into())
-    };
-    let mut right = vec![];
-    if app.view.hud_info {
-        right.push(format!("A : {}   ·   {}", res(0), a.label()));
-    }
-    if let Some(b) = app.b.as_ref().filter(|_| app.view.hud_info) {
-        if app.cmp.mode != Mode::A {
-            right.push(format!("B : {}   ·   {}", res(1), b.label()));
-        }
-    }
-    let small = FontId::proportional(12.0);
-    let right_w = right
-        .iter()
-        .map(|s| p.layout_no_wrap(s.clone(), small.clone(), Color32::WHITE).size().x + 24.0)
-        .fold(0.0, f32::max)
-        .min(rect.width() * 0.45);
     if !miss.is_empty() {
-        let xm = x0 + fw + 6.0;
-        let maxw = (rect.right() - xm - right_w - 20.0).max(100.0);
-        let mut job = egui::text::LayoutJob::simple_singleline(miss, bold(15.0), WARN_C);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(maxw);
-        let g = p.layout_job(job);
-        p.rect_filled(Rect::from_min_size(pos2(xm, y0), vec2(g.size().x + 14.0, 30.0)), 0.0, bg);
-        p.galley(pos2(xm + 7.0, y0 + (30.0 - g.size().y) / 2.0), g, WARN_C);
+        let used: f32 = runs.iter().map(|(g, _)| g.size().x + 9.0).sum();
+        runs.push(cut(miss, bold(13.0), WARN_C, rect.width() - used - right_w - 60.0));
     }
-    let n = f - app.play.first + 1;
-    let tot = app.play.last - app.play.first + 1;
-    let mut sub = format!("{n} / {tot}");
-    if app.b.is_some() && app.b_offset() != 0 {
-        sub += &format!(
-            "   ·   B : {}",
-            app.b.as_ref().map(|b| b.shared.map(f + app.b_offset())).unwrap_or(f + app.b_offset())
-        );
-    }
-    if app.loading {
-        sub += crate::i18n::tr("   ·   chargement…");
-    }
-    if app.play.playing && app.play.waiting {
-        sub += crate::i18n::tr("   ·   attente du cache");
-    }
-    let mut y = y0 + 36.0;
-    hud_box(p, pos2(x0, y), &sub, small.clone(), Color32::WHITE, Color32::from_black_alpha(140), 18.0, false);
-    y += 20.0;
+    let mut left = vec![Line { runs, tag: None }];
     if !a.version.range_warning.is_empty() && !a.version.validated {
-        hud_box(
-            p,
-            pos2(x0, y),
-            &crate::tf!("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}", a.version.range_warning),
-            bold(13.0),
-            WARN_C,
-            bg,
-            20.0,
-            false,
-        );
+        let w =
+            crate::tf!("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}", a.version.range_warning);
+        left.push(Line { runs: vec![cut(w, bold(13.0), WARN_C, rect.width() * 0.5)], tag: None });
     }
-    for (i, s) in right.iter().enumerate() {
-        let mut job = egui::text::LayoutJob::simple_singleline(s.clone(), small.clone(), Color32::WHITE);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() * 0.45 - 24.0).max(150.0));
-        let g = p.layout_job(job);
-        let w = g.size().x + 12.0;
-        let r = Rect::from_min_size(pos2(rect.right() - w - 8.0, y0 + i as f32 * 20.0), vec2(w, 18.0));
-        p.rect_filled(r, 0.0, Color32::from_black_alpha(140));
-        p.galley(pos2(r.left() + 6.0, r.top() + (18.0 - g.size().y) / 2.0), g, Color32::WHITE);
+    let zoom = format!("{:.0} %", app.view.zoom * 100.0);
+    let zoom = vec![Line { runs: vec![run(zoom, small.clone(), theme::TX2)], tag: None }];
+    // measured playback speed
+    let mut fps = vec![];
+    if app.play.playing {
+        let runs = vec![run(format!("{:.1} fps", app.play.real_fps), small, theme::TX2)];
+        fps.push(Line { runs, tag: None });
     }
-    let yb = rect.bottom() - 26.0;
-    hud_box(
-        p,
-        pos2(x0, yb),
-        &format!("{:.0} %", app.view.zoom * 100.0),
-        small,
-        Color32::WHITE,
-        Color32::from_black_alpha(140),
-        18.0,
-        false,
-    );
+
+    let size = |ls: &[Line]| {
+        let w = ls.iter().map(|l| l.size().x).fold(0.0, f32::max);
+        vec2(w, ls.iter().map(|l| l.size().y).sum::<f32>() + 2.0 * (ls.len() as f32 - 1.0))
+    };
+    let (sl, sr, sz, sf) = (size(&left), size(&right), size(&zoom), size(&fps));
+    let blocks = [
+        (Rect::from_min_size(rect.min + vec2(12.0, 10.0), sl), left, false),
+        (Rect::from_min_size(pos2(rect.right() - 12.0 - sr.x, rect.top() + 14.0), sr), right, true),
+        (Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 10.0 - sz.y), sz), zoom, false),
+        (Rect::from_min_size(rect.max - vec2(12.0, 10.0) - sf, sf), fps, true),
+    ];
+    let over = blocks.iter().any(|(r, l, _)| !l.is_empty() && images.iter().any(|i| i.intersects(*r)));
+    for (r, lines, to_right) in blocks {
+        if lines.is_empty() {
+            continue;
+        }
+        if over {
+            p.rect_filled(r.expand2(vec2(8.0, 2.0)), theme::R, Color32::from_black_alpha(158));
+        }
+        let mut y = r.top();
+        for l in lines {
+            let s = l.size();
+            l.paint(p, pos2(if to_right { r.right() - s.x } else { r.left() }, y));
+            y += s.y + 2.0;
+        }
+    }
 }

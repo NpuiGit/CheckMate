@@ -1,7 +1,8 @@
-//! Timeline: cached frames (A green, B blue), missing (red / orange), notes (yellow bars over their frames,
-//! stacked on lanes when they overlap), shot changes (notches on the cache bars, the playhead snaps to them),
+//! Timeline: cached frames (A green, B blue), missing (orange), notes (yellow bars over their frames,
+//! stacked on lanes when they overlap), shot changes (notches at the bottom, the playhead snaps to them),
 //! in / out points, graduations.
 
+use crate::ui::theme::{self, Tip as _};
 use egui::{pos2, vec2, Color32, FontId, Rect, Sense, Stroke};
 use std::collections::HashSet;
 
@@ -20,7 +21,9 @@ pub fn frame_runs(mut v: Vec<i64>) -> Vec<(i64, i64)> {
 }
 
 /// Color of a note's bar above the timeline (also marks the selected note card).
-pub const NOTE_BAR: Color32 = Color32::from_rgb(255, 190, 0);
+pub const NOTE_BAR: Color32 = theme::AMBER;
+/// Missing or unreadable frames.
+const MISSING: Color32 = Color32::from_rgb(0xa8, 0x5a, 0x1c);
 
 #[derive(Default)]
 pub struct Timeline {
@@ -84,7 +87,7 @@ struct CutDrag {
 const SNAP_PX: f32 = 6.0;
 const PICK_PX: f32 = 4.0;
 /// Notches: their color, and when pointed at or dragged.
-const CUT_C: Color32 = Color32::from_rgb(200, 200, 205);
+const CUT_C: Color32 = Color32::from_gray(0xd8);
 const CUT_HOT: Color32 = Color32::WHITE;
 
 /// Bar edge being dragged (kept in egui's memory between frames): note id, left edge, frame of the other edge.
@@ -122,31 +125,39 @@ pub const BAR_H: f32 = 2.0;
 /// Lanes drawn at most (deeper overlaps share the last one).
 const MAX_LANES: usize = 4;
 
+/// Track; above it, room for the first lane of note bars and the top of the playhead; below, the end of the playhead.
+const TRACK_H: f32 = 30.0;
+const ABOVE: f32 = 7.0;
+const BELOW: f32 = 3.0;
+/// Room on each side of the track, so that its ends are easy to grab.
+pub const SIDE: f32 = 10.0;
+
 impl Timeline {
+    fn extra(&self) -> f32 {
+        let lanes = self.notes.iter().map(|m| m.lane + 1).max().unwrap_or(1).min(MAX_LANES);
+        (lanes as f32 - 1.0) * LANE_H
+    }
+    /// Height taken by [`Timeline::ui`]: more lanes of notes make it taller.
+    pub fn height(&self) -> f32 {
+        ABOVE + TRACK_H + BELOW + self.extra()
+    }
+
     /// Draws the bar; returns the clicked / dragged frame, or the clicked note.
     pub fn ui(&self, ui: &mut egui::Ui) -> Option<Hit> {
-        let lanes = self.notes.iter().map(|m| m.lane + 1).max().unwrap_or(1).min(MAX_LANES);
-        // the bars use the 8 px above the track for one lane; more lanes make the timeline taller
-        let extra = (lanes as f32 - 1.0) * LANE_H;
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0 + extra), Sense::click_and_drag());
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), self.height()), Sense::click_and_drag());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 0.0, Color32::from_rgb(30, 30, 32));
         let n = (self.last - self.first + 1).max(1) as f32;
-        let x0 = rect.left() + 10.0;
-        let w = (rect.width() - 20.0).max(1.0);
+        let x0 = rect.left() + SIDE;
+        let w = (rect.width() - 2.0 * SIDE).max(1.0);
         let fw = w / n;
         let x = |f: i64| x0 + (f - self.first) as f32 / n * w;
-        let h = rect.height() - extra;
-        let top = rect.top() + extra;
-        p.rect_filled(Rect::from_min_size(pos2(x0, top + 8.0), vec2(w, h - 16.0)), 0.0, Color32::from_rgb(48, 48, 52));
+        let top = rect.top() + self.extra() + ABOVE;
+        let bottom = top + TRACK_H;
+        p.rect_filled(Rect::from_min_max(pos2(x0, top), pos2(x0 + w, bottom)), 0.0, theme::FIELD);
         if self.inp.is_some() || self.out.is_some() {
             let a = x(self.inp.unwrap_or(self.first));
             let b = x(self.out.unwrap_or(self.last) + 1);
-            p.rect_filled(
-                Rect::from_min_max(pos2(a, top + 8.0), pos2(b, top + h - 8.0)),
-                0.0,
-                Color32::from_rgb(70, 70, 90),
-            );
+            p.rect_filled(Rect::from_min_max(pos2(a, top), pos2(b, bottom)), 0.0, theme::RANGE);
         }
         let clip = |runs: &[(i64, i64)]| -> Vec<(i64, i64)> {
             runs.iter()
@@ -154,36 +165,36 @@ impl Timeline {
                 .map(|&(a, b)| (a.max(self.first), b.min(self.last)))
                 .collect()
         };
-        for (runs, y, col) in [
-            (&self.cached, h - 12.0, Color32::from_rgb(60, 180, 90)),
-            (&self.cached_b, h - 8.0, Color32::from_rgb(60, 130, 200)),
-        ] {
-            for (a, b) in clip(runs) {
-                p.rect_filled(
-                    Rect::from_min_size(pos2(x(a), top + y), vec2(((b - a + 1) as f32 * fw).max(1.0), 3.0)),
-                    0.0,
-                    col,
-                );
-            }
-        }
         let runs = |set: &HashSet<i64>| -> Vec<(i64, i64)> {
             frame_runs(set.iter().copied().filter(|f| *f >= self.first && *f <= self.last).collect())
         };
-        for (set, col) in
-            [(&self.missing, Color32::from_rgb(230, 50, 50)), (&self.missing_b, Color32::from_rgb(230, 120, 50))]
-        {
+        // B's missing frames on the lower half, over A's cache bar
+        for (set, y) in [(&self.missing, top), (&self.missing_b, top + TRACK_H / 2.0)] {
             for (a, b) in runs(set) {
+                let end = x(a) + ((b - a + 1) as f32 * fw).max(2.0);
+                p.rect_filled(Rect::from_min_max(pos2(x(a), y), pos2(end, bottom)), 0.0, MISSING);
+            }
+        }
+        // current frame, when it is wide enough to be seen beside the playhead
+        if fw > 2.0 {
+            let r = Rect::from_min_max(pos2(x(self.frame), top), pos2(x(self.frame) + fw, bottom));
+            p.rect_filled(r, 0.0, Color32::from_gray(0x6a));
+        }
+        // cached frames: B at the very bottom, A above it
+        let a_y = if self.cached_b.is_empty() { bottom - 3.0 } else { bottom - 6.0 };
+        for (runs, y, col) in [(&self.cached, a_y, theme::CACHE_A), (&self.cached_b, bottom - 3.0, theme::CACHE_B)] {
+            for (a, b) in clip(runs) {
                 p.rect_filled(
-                    Rect::from_min_size(pos2(x(a), top + 8.0), vec2(((b - a + 1) as f32 * fw).max(2.0), h - 22.0)),
+                    Rect::from_min_size(pos2(x(a), y), vec2(((b - a + 1) as f32 * fw).max(1.0), 3.0)),
                     0.0,
                     col,
                 );
             }
         }
-        // shot changes: a thin notch across the cache bars, at the start of the shot's first frame
+        // shot changes: a notch across the cache bars, at the start of the shot's first frame
         let cut_drag_id = egui::Id::unique("timeline_cut_drag");
         let mut cut_drag: Option<CutDrag> = ui.data(|d| d.get_temp(cut_drag_id));
-        let in_cut_zone = |pos: egui::Pos2| pos.y >= top + h - 20.0 && pos.y <= top + h;
+        let in_cut_zone = |pos: egui::Pos2| pos.y >= bottom - 12.0 && pos.y <= rect.bottom();
         // notch under the pointer (nearest one)
         let cut_at = |pos: egui::Pos2| -> Option<i64> {
             if !self.cuts_edit || !in_cut_zone(pos) {
@@ -204,19 +215,9 @@ impl Timeline {
                 continue;
             }
             let hot = hot_cut == Some(c);
-            let (col, wd) = if hot { (CUT_HOT, 2.0) } else { (CUT_C, 1.0) };
+            let (col, h) = if hot { (CUT_HOT, 13.0) } else { (CUT_C, 9.0) };
             let cx = x(c);
-            p.rect_filled(
-                Rect::from_min_max(pos2(cx - wd / 2.0, top + h - 15.0), pos2(cx + wd / 2.0, top + h - 4.0)),
-                0.0,
-                col,
-            );
-            // small cap above the green bar
-            p.add(egui::Shape::convex_polygon(
-                vec![pos2(cx - 2.5, top + h - 17.0), pos2(cx + 2.5, top + h - 17.0), pos2(cx, top + h - 14.0)],
-                col,
-                Stroke::NONE,
-            ));
+            p.rect_filled(Rect::from_min_max(pos2(cx - 1.0, bottom - h), pos2(cx + 1.0, bottom)), 0.0, col);
         }
         // note bars, one frame wide at least (2 px when frames are thinner)
         let mut bars: Vec<(Rect, &NoteMark)> = vec![];
@@ -225,7 +226,7 @@ impl Timeline {
                 continue;
             }
             let (a, b) = (m.frame_in.max(self.first), m.frame_out.min(self.last));
-            let y = rect.top() + 2.0 + m.lane.min(MAX_LANES - 1) as f32 * LANE_H;
+            let y = rect.top() + ABOVE - 4.0 + m.lane.min(MAX_LANES - 1) as f32 * LANE_H;
             let r = Rect::from_min_size(pos2(x(a), y), vec2(((b - a + 1) as f32 * fw).max(2.0), BAR_H));
             bars.push((r, m));
         }
@@ -258,16 +259,13 @@ impl Timeline {
             let sel = self.selected.as_deref() == Some(m.id.as_str());
             let hot = hovered.is_some_and(|h| h.id == m.id);
             let col = if sel {
-                Color32::from_rgb(255, 235, 140)
+                Color32::from_rgb(0xff, 0xea, 0xb0)
             } else if hot {
-                Color32::from_rgb(255, 215, 60)
+                Color32::from_rgb(0xf6, 0xd0, 0x7c)
             } else {
                 NOTE_BAR
             };
-            p.rect_filled(*r, 1.0, col);
-            if sel {
-                p.rect_stroke(*r, 1.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
-            }
+            p.rect_filled(*r, 0.0, col);
         }
         // graduations
         let mut step = (60.0 / fw.max(1e-3)) as i64;
@@ -282,39 +280,30 @@ impl Timeline {
         while f <= self.last {
             if f >= self.first {
                 let xx = x(f);
-                p.line_segment(
-                    [pos2(xx, top + 8.0), pos2(xx, top + 14.0)],
-                    Stroke::new(1.0, Color32::from_rgb(120, 120, 130)),
-                );
-                p.text(
-                    pos2(xx + 2.0, top + 13.0),
-                    egui::Align2::LEFT_TOP,
-                    f.to_string(),
-                    FontId::proportional(10.0),
-                    Color32::from_rgb(120, 120, 130),
-                );
+                p.vline(xx, top..=top + 5.0, Stroke::new(1.0, theme::TX3));
+                let font = FontId::proportional(11.0);
+                let g = p.layout_no_wrap(f.to_string(), font, theme::TX3);
+                // the last one only when it fits
+                if xx + 4.0 + g.size().x <= rect.right() {
+                    p.galley(pos2(xx + 4.0, top + 1.0), g, theme::TX3);
+                }
             }
             f += step;
         }
         let xx = x(self.frame);
-        p.rect_filled(
-            Rect::from_min_size(pos2(xx, top + 4.0), vec2(fw.max(2.0), h - 8.0)),
-            0.0,
-            Color32::from_rgba_unmultiplied(255, 255, 255, 90),
-        );
-        p.line_segment([pos2(xx, top + 2.0), pos2(xx, top + h - 2.0)], Stroke::new(2.0, Color32::WHITE));
+        p.rect_filled(Rect::from_min_max(pos2(xx - 1.0, top - 7.0), pos2(xx + 1.0, bottom + 3.0)), 0.0, Color32::WHITE);
         if drag.is_some() || cut_drag.is_some() || hover.and_then(edge_at).is_some() || hover.and_then(cut_at).is_some()
         {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
         if let (Some(c), None, None) = (hover.and_then(cut_at), &drag, &cut_drag) {
-            resp.clone().on_hover_text_at_pointer(crate::tf!(
+            resp.clone().tip_at_pointer(crate::tf!(
                 "Changement de plan, frame {c}\nGlisser pour déplacer, clic droit pour supprimer",
                 "Shot change, frame {c}\nDrag to move, right click to delete"
             ));
         }
         if let (Some(m), None) = (hovered, &drag) {
-            resp.clone().on_hover_text_at_pointer(&m.tip);
+            resp.clone().tip_at_pointer(&m.tip);
         }
         // dragging a bar edge changes the note's range (the other edge stays)
         let frame_at = |px: f32| (self.first + ((px - x0) / w * n).floor() as i64).clamp(self.first, self.last);

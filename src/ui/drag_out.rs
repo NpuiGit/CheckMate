@@ -99,7 +99,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
     let mut keep = true;
     let mut pick: Option<usize> = None;
     let open = OsWindow::dialog("drag_choice", crate::i18n::tr("Média à copier"), 380.0).show(ctx, |ui| {
-        ui.label(RichText::new(c.version.name.clone()).strong());
+        theme::title(ui, c.version.name.clone());
         match &c.dest {
             Some(d) => ui.label(crate::tf!("Vers : {}", "To: {}", d.display())),
             None => ui.colored_label(
@@ -109,14 +109,15 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
         };
         ui.add_space(6.0);
         for (i, s) in c.items.iter().enumerate() {
-            if ui.add(egui::Button::new(media_label(s)).min_size(vec2(320.0, 28.0))).clicked() {
+            let b = egui::Button::new(media_label(s)).min_size(vec2(ui.available_width(), theme::H));
+            if ui.add(b).clicked() {
                 pick = Some(i);
             }
         }
-        ui.add_space(6.0);
-        if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-            keep = false;
-        }
+        footer(ui, |ui| {
+            right(ui, |ui| keep = !theme::icon_text(ui, "", crate::i18n::tr("Annuler")).clicked());
+        });
+        keep &= !ui.input(|i| i.key_pressed(Key::Escape));
     });
     if !open {
         keep = false;

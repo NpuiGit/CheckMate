@@ -1,6 +1,28 @@
 //! Info, metadata and color correction windows opened from the toolbar.
 
+use super::theme::Tip as _;
 use super::*;
+
+/// Widths of a two-column list (names, values) no wider than `max` with its spacing: that of its longest texts, so
+/// that the window ends where the lines end. `heads`: titles above the list.
+fn list_widths<'a>(ui: &egui::Ui, max: f32, heads: f32, rows: impl Iterator<Item = (&'a str, &'a str)>) -> (f32, f32) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = |t: &str| ui.painter().layout_no_wrap(t.into(), font.clone(), theme::TX).size().x.ceil();
+    let (mut l, mut v) = (0f32, 0f32);
+    for (name, val) in rows {
+        (l, v) = (l.max(width(name)), v.max(width(val)));
+    }
+    (l, v.max(heads - l - LIST_GAP).max(l).min(max - l - LIST_GAP))
+}
+const LIST_GAP: f32 = 14.0;
+
+/// Value of a list, as wide as its column.
+fn list_value(ui: &mut egui::Ui, w: f32, val: &str) {
+    ui.horizontal(|ui| {
+        ui.set_width(w);
+        ui.add(egui::Label::new(val).wrap());
+    });
+}
 
 /// Full metadata window (same style as the general info).
 pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
@@ -21,55 +43,53 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .fixed_pos(pos2(btn.left() - 6.0, top))
         .constrain(true)
         .show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_black_alpha(215))
-                .corner_radius(6)
-                .stroke(Stroke::new(1.0, Color32::from_gray(70)))
-                .inner_margin(12)
-                .show(ui, |ui| {
-                    ui.set_max_width(640.0);
-                    if data.is_empty() {
-                        ui.label(crate::i18n::tr("Aucun média chargé"));
-                        return;
-                    }
-                    egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
-                        for (k, (w, d)) in data.iter().enumerate() {
-                            if k > 0 {
-                                ui.add_space(6.0);
-                                ui.separator();
-                            }
-                            let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
-                            let Some((path, list)) = d else { continue };
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(tag).color(col).strong().size(15.0));
-                                ui.label(
-                                    RichText::new(
-                                        path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                                    )
-                                    .color(Color32::WHITE)
-                                    .strong(),
-                                );
-                            });
-                            if list.is_empty() {
-                                ui.label(
-                                    RichText::new(crate::i18n::tr("Aucune métadonnée lisible"))
-                                        .color(Color32::from_gray(160)),
-                                );
-                                continue;
-                            }
-                            egui::Grid::new(("meta_grid", *w)).num_columns(2).spacing([14.0, 3.0]).striped(true).show(
-                                ui,
-                                |ui| {
-                                    for (l, val) in list.iter() {
-                                        ui.label(RichText::new(l).color(Color32::from_gray(170)));
-                                        ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
-                                        ui.end_row();
-                                    }
-                                },
-                            );
+            egui::Frame::popup(ui.style()).inner_margin(12).show(ui, |ui| {
+                ui.set_max_width(640.0);
+                if data.is_empty() {
+                    ui.label(crate::i18n::tr("Aucun média chargé"));
+                    return;
+                }
+                let name =
+                    |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let title = |t: String| RichText::new(t).color(Color32::WHITE).strong();
+                let head = |p: &std::path::Path| {
+                    let g = egui::WidgetText::from(title(name(p)));
+                    g.into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body).size().x + 28.0
+                };
+                let heads = data.iter().flat_map(|d| &d.1).map(|d| head(&d.0)).fold(0.0, f32::max);
+                let rows = data.iter().flat_map(|d| &d.1).flat_map(|d| d.1.iter());
+                let (lw, vw) = list_widths(ui, 640.0, heads, rows.map(|(l, v)| (l.as_str(), v.as_str())));
+                ui.set_max_width(lw + LIST_GAP + vw);
+                egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
+                    for (k, (w, d)) in data.iter().enumerate() {
+                        if k > 0 {
+                            ui.add_space(6.0);
+                            ui.separator();
                         }
-                    });
+                        let Some((path, list)) = d else { continue };
+                        ui.horizontal(|ui| {
+                            theme::tag(ui, *w, 18.0);
+                            ui.label(title(name(path)));
+                        });
+                        if list.is_empty() {
+                            ui.label(RichText::new(crate::i18n::tr("Aucune métadonnée lisible")).color(theme::TX3));
+                            continue;
+                        }
+                        egui::Grid::new(("meta_grid", *w))
+                            .num_columns(2)
+                            .min_col_width(lw)
+                            .spacing([LIST_GAP, 3.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                for (l, val) in list.iter() {
+                                    ui.label(RichText::new(l).color(theme::TX3));
+                                    list_value(ui, vw, val);
+                                    ui.end_row();
+                                }
+                            });
+                    }
                 });
+            });
         });
 }
 
@@ -223,33 +243,34 @@ pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .fixed_pos(pos2(btn.left() - 6.0, btn.center().y))
         .constrain(true);
     area.show(ctx, |ui| {
-        egui::Frame::NONE
-            .fill(Color32::from_black_alpha(215))
-            .corner_radius(6)
-            .stroke(Stroke::new(1.0, Color32::from_gray(70)))
-            .inner_margin(12)
-            .show(ui, |ui| {
-                ui.set_max_width(520.0);
-                if slots.is_empty() {
-                    ui.label(crate::i18n::tr("Aucun média chargé"));
-                    return;
+        egui::Frame::popup(ui.style()).inner_margin(12).show(ui, |ui| {
+            ui.set_max_width(520.0);
+            if slots.is_empty() {
+                ui.label(crate::i18n::tr("Aucun média chargé"));
+                return;
+            }
+            let infos: Vec<_> = slots.iter().map(|w| (*w, media_info(app, *w))).collect();
+            let rows = infos.iter().flat_map(|i| &i.1).map(|(l, v)| (*l, v.as_str()));
+            let (lw, vw) = list_widths(ui, 520.0, 0.0, rows);
+            ui.set_max_width(lw + LIST_GAP + vw);
+            for (k, (w, info)) in infos.iter().enumerate() {
+                if k > 0 {
+                    ui.add_space(6.0);
+                    ui.separator();
                 }
-                for (k, w) in slots.iter().enumerate() {
-                    if k > 0 {
-                        ui.add_space(6.0);
-                        ui.separator();
-                    }
-                    let (tag, col) = if *w == 0 { ("A", A_C) } else { ("B", B_C) };
-                    ui.label(RichText::new(tag).color(col).strong().size(15.0));
-                    egui::Grid::new(("info_grid", *w)).num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
-                        for (l, val) in media_info(app, *w) {
-                            ui.label(RichText::new(l).color(Color32::from_gray(160)));
-                            ui.add(egui::Label::new(RichText::new(val).color(Color32::WHITE)).wrap());
+                theme::tag(ui, *w, 18.0);
+                egui::Grid::new(("info_grid", *w)).num_columns(2).min_col_width(lw).spacing([LIST_GAP, 3.0]).show(
+                    ui,
+                    |ui| {
+                        for (l, val) in info {
+                            ui.label(RichText::new(*l).color(theme::TX3));
+                            list_value(ui, vw, val);
                             ui.end_row();
                         }
-                    });
-                }
-            });
+                    },
+                );
+            }
+        });
     });
 }
 /// Colors offered for annotations (5 rows of 6).
@@ -266,16 +287,21 @@ fn rgb_hex(v: u32) -> Color32 {
 }
 
 /// Annotation color swatch: a click opens a palette of preset colors.
-pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::click());
-    let resp = resp.on_hover_text(crate::i18n::tr("Couleur des annotations"));
-    ui.painter().rect(rect, 3.0, app.annot.color, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = resp.tip(crate::i18n::tr("Couleur des annotations"));
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, theme::R, theme::HOVER);
+    }
+    let swatch = Rect::from_center_size(rect.center(), vec2(20.0, 14.0));
+    let edge = Stroke::new(1.0, Color32::from_white_alpha(50));
+    ui.painter().rect(swatch, 3.0, app.annot.color, edge, egui::StrokeKind::Inside);
     egui::Popup::menu(&resp)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .align(egui::RectAlign::LEFT_START)
         .show(|ui| {
-            ui.label(RichText::new(crate::i18n::tr("Couleurs")).color(Color32::WHITE).strong());
-            ui.add_space(4.0);
+            theme::title(ui, crate::i18n::tr("Couleurs"));
+            ui.spacing_mut().item_spacing.y = 4.0;
             let cell = 26.0;
             for row in ANNOT_PALETTE.chunks(6) {
                 ui.horizontal(|ui| {
@@ -291,7 +317,7 @@ pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui) {
                         } else {
                             Stroke::new(1.0, Color32::from_gray(70))
                         };
-                        ui.painter().rect(r, 2.0, c, stroke, egui::StrokeKind::Inside);
+                        ui.painter().rect(r, 4.0, c, stroke, egui::StrokeKind::Inside);
                         if resp.clicked() {
                             app.annot.color = c;
                             ui.close();
@@ -320,12 +346,12 @@ pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
                     .color(Color32::WHITE),
                 );
                 ui.label(
-                    RichText::new(crate::i18n::tr("La note générale de la version est gardée."))
-                        .color(Color32::from_gray(170)),
+                    RichText::new(crate::i18n::tr("La note générale de la version est gardée.")).color(theme::TX3),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(n > 0, egui::Button::new(crate::i18n::tr("Effacer tout"))).clicked() {
+                    if ui.add_enabled_ui(n > 0, |ui| theme::danger(ui, crate::i18n::tr("Effacer tout"))).inner.clicked()
+                    {
                         app.clear_all_shapes();
                         app.annot.confirm_clear_all = false;
                     }

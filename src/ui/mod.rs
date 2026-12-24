@@ -39,6 +39,7 @@ mod scrub;
 mod shortcuts;
 pub(crate) mod slot_bar;
 pub(crate) mod splitter;
+pub(crate) mod theme;
 mod toolbar;
 mod transport;
 mod viewer;
@@ -46,14 +47,15 @@ mod viewer_menu;
 
 pub use browser::*;
 use compare::*;
-pub use dialogs::*;
+pub(crate) use dialogs::*;
 pub use drag_out::*;
 use drop::*;
-pub(crate) use header::*;
+use header::*;
 use hud::*;
 use loupe::*;
 use menus::*;
 use notes::*;
+pub(crate) use os_window::{footer, inner_dialog, Part};
 pub use os_window::{install as install_os_windows, OsWindow};
 use overlays::*;
 use review_preview::*;
@@ -64,13 +66,13 @@ use transport::*;
 pub use viewer::*;
 use viewer_menu::*;
 
-const BG: Color32 = Color32::from_rgb(24, 24, 26);
-const OK_C: Color32 = Color32::from_rgb(90, 200, 110);
-const WARN_C: Color32 = Color32::from_rgb(255, 170, 40);
-const ERR_C: Color32 = Color32::from_rgb(240, 70, 70);
-const UNK_C: Color32 = Color32::from_rgb(140, 140, 140);
-pub(crate) const A_C: Color32 = Color32::from_rgb(90, 200, 120);
-pub(crate) const B_C: Color32 = Color32::from_rgb(80, 150, 230);
+const BG: Color32 = theme::BG;
+const OK_C: Color32 = theme::A;
+const WARN_C: Color32 = theme::WARN;
+const ERR_C: Color32 = theme::RED;
+const UNK_C: Color32 = theme::TX3;
+pub(crate) const A_C: Color32 = theme::A;
+pub(crate) const B_C: Color32 = theme::B;
 const SEP: f32 = 4.0;
 
 pub fn bold(size: f32) -> FontId {
@@ -137,11 +139,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     shortcuts(app, ui);
 
     let full = app.layout.viewer_full;
-    if !full {
-        egui::Panel::top("menu").show(ui, |ui| menu_bar(app, ui));
-        egui::Panel::top("header").show(ui, |ui| header(app, ui));
-    } else {
-        // A / B frames hidden: no ghost drop zone
+    if full {
+        // A / B header hidden: no ghost drop zone
         app.layout.a_drop_rect = None;
         app.layout.b_drop_rect = None;
     }
@@ -160,61 +159,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.data_mut(|d| d.insert_temp(lid, now));
         app.save_layout();
     }
-    // side panels: each followed by its splitter bar, which stays at the window edge when the panel is folded
-    if !full {
-        use splitter::{Side, BROWSER_MIN, NOTES_MIN};
-        let screen_w = ui.ctx().content_rect().width();
-        let bar = |id: &'static str, left: bool| {
-            let p = if left { egui::Panel::left(id) } else { egui::Panel::right(id) };
-            p.exact_size(splitter::WIDTH).resizable(false).show_separator_line(false).frame(egui::Frame::NONE)
-        };
-        let max = splitter::max_width(screen_w, BROWSER_MIN);
-        if app.layout.show_browser {
-            let r = egui::Panel::left("browser")
-                .exact_size(app.layout.browser_w.clamp(BROWSER_MIN, max))
-                .resizable(false)
-                .show_separator_line(false)
-                .show(ui, |ui| browser(app, ui));
-            app.layout.browser_rect = Some(r.response.rect);
-        }
-        bar("browser_splitter", true).show(ui, |ui| {
-            let l = &mut app.layout;
-            splitter::splitter(ui, "browser", Side::Left, &mut l.show_browser, &mut l.browser_w, BROWSER_MIN, max);
-        });
-        let max = splitter::max_width(screen_w, NOTES_MIN);
-        if app.layout.show_notes {
-            egui::Panel::right("notes")
-                .exact_size(app.layout.notes_w.clamp(NOTES_MIN, max))
-                .resizable(false)
-                .show_separator_line(false)
-                .show(ui, |ui| notes_panel(app, ui));
-        }
-        bar("notes_splitter", false).show(ui, |ui| {
-            let l = &mut app.layout;
-            splitter::splitter(ui, "notes", Side::Right, &mut l.show_notes, &mut l.notes_w, NOTES_MIN, max);
-        });
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, BG);
+    if full {
+        block(ui, "viewer", area, |ui| viewer(app, ui));
+    } else {
+        main_window(app, ui, area);
     }
-    if !full {
-        egui::Panel::bottom("transport").show(ui, |ui| transport(app, ui));
-    }
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
-        // comparison buttons aligned with the viewer's left edge
-        if !full {
-            egui::Panel::top("compare")
-                .frame(
-                    egui::Frame::side_top_panel(&ui.ctx().global_style()).inner_margin(egui::Margin::symmetric(6, 2)),
-                )
-                .show(ui, |ui| compare_row(app, ui));
-        }
-        if app.layout.show_annot_bar && !full {
-            egui::Panel::right("annot_bar")
-                .exact_size(44.0)
-                .resizable(false)
-                .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 31, 36)).inner_margin(4.0))
-                .show(ui, |ui| annot_bar(app, ui));
-        }
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| viewer(app, ui));
-    });
     if full {
         full_exit_button(app, ui.ctx());
     }
@@ -236,6 +187,89 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Height of the menu row, margin around the panels.
+const MENU_H: f32 = 32.0;
+const EDGE: f32 = 6.0;
+
+/// One area of the window, at a fixed place.
+fn block<R>(ui: &mut egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope_builder(egui::UiBuilder::new().id_salt(id).max_rect(r), |ui| {
+        ui.set_clip_rect(r.intersect(ui.clip_rect()));
+        add(ui)
+    })
+    .inner
+}
+
+/// Menu row, project browser, center column (A / B header, parameters, viewer and tools, playback), notes.
+fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    use splitter::{Side, BROWSER_MIN, NOTES_MIN};
+    let menu = Rect::from_min_size(area.min, vec2(area.width(), MENU_H));
+    block(ui, "menu", menu, |ui| menu_bar(app, ui));
+    let body = Rect::from_min_max(pos2(area.left() + EDGE, menu.bottom()), area.max - vec2(EDGE, EDGE));
+    let screen_w = area.width();
+    let (mut x0, mut x1) = (body.left(), body.right());
+    // side panels: each followed by its splitter bar, which stays at the window edge when the panel is folded
+    let max = splitter::max_width(screen_w, BROWSER_MIN);
+    if app.layout.show_browser {
+        let w = app.layout.browser_w.clamp(BROWSER_MIN, max);
+        let r = Rect::from_min_size(body.min, vec2(w, body.height()));
+        ui.painter().rect_filled(r, theme::PANEL_R, theme::PANEL);
+        block(ui, "browser", r, |ui| browser(app, ui));
+        app.layout.browser_rect = Some(r);
+        x0 += w;
+    }
+    let bar = Rect::from_min_size(pos2(x0, body.top()), vec2(splitter::WIDTH, body.height()));
+    block(ui, "browser_splitter", bar, |ui| {
+        let l = &mut app.layout;
+        splitter::splitter(ui, "browser", Side::Left, &mut l.show_browser, &mut l.browser_w, BROWSER_MIN, max);
+    });
+    x0 += splitter::WIDTH;
+    let max = splitter::max_width(screen_w, NOTES_MIN);
+    if app.layout.show_notes {
+        let w = app.layout.notes_w.clamp(NOTES_MIN, max);
+        let r = Rect::from_min_max(pos2(x1 - w, body.top()), pos2(x1, body.bottom()));
+        ui.painter().rect_filled(r, theme::PANEL_R, theme::PANEL);
+        block(ui, "notes", r, |ui| notes_panel(app, ui));
+        x1 -= w;
+    }
+    let bar = Rect::from_min_size(pos2(x1 - splitter::WIDTH, body.top()), vec2(splitter::WIDTH, body.height()));
+    block(ui, "notes_splitter", bar, |ui| {
+        let l = &mut app.layout;
+        splitter::splitter(ui, "notes", Side::Right, &mut l.show_notes, &mut l.notes_w, NOTES_MIN, max);
+    });
+    x1 -= splitter::WIDTH;
+
+    // center column
+    let col = Rect::from_min_max(pos2(x0, body.top()), pos2(x1.max(x0 + 100.0), body.bottom()));
+    let head = Rect::from_min_size(col.min, vec2(col.width(), HEADER_H));
+    let mut top = head.bottom() + theme::GAP;
+    let params = (app.a.is_some() && app.b.is_some())
+        .then(|| Rect::from_min_size(pos2(col.left(), top), vec2(col.width(), PARAMS_H)));
+    if let Some(r) = params {
+        top = r.bottom() + theme::GAP;
+    }
+    let bar = Rect::from_min_max(pos2(col.left(), col.bottom() - transport_height(app)), col.max);
+    let mut view =
+        Rect::from_min_max(pos2(col.left(), top), pos2(col.right(), (bar.top() - theme::GAP).max(top + 1.0)));
+    let tool_area = app.layout.show_annot_bar.then(|| {
+        let (w, ..) = tools_layout(view.height());
+        let r = Rect::from_min_max(pos2(view.right() - w, view.top()), view.max);
+        view.max.x = r.left() - theme::GAP;
+        r
+    });
+    // comparison modes, their settings and the play button are centered on the viewer, not on the column
+    let cx = view.center().x;
+    block(ui, "header", head, |ui| header(app, ui, head, cx));
+    if let Some(r) = params {
+        block(ui, "params", r, |ui| params_row(app, ui, r, cx));
+    }
+    block(ui, "transport", bar, |ui| transport(app, ui, bar, cx));
+    if let Some(r) = tool_area {
+        block(ui, "tools", r, |ui| tools(app, ui, r));
+    }
+    block(ui, "viewer", view, |ui| viewer(app, ui));
+}
+
 // ====================================================================== full screen
 /// In full screen: exit button at the top right, visible when the mouse nears the top of the screen.
 fn full_exit_button(app: &mut App, ctx: &egui::Context) {
@@ -246,12 +280,54 @@ fn full_exit_button(app: &mut App, ctx: &egui::Context) {
     }
     egui::Area::new(egui::Id::unique("full_exit"))
         .order(egui::Order::Foreground)
-        .fixed_pos(pos2(r.right() - 48.0, r.top() + 10.0))
+        .fixed_pos(pos2(r.right() - 48.0, r.top() + 16.0))
         .show(ctx, |ui| {
+            ui.painter().rect_filled(
+                Rect::from_min_size(ui.max_rect().min, vec2(32.0, 32.0)),
+                theme::R,
+                Color32::from_black_alpha(128),
+            );
             let keys = [app.hotkeys.text(&HK_FULL_VIEWER), app.hotkeys.text(&HK_LEAVE)];
             let tip = crate::tf!("Quitter le plein écran ({}, {})", "Exit full screen ({}, {})", keys[0], keys[1]);
-            if icons::button(ui, "full_exit", vec2(36.0, 28.0), false, &tip).clicked() {
+            if icons::button(ui, "full_exit", vec2(32.0, 32.0), false, &tip).clicked() {
                 app.set_viewer_full(ctx, false);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Dialog;
+    use crate::perf::headless::Headless;
+    use crate::settings_ui::{SettingsWin, TABS};
+
+    /// Every window, dialog and settings tab draws, without a media and without a panic.
+    #[test]
+    fn every_window_draws() {
+        let mut h = Headless::new(None);
+        for tab in 0..TABS.len() {
+            h.app.settings_win = Some(SettingsWin::open(&h.app, tab));
+            h.frame();
+            h.frame();
+        }
+        h.app.settings_win = None;
+        let a = &mut h.app;
+        a.show_help = true;
+        a.outliner.open = true;
+        a.updater.window_open = true;
+        a.dev_builds.window_open = true;
+        a.meta.open = true;
+        a.cc.tools.open = [true; 3];
+        a.annot.confirm_clear_all = true;
+        a.dialog = Some(Dialog { title: "Title".into(), body: "Body".into() });
+        a.cache_dialog = Some(String::new());
+        a.file_prompt = Some(String::new());
+        a.export_prompt = Some(String::new());
+        a.export_win = Some(crate::export_ui::ExportWin::open(a));
+        a.scopes_win = Some(crate::scopes::ScopesWin::open(a));
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert!(h.app.show_help && h.app.export_win.is_some(), "a window closed by itself");
+    }
 }

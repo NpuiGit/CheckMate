@@ -1,86 +1,125 @@
 //! Menu bar and file / folder pickers.
 
+use super::theme::Tip as _;
 use super::*;
 
 // ====================================================================== menus
 pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
-    egui::MenuBar::new().ui(ui, |ui| {
-        ui.menu_button(crate::i18n::tr("Fichier"), |ui| {
-            if ui.button(crate::i18n::tr("Projets…")).on_hover_text(crate::i18n::tr("Ajouter un projet, régler ses sous-dossiers, ses départements et la nomenclature des versions")).clicked() {
-                app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 1));
-            }
-            if ui.button(crate::i18n::tr("Ouvrir une séquence / un QuickTime hors projet…")).clicked() {
-                pick_file(app);
-            }
-            ui.separator();
-            if ui.button(crate::i18n::tr("Exporter la review…")).clicked() {
-                pick_export(app);
-            }
-            ui.separator();
-            if ui.button(app.hotkeys.tip(crate::i18n::tr("Réglages…"), &HK_SETTINGS)).clicked() {
-                app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
-            }
-            ui.separator();
-            if ui.button(crate::i18n::tr("Quitter")).clicked() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        });
-        ui.menu_button("Cache", |ui| {
-            if ui.button(crate::i18n::tr("Taille du cache…")).clicked() {
-                app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 0));
-            }
-            if ui.button(crate::i18n::tr("Vider le cache")).clicked() {
-                app.cache.clear();
-                app.view.shown = [None, None];
-                app.request();
-            }
-            let mut b8 = app.cache_8bit;
-            if ui
-                .checkbox(&mut b8, crate::i18n::tr("Cache 8 bits (moins de mémoire)"))
-                .on_hover_text(crate::i18n::tr("Images EXR gardées en 8 bits déjà converties pour l'écran : environ deux fois moins de mémoire.\nChanger d'Entrée, de View ou d'Écran recharge alors les images ; le chargement demande plus de calcul.\nLa pipette continue de lire la valeur source dans le fichier."))
-                .changed()
-            {
-                app.set_cache_8bit(b8);
-            }
-            ui.separator();
-            if ui.button(crate::i18n::tr("Diagnostic de vitesse (réseau / décodage)…")).clicked() {
-                app.speed_diagnostic();
-            }
-        });
-        ui.menu_button(crate::i18n::tr("Affichage"), |ui| {
-            ui.checkbox(&mut app.layout.show_browser, crate::i18n::tr("Navigateur projet"));
-            ui.checkbox(&mut app.layout.show_notes, crate::i18n::tr("Notes de review"));
-            if ui.checkbox(&mut app.layout.show_annot_bar, crate::i18n::tr("Outils")).changed() {
-                app.settings.set("view/annot_bar", app.layout.show_annot_bar);
-            }
-            let tip = app.hotkeys.tip(crate::i18n::tr("Infos à l'écran"), &HK_HUD);
-            if ui.checkbox(&mut app.view.hud, tip).changed() && app.view.hud {
-                app.view.hud_info = true;
-            }
-        });
-        ui.menu_button(crate::i18n::tr("Aide"), |ui| {
-            if ui.button(crate::i18n::tr("Raccourcis clavier")).clicked() {
-                app.show_help = true;
-            }
-            if ui.button(crate::i18n::tr("Rechercher une mise à jour…")).clicked() {
-                crate::updater_ui::check_from_menu(app, &ui.ctx().clone());
-            }
-            if ui.button(crate::i18n::tr("Builds de dev…")).on_hover_text(crate::i18n::tr("Essayer la version d'une PR en cours, à côté de la version installée")).clicked() {
-                crate::dev_builds_ui::open(app, &ui.ctx().clone());
-            }
-            if ui.button(crate::tf!("À propos de {APP_NAME}", "About {APP_NAME}")).clicked() {
-                app.dialog = Some(crate::app::Dialog {
-                    title: APP_NAME.into(),
-                    body: crate::tf!("{APP_NAME} {}\nRevue des sorties par département.\n\nCouleur : {} (ACES 2.0, précalculé)\nRendu : carte graphique (wgpu)\nVidéo : ffmpeg {}", "{APP_NAME} {}\nReview of department outputs.\n\nColour: {} (ACES 2.0, pre-baked)\nRendering: graphics card (wgpu)\nVideo: ffmpeg {}",
-                        crate::dev_builds_ui::version_label(),
-                        config().config_name,
-                        if crate::movie::tool("ffmpeg").is_some() { crate::i18n::tr("trouvé") } else { "introuvable" }
-                    ),
-                });
-            }
-        });
-        crate::updater_ui::menu_bar_button(app, ui);
+    use crate::i18n::tr;
+    let r = ui.max_rect();
+    let b = egui::UiBuilder::new().id_salt("display").max_rect(r.with_max_x(r.right() - 8.0));
+    let b = b.layout(egui::Layout::right_to_left(egui::Align::Center));
+    ui.scope_builder(b, |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        display_controls(app, ui);
     });
+    let b = egui::UiBuilder::new().id_salt("menus").max_rect(r.with_min_x(r.left() + 4.0));
+    let b = b.layout(egui::Layout::left_to_right(egui::Align::Center));
+    ui.scope_builder(b, |ui| {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = 22.0;
+            ui.spacing_mut().button_padding = vec2(8.0, 2.0);
+            ui.menu_button(tr("Fichier"), |ui| file_menu(app, ui));
+            ui.menu_button("Cache", |ui| cache_menu(app, ui));
+            ui.menu_button(tr("Affichage"), |ui| view_menu_bar(app, ui));
+            ui.menu_button(tr("Aide"), |ui| help_menu(app, ui));
+            ui.add_space(8.0);
+            crate::updater_ui::menu_bar_button(app, ui);
+        });
+    });
+}
+
+fn file_menu(app: &mut App, ui: &mut egui::Ui) {
+    use crate::i18n::tr;
+    theme::menu(ui, 290.0);
+    let tip = tr("Ajouter un projet, régler ses sous-dossiers, ses départements et la nomenclature des versions");
+    if theme::item(ui, "folder", tr("Projets…"), "").tip(tip).clicked() {
+        app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 1));
+    }
+    if theme::item(ui, "folder-open", tr("Ouvrir une séquence / un QuickTime hors projet…"), "").clicked() {
+        pick_file(app);
+    }
+    theme::menu_line(ui);
+    if theme::item(ui, "export", tr("Exporter la review…"), "").clicked() {
+        pick_export(app);
+    }
+    theme::menu_line(ui);
+    if theme::item(ui, "gear", tr("Réglages…"), &app.hotkeys.text(&HK_SETTINGS)).clicked() {
+        app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 2));
+    }
+    theme::menu_line(ui);
+    if theme::item(ui, "", tr("Quitter"), "").clicked() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+fn cache_menu(app: &mut App, ui: &mut egui::Ui) {
+    use crate::i18n::tr;
+    theme::menu(ui, 270.0);
+    if theme::item(ui, "database", tr("Taille du cache…"), "").clicked() {
+        app.settings_win = Some(crate::settings_ui::SettingsWin::open(app, 0));
+    }
+    if theme::item(ui, "trash", tr("Vider le cache"), "").clicked() {
+        app.cache.clear();
+        app.view.shown = [None, None];
+        app.request();
+    }
+    let tip = tr("Images EXR gardées en 8 bits déjà converties pour l'écran : environ deux fois moins de mémoire.\nChanger d'Entrée, de View ou d'Écran recharge alors les images ; le chargement demande plus de calcul.\nLa pipette continue de lire la valeur source dans le fichier.");
+    if theme::item_check(ui, app.cache_8bit, tr("Cache 8 bits (moins de mémoire)"), "").tip(tip).clicked() {
+        app.set_cache_8bit(!app.cache_8bit);
+    }
+    theme::menu_line(ui);
+    if theme::item(ui, "", tr("Diagnostic de vitesse (réseau / décodage)…"), "").clicked() {
+        app.speed_diagnostic();
+    }
+}
+
+fn view_menu_bar(app: &mut App, ui: &mut egui::Ui) {
+    use crate::i18n::tr;
+    theme::menu(ui, 218.0);
+    let l = &mut app.layout;
+    if theme::item_check(ui, l.show_browser, tr("Navigateur projet"), "").clicked() {
+        l.show_browser = !l.show_browser;
+    }
+    if theme::item_check(ui, l.show_notes, tr("Notes de review"), "").clicked() {
+        l.show_notes = !l.show_notes;
+    }
+    if theme::item_check(ui, l.show_annot_bar, tr("Outils"), "").clicked() {
+        l.show_annot_bar = !l.show_annot_bar;
+        app.settings.set("view/annot_bar", app.layout.show_annot_bar);
+    }
+    if theme::item_check(ui, app.view.hud, tr("Infos à l'écran"), &app.hotkeys.text(&HK_HUD)).clicked() {
+        app.view.hud = !app.view.hud;
+        if app.view.hud {
+            app.view.hud_info = true;
+        }
+    }
+}
+
+fn help_menu(app: &mut App, ui: &mut egui::Ui) {
+    use crate::i18n::tr;
+    theme::menu(ui, 240.0);
+    if theme::item(ui, "keyboard", tr("Raccourcis clavier"), "").clicked() {
+        app.show_help = true;
+    }
+    if theme::item(ui, "download-simple", tr("Rechercher une mise à jour…"), "").clicked() {
+        crate::updater_ui::check_from_menu(app, &ui.ctx().clone());
+    }
+    let tip = tr("Essayer la version d'une PR en cours, à côté de la version installée");
+    if theme::item(ui, "git-branch", tr("Builds de dev…"), "").tip(tip).clicked() {
+        crate::dev_builds_ui::open(app, &ui.ctx().clone());
+    }
+    if theme::item(ui, "info", &crate::tf!("À propos de {APP_NAME}", "About {APP_NAME}"), "").clicked() {
+        app.dialog = Some(crate::app::Dialog {
+            title: APP_NAME.into(),
+            body: crate::tf!("{APP_NAME} {}\nRevue des sorties par département.\n\nCouleur : {} (ACES 2.0, précalculé)\nRendu : carte graphique (wgpu)\nVidéo : ffmpeg {}", "{APP_NAME} {}\nReview of department outputs.\n\nColour: {} (ACES 2.0, pre-baked)\nRendering: graphics card (wgpu)\nVideo: ffmpeg {}",
+                crate::dev_builds_ui::version_label(),
+                config().config_name,
+                if crate::movie::tool("ffmpeg").is_some() { crate::i18n::tr("trouvé") } else { "introuvable" }
+            ),
+        });
+    }
 }
 
 #[cfg(windows)]

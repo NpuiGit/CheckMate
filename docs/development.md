@@ -84,7 +84,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | Dev builds of main and PRs: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
-| `icons.rs` | vector icons; supplied SVG icons (`assets/ic_*.svg`, 100 × 100 view box, absolute M/L/H/V/C/Z paths) are rasterized with tiny-skia at the exact on-screen size; `ic_export` is still a white PNG |
+| `icons.rs` | interface icons: [Phosphor](https://phosphoricons.com) (`assets/phosphor/`, MIT, only the ones used) plus three of our own (zebra, crop mask, TC), rasterized with tiny-skia once per on-screen size. To add one: copy its SVG there and add its name to the `phosphor!` list |
 | `perf/` | headless benchmarks `checkmate --perf`: synthetic media, scenarios, comparison of two builds (see [performance.md](performance.md)) |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
@@ -165,19 +165,20 @@ That way a PR mostly touches its own files, and two open branches get in each ot
 
 ### Interface (`src/ui/`)
 
-`ui/mod.rs` holds the overall layout (`draw`) and shared constants (colors, `SEP`…). Each interface area has its
+`ui/mod.rs` holds the overall layout (`draw`) and shared constants (`SEP`…). Each interface area has its
 own file:
 
 | File | Area |
 |---|---|
+| `theme.rs` | look of the interface: neutral greys, meaning of the colors, sizes, and the shared widgets (buttons, lists, sliders, number fields, menus, tooltips, `?` help). New interface code takes its colors and widgets from here |
 | `browser.rs` | browser: shot / department / version tree, filters, details |
 | `drag_out.rs` | dragging a version to Explorer, media choice |
 | `drop.rs` | files dropped on the window |
 | `menus.rs` | menu bar, folder and file pickers |
 | `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
-| `slot_bar.rs` | Settings > Slot A-B tab: clickable copy of the header, Cryptomatte |
-| `compare.rs` | comparison bar |
+| `slot_bar.rs` | Settings > Slot A-B tab: header menus shown, Cryptomatte |
+| `compare.rs` | parameter row under the header (mode settings, alignment of B), channels list |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |

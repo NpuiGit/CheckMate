@@ -83,7 +83,7 @@ fn matte(p: &[f32; 4], mask: u32, varies: bool) -> f32 {
 }
 
 /// Snapshot of the view (modes, color settings, slot placement): allows rendering off the interface thread.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Snap {
     /// color conversion of A and B (None = slot absent)
     pub tr: [Option<Arc<ColorTransform>>; 2],

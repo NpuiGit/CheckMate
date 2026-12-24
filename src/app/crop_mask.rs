@@ -296,7 +296,8 @@ pub const HK_CROP: Action = Action::new(
     Group::View,
     "Afficher / masquer le masque de recadrage",
     &[plain(Key::M)],
-    |app, _| app.crop.on = !app.crop.on,
+    // side by side, A and B aren't at the same place: no mask
+    |app, _| app.crop.on ^= app.cmp.mode != Mode::Side,
 );
 
 pub(super) const ACTIONS: &[Action] = &[HK_CROP];

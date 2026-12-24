@@ -9,22 +9,33 @@
 //! Where egui can't open system windows (`ctx.embed_viewports()`, or `CHECKMATE_INNER_WINDOWS`
 //! set), the window falls back to an `egui::Window` inside the main window, as before.
 
-use super::{show_win, win_title, WIN_TITLE_BG};
-use egui::{pos2, vec2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2, ViewportCommand, ViewportId};
+use super::theme::{self, Tip as _};
+use crate::icons;
+use egui::{pos2, vec2, Color32, CursorIcon, Pos2, Rect, Sense, Vec2, ViewportCommand, ViewportId};
 
 /// Height of the CheckMate title bar.
-const TITLE_H: f32 = 30.0;
+const TITLE_H: f32 = 42.0;
+/// Margin around the content.
+pub const MARGIN: f32 = 16.0;
 /// Width of the resize band along the window edges.
 const GRIP: f32 = 6.0;
+
+/// What a window's closure draws: the widgets of its title bar (from the right, before the cross) or its content.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Head,
+    Body,
+}
 
 pub struct OsWindow<'a> {
     /// stable key: viewport id, remembered position
     key: &'static str,
     title: &'a str,
+    /// icon in front of the title (none if empty)
+    icon: &'a str,
     size: Vec2,
     min_size: Vec2,
-    /// content in a vertical scroll area (windows whose content has its own height)
-    scroll: bool,
+    margin: f32,
     /// height follows the content, not resizable (dialogs); `size.y` is only the first guess
     auto_height: bool,
     /// opens centered on the main window each time, not where it was left (dialogs)
@@ -33,7 +44,7 @@ pub struct OsWindow<'a> {
 
 impl<'a> OsWindow<'a> {
     pub fn new(key: &'static str, title: &'a str, size: Vec2, min_size: Vec2) -> Self {
-        Self { key, title, size, min_size, scroll: false, auto_height: false, centered: false }
+        Self { key, title, icon: "", size, min_size, margin: MARGIN, auto_height: false, centered: false }
     }
 
     /// Dialog: width `width`, height of its content, centered on the main window, not resizable.
@@ -41,9 +52,10 @@ impl<'a> OsWindow<'a> {
         Self {
             key,
             title,
+            icon: "",
             size: vec2(width, 140.0),
             min_size: vec2(width.min(200.0), 60.0),
-            scroll: false,
+            margin: MARGIN,
             auto_height: true,
             centered: true,
         }
@@ -55,14 +67,32 @@ impl<'a> OsWindow<'a> {
         self
     }
 
-    pub fn scroll(mut self) -> Self {
-        self.scroll = true;
+    pub fn icon(mut self, icon: &'a str) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    /// Margin around the content (0: the content reaches the edges).
+    pub fn margin(mut self, margin: f32) -> Self {
+        self.margin = margin;
         self
     }
 
     /// Shows the window for this frame; returns false once the user closed it.
     /// To call every frame while the window is open (not calling it closes it).
     pub fn show(self, ctx: &egui::Context, add: impl FnOnce(&mut egui::Ui)) -> bool {
+        let mut add = Some(add);
+        self.show_parts(ctx, |ui, part| {
+            if part == Part::Body {
+                if let Some(add) = add.take() {
+                    add(ui)
+                }
+            }
+        })
+    }
+
+    /// Same, for a window with widgets in its title bar: `add` is called once for each [`Part`].
+    pub fn show_parts(self, ctx: &egui::Context, mut add: impl FnMut(&mut egui::Ui, Part)) -> bool {
         if ctx.embed_viewports() {
             return self.show_inside(ctx, add);
         }
@@ -77,16 +107,8 @@ impl<'a> OsWindow<'a> {
             .with_min_inner_size(self.min_size)
             .with_position(pos);
         let key = self.key;
-        let title = self.title;
-        let scroll = self.scroll;
-        let auto = self.auto_height;
-        let mut add = Some(add);
         let open = ctx.show_viewport_immediate(vid, builder, |ui, _class| {
-            let open = viewport_ui(ui, title, scroll, auto, |ui| {
-                if let Some(add) = add.take() {
-                    add(ui)
-                }
-            });
+            let open = viewport_ui(ui, &self, &mut add);
             // where the user left it: reopened there during the session
             if let Some(r) = ui.input(|i| i.viewport().outer_rect) {
                 ui.data_mut(|d| d.insert_temp(egui::Id::unique(("os_window_pos", key)), r.min));
@@ -127,72 +149,97 @@ impl<'a> OsWindow<'a> {
         p
     }
 
-    /// Fallback: `egui::Window` inside the main window.
-    fn show_inside(self, ctx: &egui::Context, add: impl FnOnce(&mut egui::Ui)) -> bool {
-        let mut open = true;
+    /// Fallback: `egui::Window` inside the main window, with the same title bar.
+    fn show_inside(self, ctx: &egui::Context, mut add: impl FnMut(&mut egui::Ui, Part)) -> bool {
         let screen = ctx.content_rect();
         let size = vec2(self.size.x.min(screen.width() - 40.0), self.size.y.min(screen.height() - 40.0));
-        let win = egui::Window::new(win_title(self.title))
+        let style = ctx.global_style();
+        let mut open = true;
+        egui::Window::new(self.title)
             .id(egui::Id::unique(("os_window_inside", self.key)))
-            .open(&mut open)
+            .title_bar(false)
+            .frame(egui::Frame::window(&style).inner_margin(0.0))
             .collapsible(false)
             .resizable(!self.auto_height)
             .default_size(size)
             .default_pos(screen.center() - size / 2.0)
-            .min_size(self.min_size);
-        let scroll = self.scroll;
-        show_win(ctx, win, |ui| {
-            if scroll {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, add);
-            } else {
-                add(ui)
-            }
-        });
+            .min_size(self.min_size)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if self.auto_height {
+                    ui.set_width(self.size.x);
+                }
+                let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), TITLE_H), Sense::hover());
+                open = self.title_bar(ui, bar, &mut add);
+                self.body(ui, &mut add);
+            });
         open
+    }
+
+    /// Title bar in `bar`: icon, title, the window's own widgets, cross. False: the cross was clicked.
+    fn title_bar(&self, ui: &mut egui::Ui, bar: Rect, add: &mut impl FnMut(&mut egui::Ui, Part)) -> bool {
+        let mut x = bar.left() + MARGIN;
+        if !self.icon.is_empty() {
+            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(18.0, bar.height()));
+            icons::draw_sized(ui.painter(), r, self.icon, 18.0, theme::TX2);
+            x += 26.0;
+        }
+        let g = ui.painter().layout_no_wrap(self.title.into(), super::bold(14.0), theme::TX);
+        x += g.size().x + 12.0;
+        ui.painter().galley(pos2(x - 12.0 - g.size().x, bar.center().y - g.size().y / 2.0), g, theme::TX);
+        let right =
+            Rect::from_min_max(pos2(x.min(bar.right() - 40.0), bar.top()), pos2(bar.right() - 8.0, bar.bottom()));
+        let b = egui::UiBuilder::new().id_salt("os_window_head").max_rect(right);
+        let b = b.layout(egui::Layout::right_to_left(egui::Align::Center));
+        ui.scope_builder(b, |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let closed = close_button(ui).clicked();
+            add(ui, Part::Head);
+            !closed
+        })
+        .inner
+    }
+
+    /// Content, inside its margin; returns its height.
+    fn body(&self, ui: &mut egui::Ui, add: &mut impl FnMut(&mut egui::Ui, Part)) -> f32 {
+        let m = self.margin;
+        egui::Frame::NONE
+            .inner_margin(egui::Margin { top: m.min(4.0) as i8, ..egui::Margin::same(m as i8) })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = ui.ctx().global_style().spacing.item_spacing.y;
+                if self.auto_height {
+                    return add(ui, Part::Body);
+                }
+                // fills the window it is given, never enlarges it
+                let r = ui.max_rect();
+                add(&mut ui.new_child(egui::UiBuilder::new().max_rect(r)), Part::Body);
+                ui.expand_to_include_rect(r);
+            })
+            .response
+            .rect
+            .height()
     }
 }
 
 /// Contents of the system window: CheckMate title bar, content, border, resize bands.
-/// `auto`: the window height follows the content (dialogs).
-fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, auto: bool, add: impl FnOnce(&mut egui::Ui)) -> bool {
+fn viewport_ui(ui: &mut egui::Ui, win: &OsWindow<'_>, add: &mut impl FnMut(&mut egui::Ui, Part)) -> bool {
+    let auto = win.auto_height;
     let ctx = ui.ctx().clone();
     let mut open = !ui.input(|i| i.viewport().close_requested());
     let style = ctx.global_style();
     let full = ctx.content_rect();
-
-    egui::Panel::top("os_window_title")
-        .exact_size(TITLE_H)
-        .resizable(false)
-        .frame(egui::Frame::NONE.fill(WIN_TITLE_BG).inner_margin(egui::Margin::symmetric(10, 0)))
-        .show(ui, |ui| {
-            let bar = ui.max_rect().expand2(vec2(10.0, 0.0));
-            // whole bar: drag = system move (no lag, can leave the main window)
-            let drag = ui.interact(bar, egui::Id::unique("os_window_drag"), Sense::click_and_drag());
-            if drag.drag_started_by(egui::PointerButton::Primary) {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            ui.horizontal_centered(|ui| {
-                ui.label(win_title(title));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if close_button(ui).clicked() {
-                        open = false;
-                    }
-                });
-            });
-        });
-
-    let frame = egui::Frame::NONE.fill(style.visuals.window_fill).inner_margin(style.spacing.window_margin);
-    let content = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-        if scroll {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, add);
-            0.0
-        } else {
-            ui.scope(add).response.rect.height()
-        }
-    });
+    ui.painter().rect_filled(full, 0.0, style.visuals.window_fill);
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), TITLE_H));
+    // whole bar: drag = system move (no lag, can leave the main window)
+    let drag = ui.interact(bar, egui::Id::unique("os_window_drag"), Sense::click_and_drag());
+    if drag.drag_started_by(egui::PointerButton::Primary) {
+        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+    }
+    open &= win.title_bar(ui, bar, add);
+    let inner = Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max);
+    let height = ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| win.body(ui, add)).inner;
     if auto {
-        let m = style.spacing.window_margin;
-        let want = (TITLE_H + content.inner + (m.top + m.bottom) as f32).ceil();
+        let want = (TITLE_H + height).ceil();
         if (want - full.height()).abs() > 1.0 {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(full.width(), want)));
             ctx.request_repaint();
@@ -215,19 +262,56 @@ fn viewport_ui(ui: &mut egui::Ui, title: &str, scroll: bool, auto: bool, add: im
     open
 }
 
-/// Close cross, like the in-app windows.
+/// Close cross.
 fn close_button(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-    let resp = resp.on_hover_text(crate::i18n::tr("Fermer"));
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    let resp = resp.tip(crate::i18n::tr("Fermer"));
     if resp.hovered() {
-        ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(196, 43, 28));
+        ui.painter().rect_filled(rect, theme::R, Color32::from_rgb(196, 43, 28));
     }
-    let c = if resp.hovered() { Color32::WHITE } else { Color32::from_gray(200) };
-    let r = Rect::from_center_size(rect.center(), vec2(9.0, 9.0));
-    let s = Stroke::new(1.5, c);
-    ui.painter().line_segment([r.left_top(), r.right_bottom()], s);
-    ui.painter().line_segment([r.right_top(), r.left_bottom()], s);
+    icons::draw_sized(ui.painter(), rect, "x", 14.0, if resp.hovered() { Color32::WHITE } else { theme::TX2 });
     resp
+}
+
+/// Buttons at the bottom of a window, in one row. Call it last.
+pub fn footer(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(28.0 - ui.spacing().item_spacing.y);
+    ui.horizontal(add);
+    // the margin under the content is wider than the one under the buttons
+    ui.add_space(-4.0 - ui.spacing().item_spacing.y);
+}
+
+/// Small dialog drawn inside the window `ctx` belongs to (settings), centered, with the same title bar. False once
+/// closed with the cross.
+pub fn inner_dialog(ctx: &egui::Context, key: &str, title: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) -> bool {
+    let mut open = true;
+    let mut body = Some(add);
+    egui::Window::new(title)
+        .id(egui::Id::unique(("inner_dialog", key)))
+        .title_bar(false)
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0.0))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            let win = OsWindow::dialog("inner_dialog", title, width);
+            ui.set_width(width);
+            let gap = ui.spacing().item_spacing.y;
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let (bar, _) = ui.allocate_exact_size(vec2(width, TITLE_H), Sense::hover());
+            let mut parts = |ui: &mut egui::Ui, part: Part| {
+                if part == Part::Body {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    if let Some(add) = body.take() {
+                        add(ui)
+                    }
+                }
+            };
+            open = win.title_bar(ui, bar, &mut parts);
+            win.body(ui, &mut parts);
+        });
+    open
 }
 
 /// Edges and corners: drag = system resize.

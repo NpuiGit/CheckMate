@@ -2,7 +2,6 @@
 
 pub const PAIRS: &[(&str, &str)] = &[
     ("Annuler la validation (réafficher l'avertissement)", "Undo validation (show the warning again)"),
-    ("✓ Valider (ignorer l'avertissement)", "✓ Validate (ignore the warning)"),
     (
         "✓ Validée à la main : avertissement ignoré (clic droit pour annuler)",
         "✓ Validated by hand: warning ignored (right-click to undo)",
@@ -19,7 +18,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucun", "None"),
     ("    scan en cours…", "    scanning…"),
     ("scan…", "scan…"),
-    ("{n} version(s)", "{n} version(s)"),
     ("hors nomenclature ({n})", "off-naming ({n})"),
     ("ignoré", "ignored"),
     (
@@ -30,8 +28,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Lire en B (Ctrl+double-clic)", "Play in B (Ctrl+double-click)"),
     ("Copier le chemin", "Copy path"),
     ("erreur lecture", "read error"),
-    ("  (+{others} autres séq.)", "  (+{others} other seq.)"),
-    ("  ⚠ plage ≠ {} ({}-{})", "  ⚠ range ≠ {} ({}-{})"),
     ("Nomenclature tolérée : « -v### » au lieu de « _v### »", "Tolerated naming: “-v###” instead of “_v###”"),
     ("Nommage libre : version {}{} (sans suffixe _V = v1)", "Free naming: version {}{} (no _V suffix = v1)"),
     (", prise « {} »", ", take “{}”"),
@@ -95,10 +91,6 @@ pub const PAIRS: &[(&str, &str)] = &[
         "Double-clic : lire en A · Ctrl+double-clic : lire en B",
         "Double click: play in A · Ctrl+double click: play in B",
     ),
-    ("Déposer ici → Bookmarks", "Drop here → Bookmarks"),
-    (
-        "Déposer : ajouté aux bookmarks (A et B restent en place)",
-        "Drop: added to the bookmarks (A and B stay in place)",
-    ),
     ("Ajouté aux bookmarks", "Added to the bookmarks"),
+    ("Valider (ignorer l'avertissement)", "Approve (ignore the warning)"),
 ];

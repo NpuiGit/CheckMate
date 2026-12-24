@@ -1,5 +1,6 @@
 //! Review PDF preview window: the pages as they will be exported, with the Export button at the top.
 
+use super::theme::{Controls as _, Tip as _};
 use super::*;
 use crate::pdf::{Item, PAGE_H, PAGE_W};
 use std::collections::HashMap;
@@ -19,57 +20,54 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
     let crop_shown = app.crop_frame().is_some();
     let size = vec2(720.0, 900.0);
     let win =
-        crate::ui::OsWindow::new("review_preview", crate::i18n::tr("Aperçu de la review"), size, vec2(360.0, 300.0));
+        crate::ui::OsWindow::new("review_preview", crate::i18n::tr("Aperçu de la review"), size, vec2(420.0, 300.0))
+            .icon("file-pdf");
     let open = win.show(ctx, |ui| {
         escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let Some(pv) = app.notes.preview.as_mut() else { return };
         let bar = ui.horizontal(|ui| {
             let n = pv.review.pages.len();
-            ui.label(RichText::new(crate::tf!("{n} page(s)", "{n} page(s)")).color(Color32::from_gray(170)));
+            theme::dim(ui, crate::tf!("{n} page(s)", "{n} page(s)"));
             // right, from left to right: background, Export (added in reverse order)
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let blue = ui.visuals().selection.bg_fill;
-                export = ui
-                    .add(
-                        egui::Button::new(RichText::new(crate::i18n::tr("Export")).strong().color(Color32::WHITE))
-                            .fill(blue),
-                    )
-                    .on_hover_text(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
+                export = theme::primary(ui, "", crate::i18n::tr("Exporter"))
+                    .tip(crate::i18n::tr("Exporter la review (PDF) dans un dossier"))
                     .clicked();
                 let label = |dark: bool| crate::i18n::tr(if dark { "Sombre" } else { "Clair" });
-                egui::ComboBox::from_id_salt("review_preview_bg")
+                theme::combo("review_preview_bg")
+                    .width(84.0)
                     .selected_text(label(opt.dark))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut opt.dark, false, label(false));
                         ui.selectable_value(&mut opt.dark, true, label(true));
                     })
                     .response
-                    .on_hover_text(crate::i18n::tr("Fond des pages"));
+                    .tip(crate::i18n::tr("Fond des pages"));
                 if crop_shown {
-                    ui.checkbox(&mut opt.crop_mask, crate::i18n::tr("Masque de recadrage"))
-                        .on_hover_text(crate::i18n::tr("Appliquer le masque de recadrage aux captures"));
+                    ui.check(&mut opt.crop_mask, crate::i18n::tr("Masque de recadrage"))
+                        .tip(crate::i18n::tr("Appliquer le masque de recadrage aux captures"));
                 }
             });
         });
         // zoom, centered on the window: − / percentage (click: 100 %) / +
         {
             let r = bar.response.rect;
-            let zr = Rect::from_center_size(pos2(ui.max_rect().center().x, r.center().y), vec2(130.0, r.height()));
+            let zr = Rect::from_center_size(pos2(ui.max_rect().center().x, r.center().y), vec2(100.0, r.height()));
             ui.scope_builder(
                 egui::UiBuilder::new().max_rect(zr).layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    if sign_button(ui, false).on_hover_text(crate::i18n::tr("Dézoomer")).clicked() {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if sign_button(ui, "minus", crate::i18n::tr("Dézoomer")).clicked() {
                         pv.zoom = zoom_step(pv.zoom, -1);
                     }
                     let pct = format!("{:.0} %", pv.zoom * 100.0);
-                    if ink_centered_label(ui, &pct, vec2(56.0, 20.0))
-                        .on_hover_text(crate::i18n::tr("Clic : 100 % (largeur de la fenêtre)"))
+                    if ink_centered_label(ui, &pct, vec2(44.0, 24.0))
+                        .tip(crate::i18n::tr("Clic : 100 % (largeur de la fenêtre)"))
                         .clicked()
                     {
                         pv.zoom = 1.0;
                     }
-                    if sign_button(ui, true).on_hover_text(crate::i18n::tr("Zoomer")).clicked() {
+                    if sign_button(ui, "plus", crate::i18n::tr("Zoomer")).clicked() {
                         pv.zoom = zoom_step(pv.zoom, 1);
                     }
                 },
@@ -78,7 +76,7 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
         for e in &pv.review.errors {
             ui.colored_label(WARN_C, e);
         }
-        ui.separator();
+        ui.add_space(4.0);
         let w = ((ui.available_width() - 8.0).clamp(200.0, 1100.0) * pv.zoom).round();
         let k = w / PAGE_W;
         let gap = 12.0;
@@ -182,18 +180,9 @@ fn zoom_step(z: f32, dir: i32) -> f32 {
     }
 }
 
-/// Zoom button whose − or + is drawn as lines on the exact centre of the button
-/// (font glyphs sit at different heights than digits).
-fn sign_button(ui: &mut egui::Ui, plus: bool) -> egui::Response {
-    let resp = ui.add_sized([24.0, 20.0], egui::Button::new(""));
-    let c = resp.rect.center();
-    let stroke = egui::Stroke::new(1.5, ui.visuals().widgets.style(&resp).fg_stroke.color);
-    let h = 4.5;
-    ui.painter().line_segment([pos2(c.x - h, c.y), pos2(c.x + h, c.y)], stroke);
-    if plus {
-        ui.painter().line_segment([pos2(c.x, c.y - h), pos2(c.x, c.y + h)], stroke);
-    }
-    resp
+/// Zoom button.
+fn sign_button(ui: &mut egui::Ui, icon: &str, tip: &str) -> egui::Response {
+    icons::Button::new(icon, vec2(24.0, 24.0), 13.0).tip(tip).show(ui)
 }
 
 /// Clickable text centred on the ink of its glyphs, so digits sit on the same

@@ -10,10 +10,12 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         let mut close = false;
         let open = OsWindow::dialog("message_dialog", &title, 480.0).show(&ctx, |ui| {
             ui.label(body);
-            ui.add_space(6.0);
-            if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
-                close = true;
-            }
+            footer(ui, |ui| {
+                let key = ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape));
+                if right(ui, |ui| theme::primary(ui, "", "OK").clicked()) || key {
+                    close = true;
+                }
+            });
         });
         if close || !open {
             app.dialog = None;
@@ -28,15 +30,8 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
                 "Cache size in MB (total RAM: {} MB)",
                 crate::cache::total_ram_mb()
             ));
-            ui.add(egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    ok = true;
-                }
-                if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                    close = true;
-                }
-            });
+            theme::num(ui, 90.0, egui::DragValue::new(&mut app.cache_mb_edit).range(512..=1_000_000).speed(64.0));
+            footer(ui, |ui| ok_cancel(ui, &mut ok, &mut close));
         });
         if ok {
             app.cache.set_budget_mb(app.cache_mb_edit);
@@ -53,22 +48,17 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         let mut ok = false;
         let open =
             OsWindow::dialog("annotation_text", crate::i18n::tr("Texte de l'annotation"), 340.0).show(&ctx, |ui| {
-                ui.label(crate::i18n::tr("Texte :"));
-                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(300.0));
+                let w = ui.available_width();
+                let r = ui.add(theme::field(&mut text, w));
                 if text.is_empty() && !r.has_focus() {
                     r.request_focus();
                 }
                 if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter)) {
                     ok = true;
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("OK").clicked() {
-                        ok = true;
-                    }
-                    if ui.button(crate::i18n::tr("Annuler")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        keep = false;
-                    }
-                });
+                let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
+                footer(ui, |ui| ok_cancel(ui, &mut ok, &mut cancel));
+                keep &= !cancel;
             });
         if !open {
             keep = false;
@@ -100,17 +90,16 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
         let mut ok = false;
         let key = ["prompt_file", "prompt_export"][kind];
         let open = OsWindow::dialog(key, title, 460.0).show(&ctx, |ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(420.0));
+            let w = ui.available_width();
+            let r = ui.add(theme::field(&mut text, w));
             if text.is_empty() && !r.has_focus() {
                 r.request_focus();
             }
             let enter = (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter));
-            ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked() || enter;
-                if ui.button(crate::i18n::tr("Annuler")).clicked() {
-                    keep = false;
-                }
-            });
+            ok = enter;
+            let mut cancel = false;
+            footer(ui, |ui| ok_cancel(ui, &mut ok, &mut cancel));
+            keep &= !cancel;
         });
         if !open {
             keep = false;
@@ -131,21 +120,24 @@ pub(super) fn dialogs(app: &mut App, ui: &mut egui::Ui) {
             crate::i18n::tr("Raccourcis clavier"),
             vec2(660.0, 580.0),
             vec2(320.0, 200.0),
-        );
+        )
+        .icon("keyboard");
         let open = win.show(&ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // keyboard: generated from the actions declared to the hotkey manager, by group
             let row = |ui: &mut egui::Ui, k: &str, t: &str| {
-                ui.label(RichText::new(k).strong());
-                ui.add(egui::Label::new(t).wrap());
+                ui.label(RichText::new(k).font(bold(13.0)));
+                ui.add(egui::Label::new(RichText::new(t).color(theme::TX2)).wrap());
                 ui.end_row();
             };
             let head = |ui: &mut egui::Ui, t: &str| {
-                ui.add_space(6.0);
-                ui.label(RichText::new(t).heading().size(15.0));
+                // a grid takes no blank space: a taller cell instead
+                let (r, _) = ui.allocate_exact_size(vec2(120.0, 30.0), Sense::hover());
+                let font = FontId::proportional(13.0);
+                ui.painter().text(r.left_bottom() - vec2(0.0, 2.0), Align2::LEFT_BOTTOM, t, font, theme::TX3);
                 ui.end_row();
             };
-            egui::Grid::new("help").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+            egui::Grid::new("help").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
                 for g in Group::ALL {
                     head(ui, crate::i18n::tr(g.title()));
                     for a in app.hotkeys.actions().iter().filter(|a| a.group == g) {
@@ -184,39 +176,25 @@ pub(super) fn toast(app: &mut App, ctx: &egui::Context) {
     let a = (2.2 - el).min(0.4) / 0.4;
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
     let c = ctx.content_rect();
-    let font = FontId::proportional(15.0);
+    let font = bold(13.0);
     let g = p.layout_no_wrap(t.clone(), font, Color32::WHITE.gamma_multiply(a));
     let r =
         egui::Rect::from_center_size(egui::pos2(c.center().x, c.bottom() - 150.0), g.size() + egui::vec2(28.0, 16.0));
-    p.rect_filled(r, 8.0, Color32::from_rgba_unmultiplied(20, 110, 60, (230.0 * a) as u8));
+    let edge = Stroke::new(1.0, theme::WIN_LINE.gamma_multiply(a));
+    p.rect(r, theme::WIN_R, theme::WIN.gamma_multiply(a), edge, egui::StrokeKind::Inside);
     p.galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
     ctx.request_repaint();
 }
 
-/// Title bar background of floating windows (darker than the body).
-pub const WIN_TITLE_BG: Color32 = Color32::from_rgb(22, 23, 27);
-
-/// Floating window title: light, bold text.
-pub fn win_title(t: &str) -> RichText {
-    RichText::new(t).color(Color32::from_gray(242)).strong()
+/// Widgets against the right edge of a row.
+pub(crate) fn right<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add).inner
 }
 
-/// Shows a floating window with a dark, readable title bar.
-/// egui paints the active window's title bar with `widgets.open.weak_bg_fill`: replace it
-/// for the title, then restore the original color for the content (open drop-down menus).
-pub fn show_win<R>(
-    ctx: &egui::Context,
-    w: egui::Window<'_>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> Option<egui::InnerResponse<Option<R>>> {
-    let style = ctx.global_style();
-    let orig = style.visuals.widgets.open.weak_bg_fill;
-    let frame = egui::Frame::window(&style).fill(WIN_TITLE_BG);
-    ctx.global_style_mut(|s| s.visuals.widgets.open.weak_bg_fill = WIN_TITLE_BG);
-    let r = w.title_frame(frame).show(ctx, |ui| {
-        ui.style_mut().visuals.widgets.open.weak_bg_fill = orig;
-        add(ui)
+/// "Cancel" and "OK" at the right of a dialog's footer.
+fn ok_cancel(ui: &mut egui::Ui, ok: &mut bool, cancel: &mut bool) {
+    right(ui, |ui| {
+        *ok |= theme::primary(ui, "", "OK").clicked();
+        *cancel |= theme::ghost(ui, "", crate::i18n::tr("Annuler")).clicked();
     });
-    ctx.global_style_mut(|s| s.visuals.widgets.open.weak_bg_fill = orig);
-    r
 }

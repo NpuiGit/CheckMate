@@ -63,85 +63,60 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
             drop_pos(&ctx).and_then(|p| app.notes.images.card_rects.iter().find(|(_, r)| r.contains(p)).cloned())
         {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_note")));
-            p.rect_stroke(r, 4.0, Stroke::new(2.5, Color32::from_rgb(255, 190, 0)), egui::StrokeKind::Outside);
+            p.rect_stroke(r, 4.0, Stroke::new(2.0, theme::AMBER), egui::StrokeKind::Outside);
         }
     } else if n > 0 {
-        let r = ctx.content_rect();
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_hint")));
         let pos = drop_pos(&ctx);
-        let over_b = n == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
-        let over_a = n == 1 && !over_b && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
-        let over_marks = marks.zip(pos).is_some_and(|(z, p)| z.contains(p));
-        p.rect_filled(r, 0.0, Color32::from_black_alpha(150));
+        let inside = |z: Option<Rect>| z.zip(pos).is_some_and(|(z, p)| z.contains(p));
+        let over_marks = inside(marks);
+        let over_b = n == 1 && inside(b_zone);
+        let over_a = n == 1 && !over_b && inside(a_zone);
+        let over_view = !over_marks && !over_b && !over_a;
+        let tr = crate::i18n::tr;
+        p.rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(153));
+        // what each place does, the one under the pointer filled
+        let zone = |z: Rect, edge: Color32, fill: Color32, size: f32, title: &str, sub: &str| {
+            p.rect(z, theme::PANEL_R, fill, Stroke::new(2.0, edge), egui::StrokeKind::Inside);
+            let dy = if sub.is_empty() { 0.0 } else { size * 0.7 };
+            p.text(z.center() - vec2(0.0, dy), Align2::CENTER_CENTER, title, bold(size), Color32::WHITE);
+            if !sub.is_empty() {
+                let at = z.center() + vec2(0.0, size * 0.7);
+                p.text(at, Align2::CENTER_CENTER, sub, FontId::proportional(14.0), Color32::from_gray(0xe0));
+            }
+        };
+        const IDLE: Color32 = Color32::from_rgba_premultiplied(9, 9, 9, 235);
+        const HOT_A: Color32 = Color32::from_rgb(0x35, 0x60, 0x4a);
+        const HOT_B: Color32 = Color32::from_rgb(0x3f, 0x5f, 0x85);
+        const HOT_M: Color32 = Color32::from_rgb(0x6b, 0x55, 0x24);
+        let has_b = app.b.is_some();
+        // dropped on the viewer, a single media takes A and empties B
+        let clears_b = over_view && has_b && n == 1;
         if let Some(z) = marks {
-            p.rect(
-                z.shrink(4.0),
-                6.0,
-                if over_marks { STAR_C.gamma_multiply(0.25) } else { Color32::from_black_alpha(120) },
-                Stroke::new(2.5, STAR_C),
-                egui::StrokeKind::Inside,
-            );
-            p.text(
-                z.center(),
-                Align2::CENTER_CENTER,
-                crate::i18n::tr("Déposer ici → Bookmarks"),
-                FontId::proportional(16.0),
-                Color32::WHITE,
-            );
+            let z = Rect::from_min_size(z.min + vec2(4.0, 74.0), vec2(z.width() - 8.0, 104f32.min(z.height() - 78.0)));
+            zone(z, theme::AMBER, if over_marks { HOT_M } else { IDLE }, 16.0, tr("Ajouter aux bookmarks"), "");
         }
         if let Some(z) = a_zone.filter(|_| n == 1) {
-            p.rect(
-                z.expand(3.0),
-                6.0,
-                if over_a { A_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
-                Stroke::new(2.5, A_C),
-                egui::StrokeKind::Outside,
-            );
-            p.text(
-                z.center(),
-                Align2::CENTER_CENTER,
-                crate::i18n::tr("Déposer ici → A"),
-                FontId::proportional(16.0),
-                Color32::WHITE,
-            );
+            let sub = if over_a && has_b { tr("B reste en place") } else { "" };
+            zone(z, theme::A, if over_a { HOT_A } else { IDLE }, 16.0, tr("Remplacer A"), sub);
         }
         if let Some(z) = b_zone.filter(|_| n == 1) {
-            // B target visible above the veil
-            p.rect(
-                z.expand(3.0),
-                6.0,
-                if over_b { B_C.gamma_multiply(0.55) } else { Color32::from_black_alpha(120) },
-                Stroke::new(2.5, B_C),
-                egui::StrokeKind::Outside,
-            );
-            p.text(
-                z.center(),
-                Align2::CENTER_CENTER,
-                crate::i18n::tr("Déposer ici → B"),
-                FontId::proportional(16.0),
-                Color32::WHITE,
-            );
+            if clears_b {
+                zone(z, theme::WARN, IDLE, 16.0, tr("B sera retiré"), "");
+            } else {
+                let sub = if over_b { tr("A reste en place") } else { "" };
+                let title = if has_b { tr("Remplacer B") } else { tr("Ouvrir en B") };
+                zone(z, theme::B, if over_b { HOT_B } else { IDLE }, 16.0, title, sub);
+            }
         }
-        if !over_b && !over_a && !over_marks {
-            p.rect_stroke(
-                r.shrink(12.0),
-                8.0,
-                Stroke::new(3.0, Color32::from_rgb(30, 123, 242)),
-                egui::StrokeKind::Inside,
-            );
-        }
-        ctx.request_repaint_after(std::time::Duration::from_millis(30));
-        let t = if over_marks {
-            crate::i18n::tr("Déposer : ajouté aux bookmarks (A et B restent en place)")
-        } else if over_b {
-            crate::i18n::tr("Déposer : le média s'ouvre en B (A reste en place)")
-        } else if over_a {
-            crate::i18n::tr("Déposer : le média remplace A (B reste en place)")
-        } else if n > 1 {
-            crate::i18n::tr("Déposer : le 1er média s'ouvre en A, le 2e en B")
-        } else {
-            crate::i18n::tr("Déposer : média ou dossier d'images → A")
+        let (title, sub) = match (n > 1, clears_b, app.a.is_some()) {
+            (true, ..) => (tr("Ouvrir en A et B"), tr("Le 1er média s'ouvre en A, le 2e en B")),
+            (_, true, _) => (tr("Ouvrir en A, seul"), tr("Le média remplace A, et B est retiré")),
+            (.., true) => (tr("Ouvrir en A"), tr("Le média remplace A")),
+            _ => (tr("Ouvrir en A"), tr("Média ou dossier d'images")),
         };
-        p.text(r.center(), Align2::CENTER_CENTER, t, FontId::proportional(20.0), Color32::WHITE);
+        let fill = if over_view { HOT_A.gamma_multiply(0.5) } else { Color32::from_black_alpha(90) };
+        zone(app.view.rect.intersect(ctx.content_rect()), theme::A, fill, 20.0, title, sub);
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
     }
 }

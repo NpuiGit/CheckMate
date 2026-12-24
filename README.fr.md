@@ -85,4 +85,5 @@ Le dossier `ffmpeg\` livré par l'installateur est une build GPL de [FFmpeg-Buil
 (avec x264) ; sa licence est dans `ffmpeg\LICENSE.txt`.
 
 OpenColorIO et ses dépendances (yaml-cpp, Expat, Imath, pystring, zlib, minizip-ng) sont compilés dans
-`CheckMate.exe` ; leurs licences sont dans `third-party-licenses.txt`.
+`CheckMate.exe`, comme les icônes de l'interface, de [Phosphor](https://phosphoricons.com) (MIT) ; leurs licences sont
+dans `third-party-licenses.txt`.

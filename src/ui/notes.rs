@@ -1,20 +1,41 @@
 //! Notes panel: general note of the version, then one card per review note (frame or range, timecode, text).
 
+use super::theme::Tip as _;
 use super::*;
 
 // ====================================================================== notes
 pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
-    ui.add_space(4.0);
-    ui.label(RichText::new(crate::i18n::tr("Notes de review")).strong());
+    egui::Frame::NONE.inner_margin(10.0).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        notes_content(app, ui);
+    });
+}
+
+fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     let Some(path) = app.notes_path() else {
-        ui.label("—");
+        theme::title(ui, crate::i18n::tr("Notes de review"));
+        theme::hint(ui, crate::i18n::tr("Les notes du média ouvert en A s'affichent ici."));
         return;
     };
-    let title = app.a.as_ref().map(|a| a.version.name.clone()).unwrap_or_default();
-    ui.label(RichText::new(title).color(A_C));
+    let name = app.a.as_ref().map(|a| a.version.name.clone()).unwrap_or_default();
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        theme::title(ui, crate::i18n::tr("Notes de review"));
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 18.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                theme::tag(ui, 0, 16.0);
+                ui.add(egui::Label::new(RichText::new(name).color(theme::TX2)).truncate());
+            },
+        );
+    });
     let r = ui.add(
         egui::TextEdit::multiline(&mut app.notes.text)
             .desired_rows(2)
+            .min_size(vec2(0.0, 46.0))
+            .margin(egui::Margin::symmetric(9, 6))
             .desired_width(f32::INFINITY)
             .hint_text(crate::i18n::tr("Remarques générales sur cette version…")),
     );
@@ -24,31 +45,25 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     if r.lost_focus() {
         app.save_note();
     }
-    ui.add_space(4.0);
     let has_notes = !app.store.notes(&path).notes.is_empty();
-    // the PDF button goes right of the "+ Note" line, side by side
-    let pdf_label = crate::i18n::tr("Visualiser/Exporter PDF");
     let mut preview = false;
-    let pdf_button = |ui: &mut egui::Ui| {
-        ui.small_button(pdf_label).on_hover_text(crate::i18n::tr("Voir le PDF de la review, puis l'exporter")).clicked()
-    };
     ui.horizontal(|ui| {
-        if ui
-            .small_button(crate::i18n::tr("+ Note"))
-            .on_hover_text(crate::i18n::tr("Nouvelle note sur cette frame, sans dessin"))
-            .clicked()
-        {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let tip = crate::i18n::tr("Nouvelle note sur cette frame, sans dessin");
+        if theme::icon_text(ui, "plus", "Note").tip(tip).clicked() {
             app.add_text_note();
         }
         // above the list: always visible, however long the list; the export happens from the preview
         if has_notes {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| preview = pdf_button(ui));
+            let tip = crate::i18n::tr("Voir le PDF de la review, puis l'exporter");
+            // narrow panel: a shorter label
+            let label = if ui.available_width() > 190.0 { crate::i18n::tr("Visualiser / Exporter PDF") } else { "PDF" };
+            preview = theme::icon_text(ui, "file-pdf", label).tip(tip).clicked();
         }
     });
     if preview {
         app.preview_review();
     }
-    ui.add_space(6.0);
     let notes: Vec<(String, i64, i64, String, Vec<String>)> = app
         .store
         .notes(&path)
@@ -69,27 +84,29 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
         for (id, a, b, mut text, images) in notes {
             let sel = app.notes.selected.as_deref() == Some(id.as_str());
-            // flat card: one uniform background, no outline; the selected one is tinted, with an amber bar
+            // flat card: one uniform background, no outline; the selected one is lighter, with an amber bar
             // on the left (the color of the notes' bars on the timeline)
             let frame = egui::Frame::NONE
-                .inner_margin(egui::Margin { left: 9, right: 6, top: 5, bottom: 6 })
-                .fill(if sel { CARD_SEL } else { CARD });
+                .inner_margin(egui::Margin { left: 13, right: 12, top: 9, bottom: 10 })
+                .fill(if sel { theme::SEL } else { theme::CARD });
             let card = frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let head = ui.horizontal(|ui| {
                     // first and last frames: typed (click) or dragged
                     // compact: the fields, the timecode and the two icons fit a narrow panel
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    ui.spacing_mut().interact_size.x = 16.0;
-                    ui.spacing_mut().button_padding = vec2(3.0, 1.0);
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().interact_size = vec2(16.0, 22.0);
+                    ui.spacing_mut().button_padding = vec2(0.0, 1.0);
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                    ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
                     let (mut na, mut nb) = (a, b);
                     let r_in = ui
                         .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
-                        .on_hover_text(crate::i18n::tr("Première frame de la note (clic : taper)"));
-                    ui.label("–");
+                        .tip(crate::i18n::tr("Première frame de la note (clic : taper)"));
+                    ui.label(RichText::new("–").color(theme::TX3));
                     let r_out = ui
                         .add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
-                        .on_hover_text(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
+                        .tip(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
                     // typing or dragging a frame field of another note selects it
                     if !sel && [&r_in, &r_out].iter().any(|r| r.gained_focus() || r.drag_started()) {
                         go = Some((id.clone(), a));
@@ -106,20 +123,23 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                         range = Some((id.clone(), na, nb));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::flat_button(ui, "close_box", vec2(22.0, 22.0), crate::i18n::tr("Supprimer la note"))
+                        if icons::Button::new("x", [22.0, 22.0], 13.0)
+                            .fg(theme::TX2)
+                            .tip(crate::i18n::tr("Supprimer la note"))
+                            .show(ui)
                             .clicked()
                         {
                             delete = Some(id.clone());
                         }
                         // file picker (Windows); files can also be dropped on the card
                         if cfg!(windows)
-                            && icons::flat_button(
-                                ui,
-                                "add_image",
-                                vec2(22.0, 22.0),
-                                crate::i18n::tr("Joindre une image de référence (ou la glisser-déposer sur la note)"),
-                            )
-                            .clicked()
+                            && icons::Button::new("paperclip", [22.0, 22.0], 14.0)
+                                .fg(theme::TX2)
+                                .tip(crate::i18n::tr(
+                                    "Joindre une image de référence (ou la glisser-déposer sur la note)",
+                                ))
+                                .show(ui)
+                                .clicked()
                         {
                             pick = Some(id.clone());
                         }
@@ -134,7 +154,8 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                     egui::TextEdit::multiline(&mut text)
                         .frame(egui::Frame::NONE)
                         .background_color(Color32::TRANSPARENT)
-                        .desired_rows(2)
+                        .margin(egui::Margin::ZERO)
+                        .desired_rows(1)
                         .desired_width(f32::INFINITY)
                         .hint_text(crate::i18n::tr("Commentaire…")),
                 );
@@ -163,7 +184,7 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                                 }
                                 None => ui.add(egui::Spinner::new().size(THUMB_H * 0.6)),
                             };
-                            let r = r.on_hover_text(crate::i18n::tr("Clic : agrandir — clic droit : retirer l'image"));
+                            let r = r.tip(crate::i18n::tr("Clic : agrandir — clic droit : retirer l'image"));
                             if r.clicked() {
                                 view = Some(name.clone());
                             }
@@ -187,8 +208,6 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
                 card.response.scroll_to_me(None);
                 app.notes.reveal = false;
             }
-            // same gap as the panel margin on the sides (8 px)
-            ui.add_space(8.0 - ui.spacing().item_spacing.y);
         }
     });
     if let Some((id, t)) = typed {
@@ -220,10 +239,6 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
 const THUMB_H: f32 = 48.0;
 
 /// File picker for reference images (Windows).
-/// Note card background, and the selected card's (tinted toward the amber of the timeline bars).
-const CARD: Color32 = Color32::from_rgb(42, 43, 49);
-const CARD_SEL: Color32 = Color32::from_rgb(52, 49, 38);
-
 fn pick_note_images(app: &mut App, id: &str) {
     #[cfg(windows)]
     {
@@ -245,7 +260,9 @@ fn image_window(app: &mut App, ctx: &egui::Context) {
     let tex = app.note_texture(&name);
     let mut escape = false;
     let win =
-        OsWindow::new("note_image_view", crate::i18n::tr("Image de référence"), vec2(820.0, 520.0), vec2(240.0, 160.0));
+        OsWindow::new("note_image_view", crate::i18n::tr("Image de référence"), vec2(820.0, 520.0), vec2(240.0, 160.0))
+            .icon("image")
+            .margin(2.0);
     let open = win.show(ctx, |ui| {
         escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
         match tex {
