@@ -28,6 +28,24 @@ pub struct Playback {
     pub scrub: super::scrub::Scrub,
 }
 
+impl Playback {
+    /// In point (an out point before it is dropped).
+    fn set_in(&mut self, f: Option<i64>) {
+        self.inp = f;
+        if self.out.zip(f).is_some_and(|(o, i)| o < i) {
+            self.out = None;
+        }
+    }
+
+    /// Out point (an in point after it is dropped).
+    fn set_out(&mut self, f: Option<i64>) {
+        self.out = f;
+        if self.inp.zip(f).is_some_and(|(i, o)| i > o) {
+            self.inp = None;
+        }
+    }
+}
+
 impl App {
     // ============================================================ playback
     pub fn b_offset(&self) -> i64 {
@@ -148,18 +166,24 @@ impl App {
 
     /// In point on the current frame (an out point before it is dropped).
     pub fn set_in_point(&mut self) {
-        self.play.inp = Some(self.play.frame);
-        if self.play.out.is_some_and(|o| o < self.play.frame) {
-            self.play.out = None;
-        }
+        self.play.set_in(Some(self.play.frame));
         self.request();
     }
 
     /// Out point on the current frame (an in point after it is dropped).
     pub fn set_out_point(&mut self) {
-        self.play.out = Some(self.play.frame);
-        if self.play.inp.is_some_and(|i| i > self.play.frame) {
-            self.play.inp = None;
+        self.play.set_out(Some(self.play.frame));
+        self.request();
+    }
+
+    /// In (`false`) or out (`true`) point typed or dragged in the playback bar, brought back into the media. The first
+    /// or last frame is no point at all.
+    pub fn edit_range(&mut self, out: bool, f: i64) {
+        let f = f.clamp(self.play.first, self.play.last);
+        if out {
+            self.play.set_out((f != self.play.last).then_some(f));
+        } else {
+            self.play.set_in((f != self.play.first).then_some(f));
         }
         self.request();
     }

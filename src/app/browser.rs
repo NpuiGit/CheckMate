@@ -10,6 +10,16 @@ pub enum Selection {
     Folder(String, String),
 }
 
+/// What the listing of a sub-folder found on the disk.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Listed {
+    /// the root of the project doesn't answer
+    NoRoot,
+    /// the root is there, not the folder
+    NoFolder,
+    Read,
+}
+
 /// Browser: shots of the project's sub-folder, expanded tree, selection, filters.
 pub struct BrowserState {
     pub shots: Vec<Shot>,
@@ -17,6 +27,8 @@ pub struct BrowserState {
     /// bookmarked ones
     pub kept: Vec<Shot>,
     pub shots_msg: String,
+    /// result of the last listing, for the message
+    pub listed: Listed,
     pub expanded: HashSet<String>,
     pub collapsed_depts: HashSet<(String, String)>,
     pub collapsed_groups: HashSet<(String, String, String)>,
@@ -31,6 +43,8 @@ pub struct BrowserState {
     pub scan_gen: u64,
     /// bookmarked shots whose folder wasn't found
     pub gone: HashSet<PathBuf>,
+    /// bookmarked media outside the sub-folders → it is on the disk (absent: not checked yet)
+    pub media_there: HashMap<String, bool>,
     /// the shot list is being read
     pub listing: bool,
     /// element to show in the tree as soon as it is read
@@ -155,7 +169,7 @@ impl App {
         p.views.insert(folder, view);
     }
 
-    pub(super) fn update_shots_msg(&mut self, root_ok: bool) {
+    pub(super) fn update_shots_msg(&mut self, listed: Listed) {
         let Some(p) = self.projects.active() else {
             self.browser.shots_msg.clear();
             return;
@@ -164,8 +178,10 @@ impl App {
         let dir = pipe.shots_dir(&p.root_path()).display().to_string();
         self.browser.shots_msg = if !self.browser.shots.is_empty() {
             crate::tf!("{} éléments dans {}.\nDépliez un élément pour voir les sorties par département ; double-cliquez une version pour la lire.", "{} items in {}.\nExpand an item to see outputs by department; double-click a version to play it.", self.browser.shots.len(), dir)
-        } else if !root_ok {
+        } else if listed == Listed::NoRoot {
             crate::tf!("Projet injoignable\n{}\n\nVérifiez l'accès au serveur, puis rescannez (⟳). Le chemin du projet se change dans Réglages > Projets.", "Project unreachable\n{}\n\nCheck the access to the server, then rescan (⟳). The project path can be changed in Settings > Projects.", p.root)
+        } else if listed == Listed::NoFolder && pipe.is_free() {
+            crate::tf!("Pas de dossier « {} » dans ce projet\n{dir}\n\nIl s'affichera ici dès qu'il existera (⟳). CheckMate ne crée aucun dossier.", "No “{}” folder in this project\n{dir}\n\nIt will show here as soon as it exists (⟳). CheckMate creates no folder.", pipe.name)
         } else {
             let tree = if pipe.is_free() {
                 format!("{}\\{}", pipe.free.path.trim_matches(['/', '\\']), crate::i18n::tr("<un dossier par envoi>"))
@@ -180,7 +196,7 @@ impl App {
     /// Computed texts redone after a language change.
     pub fn refresh_texts(&mut self) {
         if !self.browser.listing {
-            self.update_shots_msg(true);
+            self.update_shots_msg(self.browser.listed);
         }
     }
 
@@ -216,22 +232,30 @@ impl App {
         let (gen, tx, ctx) = (self.browser.scan_gen, self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let shots = scanner::scan_shot_list(&dir, &pipe);
-            let root_ok = !shots.is_empty() || root.is_dir();
-            let _ = tx.send(BgMsg::Reachable(id, root_ok));
-            let _ = tx.send(BgMsg::ShotList(gen, shots, root_ok));
+            let listed = if !shots.is_empty() || dir.is_dir() {
+                Listed::Read
+            } else if root.is_dir() {
+                Listed::NoFolder
+            } else {
+                Listed::NoRoot
+            };
+            let _ = tx.send(BgMsg::Reachable(id, listed != Listed::NoRoot));
+            let _ = tx.send(BgMsg::ShotList(gen, shots, listed));
             ctx.request_repaint();
         });
         self.scan_bookmarks(true);
+        self.check_media(true);
     }
 
-    pub(super) fn on_shot_list(&mut self, gen: u64, shots: Vec<Shot>, root_ok: bool) {
+    pub(super) fn on_shot_list(&mut self, gen: u64, shots: Vec<Shot>, listed: Listed) {
         if gen != self.browser.scan_gen {
             return;
         }
         self.browser.shots = shots;
         self.browser.listing = false;
         self.browser.scanning_shots.clear();
-        self.update_shots_msg(root_ok);
+        self.browser.listed = listed;
+        self.update_shots_msg(listed);
         // nothing read (server down): the expanded rows are kept for the next time
         if !self.browser.shots.is_empty() {
             let names: HashSet<&str> = self.browser.shots.iter().map(|s| s.name.as_str()).collect();

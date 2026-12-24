@@ -11,6 +11,25 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Bookmarks on dropped media** (#158): a file or image folder dropped in the viewer appears under the browser's
+  bookmarks while it is loaded, its star keeps it. Dropping it on the browser bookmarks it without changing A and B.
+  The path is kept in the project, the file isn't copied.
+- **Right-click menu in the viewer** (#158): fit to window, zoom 100 % / 200 %, then bookmark, open the folder or copy
+  the path of the media under the mouse. Dragging with the right button still pans.
+- **In / Out fields in the playback bar** (#158): always shown right of the frame number, to type or drag the in and
+  out points. Emptying a field removes that point, ✕ clears both.
+- **Default template** (#158): choose which template is offered first when creating a project.
+
+### Changed
+
+- New projects made from the built-in "CheckMate" template also get an `OUT` sub-folder (free, latest first) (#158).
+  Existing projects are unchanged.
+- **Templates…** shows a plain list with every action visible (apply, export, rename, delete) instead of nested menus
+  (#158).
+- Playback bar (#158): the frame rate comes before the frame number, the sound controls stay last.
+
 ## [0.8.0]
 
 ### Added

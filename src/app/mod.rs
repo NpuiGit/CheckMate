@@ -34,6 +34,7 @@ mod hotkeys;
 mod idle_cursor;
 mod launch;
 mod media;
+mod media_bookmarks;
 mod meta;
 mod note_images;
 mod outliner;
@@ -60,6 +61,7 @@ pub use hotkeys::*;
 pub use idle_cursor::*;
 pub use launch::{launch_paths, launch_slot};
 pub use media::*;
+pub use media_bookmarks::*;
 pub use meta::*;
 pub use note_images::*;
 pub use outliner::*;
@@ -164,10 +166,14 @@ pub enum BgMsg {
         Vec<(String, PrepResult)>,
         Vec<(PathBuf, Option<(Version, Arc<Sequence>)>)>,
     ),
-    /// shot list of the sub-folder shown: scan number, shots, the project root answered
-    ShotList(u64, Vec<Shot>, bool),
+    /// shot list of the sub-folder shown: scan number, shots, what was found on the disk
+    ShotList(u64, Vec<Shot>, Listed),
     /// bookmarked shot: scan number, shot, its folder exists
     Kept(u64, Shot, bool),
+    /// bookmarked media outside the sub-folders: its path, it is on the disk
+    MediaChecked(String, bool),
+    /// media to bookmark: project id, where they are, the ones that can't be read
+    MediaFound(String, Vec<MediaMark>, Vec<PathBuf>),
     /// shots of the A and B of the last session, their versions read
     Session(Vec<Shot>),
     /// project id, its root answered
@@ -382,6 +388,8 @@ impl App {
                 filter_active: false,
                 scan_gen: 0,
                 gone: HashSet::new(),
+                media_there: HashMap::new(),
+                listed: Listed::Read,
                 listing: false,
                 reveal: None,
                 reachable: HashMap::new(),
@@ -427,6 +435,7 @@ impl App {
                 zoom: 1.0,
                 pan: egui::Vec2::ZERO,
                 need_fit: true,
+                menu_slots: vec![],
                 fit_auto: true,
                 fit_vp: egui::Vec2::ZERO,
                 vp_size: egui::Vec2::ZERO,
@@ -508,6 +517,7 @@ impl App {
                 win_geom: None,
                 a_drop_rect: None,
                 b_drop_rect: None,
+                browser_rect: None,
                 idle_cursor: Default::default(),
             },
             hotkeys: Hotkeys::default(),
@@ -555,8 +565,10 @@ impl App {
                     }
                 }
                 BgMsg::Audio(uid, t) => self.audio_decoded(uid, t),
-                BgMsg::ShotList(gen, shots, root_ok) => self.on_shot_list(gen, shots, root_ok),
+                BgMsg::ShotList(gen, shots, listed) => self.on_shot_list(gen, shots, listed),
                 BgMsg::Kept(gen, s, exists) => self.on_kept(gen, s, exists),
+                BgMsg::MediaChecked(path, there) => self.on_media_checked(path, there),
+                BgMsg::MediaFound(id, marks, bad) => self.on_media_found(&id, marks, bad),
                 BgMsg::Session(shots) => self.restore_session(shots),
                 BgMsg::Reachable(id, ok) => {
                     self.browser.reachable.insert(id, ok);

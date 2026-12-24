@@ -281,13 +281,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// One frame with these events, then the shapes of the following ones.
+    fn drawn_after(h: &mut Headless, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        for e in events {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                time: Some(h.t0.elapsed().as_secs_f64()),
+                events: vec![e],
+                ..Default::default()
+            };
+            let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));
+            out.textures_delta.clear();
+        }
+        drawn(h)
+    }
+
+    /// A media from outside the project: offered in the browser while it is in A, kept as a bookmark, grey once gone
+    /// from the disk; the viewer's right-click menu does the same.
+    #[test]
+    fn dropped_media_and_viewer_menu() {
+        use crate::i18n::tr;
+        let (dir, store) = two_projects("dropped");
+        let img = image::RgbImage::new(4, 2);
+        let loose = dir.join("elsewhere");
+        std::fs::create_dir_all(&loose).unwrap();
+        for f in 1001..=1010 {
+            img.save(loose.join(format!("plate.{f}.png"))).unwrap();
+        }
+        let mut h = with_store(&dir, store);
+        assert!(h.until(WAIT, |a| a.shot("sh_0010").is_some()));
+        h.app.open_file(loose.join("plate.1003.png"));
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        assert_eq!(h.app.dropped_media().len(), 1);
+        assert!(text_top(&drawn(&mut h), tr("déposé")).is_some());
+        // right click in the viewer
+        let pos = egui::pos2(SCREEN.x * 0.6, SCREEN.y * 0.4);
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let shapes = drawn_after(&mut h, vec![egui::Event::PointerMoved(pos), click(true), click(false)]);
+        let y = |t: &'static str| text_top(&shapes, tr(t)).unwrap_or_else(|| panic!("{t} not drawn"));
+        assert!(y("Ouvrir le dossier") < y("Copier le chemin"));
+        h.app.toggle_slot_bookmark(0);
+        assert!(h.until(WAIT, |a| a.bookmarked_media().len() == 1));
+        assert!(h.app.dropped_media().is_empty());
+        let shapes = drawn(&mut h);
+        assert!(text_top(&shapes, tr("externe")).is_some() && text_top(&shapes, tr("déposé")).is_none());
+        // a version of the project dropped on the browser: a normal bookmark, A stays
+        let ver = dir.join("one/WORK/shots/sh_0010/images/compositing/sh_0010-compositing-work_v001");
+        h.app.bookmark_media(vec![ver]);
+        assert!(h.until(WAIT, |a| a.bookmarks().len() == 1));
+        assert!(h.app.a.as_ref().unwrap().version.path.starts_with(&loose));
+        // gone from the disk
+        std::fs::remove_dir_all(&loose).unwrap();
+        h.app.scan_root();
+        assert!(h.until(WAIT, |a| a.browser.media_there.values().any(|there| !there)));
+        // removed
+        h.app.toggle_slot_bookmark(0);
+        assert!(h.app.bookmarked_media().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The built-in template has an OUT sub-folder; a project without that folder says so.
+    #[test]
+    fn missing_out_folder() {
+        let (dir, store) = two_projects("no_out");
+        let mut h = with_store(&dir, store);
+        h.app.show_folder("OUT");
+        assert!(h.until(WAIT, |a| a.browser.shots_msg.contains("« OUT »") || a.browser.shots_msg.contains("“OUT”")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// In and out points typed in the playback bar.
+    #[test]
+    fn in_out_fields() {
+        let mut h = Headless::new(None);
+        (h.app.play.first, h.app.play.last) = (1001, 1100);
+        let range = |a: &App| (a.play.inp, a.play.out);
+        h.app.edit_range(false, 1010);
+        h.app.edit_range(true, 1050);
+        assert_eq!(range(&h.app), (Some(1010), Some(1050)));
+        // outside the media: its first or last frame, so no point
+        h.app.edit_range(true, 5000);
+        assert_eq!(range(&h.app), (Some(1010), None));
+        h.app.edit_range(false, 0);
+        assert_eq!(range(&h.app), (None, None));
+        // an in point after the out point replaces it
+        h.app.edit_range(true, 1020);
+        h.app.edit_range(false, 1030);
+        assert_eq!(range(&h.app), (Some(1030), None));
+    }
+
     /// Free sub-folder: dates, then the real folders (chains on one row); filter by format, bookmarked folder, media
     /// in A with the other media of the date in its menu, and everything back in place at the next launch.
     #[test]
     fn free_sub_folder() {
         use crate::app::{Deferred, Marked, Selection};
-        use crate::pipeline::Pipeline;
-        let (dir, mut store) = two_projects("free");
+        let (dir, store) = two_projects("free");
         let out = dir.join("one/OUT");
         let img = image::RgbImage::new(4, 2);
         for d in ["2026-12-05", "2026-12-07 - Send Client/shots/jpg/v001", "2026-12-07 - Send Client/stills"] {
@@ -298,8 +391,6 @@ mod tests {
         }
         img.save(out.join("2026-12-07 - Send Client/stills/lamp.png")).unwrap();
         std::fs::write(out.join("2026-12-07 - Send Client/edit.mov"), "x").unwrap();
-        let p = store.active_mut().unwrap();
-        p.folders.push(Pipeline::free_from(&Pipeline::default(), "OUT"));
         let day = "2026-12-07 - Send Client";
         let mut h = with_store(&dir, store);
         h.app.show_folder("OUT");

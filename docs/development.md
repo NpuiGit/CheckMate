@@ -102,6 +102,7 @@ defined alongside the `App` methods that handle it:
 |---|---|---|
 | `browser.rs` | `browser: BrowserState` | project and sub-folder shown, their scan, shots, expanded tree, selection, filters, validation |
 | `bookmarks.rs` | (in `projects` and `browser`) | bookmarks: what they point to, background scan of their shots, jump in the tree |
+| `media_bookmarks.rs` | (in `projects` and `browser`) | bookmarks on media outside the project's tree (`Project::media`, paths): dropped media, background search and check |
 | `drag_out.rs` | `dragout: DragOutState` | dragging a version to Explorer |
 | `launch.rs` | `launch: LaunchQueue` | paths given on the command line (Explorer's "Open with CheckMate", `--a` / `--b`) or received from later launches, gathered for 400 ms (one process per selected file) and opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
@@ -184,6 +185,7 @@ own file:
 | `color_tools.rs` | CC button (click on / off, right-click menu) and the Correction, Levels and Curves windows |
 | `os_window.rs` | floating windows and dialogs (`OsWindow`, `OsWindow::dialog`) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
+| `viewer_menu.rs` | right-click menu of the viewer (zoom; bookmark, folder and path of the media under the mouse) |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |
 | `notes.rs` | notes panel (general note, Preview/Export PDF, one card per note with editable frames) |
 | `outliner.rs` | Cryptomatte outliner window |

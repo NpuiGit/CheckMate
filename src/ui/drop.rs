@@ -36,6 +36,12 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
         app.import_note_images(&id, files);
         return;
     }
+    // browser panel: bookmarks, A and B stay as they are
+    let marks = app.layout.browser_rect.filter(|_| app.projects.active().is_some());
+    if !files.is_empty() && marks.zip(drop_pos(&ctx)).is_some_and(|(z, p)| z.contains(p)) {
+        app.bookmark_media(files);
+        return;
+    }
     if !files.is_empty() {
         let pos = drop_pos(&ctx);
         let on_b = files.len() == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
@@ -65,7 +71,24 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
         let pos = drop_pos(&ctx);
         let over_b = n == 1 && b_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
         let over_a = n == 1 && !over_b && a_zone.zip(pos).map(|(z, p)| z.contains(p)).unwrap_or(false);
+        let over_marks = marks.zip(pos).is_some_and(|(z, p)| z.contains(p));
         p.rect_filled(r, 0.0, Color32::from_black_alpha(150));
+        if let Some(z) = marks {
+            p.rect(
+                z.shrink(4.0),
+                6.0,
+                if over_marks { STAR_C.gamma_multiply(0.25) } else { Color32::from_black_alpha(120) },
+                Stroke::new(2.5, STAR_C),
+                egui::StrokeKind::Inside,
+            );
+            p.text(
+                z.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Déposer ici → Bookmarks"),
+                FontId::proportional(16.0),
+                Color32::WHITE,
+            );
+        }
         if let Some(z) = a_zone.filter(|_| n == 1) {
             p.rect(
                 z.expand(3.0),
@@ -99,7 +122,7 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
                 Color32::WHITE,
             );
         }
-        if !over_b && !over_a {
+        if !over_b && !over_a && !over_marks {
             p.rect_stroke(
                 r.shrink(12.0),
                 8.0,
@@ -108,7 +131,9 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
             );
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(30));
-        let t = if over_b {
+        let t = if over_marks {
+            crate::i18n::tr("Déposer : ajouté aux bookmarks (A et B restent en place)")
+        } else if over_b {
             crate::i18n::tr("Déposer : le média s'ouvre en B (A reste en place)")
         } else if over_a {
             crate::i18n::tr("Déposer : le média remplace A (B reste en place)")

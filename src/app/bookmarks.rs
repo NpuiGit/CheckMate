@@ -78,15 +78,7 @@ impl App {
         if let Some(i) = p.bookmarks.iter().position(|x| *x == b) {
             p.bookmarks.remove(i);
         } else {
-            // same order as the sub-folders, then by name: the list doesn't jump around
-            let rank = |b: &Bookmark, p: &crate::projects::Project| {
-                let f = p.folders.iter().position(|f| f.name == b.folder);
-                (f, b.shot.to_lowercase(), b.dept.to_lowercase(), b.group.to_lowercase(), b.version.to_lowercase())
-            };
-            p.bookmarks.push(b);
-            let mut l = std::mem::take(&mut p.bookmarks);
-            l.sort_by_cached_key(|b| rank(b, p));
-            p.bookmarks = l;
+            p.add_bookmark(b);
         }
         self.projects.save();
         self.scan_bookmarks(false);

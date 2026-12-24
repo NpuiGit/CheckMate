@@ -126,7 +126,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("qualité", "quality"),
     ("Exporter aussi les images à côté du PDF", "Also export the images next to the PDF"),
     ("Appliquer le masque de recadrage aux captures (s'il est affiché)", "Apply the crop mask to the captures (when shown)"),
-    ("Appliquer à ce projet", "Apply to this project"),
     ("Astuce : faire écrire un modèle par une IA", "Tip: have an AI write a template"),
     ("Aucun projet pour l'instant. « Nouveau projet… » demande son nom et le chemin de son dossier.", "No project yet. “New project…” asks for its name and the path of its folder."),
     ("Ce modèle existe : il sera remplacé. Les projets déjà créés ne changent pas.", "This template exists: it will be replaced. Projects already created don't change."),
@@ -204,4 +203,7 @@ pub const PAIRS: &[(&str, &str)] = &[
         "sous-dossiers lus dans une version, ex. 1 pour lire v003/jpg/",
         "sub-folders read in a version, e.g. 1 to read v003/jpg/",
     ),
+    ("Modèle proposé d'abord dans « Nouveau projet… »", "Template offered first in “New project…”"),
+    ("par défaut", "default"),
+    ("fourni, lecture seule", "built-in, read-only"),
 ];

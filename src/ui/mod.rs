@@ -42,6 +42,7 @@ pub(crate) mod splitter;
 mod toolbar;
 mod transport;
 mod viewer;
+mod viewer_menu;
 
 pub use browser::*;
 use compare::*;
@@ -61,6 +62,7 @@ use shortcuts::*;
 use toolbar::*;
 use transport::*;
 pub use viewer::*;
+use viewer_menu::*;
 
 const BG: Color32 = Color32::from_rgb(24, 24, 26);
 const OK_C: Color32 = Color32::from_rgb(90, 200, 110);
@@ -143,6 +145,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.layout.a_drop_rect = None;
         app.layout.b_drop_rect = None;
     }
+    app.layout.browser_rect = None;
     // window geometry, remembered on close (not the full-screen one)
     let (outer, inner, maxi) =
         ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
@@ -167,11 +170,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         };
         let max = splitter::max_width(screen_w, BROWSER_MIN);
         if app.layout.show_browser {
-            egui::Panel::left("browser")
+            let r = egui::Panel::left("browser")
                 .exact_size(app.layout.browser_w.clamp(BROWSER_MIN, max))
                 .resizable(false)
                 .show_separator_line(false)
                 .show(ui, |ui| browser(app, ui));
+            app.layout.browser_rect = Some(r.response.rect);
         }
         bar("browser_splitter", true).show(ui, |ui| {
             let l = &mut app.layout;

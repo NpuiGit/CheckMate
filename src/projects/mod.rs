@@ -70,6 +70,10 @@ pub struct Project {
     /// per sub-folder name
     pub views: BTreeMap<String, View>,
     pub bookmarks: Vec<Bookmark>,
+    /// bookmarked media outside the sub-folders (dropped files): path of a file, of a folder of images, or of a
+    /// sequence ("plate.####.exr")
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<String>,
     pub bookmarks_folded: bool,
 }
 
@@ -100,6 +104,20 @@ impl Project {
     /// Same sub-folders and settings for another root; bookmarks and what the browser remembers stay behind.
     pub fn duplicate(&self, name: &str, root: &str) -> Self {
         Project::new(name, root, self.folders.clone())
+    }
+
+    /// Adds a bookmark, once. Same order as the sub-folders, then by name: the list doesn't jump around.
+    pub fn add_bookmark(&mut self, b: Bookmark) {
+        if self.bookmarks.contains(&b) {
+            return;
+        }
+        self.bookmarks.push(b);
+        let mut l = std::mem::take(&mut self.bookmarks);
+        l.sort_by_cached_key(|b| {
+            let f = self.folders.iter().position(|f| f.name == b.folder);
+            (f, b.shot.to_lowercase(), b.dept.to_lowercase(), b.group.to_lowercase(), b.version.to_lowercase())
+        });
+        self.bookmarks = l;
     }
 
     /// Settings of the sub-folder shown (the first one if it no longer exists).
@@ -283,6 +301,7 @@ mod tests {
             Bookmark { folder: "shots".into(), shot: "0010".into(), ..Default::default() },
             Bookmark { folder: "assets".into(), shot: "ballon".into(), dept: "fx".into(), ..Default::default() },
         ];
+        p.media = vec!["/srv/refs/ref_client.mov".into()];
         p.views.insert("assets".into(), View { expanded: vec!["ballon".into()], ..Default::default() });
         p.folder = "assets".into();
         p
@@ -345,6 +364,7 @@ mod tests {
         assert_eq!(p.bookmarks.len(), 1);
         assert_eq!(p.bookmarks[0].folder, "props");
         assert_eq!(p.views["props"].expanded, ["ballon"]);
+        assert_eq!(p.media, ["/srv/refs/ref_client.mov"]);
     }
 
     #[test]
@@ -354,7 +374,7 @@ mod tests {
         assert_ne!(d.id, p.id);
         assert_eq!((d.name.as_str(), d.root.as_str()), ("copy", "/srv/other"));
         assert_eq!(d.folders, p.folders);
-        assert!(d.bookmarks.is_empty() && d.views.is_empty());
+        assert!(d.bookmarks.is_empty() && d.media.is_empty() && d.views.is_empty());
     }
 
     #[test]

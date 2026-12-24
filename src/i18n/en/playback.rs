@@ -34,4 +34,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Analyser", "Analyse"),
     ("Supprimer toutes les encoches", "Delete all notches"),
     ("Média analysé", "Media analysed"),
+    ("Point d'entrée : cliquer pour taper un numéro, glisser pour le changer, vider pour l'enlever", "In point: click to type a number, drag to change it, empty it to remove it"),
+    ("Point de sortie : cliquer pour taper un numéro, glisser pour le changer, vider pour l'enlever", "Out point: click to type a number, drag to change it, empty it to remove it"),
 ];

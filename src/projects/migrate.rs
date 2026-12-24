@@ -134,7 +134,8 @@ mod tests {
         let s = from_settings(&st, &dir);
         let p = s.active().unwrap();
         assert_eq!((p.name.as_str(), p.root.as_str()), ("film", "/srv/film"));
-        assert_eq!(p.folders, templates::builtin().folders);
+        // same sub-folders as before: OUT is only for new projects
+        assert_eq!(p.folders, templates::builtin().folders[..2]);
         let v = &p.views["shots"];
         assert_eq!(v.expanded, ["0010"]);
         assert_eq!(v.collapsed_depts, [("0010".to_string(), "fx".to_string())]);
@@ -172,7 +173,7 @@ mod tests {
         std::fs::write(dir.join("CheckMate.json"), &text).unwrap();
         std::fs::write(dir.join(".CheckMate.default"), &text).unwrap();
         let s = from_settings(&settings(&dir, serde_json::json!({"root": "/srv/film"})), &dir);
-        assert_eq!(s.list[0].folders, templates::builtin().folders);
+        assert_eq!(s.list[0].folders, templates::builtin().folders[..2]);
     }
 
     #[test]

@@ -17,4 +17,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("⚠ Plage ≠ version précédente : {}", "⚠ Range ≠ previous version: {}"),
     ("{tag}  x {xi}  y {yi}  (hors image)", "{tag}  x {xi}  y {yi}  (outside image)"),
     ("affiché {:3} {:3} {:3}", "displayed {:3} {:3} {:3}"),
+    ("Les bookmarks sont gardés dans un projet", "Bookmarks are kept in a project"),
 ];

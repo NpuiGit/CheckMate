@@ -16,7 +16,7 @@ use crate::pipeline::{self, Layout, Pipeline};
 pub fn is_image_ext(e: &str) -> bool {
     pipeline::current().is_image_ext(e)
 }
-fn ext_of(name: &str) -> String {
+pub fn ext_of(name: &str) -> String {
     Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
