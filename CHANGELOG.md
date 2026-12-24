@@ -24,12 +24,21 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - **In / Out fields** only show when a range is set (`I` and `O` keys).
 - The measured playback speed is shown at the bottom right of the viewer; `H` hides it with the on-screen info.
 - Side by side: the crop mask button is greyed out, as the mask doesn't apply there.
-- Video export: "Remove black bars" is only offered when exporting A + B.
 - Tools are in two blocks right of the picture, side by side when the window isn't tall enough.
 - Correction: each changed setting shows an arrow that resets it. "Apply to" is a pair of A / B squares, lit or not.
 - Settings: the explanations are in the tooltip of a **?** next to the setting, on hover or click; each sub-folder tab
   has its own ✕.
 - Settings > Projects: the "With sub-folders" department layout is now named "Sub-folders".
+
+### Fixed
+
+- Video export: the preview follows the split line, the overlay and difference settings and the colors changed in the
+  viewer while the window is open.
+
+### Removed
+
+- Video export: "Remove black bars at top and bottom". The exported size already fits the picture; bars that are part
+  of a medium can be cropped with the crop mask ("Crop to the ratio", A or B alone).
 
 ## [0.8.1]
 
