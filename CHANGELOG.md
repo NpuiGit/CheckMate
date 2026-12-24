@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.8.1]
+
 ### Added
 
 - **Bookmarks on dropped media** (#158): a file or image folder dropped in the viewer appears under the browser's
