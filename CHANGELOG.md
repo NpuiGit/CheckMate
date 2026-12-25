@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.9.2]
+
 ### Added
 
 - **Playback speed**, from 1 to 1000 % of the frame rate, typed or dragged in a field next to it (33 %, 50 %, 200 %…).
