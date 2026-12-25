@@ -683,12 +683,11 @@ mod tests {
         wanted.iter().map(|f| out[f].clone()).collect()
     }
 
-    /// ffmpeg processes running on this movie.
-    #[cfg(target_os = "linux")]
+    /// ffmpeg processes running on this movie (counted on Linux only, 0 elsewhere).
     fn decoders(mov: &std::path::Path) -> usize {
         let name = mov.file_name().unwrap().to_string_lossy().to_string();
         let cmd = |e: std::fs::DirEntry| std::fs::read(e.path().join("cmdline")).ok();
-        let all = std::fs::read_dir("/proc").unwrap().flatten().filter_map(cmd);
+        let all = std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(cmd);
         all.filter(|c| String::from_utf8_lossy(c).contains(&name)).count()
     }
 
@@ -762,10 +761,7 @@ mod tests {
                 s.extend(a.as_ref().map(std::sync::Arc::as_ptr));
                 s.dedup();
             }
-            #[cfg(target_os = "linux")]
-            {
-                most = most.max(decoders(&mov));
-            }
+            most = most.max(decoders(&mov));
         }
         assert!(seen.iter().all(|s| s.len() >= 3), "no image while dragging: {} and {}", seen[0].len(), seen[1].len());
         assert!(most <= 1, "{most} ffmpeg at a time");
