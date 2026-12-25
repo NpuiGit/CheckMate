@@ -267,6 +267,8 @@ pub struct Meta {
     /// start timecode read from the file [h, m, s, f] and the frame it belongs to
     pub timecode: Option<[u32; 4]>,
     pub tc_at: i64,
+    /// frame rate written in the image files (EXR; a movie's is in `MovieInfo`)
+    pub fps: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

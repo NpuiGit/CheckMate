@@ -745,6 +745,32 @@ mod tests {
         assert!(h.app.play.reverse && !h.app.play.playing, "the direction alone changes");
         h.app.open_dropped_a(dir.clone());
         assert_eq!((h.app.play.speed, h.app.play.reverse), (100.0, false));
+        assert_eq!(h.app.media_fps(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The frame rate written in an EXR is the one used when it is loaded.
+    #[test]
+    fn exr_frame_rate() {
+        use rusty_exr::{Attribute, AttributeValue, EncodeOptions, Image, Samples};
+        let dir = std::env::temp_dir().join(format!("checkmate_exr_fps_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = Image::new(8, 8);
+        for c in ["R", "G", "B"] {
+            img = img.with_channel(c, Samples::F16(vec![0; 64]));
+        }
+        let value = AttributeValue::Rational(24000, 1001);
+        img.header.attributes.push(Attribute { name: "framesPerSecond".into(), value });
+        let bytes = rusty_exr::encode(&img, &EncodeOptions::default()).unwrap();
+        for f in 1..=3 {
+            std::fs::write(dir.join(format!("a.{f:04}.exr")), &bytes).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.play.fps_text = "30".into();
+        h.app.open_dropped(vec![dir.clone()]);
+        assert!(h.until(Duration::from_secs(20), |a| a.a.is_some()), "not opened");
+        assert_eq!(h.app.play.fps_text, "23.976");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -832,6 +858,8 @@ mod tests {
         h.app.stop();
         assert!(h.until(Duration::from_secs(60), |a| cached(a, 0) == 2000), "movie not fully cached");
         assert_eq!(h.app.play.last, 2000);
+        h.app.play.fps_text = "60".into();
+        assert_eq!((h.app.media_fps().as_deref(), h.app.fps()), (Some("25"), 60.0));
         drop(h);
         let _ = std::fs::remove_file(mov);
     }

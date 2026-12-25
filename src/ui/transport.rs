@@ -171,7 +171,15 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
 /// Frame rate: typed, or chosen in the list of usual ones.
 fn fps_field(app: &mut App, ui: &mut egui::Ui) {
     let (r, arrow) = theme::unit(ui, 34.0, "fps", |ui| theme::unit_text(ui, &mut app.play.fps_text), true);
-    if r.changed() {
+    let r =
+        r.tip(crate::i18n::tr("Images par seconde — clic droit : cadence inscrite dans le média (25 s'il n'en a pas)"));
+    let reset = r.secondary_clicked();
+    if reset {
+        app.play.fps_text = app.media_fps().unwrap_or_else(|| "25".into());
+        app.settings.set("fps", app.play.fps_text.clone());
+        r.surrender_focus();
+    }
+    if reset || r.changed() {
         app.play.clock = std::time::Instant::now();
         app.play.shown = 0;
     }
@@ -195,10 +203,16 @@ fn speed_field(app: &mut App, ui: &mut egui::Ui) {
     let field = field.update_while_editing(false);
     let (r, _) = theme::unit(ui, 38.0, "%", |ui| theme::bare(ui, field), false);
     let tip = crate::i18n::tr(
-        "Vitesse de lecture, de 1 à 1000 % : cliquer pour taper une valeur, glisser pour la changer. Le son est coupé hors de 100 %.",
+        "Vitesse de lecture, de 1 à 1000 % : cliquer pour taper une valeur, glisser pour la changer, clic droit pour revenir à 100 %. Le son est coupé hors de 100 %.",
     );
     let r = r.tip(tip);
-    if r.changed() {
+    let (dropped, pass) = (egui::Id::unique("speed_dropped"), ui.ctx().cumulative_pass_nr());
+    if r.secondary_clicked() {
+        // a value being typed is dropped: the field gives it once it has lost the focus, on the next frame
+        ui.data_mut(|d| d.insert_temp(dropped, pass));
+        r.surrender_focus();
+        app.set_speed(100.0);
+    } else if r.changed() && ui.data(|d| d.get_temp::<u64>(dropped)).is_none_or(|p| pass > p + 2) {
         // dragged: whole values
         app.set_speed(if r.dragged() { v.round() } else { v });
     }

@@ -221,6 +221,13 @@ impl App {
         self.play.fps_text.replace(',', ".").trim().parse::<f64>().ok().filter(|v| *v >= 1.0).unwrap_or(25.0)
     }
 
+    /// Frame rate written in the media in A (movie, EXR).
+    pub fn media_fps(&self) -> Option<String> {
+        let a = self.a.as_ref()?;
+        let fps = a.shared.movie.as_ref().map(|m| m.fps).or(a.meta.fps)?;
+        Some(format!("{}", (fps * 1000.0).round() / 1000.0))
+    }
+
     /// Images per second at the chosen speed.
     pub fn play_rate(&self) -> f64 {
         self.fps() * self.play.speed / 100.0

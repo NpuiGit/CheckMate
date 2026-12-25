@@ -312,14 +312,14 @@ impl App {
         self.play.last = clip.last();
         self.play.inp = None;
         self.play.out = None;
-        if let Some(m) = &clip.shared.movie {
-            self.play.fps_text = format!("{}", (m.fps * 1000.0).round() / 1000.0);
-        }
         // text typed in the notes of the previous version and not saved yet
         self.save_note();
         let path = clip.version.path.clone();
         let title = clip.version.name.clone();
         self.a = Some(clip);
+        if let Some(fps) = self.media_fps() {
+            self.play.fps_text = fps;
+        }
         // sound of the replaced media: stop its decode and free its track
         self.prune_audio();
         self.load_notes_ui(&path);
