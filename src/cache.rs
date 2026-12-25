@@ -155,7 +155,8 @@ struct Store {
     queue: VecDeque<Job>,
     inflight: HashSet<Key>,
     protect: HashSet<u64>,
-    frame_bytes: HashMap<u64, usize>,
+    /// size of an image, per clip and variant
+    frame_bytes: HashMap<(u64, LayerKey), usize>,
     /// movies: wanted images around the playhead (evicted last)
     want: HashMap<u64, MovieWindow>,
     /// working memory of decodes in progress (file read + planes + image), estimated
@@ -164,6 +165,14 @@ struct Store {
     /// clips dropped (media replaced): a decode still running for them inserts nothing more
     dropped: HashSet<u64>,
     stop: bool,
+}
+
+impl Store {
+    /// Size of an image of a clip; for a variant not decoded yet, the largest one of its other variants.
+    fn image_bytes(&self, uid: u64, var: LayerKey) -> Option<usize> {
+        let known = self.frame_bytes.get(&(uid, var)).copied();
+        known.or_else(|| self.frame_bytes.iter().filter(|(k, _)| k.0 == uid).map(|(_, &b)| b).max())
+    }
 }
 
 struct Inner {
@@ -368,10 +377,10 @@ impl FrameCache {
         v
     }
 
-    fn max_frames(s: &Store, uid: u64) -> usize {
-        match s.frame_bytes.get(&uid) {
+    fn max_frames(s: &Store, uid: u64, var: LayerKey) -> usize {
+        match s.image_bytes(uid, var) {
             None => 1_000_000_000,
-            Some(&fb) => ((s.limit as f64 * 0.9) as usize / fb.max(1)).max(8),
+            Some(fb) => ((s.limit as f64 * 0.9) as usize / fb.max(1)).max(8),
         }
     }
 
@@ -382,8 +391,18 @@ impl FrameCache {
             refresh_limit(&mut s);
             s.protect = reqs.iter().map(|r| r.clip.uid).collect();
             let order: Vec<i64> = (start..=hi).chain(lo..start).collect();
-            let nclips = reqs.len().max(1);
-            let budgets: Vec<usize> = reqs.iter().map(|r| Self::max_frames(&s, r.clip.uid) / nclips).collect();
+            let nclips = Self::image_sets(reqs);
+            // images from the playhead for each request. The same images twice (A and B on the same media): counted
+            // once, with room for the ones the offset adds at each end of the range
+            let budgets: Vec<usize> = reqs
+                .iter()
+                .map(|r| {
+                    let m = Self::max_frames(&s, r.clip.uid, r.var.key()) / nclips;
+                    let same = reqs.iter().filter(|o| o.clip.uid == r.clip.uid && o.var.key() == r.var.key());
+                    let shift = same.map(|o| (o.offset - r.offset).unsigned_abs() as usize).max().unwrap_or(0);
+                    m.saturating_sub(shift.saturating_mul(2)).max(if shift > 0 { m / 2 } else { m })
+                })
+                .collect();
             let mut q = VecDeque::new();
             let mut queued = std::collections::HashSet::new();
             for (i, f) in order.iter().enumerate() {
@@ -405,12 +424,32 @@ impl FrameCache {
             s.queue = q;
         }
         self.inner.cv.notify_all();
-        let nclips = reqs.len().max(1);
-        for r in reqs {
-            if r.clip.is_movie() {
-                self.ensure_movie(r, start + r.offset, (lo + r.offset, hi + r.offset), nclips);
+        let nclips = Self::image_sets(reqs);
+        for (i, r) in reqs.iter().enumerate() {
+            if !r.clip.is_movie() || reqs[..i].iter().any(|o| o.clip.uid == r.clip.uid) {
+                continue;
             }
+            // one decode per movie: with A and B on the same one, its range covers both
+            let offs = || reqs.iter().filter(|o| o.clip.uid == r.clip.uid).map(|o| o.offset);
+            let (a, b) = (offs().min().unwrap_or(0), offs().max().unwrap_or(0));
+            self.ensure_movie(r, start + a, (lo + a, hi + b), nclips);
         }
+    }
+
+    /// Number of distinct sets of images requested: the same media in A and in B counts once.
+    fn image_sets(reqs: &[Request]) -> usize {
+        reqs.iter().map(|r| (r.clip.uid, r.var.key())).collect::<HashSet<_>>().len().max(1)
+    }
+
+    /// Can a single decode of this movie feed both A and B, B being `off` images further? Yes when both ranges fit
+    /// in the budget, or when B stays in the first half of the window decoded ahead of A.
+    pub fn movie_covers(&self, clip: &ClipShared, range: (i64, i64), off: i64) -> bool {
+        let Some(info) = &clip.movie else { return true };
+        let s = self.inner.store.lock();
+        let fb = s.image_bytes(clip.uid, 0).unwrap_or_else(|| movie_frame_bytes(info));
+        let cap = ((s.limit as f64 * 0.9) as usize / fb.max(1)).max(8) as i64;
+        let n = (range.1 + off.max(0)).min(clip.last()) - (range.0 + off.min(0)).max(clip.first()) + 1;
+        n <= cap || off.abs() <= cap / 2
     }
 
     pub fn drop_clip(&self, uid: u64) {
@@ -426,7 +465,7 @@ impl FrameCache {
             }
             s.queue.retain(|j| j.clip.uid != uid);
             s.want.remove(&uid);
-            s.frame_bytes.remove(&uid);
+            s.frame_bytes.retain(|k, _| k.0 != uid);
             s.dropped.insert(uid);
         }
         release(freed);
@@ -520,7 +559,7 @@ impl FrameCache {
         // number of images the budget allows to keep for this clip
         let fb = {
             let s = self.inner.store.lock();
-            s.frame_bytes.get(&clip.uid).copied()
+            s.image_bytes(clip.uid, 0)
         }
         .unwrap_or_else(|| movie_frame_bytes(&info));
         let budget = self.inner.store.lock().limit;
@@ -778,7 +817,7 @@ fn insert(inner: &Inner, k: Key, frame: Arc<Frame>) {
     s.tick += 1;
     let t = s.tick;
     s.used += frame.bytes();
-    s.frame_bytes.insert(k.0, frame.bytes());
+    s.frame_bytes.insert((k.0, k.1), frame.bytes());
     s.map.insert(k, (frame, t));
     refresh_limit(&mut s);
     let freed = evict(&mut s);
@@ -831,7 +870,7 @@ fn worker(inner: Arc<Inner>, index: usize, n: usize) {
 /// Estimated working memory of a decode: whole file read + decoded planes + final image.
 fn work_bytes(s: &Store, j: &Job) -> usize {
     let file = j.clip.seq.sizes.get(&j.frame).copied().unwrap_or(0) as usize;
-    let fb = s.frame_bytes.get(&j.clip.uid).copied().unwrap_or(file);
+    let fb = s.image_bytes(j.clip.uid, j.var.key()).unwrap_or(file);
     file + 2 * fb
 }
 

@@ -68,7 +68,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
-| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget |
+| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |

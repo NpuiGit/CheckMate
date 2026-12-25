@@ -13,6 +13,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Fixed
 
+- **Same media in A and B** (A copied to B to compare a color correction, for example): its images are read, decoded and
+  kept in memory once instead of twice, so twice as many fit in the cache. This also holds with B shifted, except for a
+  movie longer than the cache with A and B far apart (#171).
 - Header: the hint of an empty A or B slot is shortened instead of being cut when the window is narrow.
 - Video export: typing a file name with its extension no longer doubles it (`.mp4.mp4`), and a dot in the name is
   kept (`shot.v002` gives `shot.v002.mp4`).

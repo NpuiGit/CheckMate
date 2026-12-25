@@ -59,6 +59,8 @@ pub struct Sequence {
     pub movie_path: PathBuf,
     pub missing: Vec<i64>,
     pub empty_files: Vec<i64>,
+    /// paths, sizes and dates of the files when they were listed (`disk_stamp`); 0 = unknown
+    pub stamp: u64,
 }
 
 impl Sequence {
@@ -74,6 +76,7 @@ impl Sequence {
             movie_path: PathBuf::new(),
             missing: vec![],
             empty_files: vec![],
+            stamp: 0,
         }
     }
     pub fn movie(directory: PathBuf, path: PathBuf) -> Self {
@@ -81,6 +84,28 @@ impl Sequence {
         s.kind = SeqKind::Movie;
         s.movie_path = path;
         s
+    }
+    /// Counts a file of the sequence in `stamp` (in any order).
+    fn stamp_file(&mut self, en: &Entry) {
+        self.stamp = self.stamp.wrapping_add(en.stamp());
+    }
+    /// `stamp` of the same files as they are on the disk now (reads the folder: never on the interface thread).
+    pub fn disk_stamp(&self) -> Option<u64> {
+        let files: std::collections::HashSet<&Path> = match self.kind {
+            SeqKind::Movie => [self.movie_path.as_path()].into(),
+            SeqKind::Images => self.frames.values().map(|p| p.as_path()).collect(),
+        };
+        let l = list_dir(&self.directory).ok()?;
+        Some(l.iter().filter(|e| files.contains(e.path.as_path())).fold(0, |s, e| s.wrapping_add(e.stamp())))
+    }
+    /// Same files, unchanged between the two listings?
+    pub fn same_media(&self, o: &Sequence) -> bool {
+        std::ptr::eq(self, o)
+            || (self.stamp != 0
+                && self.stamp == o.stamp
+                && self.kind == o.kind
+                && self.movie_path == o.movie_path
+                && self.frames == o.frames)
     }
     /// Computes missing frames and empty / truncated files.
     pub fn finalize(&mut self) {
@@ -376,6 +401,15 @@ struct Entry {
     mtime: f64,
 }
 
+impl Entry {
+    fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&self.path, self.size, self.mtime.to_bits()).hash(&mut h);
+        h.finish()
+    }
+}
+
 fn list_dir(path: &Path) -> Result<Vec<Entry>, String> {
     let rd = std::fs::read_dir(path).map_err(|e| e.to_string())?;
     let mut out = vec![];
@@ -610,6 +644,7 @@ pub fn scan_shot(shot: &mut Shot) {
                 let mut v = Version::new(&shot.name, dept, &en.name, en.path.clone());
                 v.is_loose_movie = true;
                 let mut s = Sequence::movie(e.path.clone(), en.path.clone());
+                s.stamp_file(en);
                 s.finalize();
                 v.sequences = vec![Arc::new(s)];
                 v.scanned = true;
@@ -690,6 +725,7 @@ fn media_versions(
         for (fr, en) in items {
             seq.frames.insert(fr, en.path.clone());
             seq.sizes.insert(fr, en.size);
+            seq.stamp_file(&en);
         }
         seq.finalize();
         let mut v = Version::new(shot, dept, &stem, folder.join(format!("{}{}{}", prefix, "#".repeat(pad), ext)));
@@ -715,6 +751,7 @@ fn media_versions(
             s.sizes.insert(1, en.size);
             s
         };
+        seq.stamp_file(&en);
         seq.finalize();
         let mut v = Version::new(shot, dept, &en.name, en.path.clone());
         v.branch = take;
@@ -818,7 +855,9 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
             }
             let x = ext_of(&en.name);
             if pipe.is_movie_ext(&x) {
-                movies.push(Sequence::movie(path.to_path_buf(), en.path.clone()));
+                let mut s = Sequence::movie(path.to_path_buf(), en.path.clone());
+                s.stamp_file(&en);
+                movies.push(s);
                 continue;
             }
             if !pipe.is_image_ext(&x) {
@@ -833,6 +872,7 @@ pub fn scan_version_path(path: &Path, max_depth: usize) -> VersionScan {
             let f: i64 = fr.parse().unwrap_or(0);
             s.frames.insert(f, en.path.clone());
             s.sizes.insert(f, en.size);
+            s.stamp_file(&en);
         }
     }
     let pipe = pipeline::of(path);

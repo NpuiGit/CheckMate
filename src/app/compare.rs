@@ -64,12 +64,13 @@ impl App {
     pub fn set_b(&mut self, v: Option<&Version>, seq: Option<Arc<Sequence>>) {
         self.cmp.matte_src = 0;
         log::info!("B : {}", v.map(|v| v.name.clone()).unwrap_or_else(|| "(aucune)".into()));
-        if let Some(b) = self.b.take() {
+        let shared = self.ab_shared();
+        if let Some(b) = self.b.take().filter(|_| !shared) {
             self.cache.drop_clip(b.shared.uid);
         }
         self.view.shown[1] = None;
         if let Some(v) = v {
-            if let Some(mut clip) = self.make_clip(v, seq) {
+            if let Some(mut clip) = self.make_clip(v, seq, 1) {
                 self.setup_color(&mut clip);
                 let still = clip.shared.is_still() || self.a.as_ref().map(|a| a.shared.is_still()).unwrap_or(false);
                 if still

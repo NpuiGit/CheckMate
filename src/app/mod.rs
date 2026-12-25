@@ -159,6 +159,8 @@ pub enum BgMsg {
     Diag(Result<String, String>),
     /// decoded sound track of a clip (uid), None if unreadable
     Audio(u64, Option<Arc<crate::audio::Track>>),
+    /// media shared by A and B (uid) written again since it was listed; slot loaded last
+    MediaChanged(u64, usize),
     /// preparation of an open done in the background (scans, headers, ffprobe, single media)
     Prepared(
         u64,
@@ -565,6 +567,7 @@ impl App {
                     }
                 }
                 BgMsg::Audio(uid, t) => self.audio_decoded(uid, t),
+                BgMsg::MediaChanged(uid, which) => self.on_media_changed(uid, which),
                 BgMsg::ShotList(gen, shots, listed) => self.on_shot_list(gen, shots, listed),
                 BgMsg::Kept(gen, s, exists) => self.on_kept(gen, s, exists),
                 BgMsg::MediaChecked(path, there) => self.on_media_checked(path, there),
@@ -619,7 +622,8 @@ impl App {
                     let off = self.b_offset();
                     if self.a.as_ref().map(|c| c.shared.uid) == Some(uid) {
                         self.timeline.missing.insert(f);
-                    } else if self.b.as_ref().map(|c| c.shared.uid) == Some(uid) {
+                    }
+                    if self.b.as_ref().map(|c| c.shared.uid) == Some(uid) {
                         self.timeline.missing_b.insert(f - off);
                     }
                 }

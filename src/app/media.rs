@@ -138,6 +138,7 @@ fn single_image(path: &Path, dir: &Path) -> Option<Arc<Sequence>> {
     s.frames.insert(1, path.to_path_buf());
     s.sizes.insert(1, std::fs::metadata(path).map(|m| m.len()).unwrap_or(0));
     s.finalize();
+    s.stamp = s.disk_stamp().unwrap_or(0);
     Some(Arc::new(s))
 }
 
@@ -165,7 +166,8 @@ pub enum Deferred {
 
 impl App {
     // ============================================================ loading
-    pub(super) fn make_clip(&mut self, v: &Version, seq: Option<Arc<Sequence>>) -> Option<ClipState> {
+    /// Clip for slot `which` (0 A, 1 B). The same media in the other slot: both share its cached images.
+    pub(super) fn make_clip(&mut self, v: &Version, seq: Option<Arc<Sequence>>, which: usize) -> Option<ClipState> {
         let mut v = v.clone();
         if !v.scanned {
             if !v.shot.is_empty() {
@@ -208,7 +210,14 @@ impl App {
             (prep.meta.clone(), prep.kind, prep.movie.clone(), prep.layers.clone(), prep.size, prep.exr_half);
         let crypto = prep.crypto.clone();
         let par_auto = meta.pixel_aspect.filter(|p| (p - 1.0).abs() > 1e-3).unwrap_or(1.0);
-        let shared = ClipShared::new(seq.clone(), movie_info);
+        let other = if which == 0 { self.b.as_ref() } else { self.a.as_ref() };
+        let shared = match other.filter(|o| o.seq.same_media(&seq)) {
+            Some(o) => {
+                self.check_shared(&o.shared, which);
+                o.shared.clone()
+            }
+            None => ClipShared::new(seq.clone(), movie_info),
+        };
         if size.is_some() && shared.size.lock().is_none() {
             *shared.size.lock() = size;
         }
@@ -234,6 +243,45 @@ impl App {
         })
     }
 
+    /// Slot `which` just took the images of the other slot: checks in the background that the files haven't been
+    /// written again since they were listed (`MediaChanged` otherwise).
+    fn check_shared(&self, shared: &Arc<ClipShared>, which: usize) {
+        let (shared, tx, ctx) = (shared.clone(), self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            if shared.seq.disk_stamp().is_some_and(|s| s != shared.seq.stamp) {
+                let _ = tx.send(BgMsg::MediaChanged(shared.uid, which));
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// A and B hold the same media and share its cached images.
+    pub fn ab_shared(&self) -> bool {
+        matches!((&self.a, &self.b), (Some(a), Some(b)) if a.shared.uid == b.shared.uid)
+    }
+
+    /// Gives slot `which` its own images when it shares those of the other slot.
+    pub(super) fn unshare(&mut self, which: usize) {
+        if !self.ab_shared() {
+            return;
+        }
+        let c = if which == 0 { self.a.as_mut() } else { self.b.as_mut() };
+        let Some(c) = c else { return };
+        let own = ClipShared::new(c.seq.clone(), c.shared.movie.clone());
+        *own.size.lock() = *c.shared.size.lock();
+        c.shared = own;
+    }
+
+    /// The files of a media shared by A and B were written again after the first slot read them: the slot loaded
+    /// last reads them from the disk.
+    pub(super) fn on_media_changed(&mut self, uid: u64, which: usize) {
+        if self.ab_shared() && self.a.as_ref().is_some_and(|a| a.shared.uid == uid) {
+            self.unshare(which);
+            self.view.shown[which] = None;
+            self.request();
+        }
+    }
+
     pub fn default_view(&self, cs: &str) -> String {
         let cfg = config();
         let views = cfg.views(&self.display);
@@ -253,9 +301,9 @@ impl App {
     pub fn load_version(&mut self, v: &Version, seq: Option<Arc<Sequence>>, auto_b: bool) {
         self.cmp.matte_src = 0;
         log::info!("lire en A : {} ({})", v.name, seq.as_ref().map(|s| s.label()).unwrap_or_default());
-        let Some(mut clip) = self.make_clip(v, seq) else { return };
+        let Some(mut clip) = self.make_clip(v, seq, 0) else { return };
         self.stop();
-        if let Some(a) = &self.a {
+        if let Some(a) = self.a.as_ref().filter(|_| !self.ab_shared()) {
             self.cache.drop_clip(a.shared.uid);
         }
         self.setup_color(&mut clip);
