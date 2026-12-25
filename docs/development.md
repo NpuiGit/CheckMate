@@ -234,7 +234,7 @@ file kept as `.v1.json.bak`. Don't break the format without a migration.
 
 ## Documentation screenshots
 
-Screenshots for `README.md` and `docs/usage.md` are in `docs/images/`, taken in the French interface, window
+Screenshots for `README.md` and `docs/usage.md` are in `docs/images/`, taken in the English interface, window
 1600 × 950, on a demo project (synthetic images, default template, never real project media) created by
 `tools/demo_project.py` (Python 3 with numpy and Pillow):
 
