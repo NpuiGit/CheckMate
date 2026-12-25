@@ -10,7 +10,7 @@ Ce guide décrit CheckMate tel qu'il est dans la dernière version. Les changeme
 De gauche à droite : le **navigateur** du projet, le **viewer** (A / B, mode de comparaison, barre de temps
 et lecture en bas), la barre d'**outils** (annotations, correction couleur, pipette, zébras, infos, export) et
 les **notes de review** de la version affichée. Les captures de ce guide sont faites sur un projet de
-démonstration.
+démonstration, avec l'interface en anglais.
 
 **Panneaux latéraux** : le navigateur et les notes de review sont séparés du viewer par une barre à poignée. La
 faire glisser redimensionne le panneau ; un **double-clic** le replie (la barre reste au bord de la fenêtre) et un
