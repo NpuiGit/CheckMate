@@ -81,6 +81,10 @@ impl App {
                 }
                 self.b = Some(clip);
                 self.reset_speed();
+                // A sets the frame rate, B only when A has none
+                if let [None, Some(fps)] = self.slot_fps() {
+                    self.play.fps_text = fps.to_string();
+                }
             }
         }
         // sound of the replaced B: stop its decode and free its track

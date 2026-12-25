@@ -21,7 +21,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Changed
 
-- An EXR sequence sets the frame rate written in its files (`framesPerSecond`), as movies already did.
+- An EXR sequence sets the frame rate written in its files (`framesPerSecond`), as movies already did. When A has
+  none, B's is used; when A and B differ, the frame rate field turns orange.
 
 ### Fixed
 

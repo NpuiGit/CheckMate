@@ -771,6 +771,17 @@ mod tests {
         h.app.open_dropped(vec![dir.clone()]);
         assert!(h.until(Duration::from_secs(20), |a| a.a.is_some()), "not opened");
         assert_eq!(h.app.play.fps_text, "23.976");
+        // A has none: B's; both have one: A's, and the difference is told
+        let png = png_sequence("no_fps", 3, 10);
+        h.app.play.fps_text = "30".into();
+        h.app.open_dropped(vec![png.clone(), dir.clone()]);
+        let both = |a: &App| a.b.is_some() && a.a.as_ref().is_some_and(|a| a.seq.ext == ".png");
+        assert!(h.until(Duration::from_secs(20), both), "not opened");
+        assert_eq!((h.app.play.fps_text.as_str(), h.app.fps_mismatch()), ("23.976", None));
+        h.app.a.as_mut().unwrap().meta.fps = Some(25.0);
+        assert_eq!(h.app.media_fps().as_deref(), Some("25"));
+        assert_eq!(h.app.fps_mismatch(), Some((25.0, 23.976)));
+        let _ = std::fs::remove_dir_all(png);
         let _ = std::fs::remove_dir_all(dir);
     }
 

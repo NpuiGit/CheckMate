@@ -317,9 +317,6 @@ impl App {
         let path = clip.version.path.clone();
         let title = clip.version.name.clone();
         self.a = Some(clip);
-        if let Some(fps) = self.media_fps() {
-            self.play.fps_text = fps;
-        }
         // sound of the replaced media: stop its decode and free its track
         self.prune_audio();
         self.load_notes_ui(&path);
@@ -335,6 +332,9 @@ impl App {
         self.last_title = format!("{APP_NAME} {} — {title}", crate::dev_builds_ui::version_label());
         if auto_b {
             self.auto_pair(v);
+        }
+        if let Some(fps) = self.media_fps() {
+            self.play.fps_text = fps;
         }
         self.request();
         self.save_session();

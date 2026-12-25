@@ -221,11 +221,25 @@ impl App {
         self.play.fps_text.replace(',', ".").trim().parse::<f64>().ok().filter(|v| *v >= 1.0).unwrap_or(25.0)
     }
 
-    /// Frame rate written in the media in A (movie, EXR).
+    /// Frame rates written in the media in A and B (movie, EXR), to 3 decimals; a still image has none.
+    pub fn slot_fps(&self) -> [Option<f64>; 2] {
+        [&self.a, &self.b].map(|c| {
+            let c = c.as_ref().filter(|c| !c.shared.is_still())?;
+            let fps = c.shared.movie.as_ref().map(|m| m.fps).or(c.meta.fps)?;
+            Some((fps * 1000.0).round() / 1000.0)
+        })
+    }
+
+    /// Frame rate the media play at: A's, otherwise B's (read frame by frame along with A).
     pub fn media_fps(&self) -> Option<String> {
-        let a = self.a.as_ref()?;
-        let fps = a.shared.movie.as_ref().map(|m| m.fps).or(a.meta.fps)?;
-        Some(format!("{}", (fps * 1000.0).round() / 1000.0))
+        let [a, b] = self.slot_fps();
+        a.or(b).map(|f| f.to_string())
+    }
+
+    /// Frame rates of A and B when they are compared and differ.
+    pub fn fps_mismatch(&self) -> Option<(f64, f64)> {
+        let [a, b] = self.slot_fps();
+        a.zip(b).filter(|(a, b)| self.b_active() && (a - b).abs() > 0.002)
     }
 
     /// Images per second at the chosen speed.

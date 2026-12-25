@@ -170,9 +170,23 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
 
 /// Frame rate: typed, or chosen in the list of usual ones.
 fn fps_field(app: &mut App, ui: &mut egui::Ui) {
-    let (r, arrow) = theme::unit(ui, 34.0, "fps", |ui| theme::unit_text(ui, &mut app.play.fps_text), true);
-    let r =
-        r.tip(crate::i18n::tr("Images par seconde — clic droit : cadence inscrite dans le média (25 s'il n'en a pas)"));
+    let differ = app.fps_mismatch();
+    let edit = |ui: &mut egui::Ui| {
+        if differ.is_some() {
+            ui.visuals_mut().override_text_color = Some(WARN_C);
+        }
+        theme::unit_text(ui, &mut app.play.fps_text)
+    };
+    let (r, arrow) = theme::unit(ui, 34.0, "fps", edit, true);
+    let tip = crate::i18n::tr("Images par seconde — clic droit : cadence inscrite dans le média (25 s'il n'en a pas)");
+    let tip = match differ {
+        Some((a, b)) => crate::tf!(
+            "Cadences différentes — A : {a}, B : {b}. B est lu image par image avec A.\n{tip}",
+            "Different frame rates — A: {a}, B: {b}. B plays frame by frame along with A.\n{tip}"
+        ),
+        None => tip.to_string(),
+    };
+    let r = r.tip(tip);
     let reset = r.secondary_clicked();
     if reset {
         app.play.fps_text = app.media_fps().unwrap_or_else(|| "25".into());
