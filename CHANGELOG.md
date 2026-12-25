@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Header: the hint of an empty A or B slot is shortened instead of being cut when the window is narrow.
+- Video export: typing a file name with its extension no longer doubles it (`.mp4.mp4`), and a dot in the name is
+  kept (`shot.v002` gives `shot.v002.mp4`).
+
 ## [0.9.0]
 
 ### Changed

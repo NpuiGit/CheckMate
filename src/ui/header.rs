@@ -210,15 +210,20 @@ fn slot(app: &mut App, ui: &mut egui::Ui, which: usize, area: Rect) {
         }
     }
     if (if which == 0 { &app.a } else { &app.b }).is_none() {
-        let text = if which == 0 {
+        let long = if which == 0 {
             crate::i18n::tr("Déposer un média ici, ou le choisir à gauche")
         } else {
             crate::i18n::tr("Déposer un média ici pour comparer")
         };
+        // the longest hint that fits
+        let font = FontId::proportional(13.0);
+        let fits = |t: &str| ui.painter().layout_no_wrap(t.into(), font.clone(), theme::TX3).size().x <= area.width();
+        let texts = [long, crate::i18n::tr("Déposer un média ici"), crate::i18n::tr("Déposer ici")];
+        let text = texts.into_iter().find(|t| fits(t)).unwrap_or_default();
         let (x, align) =
             if which == 0 { (area.left(), Align2::LEFT_CENTER) } else { (area.right(), Align2::RIGHT_CENTER) };
         let p = ui.painter_at(area);
-        p.text(pos2(x, y0 + LINE_H * 1.5 + 1.0), align, text, FontId::proportional(13.0), theme::TX3);
+        p.text(pos2(x, y0 + LINE_H * 1.5 + 1.0), align, text, font, theme::TX3);
     }
 }
 
