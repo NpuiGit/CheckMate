@@ -68,14 +68,21 @@ impl App {
     }
 
     pub fn request(&mut self) {
+        // one movie shared by A and B, too far apart for one decode to feed both: B gets its own
+        let (lo, hi, off) = (self.lo(), self.hi(), self.b_offset());
+        if self.b_active() && off != 0 && self.ab_shared() {
+            let a = self.a.as_ref().unwrap();
+            if a.shared.is_movie() && !self.cache.movie_covers(&a.shared, (lo, hi), off) {
+                self.unshare(1);
+            }
+        }
         let Some(a) = &self.a else { return };
         let mut reqs = vec![a.request(0)];
         if let Some(b) = &self.b {
             if self.cmp.mode != Mode::A {
-                reqs.push(b.request(self.b_offset()));
+                reqs.push(b.request(off));
             }
         }
-        let (lo, hi) = (self.lo(), self.hi());
         self.cache.request(&reqs, self.play.frame, lo, hi);
     }
 

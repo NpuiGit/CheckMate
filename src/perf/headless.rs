@@ -522,4 +522,128 @@ mod tests {
         assert!(h.app.cache.contains(&c.shared, &c.var(), 1000), "in point not decoded before the loop");
         assert!(h.until(Duration::from_secs(5), |a| (1010..2000).contains(&a.play.frame)), "playback didn't loop");
     }
+
+    /// Folder of `n` small PNG frames (shot.1001.png…).
+    fn png_sequence(name: &str, n: u32, grey: u8) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("checkmate_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in 1001..1001 + n {
+            image::RgbaImage::from_pixel(64, 36, image::Rgba([grey, f as u8, 0, 255]))
+                .save(dir.join(format!("shot.{f}.png")))
+                .unwrap();
+        }
+        dir
+    }
+
+    /// Images of slot `which` in the cache.
+    fn cached(a: &App, which: usize) -> usize {
+        let c = if which == 0 { a.a.as_ref() } else { a.b.as_ref() };
+        c.map(|c| a.cache.cached_list(&c.shared, &c.var()).len()).unwrap_or(0)
+    }
+
+    /// The same sequence in A and B is read and kept once, shifted or not, and stays when one slot is replaced.
+    #[test]
+    fn same_sequence_in_a_and_b_is_cached_once() {
+        let (dir, other) = (png_sequence("same_ab", 20, 10), png_sequence("other_ab", 20, 200));
+        let mut h = Headless::new(None);
+        h.app.open_dropped(vec![dir.clone(), dir.clone()]);
+        assert!(h.app.ab_shared(), "same media not shared");
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) == 20), "not cached");
+        h.until(Duration::from_millis(300), |_| false);
+        assert!(h.app.ab_shared(), "unchanged files taken for new ones");
+        let one = h.app.image_for(0, 1001).0.unwrap().bytes();
+        assert_eq!(h.app.cache.used_bytes(), 20 * one);
+        // B shifted: other images of the same set
+        h.app.cmp.b_offset_user = 3;
+        h.app.request();
+        h.until(Duration::from_millis(300), |_| false);
+        assert!(h.app.ab_shared());
+        assert_eq!(h.app.cache.used_bytes(), 20 * one);
+        h.app.cmp.b_offset_user = 0;
+        // another media in A: B keeps its images
+        h.app.open_dropped_a(other.clone());
+        assert!(!h.app.ab_shared());
+        assert_eq!(cached(&h.app, 1), 20, "B emptied with A");
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) == 20), "new A not cached");
+        assert_eq!(h.app.cache.used_bytes(), 40 * one);
+        // A copied to B: the old B is freed, A stays
+        h.app.copy_a_to_b();
+        assert!(h.app.ab_shared());
+        assert_eq!(cached(&h.app, 0), 20, "A emptied with B");
+        assert_eq!(h.app.cache.used_bytes(), 20 * one);
+        // B removed: A stays
+        h.app.set_b(None, None);
+        assert_eq!(cached(&h.app, 0), 20, "A emptied with B");
+        for d in [dir, other] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Files written again since A read them: B doesn't show A's old images.
+    #[test]
+    fn rewritten_files_are_read_again_for_b() {
+        let dir = png_sequence("rewritten_ab", 5, 10);
+        let mut h = Headless::new(None);
+        h.app.open_dropped(vec![dir.clone()]);
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) == 5), "not cached");
+        std::thread::sleep(Duration::from_millis(50));
+        png_sequence("rewritten_ab", 5, 200);
+        h.app.copy_a_to_b();
+        assert!(h.until(Duration::from_secs(10), |a| !a.ab_shared()), "change not seen");
+        assert!(h.until(Duration::from_secs(10), |a| cached(a, 1) == 5), "B not read again");
+        let px = |w: usize| match &h.app.image_for(w, 1001).0.unwrap().pixels {
+            crate::readers::Pixels::U8(v) => v[0],
+            _ => panic!("PNG not kept in 8 bits"),
+        };
+        assert_eq!((px(0), px(1)), (10, 200));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The same movie in A and B: one decode feeds both while they are close; too far apart for the cache, B gets
+    /// its own. Needs ffmpeg.
+    #[test]
+    fn same_movie_in_a_and_b_is_decoded_once() {
+        if crate::movie::tool("ffmpeg").is_none() {
+            return;
+        }
+        let mov = std::env::temp_dir().join(format!("checkmate_same_ab_{}.mov", std::process::id()));
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25", "-frames:v", "600"])
+            .args(["-c:v", "mjpeg", "-pix_fmt", "yuvj420p"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "test movie not written");
+        let mut h = Headless::new(None);
+        h.app.open_dropped(vec![mov.clone(), mov.clone()]);
+        assert!(h.app.ab_shared(), "same movie not shared");
+        assert!(h.until(Duration::from_secs(30), |a| cached(a, 0) == 600), "movie not cached");
+        assert_eq!(h.app.cache.used_bytes(), 600 * h.app.image_for(0, 1).0.unwrap().bytes());
+        // cache of about 170 images: a window over both playheads
+        h.app.cache.set_budget_mb(16);
+        h.app.cmp.b_offset_user = 50;
+        h.app.set_frame(300);
+        let both = |a: &App| a.image_for(0, 300).0.is_some() && a.image_for(1, 350).0.is_some();
+        assert!(h.until(Duration::from_secs(20), both), "A and B not decoded");
+        assert!(h.app.ab_shared());
+        h.app.cmp.b_offset_user = -50;
+        h.app.set_frame(200);
+        let both = |a: &App| a.image_for(0, 200).0.is_some() && a.image_for(1, 150).0.is_some();
+        assert!(h.until(Duration::from_secs(20), both), "A and B not decoded, B behind");
+        assert!(h.app.ab_shared());
+        // looped playback of both, shifted, across the end of the movie
+        h.app.play.loop_mode = 1;
+        h.app.set_frame(560);
+        h.app.toggle_play();
+        assert!(h.until(Duration::from_secs(20), |a| (20..500).contains(&a.play.frame)), "playback stuck");
+        h.app.stop();
+        // too far apart
+        h.app.cmp.b_offset_user = 300;
+        h.app.set_frame(100);
+        assert!(!h.app.ab_shared(), "one window for two far places");
+        let both = |a: &App| a.image_for(0, 100).0.is_some() && a.image_for(1, 400).0.is_some();
+        assert!(h.until(Duration::from_secs(20), both), "A and B not decoded, far apart");
+        let _ = std::fs::remove_file(mov);
+    }
 }
