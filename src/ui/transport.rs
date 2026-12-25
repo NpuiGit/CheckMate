@@ -2,6 +2,7 @@
 
 use super::theme::Tip as _;
 use super::*;
+use crate::app::{HK_REVERSE, SPEEDS};
 
 /// Row under the timeline.
 const ROW_H: f32 = 38.0;
@@ -71,6 +72,7 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f3
     };
     let left = group(ui, "left", row, egui::Layout::left_to_right(egui::Align::Center), &mut |ui| {
         fps_field(app, ui);
+        speed_field(app, ui);
         range_fields(app, ui);
         scenes_button(app, ui);
     });
@@ -105,10 +107,20 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f3
 /// First, previous, play, next, last; centered on `c`.
 fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
     let mut x = c.x - (4.0 * (BTN + BTN_GAP) + PLAY) / 2.0;
+    let reverse = crate::i18n::tr("Clic droit : inverser le sens de lecture");
+    let play_tip =
+        format!("{}\n{}", crate::i18n::tr("Lecture / pause (Espace)"), app.hotkeys.tip(reverse, &HK_REVERSE));
     let kinds = [
         ("first", crate::i18n::tr("Première frame (Début)")),
         ("stepb", crate::i18n::tr("Frame précédente (←)")),
-        (if app.play.playing { "pause" } else { "play" }, crate::i18n::tr("Lecture / pause (Espace)")),
+        (
+            match (app.play.playing, app.play.reverse) {
+                (true, _) => "pause",
+                (false, false) => "play",
+                (false, true) => "play_reverse",
+            },
+            play_tip.as_str(),
+        ),
         ("stepf", crate::i18n::tr("Frame suivante (→)")),
         ("last", crate::i18n::tr("Dernière frame (Fin)")),
     ];
@@ -131,7 +143,11 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
             let fg = if hot { Color32::WHITE } else { theme::TX.gamma_multiply(dim) };
             icons::draw_sized(ui.painter(), r, kind, 17.0, fg);
         }
-        if !resp.tip(tip).clicked() {
+        let resp = resp.tip(tip);
+        if i == 2 && resp.secondary_clicked() {
+            app.toggle_direction();
+        }
+        if !resp.clicked() {
             continue;
         }
         match i {
@@ -169,6 +185,23 @@ fn fps_field(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+/// Playback speed, in % of the frame rate: typed or dragged.
+fn speed_field(app: &mut App, ui: &mut egui::Ui) {
+    let mut v = app.play.speed;
+    let parse = |s: &str| s.replace(',', ".").trim().trim_end_matches('%').trim_end().parse().ok();
+    let field = egui::DragValue::new(&mut v).speed(1.0).range(SPEEDS).max_decimals(2).custom_parser(parse);
+    let field = field.update_while_editing(false);
+    let (r, _) = theme::unit(ui, 38.0, "%", |ui| theme::bare(ui, field), false);
+    let tip = crate::i18n::tr(
+        "Vitesse de lecture, de 1 à 1000 % : cliquer pour taper une valeur, glisser pour la changer. Le son est coupé hors de 100 %.",
+    );
+    let r = r.tip(tip);
+    if r.changed() {
+        // dragged: whole values
+        app.set_speed(if r.dragged() { v.round() } else { v });
+    }
 }
 
 /// In and out points, shown once a range is set (keys I and O): two numbers to type or drag, and a cross to clear.
@@ -249,7 +282,7 @@ fn loop_mode_menu(app: &mut App, ui: &mut egui::Ui) {
     });
     if let Some(lm) = pick.filter(|&lm| lm != cur) {
         app.play.loop_mode = lm as u8;
-        app.play.dir = 1;
+        app.play.dir = app.play.start_dir();
         app.settings.set("play/loop_mode", lm as i64);
     }
 }

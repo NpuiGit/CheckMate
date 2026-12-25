@@ -68,7 +68,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
-| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
+| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
@@ -84,7 +84,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |
 | `updater.rs`, `updater_ui.rs` | updates: GitHub Releases (ureq, system TLS, no token), download, installer; window and settings |
 | `dev_builds.rs`, `dev_builds_ui.rs` | Dev builds of main and PRs: `dev-builds` GitHub pre-release, download, side-by-side launch; Help > Dev builds window |
-| `icons.rs` | interface icons: [Phosphor](https://phosphoricons.com) (`assets/phosphor/`, MIT, only the ones used) plus three of our own (zebra, crop mask, TC), rasterized with tiny-skia once per on-screen size. To add one: copy its SVG there and add its name to the `phosphor!` list |
+| `icons.rs` | interface icons: [Phosphor](https://phosphoricons.com) (`assets/phosphor/`, MIT, only the ones used; play is mirrored for reverse) plus three of our own (zebra, crop mask, TC), rasterized with tiny-skia once per on-screen size. To add one: copy its SVG there and add its name to the `phosphor!` list |
 | `perf/` | headless benchmarks `checkmate --perf`: synthetic media, scenarios, comparison of two builds (see [performance.md](performance.md)) |
 | `i18n/` | interface language (`tr`, `tf!`); English translations in `i18n/en/`, one table per area |
 
@@ -107,7 +107,7 @@ defined alongside the `App` methods that handle it:
 | `launch.rs` | `launch: LaunchQueue` | paths given on the command line (Explorer's "Open with CheckMate", `--a` / `--b`) or received from later launches, gathered for 400 ms (one process per selected file) and opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
-| `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
+| `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, speed, direction, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |

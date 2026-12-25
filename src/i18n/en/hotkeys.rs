@@ -13,6 +13,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Lecture / pause", "Play / pause"),
     ("Frame précédente", "Previous frame"),
     ("Frame suivante", "Next frame"),
+    ("Inverser le sens de lecture", "Reverse the playback direction"),
     ("10 frames en arrière", "10 frames back"),
     ("10 frames en avant", "10 frames forward"),
     ("Première frame", "First frame"),

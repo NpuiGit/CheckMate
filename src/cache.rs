@@ -185,6 +185,8 @@ struct Store {
     frame_bytes: HashMap<(u64, LayerKey), usize>,
     /// movies: wanted images around the playhead (evicted last)
     want: HashMap<u64, MovieWindow>,
+    /// last request was for reverse playback
+    rev: bool,
     /// working memory of decodes in progress (file read + planes + image), estimated
     reserved: usize,
     stats: VecDeque<(Instant, u64, f64)>,
@@ -282,13 +284,14 @@ impl MovieJob {
 
 /// Movie images wanted around the playhead: `len` images from `from`, inside the play range `lo..=hi` (in and
 /// out points), going on from `lo` after `hi` like looped playback: the start of the range is in memory when
-/// playback loops back to it.
+/// playback loops back to it. In reverse (`rev`), the same towards `lo`, then from `hi`.
 #[derive(Clone, Copy, Debug)]
 struct MovieWindow {
     from: i64,
     lo: i64,
     hi: i64,
     len: i64,
+    rev: bool,
 }
 
 impl MovieWindow {
@@ -297,17 +300,23 @@ impl MovieWindow {
         if f < self.lo || f > self.hi {
             return None;
         }
-        let d = if f >= self.from { f - self.from } else { self.hi - self.from + 1 + f - self.lo };
+        let d = match self.rev {
+            false if f >= self.from => f - self.from,
+            false => self.hi - self.from + 1 + f - self.lo,
+            true if f <= self.from => self.from - f,
+            true => self.from - self.lo + 1 + self.hi - f,
+        };
         (d < self.len).then_some(d)
     }
 
     /// Image at distance `d` from the playhead along the loop.
     fn at(&self, d: i64) -> i64 {
-        let f = self.from + d;
-        if f > self.hi {
-            self.lo + f - self.hi - 1
-        } else {
-            f
+        let n = self.hi - self.lo + 1;
+        let f = if self.rev { self.from - d } else { self.from + d };
+        match f {
+            f if f > self.hi => f - n,
+            f if f < self.lo => f + n,
+            f => f,
         }
     }
 }
@@ -370,6 +379,7 @@ impl FrameCache {
                 protect: HashSet::new(),
                 frame_bytes: HashMap::new(),
                 want: HashMap::new(),
+                rev: false,
                 reserved: 0,
                 stats: VecDeque::new(),
                 dropped: HashSet::new(),
@@ -457,14 +467,19 @@ impl FrameCache {
         }
     }
 
-    /// Replaces the queue: start..hi then lo..start (loop), clips interleaved (B offset by `offset`). `movies`:
-    /// false while the playhead moves fast, their decode waits until it rests (`peek` shows images meanwhile).
-    pub fn request(&self, reqs: &[Request], start: i64, lo: i64, hi: i64, movies: bool) {
+    /// Replaces the queue: start..hi then lo..start (loop), clips interleaved (B offset by `offset`). `rev`: for
+    /// reverse playback, start down to lo then hi down to start. `movies`: false while the playhead moves fast, their
+    /// decode waits until it rests (`peek` shows images meanwhile).
+    pub fn request(&self, reqs: &[Request], start: i64, (lo, hi): (i64, i64), rev: bool, movies: bool) {
         {
             let mut s = self.inner.store.lock();
             refresh_limit(&mut s);
             s.protect = reqs.iter().map(|r| r.clip.uid).collect();
-            let order: Vec<i64> = (start..=hi).chain(lo..start).collect();
+            let order: Vec<i64> = if rev {
+                (lo..=start).rev().chain((start + 1..=hi).rev()).collect()
+            } else {
+                (start..=hi).chain(lo..start).collect()
+            };
             let nclips = Self::image_sets(reqs);
             // images from the playhead for each request. The same images twice (A and B on the same media): counted
             // once, with room for the ones the offset adds at each end of the range
@@ -477,6 +492,18 @@ impl FrameCache {
                     m.saturating_sub(shift.saturating_mul(2)).max(if shift > 0 { m / 2 } else { m })
                 })
                 .collect();
+            if std::mem::replace(&mut s.rev, rev) != rev {
+                // the oldest images are now the next ones: seen again, the nearest last, they are evicted last
+                for (r, &m) in reqs.iter().zip(&budgets).filter(|(r, _)| !r.clip.is_movie()) {
+                    for f in order.iter().take(m).rev() {
+                        s.tick += 1;
+                        let t = s.tick;
+                        if let Some(e) = s.map.get_mut(&(r.clip.uid, r.var.key(), r.clip.map(f + r.offset))) {
+                            e.1 = t;
+                        }
+                    }
+                }
+            }
             let mut q = VecDeque::new();
             let mut queued = std::collections::HashSet::new();
             for (i, f) in order.iter().enumerate() {
@@ -509,7 +536,7 @@ impl FrameCache {
             // one decode per movie: with A and B on the same one, its range covers both
             let offs = || reqs.iter().filter(|o| o.clip.uid == r.clip.uid).map(|o| o.offset);
             let (a, b) = (offs().min().unwrap_or(0), offs().max().unwrap_or(0));
-            self.ensure_movie(r, start + a, (lo + a, hi + b), nclips);
+            self.ensure_movie(r, start + if rev { b } else { a }, (lo + a, hi + b), rev, nclips);
         }
     }
 
@@ -695,8 +722,9 @@ impl FrameCache {
     /// play range (in / out points, otherwise the whole movie) fits in the budget, it ends up decoded entirely: to
     /// its end, then the part before the playhead. Otherwise, only a window of images from the playhead is decoded,
     /// going on from the in point after the out point, like looped playback: nothing is decoded past the out point,
-    /// and the loop finds its first images in memory.
-    fn ensure_movie(&self, r: &Request, from: i64, range: (i64, i64), nclips: usize) {
+    /// and the loop finds its first images in memory. For reverse playback (`rev`), the same the other way, in short
+    /// parts (`reverse_parts`) since ffmpeg only decodes forward.
+    fn ensure_movie(&self, r: &Request, from: i64, range: (i64, i64), rev: bool, nclips: usize) {
         let clip = r.clip.clone();
         let Some(info) = clip.movie.clone() else { return };
         let mkey = (clip.uid, 0);
@@ -719,8 +747,8 @@ impl FrameCache {
         let fits = cap >= n;
         // variable frame rate: when everything fits, decoded in order from the start, the only way to number its
         // images exactly
-        let from = if fits && info.vfr { lo } else { from };
-        let win = MovieWindow { from, lo, hi, len: if fits { n } else { cap } };
+        let (from, rev) = if fits && info.vfr { (lo, false) } else { (from, rev) };
+        let win = MovieWindow { from, lo, hi, len: if fits { n } else { cap }, rev };
         // first missing image in the wanted window (distance from its start)
         let gap = {
             let mut s = self.inner.store.lock();
@@ -773,6 +801,9 @@ impl FrameCache {
             let s = self.inner.store.lock();
             missing_runs(&win, gap, |f| s.map.contains_key(&(clip.uid, 0, f)))
         };
+        if rev {
+            segs = reverse_parts(&segs, gap, win.len);
+        }
         if fits && hi == last {
             // the movie's last image may be an estimate: decode to the end of the file
             if let Some(s) = segs.iter_mut().find(|s| s.1 == hi) {
@@ -817,11 +848,31 @@ fn missing_runs(win: &MovieWindow, gap: i64, cached: impl Fn(i64) -> bool) -> Ve
     let mut segs: Vec<(i64, i64)> = vec![];
     for f in (gap..win.len).map(|d| win.at(d)).filter(|&f| !cached(f)) {
         match segs.last_mut() {
-            Some(s) if f > s.1 && f - s.1 <= MIN_HOLE => s.1 = f,
+            Some(s) if !win.rev && f > s.1 && f - s.1 <= MIN_HOLE => s.1 = f,
+            Some(s) if win.rev && f < s.0 && s.0 - f <= MIN_HOLE => s.0 = f,
             _ => segs.push((f, f)),
         }
     }
     segs
+}
+
+/// Cuts ranges to decode for reverse playback into parts decoded from the last to the first, each one forward: the
+/// first ones are short, so that the images next to the playhead come soon (it is `gap` images away), then longer and
+/// longer, each part costing a seek. `len`: images in the window.
+fn reverse_parts(segs: &[(i64, i64)], gap: i64, len: i64) -> Vec<(i64, i64)> {
+    let most = (len / 4).clamp(12, 192);
+    let mut size = (gap / 2).clamp(12, most);
+    let mut parts = vec![];
+    for &(a, b) in segs {
+        let mut end = b;
+        while end >= a {
+            let start = (end - size + 1).max(a);
+            parts.push((start, end));
+            end = start - 1;
+            size = (size * 2).min(most);
+        }
+    }
+    parts
 }
 
 /// Decodes a movie's images `start..=end` into the cache; false on a read error.
@@ -1190,7 +1241,7 @@ mod tests {
         let cache = FrameCache::new(1);
         let frame =
             || Arc::new(Frame { w: 64, h: 64, pixels: Pixels::U8(vec![0; 16384]), alpha_varies: false, baked: false });
-        cache.inner.store.lock().want.insert(3, MovieWindow { from: 100, lo: 1, hi: 1000, len: 101 });
+        cache.inner.store.lock().want.insert(3, MovieWindow { from: 100, lo: 1, hi: 1000, len: 101, rev: false });
         // frame 50 is behind the playhead (outside the window), 100.. are inserted in order from the playhead
         insert(&cache.inner, (3, 0, 50), frame());
         for f in 100..163 {
@@ -1209,7 +1260,7 @@ mod tests {
     #[test]
     fn missing_runs_skip_what_is_cached() {
         // playhead on 500, 1..=100 and 700..=710 cached: to the end, then the part before the playhead
-        let w = MovieWindow { from: 500, lo: 1, hi: 1000, len: 1000 };
+        let w = MovieWindow { from: 500, lo: 1, hi: 1000, len: 1000, rev: false };
         let cached = |f: i64| f <= 100 || (700..=710).contains(&f);
         assert_eq!(missing_runs(&w, 0, cached), [(500, 1000), (101, 499)]);
         let cached = |f: i64| (600..=800).contains(&f);
@@ -1220,7 +1271,7 @@ mod tests {
     #[test]
     fn movie_window_loops_back_to_the_in_point() {
         // range 10..=20, playhead on 18, 6 images: 18 19 20 then 10 11 12
-        let w = MovieWindow { from: 18, lo: 10, hi: 20, len: 6 };
+        let w = MovieWindow { from: 18, lo: 10, hi: 20, len: 6, rev: false };
         assert_eq!((0..6).map(|d| w.at(d)).collect::<Vec<_>>(), [18, 19, 20, 10, 11, 12]);
         assert_eq!(w.dist(18), Some(0));
         assert_eq!(w.dist(10), Some(3));
@@ -1230,8 +1281,54 @@ mod tests {
         assert_eq!(w.dist(21), None, "past the out point");
         assert_eq!(w.dist(9), None, "before the in point");
         // no wrap needed
-        let w = MovieWindow { from: 12, lo: 10, hi: 20, len: 4 };
+        let w = MovieWindow { from: 12, lo: 10, hi: 20, len: 4, rev: false };
         assert_eq!((0..4).map(|d| w.at(d)).collect::<Vec<_>>(), [12, 13, 14, 15]);
+    }
+
+    #[test]
+    fn reverse_movie_window_loops_back_to_the_out_point() {
+        // range 10..=20, playhead on 12, 6 images: 12 11 10 then 20 19 18
+        let w = MovieWindow { from: 12, lo: 10, hi: 20, len: 6, rev: true };
+        assert_eq!((0..6).map(|d| w.at(d)).collect::<Vec<_>>(), [12, 11, 10, 20, 19, 18]);
+        assert!((0..6).all(|d| w.dist(w.at(d)) == Some(d)));
+        assert_eq!(w.dist(13), None, "behind the playhead");
+        assert_eq!(w.dist(17), None, "past the window");
+    }
+
+    #[test]
+    fn reverse_parts_start_short_next_to_the_playhead() {
+        let w = MovieWindow { from: 100, lo: 1, hi: 200, len: 200, rev: true };
+        let runs = missing_runs(&w, 0, |f| (150..=200).contains(&f));
+        assert_eq!(runs, [(1, 100), (101, 149)]);
+        let parts = reverse_parts(&runs, 0, 200);
+        assert_eq!(parts, [(89, 100), (65, 88), (17, 64), (1, 16), (100 + 1, 149)]);
+        // far from the playhead: longer at once
+        assert_eq!(reverse_parts(&[(1, 300)], 100, 800)[..2], [(251, 300), (151, 250)]);
+    }
+
+    #[test]
+    fn turning_back_keeps_the_images_behind() {
+        let mut seq = Sequence::images(std::path::PathBuf::new(), "a.".into(), ".png".into(), 4);
+        seq.frames = (1..=100).map(|f| (f, std::path::PathBuf::new())).collect();
+        let clip = ClipShared::new(Arc::new(seq), None);
+        // images already in memory, 1..=64 in this order: no worker is needed
+        let cache = FrameCache::new(1);
+        let frame =
+            || Arc::new(Frame { w: 64, h: 64, pixels: Pixels::U8(vec![0; 16384]), alpha_varies: false, baked: false });
+        for f in 1..=64 {
+            insert(&cache.inner, (clip.uid, 0, f), frame());
+        }
+        // unreadable from here on, so that nothing is loaded
+        clip.errors.lock().extend((65..=100).map(|f| (f, String::new())));
+        let req = [Request { clip: clip.clone(), var: Variant::default(), offset: 0 }];
+        cache.request(&req, 40, (1, 100), true, true);
+        for f in 101..=110 {
+            insert(&cache.inner, (clip.uid, 0, f), frame());
+        }
+        let s = cache.inner.store.lock();
+        assert!((1..=40).all(|f| s.map.contains_key(&(clip.uid, 0, f))), "images behind evicted");
+        drop(s);
+        cache.shutdown();
     }
 
     #[test]
@@ -1240,7 +1337,7 @@ mod tests {
         let frame =
             || Arc::new(Frame { w: 64, h: 64, pixels: Pixels::U8(vec![0; 16384]), alpha_varies: false, baked: false });
         // out point 200, playhead 180: the window goes 180..=200 then 100..=142
-        cache.inner.store.lock().want.insert(3, MovieWindow { from: 180, lo: 100, hi: 200, len: 64 });
+        cache.inner.store.lock().want.insert(3, MovieWindow { from: 180, lo: 100, hi: 200, len: 64, rev: false });
         insert(&cache.inner, (3, 0, 201), frame());
         for f in (180..=200).chain(100..=141) {
             insert(&cache.inner, (3, 0, f), frame());

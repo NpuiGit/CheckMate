@@ -11,6 +11,17 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Playback speed**, from 1 to 1000 % of the frame rate, typed or dragged in a field next to it (33 %, 50 %, 200 %…).
+  It goes back to 100 % each time a media is loaded (#166).
+- **Reverse playback**: right-click the play button or press `J`, its triangle turns around. The cache then loads the
+  images before the playhead first (#166).
+
+### Fixed
+
+- Playback below 12 fps no longer lets the cache fall behind the playhead before loading further.
+
 ## [0.9.1]
 
 ### Changed

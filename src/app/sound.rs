@@ -106,7 +106,7 @@ impl App {
         let (Some(c), Some(_)) = (c, track) else { return };
         let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
         // sound is only played at the movie's frame rate (otherwise it would drift constantly)
-        let same_speed = movie_fps > 0.0 && (self.fps() - movie_fps).abs() < 0.01;
+        let same_speed = movie_fps > 0.0 && (self.play_rate() - movie_fps).abs() < 0.01;
         if !self.audio.on || !self.play.playing || self.play.waiting || self.play.dir < 0 || !same_speed {
             self.audio.out.pause();
             return;
@@ -114,7 +114,7 @@ impl App {
         let f = self.play.frame + if which == Some(1) { self.b_offset() } else { 0 };
         // time elapsed within the frame shown: the sound runs continuously, the image by whole frames
         // (up to 42 ms at 24 fps, which would otherwise count as drift and trigger needless jumps)
-        let fps = self.fps();
+        let fps = self.play_rate();
         let within = (self.play.clock.elapsed().as_secs_f64() - self.play.shown as f64 / fps).clamp(0.0, 1.0 / fps);
         let secs = (f - 1) as f64 / movie_fps + within;
         self.audio.out.play_at(secs, 0.12);
@@ -130,7 +130,7 @@ impl App {
         let Some(c) = c else { return false };
         let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
         movie_fps > 0.0
-            && (self.fps() - movie_fps).abs() < 0.01
+            && (self.play_rate() - movie_fps).abs() < 0.01
             && matches!(self.audio.tracks.get(&c.shared.uid), Some(Some(_)))
     }
 }

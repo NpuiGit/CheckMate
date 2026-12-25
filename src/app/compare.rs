@@ -80,6 +80,7 @@ impl App {
                     self.cmp.align_starts = true;
                 }
                 self.b = Some(clip);
+                self.reset_speed();
             }
         }
         // sound of the replaced B: stop its decode and free its track

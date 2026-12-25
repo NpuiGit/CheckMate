@@ -307,6 +307,7 @@ impl App {
             self.cache.drop_clip(a.shared.uid);
         }
         self.setup_color(&mut clip);
+        self.reset_speed();
         self.play.first = clip.first();
         self.play.last = clip.last();
         self.play.inp = None;
