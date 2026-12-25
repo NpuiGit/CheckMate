@@ -1,4 +1,4 @@
-//! Interface icons: Phosphor (`assets/phosphor/`, MIT) plus three of our own drawn on the same 256 grid (zebra, crop
+//! Interface icons: Phosphor (`assets/phosphor/`, MIT), its play icon mirrored for reverse, plus three of our own drawn on the same 256 grid (zebra, crop
 //! mask, TC), and the A / B / R / V letters as outlines, centered by geometry whatever the system font.
 //!
 //! Each icon is rasterized once per on-screen size (white, tinted when drawn), so it stays sharp at any scaling.
@@ -111,6 +111,8 @@ const CROP_MASK: &str =
 /// Sides of the crop mask icon, darkened.
 const CROP_SIDES: &str = "M32 56H88V200H32ZM168 56H224V200H168Z";
 const TC: &str = "M28 80H116M72 80V176M222 97A48 48 0 1 0 222 159";
+/// Phosphor's `play-fill`, mirrored.
+const PLAY_REVERSE: &str = "play-reverse";
 /// Stroke of the pack's regular weight, on the 256 grid.
 const STROKE: f32 = 16.0;
 
@@ -139,6 +141,7 @@ fn alias(kind: &str) -> &str {
         "add_image" => "paperclip",
         "reset" => "arrow-counter-clockwise",
         "play" => "play-fill",
+        "play_reverse" => "play-reverse",
         "pause" => "pause-fill",
         "stepf" | "next" => "caret-right",
         "stepb" | "prev" => "caret-left",
@@ -327,7 +330,9 @@ fn raster(name: &str, w: u32, h: u32) -> Option<egui::ColorImage> {
         let tr = tiny_skia::Transform::from_row(sx, 0.0, 0.0, -sy, -x0 * sx, h as f32);
         pm.fill_path(&svg_path(d)?, &paint, fill, tr, None);
     } else {
-        let (_, svg) = phosphor(name)?;
+        let mirrored = name == PLAY_REVERSE;
+        let grid = if mirrored { tiny_skia::Transform::from_row(-k, 0.0, 0.0, k, w as f32, 0.0) } else { grid };
+        let (_, svg) = phosphor(if mirrored { "play-fill" } else { name })?;
         let d = svg.split(" d=\"").nth(1)?.split('"').next()?;
         pm.fill_path(&svg_path(d)?, &paint, fill, grid, None);
     }
@@ -336,7 +341,10 @@ fn raster(name: &str, w: u32, h: u32) -> Option<egui::ColorImage> {
 
 /// Static key of an icon name (the cache keeps no allocated string).
 fn key(name: &str) -> Option<&'static str> {
-    ["zebra", "crop_mask", "tc", "A", "B"].into_iter().find(|k| *k == name).or_else(|| phosphor(name).map(|p| p.0))
+    ["zebra", "crop_mask", "tc", PLAY_REVERSE, "A", "B"]
+        .into_iter()
+        .find(|k| *k == name)
+        .or_else(|| phosphor(name).map(|p| p.0))
 }
 
 type Textures = HashMap<(&'static str, u32, u32), Option<egui::TextureHandle>>;
@@ -487,7 +495,7 @@ mod tests {
 
     #[test]
     fn every_icon_draws_inside_its_grid() {
-        for name in PHOSPHOR.iter().copied().chain(["zebra", "crop_mask", "tc"]) {
+        for name in PHOSPHOR.iter().copied().chain(["zebra", "crop_mask", "tc", PLAY_REVERSE]) {
             let img = raster(name, 64, 64).unwrap_or_else(|| panic!("{name}"));
             let ink = |x: usize, y: usize| img[(x, y)].a() > 0;
             let n = (0..64).flat_map(|y| (0..64).map(move |x| (x, y))).filter(|&(x, y)| ink(x, y)).count();

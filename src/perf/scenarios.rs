@@ -247,7 +247,7 @@ fn cache(r: &mut Runner, fx: &Fixtures) {
                 let clip = ClipShared::new(seq.clone(), None);
                 let req = Request { clip: clip.clone(), var: var.clone(), offset: 0 };
                 let d = timed(|| {
-                    cache.request(&[req], lo, lo, hi, true);
+                    cache.request(&[req], lo, (lo, hi), false, true);
                     wait(&rx, || cache.cached_frames(&clip, &var).len() as i64 >= SEQ_FRAMES);
                 });
                 cache.shutdown();

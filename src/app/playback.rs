@@ -19,8 +19,14 @@ pub struct Playback {
     pub fps_text: String,
     /// playback mode: 0 no loop, 1 loop, 2 ping-pong
     pub loop_mode: u8,
-    /// playback direction (ping-pong): +1 or -1
+    /// current playback direction: +1 or -1, turning at each end in ping-pong
     pub dir: i64,
+    /// direction chosen by the user (play button right-clicked, J): the one playback starts in and the cache loads in
+    pub reverse: bool,
+    /// playback speed, in % of the frame rate; back to 100 for each media
+    pub speed: f64,
+    /// images played since the last cache request
+    pub since_request: i64,
     pub wait_cache: bool,
     /// timecode: start at 0 at the start of the shot even if the media has a timecode
     pub tc_zero: bool,
@@ -39,7 +45,19 @@ const REST_MS: u128 = 120;
 /// Longest time (ms) left to the last keyframe before the exact image is decoded.
 const PEEK_MS: u128 = 400;
 
+/// Playback speeds accepted, in %.
+pub const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
+
 impl Playback {
+    /// Direction playback starts in.
+    pub fn start_dir(&self) -> i64 {
+        if self.reverse {
+            -1
+        } else {
+            1
+        }
+    }
+
     /// In point (an out point before it is dropped).
     fn set_in(&mut self, f: Option<i64>) {
         self.inp = f;
@@ -94,7 +112,8 @@ impl App {
                 reqs.push(b.request(off));
             }
         }
-        self.cache.request(&reqs, self.play.frame, lo, hi, !self.play.rushing);
+        self.cache.request(&reqs, self.play.frame, (lo, hi), self.play.reverse, !self.play.rushing);
+        self.play.since_request = 0;
     }
 
     /// Movies on screen: (slot, clip, image at the playhead).
@@ -202,12 +221,76 @@ impl App {
         self.play.fps_text.replace(',', ".").trim().parse::<f64>().ok().filter(|v| *v >= 1.0).unwrap_or(25.0)
     }
 
+    /// Frame rates written in the media in A and B (movie, EXR), to 3 decimals; a still image has none.
+    pub fn slot_fps(&self) -> [Option<f64>; 2] {
+        [&self.a, &self.b].map(|c| {
+            let c = c.as_ref().filter(|c| !c.shared.is_still())?;
+            let fps = c.shared.movie.as_ref().map(|m| m.fps).or(c.meta.fps)?;
+            Some((fps * 1000.0).round() / 1000.0)
+        })
+    }
+
+    /// Frame rate the media play at: A's, otherwise B's (read frame by frame along with A).
+    pub fn media_fps(&self) -> Option<String> {
+        let [a, b] = self.slot_fps();
+        a.or(b).map(|f| f.to_string())
+    }
+
+    /// Frame rates of A and B when they are compared and differ.
+    pub fn fps_mismatch(&self) -> Option<(f64, f64)> {
+        let [a, b] = self.slot_fps();
+        a.zip(b).filter(|(a, b)| self.b_active() && (a - b).abs() > 0.002)
+    }
+
+    /// Images per second at the chosen speed.
+    pub fn play_rate(&self) -> f64 {
+        self.fps() * self.play.speed / 100.0
+    }
+
+    /// Playback speed in %; while playing, the image shown keeps the part of its time already spent.
+    pub fn set_speed(&mut self, percent: f64) {
+        if !percent.is_finite() {
+            return;
+        }
+        let spent =
+            (self.play.clock.elapsed().as_secs_f64() * self.play_rate() - self.play.shown as f64).clamp(0.0, 1.0);
+        self.play.speed = percent.clamp(*SPEEDS.start(), *SPEEDS.end());
+        self.play.clock = Instant::now() - std::time::Duration::from_secs_f64(spent / self.play_rate());
+        self.play.shown = 0;
+        self.play.fps_t0 = Instant::now();
+        self.play.fps_count = 0;
+    }
+
+    /// New media: 100 %, forward.
+    pub(super) fn reset_speed(&mut self) {
+        self.set_speed(100.0);
+        self.play.reverse = false;
+        self.play.dir = 1;
+    }
+
+    /// Turns the playback direction around, without starting nor stopping playback: the cache loads that way.
+    pub fn toggle_direction(&mut self) {
+        let dir = if self.play.playing { -self.play.dir } else { -self.play.start_dir() };
+        self.play.dir = dir;
+        self.play.reverse = dir < 0;
+        // full-screen viewer: the play button isn't there to show it
+        if self.layout.viewer_full && !self.play.playing {
+            let t = if dir < 0 { "Lecture inversée" } else { "Lecture en avant" };
+            self.toast = Some((crate::i18n::tr(t).into(), Instant::now()));
+        }
+        self.request();
+    }
+
     pub fn toggle_play(&mut self) {
         if self.play.playing {
             self.stop();
         } else if self.a.is_some() {
             self.play.playing = true;
-            self.play.dir = 1;
+            self.play.dir = self.play.start_dir();
+            // reverse without a loop, from the first frame (where a media opens): from the end, not stopped at once
+            if self.play.reverse && self.play.loop_mode == 0 && self.play.frame <= self.lo() {
+                self.play.frame = self.hi();
+            }
             self.play.clock = Instant::now();
             self.play.shown = 0;
             self.play.fps_t0 = Instant::now();
@@ -283,7 +366,7 @@ impl App {
         if !self.play.playing || self.a.is_none() {
             return;
         }
-        let fps = self.fps();
+        let fps = self.play_rate();
         let due = (self.play.clock.elapsed().as_secs_f64() * fps).floor() as i64;
         if due <= self.play.shown {
             return;
@@ -292,6 +375,9 @@ impl App {
         // next frame according to the playback mode (no loop / loop / ping-pong)
         let advance = |f: i64, dir: i64, mode: u8| -> Option<(i64, i64)> {
             let n = f + dir;
+            if n > hi && dir < 0 {
+                return Some((hi, dir)); // playhead past the out point
+            }
             if n > hi {
                 return match mode {
                     0 => None,
@@ -350,11 +436,25 @@ impl App {
                 (f, dir) = (g, d);
             }
         }
+        // sped up beyond what the display refreshes: go on through the images already there, up to the first missing
+        // one, instead of slowing down
+        let mut played = 1;
+        if self.play.wait_cache && late > 1 && self.play.speed > 100.0 {
+            while played < late.min(hi - lo + 1) {
+                let Some((g, d)) = advance(f, dir, self.play.loop_mode) else { break };
+                if !(self.ready(a, g) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), g + off))) {
+                    break;
+                }
+                (f, dir) = (g, d);
+                played += 1;
+            }
+        }
         self.play.dir = dir;
         self.play.frame = f;
         self.play.shown = due;
-        self.play.fps_count += 1;
-        if self.play.fps_count.is_multiple_of(12) || f == lo {
+        self.play.fps_count += played as u32;
+        self.play.since_request += played;
+        if self.play.since_request >= 12 || f == if self.play.reverse { hi } else { lo } {
             self.request();
         }
         let el = self.play.fps_t0.elapsed().as_secs_f64();
@@ -454,6 +554,10 @@ pub const HK_PLAY_PAUSE: Action =
     Action::new("playback.play_pause", Group::Playback, "Lecture / pause", &[plain(Key::Space)], |app, _| {
         app.toggle_play()
     });
+pub const HK_REVERSE: Action =
+    Action::new("playback.reverse", Group::Playback, "Inverser le sens de lecture", &[plain(Key::J)], |app, _| {
+        app.toggle_direction()
+    });
 pub const HK_PREV_FRAME: Action =
     Action::new("playback.prev_frame", Group::Playback, "Frame précédente", &[plain(Key::ArrowLeft)], |app, _| {
         app.step(-1)
@@ -496,6 +600,7 @@ pub const HK_CLEAR_IN_OUT: Action = Action::new(
 
 pub(super) const ACTIONS: &[Action] = &[
     HK_PLAY_PAUSE,
+    HK_REVERSE,
     HK_PREV_FRAME,
     HK_NEXT_FRAME,
     HK_BACK_10,

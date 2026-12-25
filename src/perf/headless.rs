@@ -712,6 +712,169 @@ mod tests {
         let _ = std::fs::remove_file(mov);
     }
 
+    /// Speed typed in %: the image follows it, sped up beyond the interface's refresh too, and another media comes
+    /// back to 100 %, forward.
+    #[test]
+    fn playback_speed() {
+        let dir = png_sequence("speed", 200, 10);
+        let mut h = Headless::new(None);
+        h.app.open_dropped(vec![dir.clone()]);
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) == 200), "not cached");
+        h.app.play.fps_text = "25".into();
+        h.app.play.loop_mode = 1;
+        // images played in 0.8 s, one interface frame every 20 ms at most
+        let played = |h: &mut Headless, speed: f64| {
+            h.app.set_frame(1001);
+            h.app.set_speed(speed);
+            h.app.toggle_play();
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_millis(800) {
+                h.frame();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            h.app.stop();
+            (h.app.play.frame - 1001) as f64 / (t.elapsed().as_secs_f64() * 25.0)
+        };
+        for speed in [33.0, 200.0, 800.0] {
+            let got = played(&mut h, speed) * 100.0;
+            assert!((got - speed).abs() < speed * 0.15 + 6.0, "{got:.0} % instead of {speed} %");
+        }
+        h.app.set_speed(5000.0);
+        assert_eq!(h.app.play.speed, 1000.0);
+        h.app.toggle_direction();
+        assert!(h.app.play.reverse && !h.app.play.playing, "the direction alone changes");
+        h.app.open_dropped_a(dir.clone());
+        assert_eq!((h.app.play.speed, h.app.play.reverse), (100.0, false));
+        assert_eq!(h.app.media_fps(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The frame rate written in an EXR is the one used when it is loaded.
+    #[test]
+    fn exr_frame_rate() {
+        use rusty_exr::{Attribute, AttributeValue, EncodeOptions, Image, Samples};
+        let dir = std::env::temp_dir().join(format!("checkmate_exr_fps_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = Image::new(8, 8);
+        for c in ["R", "G", "B"] {
+            img = img.with_channel(c, Samples::F16(vec![0; 64]));
+        }
+        let value = AttributeValue::Rational(24000, 1001);
+        img.header.attributes.push(Attribute { name: "framesPerSecond".into(), value });
+        let bytes = rusty_exr::encode(&img, &EncodeOptions::default()).unwrap();
+        for f in 1..=3 {
+            std::fs::write(dir.join(format!("a.{f:04}.exr")), &bytes).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.play.fps_text = "30".into();
+        h.app.open_dropped(vec![dir.clone()]);
+        assert!(h.until(Duration::from_secs(20), |a| a.a.is_some()), "not opened");
+        assert_eq!(h.app.play.fps_text, "23.976");
+        // A has none: B's; both have one: A's, and the difference is told
+        let png = png_sequence("no_fps", 3, 10);
+        h.app.play.fps_text = "30".into();
+        h.app.open_dropped(vec![png.clone(), dir.clone()]);
+        let both = |a: &App| a.b.is_some() && a.a.as_ref().is_some_and(|a| a.seq.ext == ".png");
+        assert!(h.until(Duration::from_secs(20), both), "not opened");
+        assert_eq!((h.app.play.fps_text.as_str(), h.app.fps_mismatch()), ("23.976", None));
+        h.app.a.as_mut().unwrap().meta.fps = Some(25.0);
+        assert_eq!(h.app.media_fps().as_deref(), Some("25"));
+        assert_eq!(h.app.fps_mismatch(), Some((25.0, 23.976)));
+        let _ = std::fs::remove_dir_all(png);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Reverse playback: loops from the in point to the out point, turns around while playing, and without a loop
+    /// starts from the end when on the first frame.
+    #[test]
+    fn reverse_playback() {
+        let dir = png_sequence("reverse", 60, 10);
+        let mut h = Headless::new(None);
+        h.app.open_dropped(vec![dir.clone()]);
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) == 60), "not cached");
+        h.app.play.loop_mode = 1;
+        h.app.play.inp = Some(1010);
+        h.app.play.out = Some(1040);
+        h.app.set_frame(1013);
+        h.app.toggle_direction();
+        h.app.toggle_play();
+        let wait = Duration::from_secs(5);
+        assert!(h.until(wait, |a| a.play.frame == 1010), "in point not reached");
+        assert!(h.until(wait, |a| (1030..=1035).contains(&a.play.frame)), "no loop to the out point");
+        h.app.toggle_direction();
+        let f = h.app.play.frame;
+        assert!(h.app.play.playing, "stopped by the change of direction");
+        assert!(h.until(wait, |a| a.play.frame == f + 1), "still backward");
+        // past the out point: back into the range
+        h.app.stop();
+        h.app.toggle_direction();
+        h.app.set_frame(1050);
+        h.app.toggle_play();
+        assert!(h.until(wait, |a| a.play.frame == 1039), "not back in the range");
+        h.app.stop();
+        h.app.clear_in_out();
+        h.app.play.loop_mode = 0;
+        h.app.set_frame(1001);
+        h.app.toggle_play();
+        assert!(h.until(wait, |a| a.play.frame == 1058), "not started from the end");
+        h.app.set_frame(1003);
+        assert!(h.until(wait, |a| !a.play.playing), "not stopped at the first frame");
+        assert_eq!(h.app.play.frame, 1001);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Reverse playback of a movie longer than the cache: it goes on through images decoded on the way, the exact
+    /// ones, and the images ahead of it are those before the playhead.
+    #[test]
+    fn reverse_playback_of_a_long_movie() {
+        let Some(mov) = long_gop("reverse", 3000) else { return };
+        let want = reference(&mov, &[1700, 1511]);
+        let mut h = Headless::new(None);
+        // about 200 images
+        h.app.cache.set_budget_mb(20);
+        h.app.open_file(mov.clone());
+        assert!(h.until(Duration::from_secs(20), Headless::a_ready));
+        h.app.set_frame(2000);
+        assert!(h.until(Duration::from_secs(20), Headless::a_ready));
+        h.app.toggle_direction();
+        let behind = |a: &App| {
+            let c = a.a.as_ref().unwrap();
+            (1880..=2000).all(|f| a.cache.contains(&c.shared, &c.var(), f))
+        };
+        assert!(h.until(Duration::from_secs(20), behind), "images before the playhead not decoded");
+        h.app.set_speed(200.0);
+        h.app.toggle_play();
+        for (f, want) in [1700, 1511].into_iter().zip(want) {
+            assert!(h.until(Duration::from_secs(30), |a| a.play.frame <= f + 2), "stuck at {}", h.app.play.frame);
+            assert!(h.until(Duration::from_secs(5), |a| a.image_for(0, f).0.is_some()));
+            assert!(pixels(&h.app.image_for(0, f).0.unwrap()) == want, "not image {f}");
+        }
+        h.app.stop();
+        assert!(decoders(&mov) <= 1);
+        drop(h);
+        let _ = std::fs::remove_file(mov);
+    }
+
+    /// Reverse playback of a movie that fits: from its last image, and it ends up cached whole.
+    #[test]
+    fn reverse_from_the_end_of_a_movie_that_fits() {
+        let Some(mov) = long_gop("reverse_fits", 2000) else { return };
+        let mut h = Headless::new(None);
+        h.app.open_file(mov.clone());
+        h.app.toggle_direction();
+        h.app.play.loop_mode = 0;
+        h.app.toggle_play();
+        assert!(h.until(Duration::from_secs(20), |a| (1500..1990).contains(&a.play.frame)), "not played from the end");
+        h.app.stop();
+        assert!(h.until(Duration::from_secs(60), |a| cached(a, 0) == 2000), "movie not fully cached");
+        assert_eq!(h.app.play.last, 2000);
+        h.app.play.fps_text = "60".into();
+        assert_eq!((h.app.media_fps().as_deref(), h.app.fps()), (Some("25"), 60.0));
+        drop(h);
+        let _ = std::fs::remove_file(mov);
+    }
+
     /// Movie shorter than announced (cut without re-encoding): a jump past its real end finds that end.
     #[test]
     fn jump_past_the_real_end() {

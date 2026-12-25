@@ -377,7 +377,8 @@ pub fn unit(
 ) -> (Response, Option<Response>) {
     let g = ui.painter().layout_no_wrap(unit.into(), FontId::proportional(13.0), TX2);
     let tail = g.size().x + 9.0 + if list { 23.0 } else { 0.0 };
-    let (r, _) = ui.allocate_exact_size(vec2(w + 11.0 + tail, H), Sense::hover());
+    // clicks next to the value (on the unit) count as clicks on the field
+    let (r, around) = ui.allocate_exact_size(vec2(w + 11.0 + tail, H), Sense::CLICK);
     ui.painter().rect_filled(r, R, FIELD);
     let inner = Rect::from_min_max(pos2(r.left() + 3.0, r.top()), pos2(r.left() + 8.0 + w, r.bottom()));
     // a child: the row goes on after the whole field, not after its text
@@ -396,7 +397,7 @@ pub fn unit(
         icons::draw_sized(ui.painter(), a, "caret-down", 11.0, if resp.hovered() { Color32::WHITE } else { TX2 });
         resp
     });
-    (resp, arrow)
+    (resp | around, arrow)
 }
 
 /// Text typed in a [`unit`] field.

@@ -307,13 +307,11 @@ impl App {
             self.cache.drop_clip(a.shared.uid);
         }
         self.setup_color(&mut clip);
+        self.reset_speed();
         self.play.first = clip.first();
         self.play.last = clip.last();
         self.play.inp = None;
         self.play.out = None;
-        if let Some(m) = &clip.shared.movie {
-            self.play.fps_text = format!("{}", (m.fps * 1000.0).round() / 1000.0);
-        }
         // text typed in the notes of the previous version and not saved yet
         self.save_note();
         let path = clip.version.path.clone();
@@ -334,6 +332,9 @@ impl App {
         self.last_title = format!("{APP_NAME} {} — {title}", crate::dev_builds_ui::version_label());
         if auto_b {
             self.auto_pair(v);
+        }
+        if let Some(fps) = self.media_fps() {
+            self.play.fps_text = fps;
         }
         self.request();
         self.save_session();

@@ -327,9 +327,25 @@ pub fn exr_headers(path: &Path) -> ReadResult<Vec<Header>> {
     rusty_exr::read_headers(&all).map_err(|e| crate::tf!("EXR illisible : {e}", "unreadable EXR: {e}"))
 }
 
+/// Frame rate of an EXR: the standard `framesPerSecond` attribute, otherwise the one Nuke copies from its input.
+fn exr_fps(h: &Header) -> Option<f64> {
+    let get = |name: &str| {
+        let v = match h.get(name)? {
+            AttributeValue::Rational(n, d) => *n as f64 / *d as f64,
+            AttributeValue::Float(v) => *v as f64,
+            AttributeValue::Double(v) => *v,
+            AttributeValue::Int(v) => *v as f64,
+            v => v.as_text()?.trim().parse().ok()?,
+        };
+        (1.0..=1000.0).contains(&v).then_some(v)
+    };
+    get("framesPerSecond").or_else(|| get("nuke/input/frame_rate"))
+}
+
 pub fn meta_from_headers(headers: &[Header]) -> Meta {
     let mut m = Meta::default();
     if let Some(h) = headers.first() {
+        m.fps = exr_fps(h);
         for a in &h.attributes {
             match &a.value {
                 AttributeValue::Text(_) => {
