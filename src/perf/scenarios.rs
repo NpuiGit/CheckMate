@@ -4,7 +4,7 @@
 //! Margins: single-threaded CPU work is the most stable (15 %); interface frames are short (20 %); threads,
 //! processes and the file system add noise (25 %). Smaller changes still show in the comparison table.
 
-use super::fixtures::{Fixtures, FIRST_FRAME, H, SEQ_FRAMES, W};
+use super::fixtures::{Fixtures, FIRST_FRAME, H, MOVIE_FRAMES, SEQ_FRAMES, W};
 use super::headless::Headless;
 use super::{timed, Runner};
 use crate::cache::{ClipShared, FrameCache, Request, Variant};
@@ -52,6 +52,9 @@ pub const TABLE: &[Scenario] = &[
     s("cache/fill", 0.25, "frame cache: 48 HD EXR ZIP frames from disk, all readers"),
     s("cache/fill-8bit", 0.25, "same, 8-bit cache (display conversion on load)"),
     s("cache/seek", 0.25, "frame cache: one uncached frame on demand (scrubbing)"),
+    s("movie/fill", 0.25, "frame cache: a whole movie, HD MPEG-4, 500 images (needs ffmpeg)"),
+    s("movie/jump", 0.25, "same movie just opened: jump to 90 % of it until its image is there"),
+    s("movie/drag", 0.25, "same: timeline dragged, time between two images shown"),
     s("ui/frame-empty", 0.20, "interface frame, nothing loaded"),
     s("ui/frame-browser", 0.20, "interface frame, project with 8 shots expanded"),
     s("ui/open-clip", 0.25, "open an EXR sequence until its first frame is ready"),
@@ -67,8 +70,15 @@ pub fn find(name: &str) -> &'static Scenario {
 type Group = (&'static str, fn(&mut Runner, &Fixtures));
 
 /// Families, in run order; each runs only if one of its measures passes the filter.
-pub const GROUPS: &[Group] =
-    &[("decode/", decode), ("color/", color), ("scan/", scan), ("cache/", cache), ("ui/", ui), ("startup/", startup)];
+pub const GROUPS: &[Group] = &[
+    ("decode/", decode),
+    ("color/", color),
+    ("scan/", scan),
+    ("cache/", cache),
+    ("movie/", movie),
+    ("ui/", ui),
+    ("startup/", startup),
+];
 
 const SHORT: Duration = Duration::from_millis(1500);
 const LONG: Duration = Duration::from_secs(4);
@@ -237,7 +247,7 @@ fn cache(r: &mut Runner, fx: &Fixtures) {
                 let clip = ClipShared::new(seq.clone(), None);
                 let req = Request { clip: clip.clone(), var: var.clone(), offset: 0 };
                 let d = timed(|| {
-                    cache.request(&[req], lo, lo, hi);
+                    cache.request(&[req], lo, lo, hi, true);
                     wait(&rx, || cache.cached_frames(&clip, &var).len() as i64 >= SEQ_FRAMES);
                 });
                 cache.shutdown();
@@ -263,6 +273,76 @@ fn cache(r: &mut Runner, fx: &Fixtures) {
         },
         none,
     );
+}
+
+// ------------------------------------------------------------------ movies
+
+/// The app on a movie, as dropped in the window. Skipped without ffmpeg.
+fn movie(r: &mut Runner, fx: &Fixtures) {
+    let Some(mov) = fx.movie() else {
+        eprintln!("perf: no ffmpeg, movie/ skipped");
+        return;
+    };
+    let ready = |h: &mut Headless| assert!(h.until(Duration::from_secs(60), Headless::a_ready), "perf: no image");
+    let open = |mb: u64| {
+        let mut h = Headless::new(None);
+        h.app.cache.set_budget_mb(mb);
+        h.app.open_file(mov.to_path_buf());
+        h
+    };
+    if r.wants("movie/fill") {
+        r.measure(
+            find("movie/fill"),
+            LONG,
+            || {
+                let mut h = open(4096);
+                let all = |a: &crate::app::App| {
+                    a.a.as_ref().is_some_and(|c| a.cache.cached_list(&c.shared, &c.var()).len() >= MOVIE_FRAMES)
+                };
+                timed(|| assert!(h.until(Duration::from_secs(120), all), "perf: movie not cached"))
+            },
+            ms_to_per_s(MOVIE_FRAMES as f64),
+        );
+    }
+    if r.wants("movie/jump") {
+        r.measure(
+            find("movie/jump"),
+            LONG,
+            || {
+                let mut h = open(4096);
+                ready(&mut h);
+                timed(|| {
+                    h.app.set_frame(MOVIE_FRAMES as i64 * 9 / 10);
+                    ready(&mut h);
+                })
+            },
+            none,
+        );
+    }
+    if r.wants("movie/drag") {
+        // a cache too small for the movie: nothing the drag crosses is ready
+        r.measure(
+            find("movie/drag"),
+            LONG,
+            || {
+                let mut h = open(64);
+                ready(&mut h);
+                let (mut shown, mut last) = (0u32, None);
+                let t = Instant::now();
+                for i in 0..90 {
+                    h.app.set_frame(60 + i * 4);
+                    let next = t + Duration::from_millis(16) * (i as u32 + 1);
+                    h.until(next.saturating_duration_since(Instant::now()), |_| false);
+                    let img =
+                        h.app.view.approx[0].as_ref().or(h.app.view.shown[0].as_ref()).map(std::sync::Arc::as_ptr);
+                    shown += (img != last) as u32;
+                    last = img;
+                }
+                t.elapsed() / shown.max(1)
+            },
+            none,
+        );
+    }
 }
 
 // ------------------------------------------------------------------ interface

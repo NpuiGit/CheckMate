@@ -43,9 +43,10 @@ values (images/s, megapixels/s).
 | `decode/` | one HD frame per format, **one core** (what each cache reader does); `exr-zip-mt` uses all cores (frame displayed on demand); `exr-crypto` / `exr-crypto-select` decode a Cryptomatte view, without and with a selection |
 | `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA |
 | `cache/` | the real `FrameCache` and its readers: 48 EXR frames from disk (float and 8-bit cache), one frame on demand (scrubbing) |
+| `movie/` | the app on an HD movie with distant keyframes: caching it whole, jumping to 90 % right after opening, time between two images shown while the timeline is dragged (skipped without ffmpeg) |
 | `ui/` | interface frame (empty, browser with 8 shots expanded, clip shown, next frame, playing), opening a sequence until its first frame is ready |
 
-Not measured: the GPU side (texture upload, wgpu rendering, presentation), sound, QuickTimes (they need ffmpeg),
+Not measured: the GPU side (texture upload, wgpu rendering, presentation), sound,
 network shares (the files are local and in the OS cache after the warm-up). The startup scenarios have no
 window: the startup log below gives the real figure.
 

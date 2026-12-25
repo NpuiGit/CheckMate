@@ -107,7 +107,7 @@ defined alongside the `App` methods that handle it:
 | `launch.rs` | `launch: LaunchQueue` | paths given on the command line (Explorer's "Open with CheckMate", `--a` / `--b`) or received from later launches, gathered for 400 ms (one process per selected file) and opened like a drop |
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
-| `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline |
+| `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |

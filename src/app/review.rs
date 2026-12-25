@@ -19,21 +19,8 @@ impl App {
         }
         let info = c.shared.movie.clone()?;
         let target = (f - 1).max(0) as usize;
-        let mut out = None;
-        let _ = crate::movie::decode(&c.seq.movie_path, &info, |i, px| {
-            if i == target {
-                out = Some(Arc::new(Frame {
-                    w: info.width,
-                    h: info.height,
-                    pixels: px,
-                    alpha_varies: false,
-                    baked: false,
-                }));
-                return false;
-            }
-            true
-        });
-        out
+        let pixels = crate::movie::image_at(&c.seq.movie_path, &info, target)?;
+        Some(Arc::new(Frame { w: info.width, h: info.height, pixels, alpha_varies: false, baked: false }))
     }
 
     /// Current player view, in the requested mode (A, B or a comparison mode).
@@ -84,6 +71,10 @@ impl App {
     /// cropped to the viewer when it arrives (`take_viewport_shot`).
     pub fn copy_viewport(&mut self, ctx: &egui::Context) {
         if self.a.is_none() || self.view.rect.is_negative() {
+            return;
+        }
+        self.view.shot_late = self.play.rushing || self.view.approx.iter().any(|f| f.is_some());
+        if self.view.shot_late {
             return;
         }
         let cell = Arc::new(std::sync::Mutex::new(None));

@@ -30,11 +30,17 @@ pub struct ViewState {
     pub zebra_high: bool,
     pub zebra_low: bool,
     pub drag: Option<&'static str>,
+    /// exact image shown in each slot
     pub shown: [Option<Arc<Frame>>; 2],
+    /// movie being dragged: keyframe displayed instead of `shown`. Only to look at: the color picker, the scopes,
+    /// copies and exports never use it
+    pub approx: [Option<Arc<Frame>>; 2],
     /// viewer area on screen (points), for the viewport copy
     pub rect: egui::Rect,
     /// viewport copy asked: area to crop (points) and the window screenshot once it arrives
     pub shot: Option<(egui::Rect, Arc<std::sync::Mutex<Option<Arc<egui::ColorImage>>>>)>,
+    /// viewport copy asked over an approximate image: done once the exact one is there
+    pub shot_late: bool,
     /// copy button: false viewport as displayed (Ctrl+C), true image at 100 % (Ctrl+Shift+C)
     pub copy_full: bool,
 }

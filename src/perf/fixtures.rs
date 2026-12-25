@@ -14,6 +14,8 @@ pub const H: u32 = 1080;
 /// Frames of the sequence read through the cache.
 pub const SEQ_FRAMES: i64 = 48;
 pub const FIRST_FRAME: i64 = 1001;
+/// Images of the movie.
+pub const MOVIE_FRAMES: usize = 500;
 
 /// Synthetic project, built-in pipeline profile: shots × departments × versions × frames (1-byte files).
 pub const SHOTS: usize = 24;
@@ -29,6 +31,7 @@ pub struct Fixtures {
     project: OnceLock<PathBuf>,
     long_seq: OnceLock<PathBuf>,
     sequence: OnceLock<PathBuf>,
+    movie: OnceLock<Option<PathBuf>>,
 }
 
 /// Encoded single images, in memory (decoding is measured without the disk).
@@ -48,6 +51,7 @@ impl Fixtures {
             project: OnceLock::new(),
             long_seq: OnceLock::new(),
             sequence: OnceLock::new(),
+            movie: OnceLock::new(),
         }
     }
 
@@ -125,6 +129,25 @@ impl Fixtures {
             }
             d.join(format!("plate.{FIRST_FRAME}.exr"))
         })
+    }
+
+    /// HD movie of `MOVIE_FRAMES` images with distant keyframes (every 250 images), as most mp4 found online; None
+    /// without ffmpeg.
+    pub fn movie(&self) -> Option<&Path> {
+        self.movie
+            .get_or_init(|| {
+                crate::movie::tool("ffmpeg")?;
+                let mov = self.dir.join("movie.mov");
+                let ok = crate::movie::command_pub("ffmpeg")
+                    .args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc=s={W}x{H}:r=25")])
+                    .args(["-frames:v", &MOVIE_FRAMES.to_string(), "-c:v", "mpeg4", "-g", "250"])
+                    .args(["-sc_threshold", "1000000000", "-q:v", "4", "-pix_fmt", "yuv420p"])
+                    .arg(&mov)
+                    .status()
+                    .is_ok_and(|s| s.success());
+                ok.then_some(mov)
+            })
+            .as_deref()
     }
 
     /// Project folder (built-in pipeline profile), file contents irrelevant: only the tree is read.

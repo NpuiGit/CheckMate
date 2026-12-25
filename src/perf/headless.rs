@@ -646,4 +646,141 @@ mod tests {
         assert!(h.until(Duration::from_secs(20), both), "A and B not decoded, far apart");
         let _ = std::fs::remove_file(mov);
     }
+
+    /// Movie with one keyframe every 250 images, written by ffmpeg (None: no ffmpeg here).
+    fn long_gop(name: &str, frames: u32) -> Option<std::path::PathBuf> {
+        crate::movie::tool("ffmpeg")?;
+        let mov = std::env::temp_dir().join(format!("checkmate_{name}_{}.mov", std::process::id()));
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25"])
+            .args(["-frames:v", &frames.to_string(), "-c:v", "mpeg4", "-g", "250", "-sc_threshold", "1000000000"])
+            .args(["-q:v", "4", "-pix_fmt", "yuv420p"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "test movie not written");
+        Some(mov)
+    }
+
+    fn pixels(f: &crate::readers::Frame) -> Vec<[f32; 4]> {
+        (0..f.h).step_by(5).flat_map(|y| (0..f.w).step_by(5).map(move |x| f.pixel(x, y))).collect()
+    }
+
+    /// Images `wanted` (1-based) as decoded from the start of the movie.
+    fn reference(mov: &std::path::Path, wanted: &[i64]) -> Vec<Vec<[f32; 4]>> {
+        let info = crate::movie::probe(mov).unwrap();
+        let mut out = std::collections::BTreeMap::new();
+        let last = *wanted.iter().max().unwrap();
+        crate::movie::decode(mov, &info, |i, px| {
+            let f = i as i64 + 1;
+            if wanted.contains(&f) {
+                let (w, h) = (info.width, info.height);
+                out.insert(f, pixels(&crate::readers::Frame { w, h, pixels: px, alpha_varies: false, baked: false }));
+            }
+            f < last
+        })
+        .unwrap();
+        wanted.iter().map(|f| out[f].clone()).collect()
+    }
+
+    /// ffmpeg processes running on this movie.
+    #[cfg(target_os = "linux")]
+    fn decoders(mov: &std::path::Path) -> usize {
+        let name = mov.file_name().unwrap().to_string_lossy().to_string();
+        let cmd = |e: std::fs::DirEntry| std::fs::read(e.path().join("cmdline")).ok();
+        let all = std::fs::read_dir("/proc").unwrap().flatten().filter_map(cmd);
+        all.filter(|c| String::from_utf8_lossy(c).contains(&name)).count()
+    }
+
+    /// Movie that fits in the cache: a jump is decoded at once, not after everything before it, and the whole movie
+    /// still ends up cached.
+    #[test]
+    fn jump_in_a_movie_that_fits() {
+        let Some(mov) = long_gop("jump_fits", 4000) else { return };
+        let want = reference(&mov, &[3507, 1503]);
+        let mut h = Headless::new(None);
+        h.app.open_file(mov.clone());
+        for (f, want) in [3507, 1503].into_iter().zip(want) {
+            h.app.set_frame(f);
+            assert!(h.until(Duration::from_secs(20), Headless::a_ready), "image {f} not decoded");
+            assert!(cached(&h.app, 0) < 3000, "everything before image {f} was decoded first");
+            assert!(pixels(&h.app.image_for(0, f).0.unwrap()) == want, "not image {f}");
+            h.until(Duration::from_millis(300), |_| false);
+        }
+        assert!(h.until(Duration::from_secs(60), |a| cached(a, 0) == 4000), "movie not fully cached after jumps");
+        assert_eq!(h.app.play.last, 4000);
+        drop(h);
+        let _ = std::fs::remove_file(mov);
+    }
+
+    /// Movie shorter than announced (cut without re-encoding): a jump past its real end finds that end.
+    #[test]
+    fn jump_past_the_real_end() {
+        let Some(mov) = long_gop("jump_end", 1000) else { return };
+        let cut = mov.with_extension("cut.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-y", "-ss", "4"])
+            .arg("-i")
+            .arg(&mov)
+            .args(["-c", "copy"])
+            .arg(&cut)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok);
+        let mut h = Headless::new(None);
+        h.app.open_file(cut.clone());
+        let last = h.app.play.last;
+        h.app.set_frame(last);
+        assert!(h.until(Duration::from_secs(20), |a| cached(a, 0) as i64 == a.a.as_ref().unwrap().shared.last()));
+        assert!(h.until(Duration::from_secs(5), Headless::a_ready), "no image at the end");
+        assert!((890..=1000).contains(&h.app.a.as_ref().unwrap().shared.last()), "wrong end");
+        drop(h);
+        let _ = std::fs::remove_file(mov);
+        let _ = std::fs::remove_file(cut);
+    }
+
+    /// Dragging along movies longer than the cache, A and B at two places: keyframes show on the way, one ffmpeg at
+    /// a time, then the exact images once the playhead rests.
+    #[test]
+    fn dragging_shows_keyframes_then_the_exact_image() {
+        let Some(mov) = long_gop("drag", 6000) else { return };
+        let want = reference(&mov, &[4777, 4797]);
+        let mut h = Headless::new(None);
+        h.app.cache.set_budget_mb(24);
+        h.app.open_dropped(vec![mov.clone(), mov.clone()]);
+        assert!(h.app.b_active() && h.app.ab_shared());
+        h.app.cmp.b_offset_user = 20;
+        h.app.request();
+        assert!(h.until(Duration::from_secs(20), Headless::a_ready));
+        let mut seen: [Vec<*const crate::readers::Frame>; 2] = Default::default();
+        let mut most = 0;
+        let t = Instant::now();
+        for f in (600..=4777).step_by(37).take_while(|_| t.elapsed() < Duration::from_secs(8)).chain([4777]) {
+            h.app.set_frame(f);
+            h.until(Duration::from_millis(16), |_| false);
+            for (s, a) in seen.iter_mut().zip(&h.app.view.approx) {
+                s.extend(a.as_ref().map(std::sync::Arc::as_ptr));
+                s.dedup();
+            }
+            #[cfg(target_os = "linux")]
+            {
+                most = most.max(decoders(&mov));
+            }
+        }
+        assert!(seen.iter().all(|s| s.len() >= 3), "no image while dragging: {} and {}", seen[0].len(), seen[1].len());
+        assert!(most <= 1, "{most} ffmpeg at a time");
+        let both = |a: &App| a.image_for(0, 4777).0.is_some() && a.image_for(1, 4797).0.is_some();
+        assert!(h.until(Duration::from_secs(10), both), "exact images not decoded");
+        h.frame();
+        assert!(h.app.view.approx.iter().all(|a| a.is_none()), "approximate image still shown");
+        for (which, want) in want.iter().enumerate() {
+            assert!(pixels(h.app.view.shown[which].as_ref().unwrap()) == *want, "not the exact image");
+        }
+        // jump during playback
+        h.app.toggle_play();
+        h.app.set_frame(2000);
+        assert!(h.until(Duration::from_secs(10), |a| (2010..3000).contains(&a.play.frame)), "playback stuck");
+        drop(h);
+        let _ = std::fs::remove_file(mov);
+    }
 }
