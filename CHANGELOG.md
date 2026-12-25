@@ -11,8 +11,17 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- **Fast moves in movies** (mov, mp4), very long ones included (#170): a jump shows its image right away instead of
+  waiting for the caching to get there, and dragging along the timeline (or the full-screen scrub, or a held arrow
+  key) shows images on the way: the nearest keyframe of the file, then the exact image as soon as the playhead rests.
+  The color picker, scopes, copies and exports only ever use the exact image.
+
 ### Fixed
 
+- Copying the image or exporting the review of a long movie no longer decodes it from its first image when the wanted
+  one isn't in the cache.
 - **Same media in A and B** (A copied to B to compare a color correction, for example): its images are read, decoded and
   kept in memory once instead of twice, so twice as many fit in the cache. This also holds with B shifted, except for a
   movie longer than the cache with A and B far apart (#171).

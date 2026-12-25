@@ -90,6 +90,17 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     let b_frame = f + app.b_offset();
     let (ib, mb) = if app.b.is_some() { app.image_for(1, b_frame) } else { (None, None) };
     app.loading = (ia.is_none() && ma.is_none()) || (app.b_active() && ib.is_none() && mb.is_none());
+    // movie dragged through images not decoded yet: the nearest keyframe meanwhile
+    app.view.approx = [(0, &app.a, ia.is_none() && ma.is_none()), (1, &app.b, ib.is_none() && mb.is_none())].map(
+        |(which, clip, waiting)| {
+            let c = clip.as_ref().filter(|c| c.shared.is_movie())?;
+            if waiting {
+                return c.shared.peeked(which);
+            }
+            c.shared.end_peek(which);
+            None
+        },
+    );
     if ia.is_some() || ma.is_some() {
         app.view.shown[0] = ia;
     }
@@ -100,6 +111,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         app.view.shown[1] = None;
     }
     app.missing = [ma, mb];
+    if app.view.shot_late && !app.play.rushing && app.view.approx.iter().all(|f| f.is_none()) {
+        app.copy_viewport(ui.ctx());
+    }
     if app.view.shown[0].is_none() && app.missing[0].is_none() && !app.loading {
         app.view.shown[0] = None;
     }
@@ -401,7 +415,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             let ip = to_image(app, vp, c, hp);
             // display coordinates -> file pixels (slot place, pixel aspect ratio)
             let to_file = |which: usize| -> Option<(f32, f32, usize)> {
-                let f = app.view.shown[which].as_ref()?;
+                // no values from an approximate image
+                let f = app.view.shown[which].as_ref().filter(|_| app.view.approx[which].is_none())?;
                 let r = app.slot_rect(which);
                 Some(((ip[0] - r[0]) * f.w as f32 / r[2], (ip[1] - r[1]) * f.h as f32 / r[3], which))
             };
@@ -440,7 +455,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             .unwrap_or_else(|| Arc::new(crate::color::ColorTransform::passthrough()))
     };
     let slot = |which: usize| SlotDraw {
-        frame: app.view.shown[which].clone(),
+        frame: app.view.approx[which].clone().or_else(|| app.view.shown[which].clone()),
         missing: app.missing[which].is_some(),
         color: tr(which),
         rect: app.slot_rect(which),

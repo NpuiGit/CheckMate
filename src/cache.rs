@@ -5,12 +5,12 @@
 //! - Memory budget, eviction of inactive clips then LRU.
 
 use crate::color::Baker;
-use crate::movie::{self, MovieInfo};
+use crate::movie::{self, MovieInfo, Stop};
 use crate::readers::{self, Frame, Pixels, Yuv};
 use crate::scanner::{SeqKind, Sequence};
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,18 @@ pub struct ClipShared {
     pub errors: Mutex<HashMap<i64, String>>,
     pub size: Mutex<Option<(u32, u32)>>,
     pub movie_count: AtomicUsize,
+    /// movie: approximate images shown while the playhead moves fast (`FrameCache::peek`)
+    peek: Mutex<Peek>,
+}
+
+/// Images shown while dragging along a movie, one request at a time: a new position waits for the one being decoded
+/// (it shows), and replaces the positions still waiting. Per slot: A and B can share the clip at two places.
+#[derive(Default)]
+struct Peek {
+    want: [Option<i64>; 2],
+    image: [Option<Arc<Frame>>; 2],
+    /// decode in progress
+    stop: Option<Arc<Stop>>,
 }
 
 impl ClipShared {
@@ -37,7 +49,21 @@ impl ClipShared {
             errors: Mutex::new(HashMap::new()),
             size: Mutex::new(size),
             movie_count: AtomicUsize::new(count),
+            peek: Default::default(),
         })
+    }
+    /// Approximate image of a slot (0 A, 1 B): the last keyframe decoded while dragging, never the exact image.
+    pub fn peeked(&self, slot: usize) -> Option<Arc<Frame>> {
+        self.peek.lock().image[slot].clone()
+    }
+    /// The exact image is there: the approximate one is no longer needed.
+    pub fn end_peek(&self, slot: usize) {
+        let mut p = self.peek.lock();
+        (p.want[slot], p.image[slot]) = (None, None);
+    }
+    /// A keyframe is being decoded or waits to be.
+    pub fn peeking(&self) -> bool {
+        self.peek.lock().stop.is_some()
     }
     pub fn is_movie(&self) -> bool {
         self.seq.kind == SeqKind::Movie
@@ -188,22 +214,69 @@ struct Inner {
 /// Movie decode in progress: image ranges [start, end] (1-based) decoded one after the other, the one being
 /// decoded and the position reached in it.
 struct MovieJob {
-    stop: Arc<AtomicBool>,
+    stop: Arc<Stop>,
     segs: Vec<(i64, i64)>,
     seg: Arc<AtomicUsize>,
     pos: Arc<AtomicU64>,
+    rate: Arc<Mutex<Rate>>,
 }
+
+/// Decoding speed of a movie, over the images output since the first one (starting ffmpeg isn't counted).
+#[derive(Default)]
+struct Rate {
+    first: Option<Instant>,
+    images: u32,
+}
+
+impl Rate {
+    fn add(&mut self) {
+        self.first.get_or_insert_with(Instant::now);
+        self.images += 1;
+    }
+    /// images/s; a cautious guess for the first images
+    fn get(&self) -> f64 {
+        match self.first {
+            Some(t) if self.images > 8 => (self.images - 1) as f64 / t.elapsed().as_secs_f64().max(1e-3),
+            _ => 60.0,
+        }
+    }
+}
+
+/// Waiting this long (s) for the running decode to reach an image is no worse than starting ffmpeg there.
+const SOON_S: f64 = 0.35;
+
+/// Cached images in a row worth a seek rather than decoding them again.
+const MIN_HOLE: i64 = 48;
 
 impl MovieJob {
     /// The decode will still output image `f` (not passed yet).
     fn covers(&self, f: i64) -> bool {
         let (cur, pos) = (self.seg.load(Ordering::Relaxed), self.pos.load(Ordering::Relaxed) as i64);
-        !self.stop.load(Ordering::Relaxed)
+        !self.stop.stopped()
             && self
                 .segs
                 .iter()
                 .enumerate()
                 .any(|(i, &(a, b))| a <= f && f <= b && (i > cur || (i == cur && pos <= f + 1)))
+    }
+
+    /// Seconds before the decode outputs image `f`, at its current speed (`last`: last image of the movie); None if
+    /// it won't.
+    fn eta(&self, f: i64, last: i64) -> Option<f64> {
+        if !self.covers(f) {
+            return None;
+        }
+        let (cur, pos) = (self.seg.load(Ordering::Relaxed), self.pos.load(Ordering::Relaxed) as i64);
+        let mut n = 0;
+        for (i, &(a, b)) in self.segs.iter().enumerate().skip(cur) {
+            let a = if i == cur { pos.max(a) } else { a };
+            if f >= a - 1 && f <= b {
+                n += (f - a).max(0);
+                break;
+            }
+            n += (b.min(last) - a + 1).max(0);
+        }
+        Some(n as f64 / self.rate.lock().get().max(0.1))
     }
 }
 
@@ -384,8 +457,9 @@ impl FrameCache {
         }
     }
 
-    /// Replaces the queue: start..hi then lo..start (loop), clips interleaved (B offset by `offset`).
-    pub fn request(&self, reqs: &[Request], start: i64, lo: i64, hi: i64) {
+    /// Replaces the queue: start..hi then lo..start (loop), clips interleaved (B offset by `offset`). `movies`:
+    /// false while the playhead moves fast, their decode waits until it rests (`peek` shows images meanwhile).
+    pub fn request(&self, reqs: &[Request], start: i64, lo: i64, hi: i64, movies: bool) {
         {
             let mut s = self.inner.store.lock();
             refresh_limit(&mut s);
@@ -424,6 +498,9 @@ impl FrameCache {
             s.queue = q;
         }
         self.inner.cv.notify_all();
+        if !movies {
+            return;
+        }
         let nclips = Self::image_sets(reqs);
         for (i, r) in reqs.iter().enumerate() {
             if !r.clip.is_movie() || reqs[..i].iter().any(|o| o.clip.uid == r.clip.uid) {
@@ -472,7 +549,7 @@ impl FrameCache {
         let mut m = self.inner.movies.lock();
         m.retain(|k, job| {
             if k.0 == uid {
-                job.stop.store(true, Ordering::Relaxed);
+                job.stop.stop();
                 false
             } else {
                 true
@@ -489,7 +566,7 @@ impl FrameCache {
         };
         release(old.into_values().map(|(f, _)| f).collect());
         for (_, job) in self.inner.movies.lock().drain() {
-            job.stop.store(true, Ordering::Relaxed);
+            job.stop.stop();
         }
     }
 
@@ -497,7 +574,7 @@ impl FrameCache {
         self.inner.store.lock().stop = true;
         self.inner.cv.notify_all();
         for job in self.inner.movies.lock().values() {
-            job.stop.store(true, Ordering::Relaxed);
+            job.stop.stop();
         }
     }
 
@@ -541,10 +618,84 @@ impl FrameCache {
         std::thread::Builder::new().name("cm-prio".into()).spawn(move || load_one(&inner, &job, k, true)).ok();
     }
 
-    /// Movies: a single ffmpeg per clip. If the play range (in / out points, otherwise the whole movie) fits in
-    /// the budget, it's decoded once entirely. Otherwise, only a window of images from the playhead is decoded
-    /// (ffmpeg seeks directly to the right place), going on from the in point after the out point, like looped
-    /// playback: nothing is decoded past the out point, and the loop finds its first images in memory.
+    /// Is this movie image cached, or about to be output by the running decode?
+    pub fn movie_soon(&self, clip: &ClipShared, f: i64) -> bool {
+        if self.inner.store.lock().map.contains_key(&(clip.uid, 0, f)) {
+            return true;
+        }
+        let m = self.inner.movies.lock();
+        m.get(&(clip.uid, 0)).and_then(|j| j.eta(f, clip.last())).is_some_and(|s| s <= SOON_S)
+    }
+
+    /// Shows something at image `f` of a movie while the playhead moves fast: the nearest keyframe, decoded in the
+    /// background. One at a time: the one being decoded ends and shows, then the latest position is next. The normal
+    /// decode of the movie stops, so that a single ffmpeg works for the display.
+    pub fn peek(&self, clip: &Arc<ClipShared>, slot: usize, f: i64) {
+        let Some(info) = clip.movie.clone() else { return };
+        if let Some(job) = self.inner.movies.lock().remove(&(clip.uid, 0)) {
+            job.stop.stop();
+        }
+        let stop = {
+            let mut p = clip.peek.lock();
+            p.want[slot] = Some(f);
+            if p.stop.is_some() {
+                return;
+            }
+            p.stop.insert(Arc::new(Stop::default())).clone()
+        };
+        let (inner, shared) = (self.inner.clone(), clip.clone());
+        let spawned = std::thread::Builder::new().name("cm-peek".into()).spawn(move || {
+            let clip = shared;
+            let mut slot = slot;
+            loop {
+                let f = {
+                    let mut p = clip.peek.lock();
+                    // the other slot first, so that A and B take turns
+                    slot = if p.want[1 - slot].is_some() { 1 - slot } else { slot };
+                    match p.want[slot].take() {
+                        Some(f) if !stop.stopped() => f,
+                        _ => {
+                            if p.stop.as_ref().is_some_and(|s| Arc::ptr_eq(s, &stop)) {
+                                p.stop = None;
+                            }
+                            break;
+                        }
+                    }
+                };
+                let px = movie::keyframe_near(&clip.seq.movie_path, &info, (f - 1).max(0) as usize, &stop);
+                let Some(pixels) = px else { continue };
+                {
+                    let mut p = clip.peek.lock();
+                    if stop.stopped() {
+                        continue;
+                    }
+                    let (w, h) = (info.width, info.height);
+                    p.image[slot] = Some(Arc::new(Frame { w, h, pixels, alpha_varies: false, baked: false }));
+                }
+                if let Some(wake) = inner.wake.lock().as_ref() {
+                    wake();
+                }
+            }
+        });
+        if spawned.is_err() {
+            clip.peek.lock().stop = None;
+        }
+    }
+
+    /// The playhead rests: no more keyframes (the last one stays until the exact image).
+    pub fn stop_peek(&self, clip: &ClipShared) {
+        let mut p = clip.peek.lock();
+        p.want = [None, None];
+        if let Some(s) = p.stop.take() {
+            s.stop();
+        }
+    }
+
+    /// Movies: a single ffmpeg per clip, starting at the playhead (or at the first image missing after it). If the
+    /// play range (in / out points, otherwise the whole movie) fits in the budget, it ends up decoded entirely: to
+    /// its end, then the part before the playhead. Otherwise, only a window of images from the playhead is decoded,
+    /// going on from the in point after the out point, like looped playback: nothing is decoded past the out point,
+    /// and the loop finds its first images in memory.
     fn ensure_movie(&self, r: &Request, from: i64, range: (i64, i64), nclips: usize) {
         let clip = r.clip.clone();
         let Some(info) = clip.movie.clone() else { return };
@@ -566,7 +717,10 @@ impl FrameCache {
         let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
         let n = hi - lo + 1;
         let fits = cap >= n;
-        let win = if fits { MovieWindow { from: lo, lo, hi, len: n } } else { MovieWindow { from, lo, hi, len: cap } };
+        // variable frame rate: when everything fits, decoded in order from the start, the only way to number its
+        // images exactly
+        let from = if fits && info.vfr { lo } else { from };
+        let win = MovieWindow { from, lo, hi, len: if fits { n } else { cap } };
         // first missing image in the wanted window (distance from its start)
         let gap = {
             let mut s = self.inner.store.lock();
@@ -584,7 +738,7 @@ impl FrameCache {
             });
             if outside {
                 if let Some(job) = m.remove(&mkey) {
-                    job.stop.store(true, Ordering::Relaxed);
+                    job.stop.stop();
                 }
             }
         }
@@ -595,49 +749,55 @@ impl FrameCache {
             return;
         }
         let start = win.at(gap);
-        // images to decode from the gap to the end of the window: up to the out point, then from the in point
-        let end = start + (win.len - gap) - 1;
-        let mut segs = vec![(start, end.min(hi))];
-        if end > hi {
-            segs.push((lo, lo + end - hi - 1));
-        }
-        if fits && hi == last {
-            // the movie's last image may be an estimate: decode to the end of the file
-            segs[0].1 = i64::MAX;
-        }
         {
             let mut m = self.inner.movies.lock();
             if let Some(job) = m.get(&mkey) {
                 // the running decode already covers the gap, hasn't passed it, and stays inside the play range
                 // (in / out points moved: it would decode images evicted right away)
                 let inside = job.segs.iter().all(|&(a, b)| a >= lo && (b <= hi || (b == i64::MAX && hi == last)));
-                if inside && job.covers(start) {
+                // and it gets there before playback does: after a jump, the playhead doesn't wait for the images in
+                // between
+                let lead = gap as f64 / if info.fps > 0.0 { info.fps } else { 25.0 };
+                let late = |s: f64| s > SOON_S + lead && !(fits && info.vfr);
+                if inside && job.eta(start, last).is_some_and(|s| !late(s)) {
                     return;
                 }
                 // otherwise (another place, or an image evicted behind it): stop it and restart from the gap
-                job.stop.store(true, Ordering::Relaxed);
+                job.stop.stop();
             }
             m.remove(&mkey);
         }
-        let stop = Arc::new(AtomicBool::new(false));
+        // images to decode from the gap to the end of the window: up to the out point, then from the in point,
+        // without the parts already cached
+        let mut segs = {
+            let s = self.inner.store.lock();
+            missing_runs(&win, gap, |f| s.map.contains_key(&(clip.uid, 0, f)))
+        };
+        if fits && hi == last {
+            // the movie's last image may be an estimate: decode to the end of the file
+            if let Some(s) = segs.iter_mut().find(|s| s.1 == hi) {
+                s.1 = i64::MAX;
+            }
+        }
+        let stop = Arc::new(Stop::default());
+        let rate = Arc::new(Mutex::new(Rate::default()));
         let pos = Arc::new(AtomicU64::new(start as u64));
         let seg = Arc::new(AtomicUsize::new(0));
-        self.inner
-            .movies
-            .lock()
-            .insert(mkey, MovieJob { stop: stop.clone(), segs: segs.clone(), seg: seg.clone(), pos: pos.clone() });
+        let job =
+            MovieJob { stop: stop.clone(), segs: segs.clone(), seg: seg.clone(), pos: pos.clone(), rate: rate.clone() };
+        self.inner.movies.lock().insert(mkey, job);
         let inner = self.inner.clone();
         std::thread::Builder::new()
             .name("cm-movie".into())
             .spawn(move || {
                 lower_thread_priority();
                 for (i, &(start, end)) in segs.iter().enumerate() {
-                    if stop.load(Ordering::Relaxed) {
+                    if stop.stopped() {
                         break;
                     }
                     pos.store(start as u64, Ordering::Relaxed);
                     seg.store(i, Ordering::Relaxed);
-                    if !decode_segment(&inner, &clip, &info, start, end, &stop, &pos) {
+                    if !decode_segment(&inner, &clip, &info, (start, end), &stop, &pos, &rate) {
                         break;
                     }
                 }
@@ -651,21 +811,35 @@ impl FrameCache {
     }
 }
 
+/// Ranges [start, end] of missing images from distance `gap` in the window, in the order of the window. Short cached
+/// parts are decoded again: a seek costs more.
+fn missing_runs(win: &MovieWindow, gap: i64, cached: impl Fn(i64) -> bool) -> Vec<(i64, i64)> {
+    let mut segs: Vec<(i64, i64)> = vec![];
+    for f in (gap..win.len).map(|d| win.at(d)).filter(|&f| !cached(f)) {
+        match segs.last_mut() {
+            Some(s) if f > s.1 && f - s.1 <= MIN_HOLE => s.1 = f,
+            _ => segs.push((f, f)),
+        }
+    }
+    segs
+}
+
 /// Decodes a movie's images `start..=end` into the cache; false on a read error.
 fn decode_segment(
     inner: &Arc<Inner>,
     clip: &Arc<ClipShared>,
     info: &MovieInfo,
-    start: i64,
-    end: i64,
-    stop: &AtomicBool,
+    (start, end): (i64, i64),
+    stop: &Stop,
     pos: &AtomicU64,
+    rate: &Mutex<Rate>,
 ) -> bool {
     let mut reached_end = false;
-    let res = movie::decode_from(&clip.seq.movie_path, info, (start - 1).max(0) as usize, |i, px| {
-        if stop.load(Ordering::Relaxed) {
+    let mut on_frame = |i: usize, px: Pixels| {
+        if stop.stopped() {
             return false;
         }
+        rate.lock().add();
         let f = i as i64 + 1;
         pos.store(f as u64, Ordering::Relaxed);
         let k = (clip.uid, 0, f);
@@ -683,10 +857,21 @@ fn decode_segment(
             return false;
         }
         true
-    });
+    };
+    let mut from = (start - 1).max(0) as usize;
+    let mut back = 64;
+    let res = loop {
+        let res = movie::decode_until(&clip.seq.movie_path, info, from, stop, &mut on_frame);
+        // no image there: the movie is shorter than announced. From further back, to find its real end
+        if from == 0 || stop.stopped() || !matches!(res, Ok(n) if n == from) {
+            break res;
+        }
+        from = from.saturating_sub(back);
+        back *= 4;
+    };
     match res {
         // natural end of file: exact image count
-        Ok(n) if n > 0 && !reached_end && !stop.load(Ordering::Relaxed) => {
+        Ok(n) if n > 0 && !reached_end && !stop.stopped() => {
             clip.movie_count.store(n, Ordering::Relaxed);
             true
         }
@@ -1019,6 +1204,17 @@ mod tests {
         assert!((100..163).all(|f| s.map.contains_key(&(3, 0, f))), "the frames nearest the playhead stay");
         drop(s);
         cache.shutdown();
+    }
+
+    #[test]
+    fn missing_runs_skip_what_is_cached() {
+        // playhead on 500, 1..=100 and 700..=710 cached: to the end, then the part before the playhead
+        let w = MovieWindow { from: 500, lo: 1, hi: 1000, len: 1000 };
+        let cached = |f: i64| f <= 100 || (700..=710).contains(&f);
+        assert_eq!(missing_runs(&w, 0, cached), [(500, 1000), (101, 499)]);
+        let cached = |f: i64| (600..=800).contains(&f);
+        assert_eq!(missing_runs(&w, 0, cached), [(500, 599), (801, 1000), (1, 499)]);
+        assert_eq!(missing_runs(&w, 0, |_| true), []);
     }
 
     #[test]

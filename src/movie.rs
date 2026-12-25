@@ -5,7 +5,8 @@ use crate::color::Meta;
 use crate::readers::{Pixels, Yuv};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Forced ffmpeg folder (dev build launched from CheckMate: it has no ffmpeg next to its exe).
@@ -82,6 +83,10 @@ pub struct MovieInfo {
     pub width: u32,
     pub height: u32,
     pub fps: f64,
+    /// rate of the images ffmpeg outputs (`r_frame_rate`): converts an image number to a time when seeking
+    pub rate: f64,
+    /// variable frame rate: an image reached by a seek may not have the number it has when decoding from the start
+    pub vfr: bool,
     pub count: usize,
     pub codec: String,
     pub color_space: String,
@@ -196,6 +201,10 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
     if info.count == 0 {
         info.count = (dur * info.fps).round() as usize;
     }
+    let rate = parse_rate(&gs("r_frame_rate"));
+    info.rate = if rate.is_finite() && rate > info.fps * 0.5 && rate < info.fps * 4.0 { rate } else { info.fps };
+    // both rates drift by an image or more over the movie
+    info.vfr = (info.rate / info.fps - 1.0).abs() * info.count as f64 >= 0.5;
     info.duration = dur;
     info.bit_rate = gs("bit_rate")
         .parse()
@@ -249,6 +258,50 @@ fn yuv_target(pix_fmt: &str) -> Option<&'static str> {
     })
 }
 
+/// Stops a decode from another thread: ffmpeg is killed at once, without waiting for its next image (a seek between
+/// distant keyframes takes a while: the processes would pile up while dragging along the timeline).
+#[derive(Default)]
+pub struct Stop {
+    flag: AtomicBool,
+    child: parking_lot::Mutex<Option<Child>>,
+}
+
+impl Stop {
+    pub fn stop(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        if let Some(c) = self.child.lock().as_mut() {
+            let _ = c.kill();
+        }
+    }
+    pub fn stopped(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+    fn attach(&self, child: Child) {
+        let mut c = self.child.lock();
+        *c = Some(child);
+        if self.stopped() {
+            let _ = c.as_mut().unwrap().kill();
+        }
+    }
+    /// End of the decode: ends ffmpeg if it still runs.
+    fn finish(&self) {
+        let child = self.child.lock().take();
+        if let Some(mut c) = child {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Where a decode starts, and what it outputs.
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    /// this image (0-based) and the following ones
+    Image(usize),
+    /// only the nearest keyframe at or before this image: fast even with distant keyframes, but approximate
+    Keyframe(usize),
+}
+
 /// Decodes the whole movie, calls `on_frame(index, pixels)`; stops if `on_frame` returns false.
 pub fn decode(path: &Path, info: &MovieInfo, on_frame: impl FnMut(usize, Pixels) -> bool) -> Result<usize, String> {
     decode_from(path, info, 0, on_frame)
@@ -260,6 +313,47 @@ pub fn decode_from(
     path: &Path,
     info: &MovieInfo,
     start: usize,
+    on_frame: impl FnMut(usize, Pixels) -> bool,
+) -> Result<usize, String> {
+    decode_until(path, info, start, &Stop::default(), on_frame)
+}
+
+/// Like `decode_from`, and `stop` can end it from another thread.
+pub fn decode_until(
+    path: &Path,
+    info: &MovieInfo,
+    start: usize,
+    stop: &Stop,
+    on_frame: impl FnMut(usize, Pixels) -> bool,
+) -> Result<usize, String> {
+    run(path, info, From::Image(start), stop, on_frame)
+}
+
+/// Image `index` (0-based) alone.
+pub fn image_at(path: &Path, info: &MovieInfo, index: usize) -> Option<Pixels> {
+    let mut out = None;
+    let _ = decode_from(path, info, index, |_, px| {
+        out = Some(px);
+        false
+    });
+    out
+}
+
+/// Nearest keyframe at or before image `index` (0-based), to show something while dragging along the timeline.
+pub fn keyframe_near(path: &Path, info: &MovieInfo, index: usize, stop: &Stop) -> Option<Pixels> {
+    let mut out = None;
+    let _ = run(path, info, From::Keyframe(index), stop, |_, px| {
+        out = Some(px);
+        false
+    });
+    out
+}
+
+fn run(
+    path: &Path,
+    info: &MovieInfo,
+    from: From,
+    stop: &Stop,
     mut on_frame: impl FnMut(usize, Pixels) -> bool,
 ) -> Result<usize, String> {
     let (w, h) = (info.width as usize, info.height as usize);
@@ -284,14 +378,29 @@ pub fn decode_from(
         }
     };
     let yuv = yuv_target(&info.pix_fmt);
-    let mut cmd = background("ffmpeg");
+    let (start, key) = match from {
+        From::Image(i) => (i, false),
+        From::Keyframe(i) => (i, true),
+    };
+    // a keyframe is a single image, waited for: normal priority
+    let mut cmd = if key { command("ffmpeg") } else { background("ffmpeg") };
     cmd.args(["-v", "error", "-nostdin"]);
-    if start > 0 {
+    if key {
+        cmd.args(["-skip_frame", "nokey", "-noaccurate_seek"]);
+    }
+    if start > 0 && key {
+        // half an image after: a keyframe exactly on the wanted image is the one shown
+        cmd.args(["-ss", &format!("{:.6}", (start as f64 + 0.5) / seek_rate(info))]);
+    } else if start > 0 {
         // half an image before the wanted one: the first image output is indeed `start`
-        let fps = if info.fps > 0.0 { info.fps } else { 25.0 };
+        let fps = seek_rate(info);
         cmd.args(["-ss", &format!("{:.6}", (start as f64 - 0.5) / fps)]);
     }
     cmd.arg("-i").arg(path).args(["-map", "0:v:0"]);
+    if key {
+        // without these, ffmpeg repeats or drops the keyframe to fill the time up to the wanted image
+        cmd.args(["-fps_mode", "passthrough", "-copyts", "-frames:v", "1"]);
+    }
     let (size, cw, ch) = match yuv {
         Some(fmt) => {
             let (cw, ch) = Yuv::plane_sizes(w as u32, h as u32, fmt);
@@ -313,6 +422,7 @@ pub fn decode_from(
         )
     })?;
     let mut out = child.stdout.take().unwrap();
+    stop.attach(child);
     let mut i = start;
     loop {
         // YUV: padded to 4 bytes (GPU upload), the three planes stay in this single buffer
@@ -323,8 +433,7 @@ pub fn decode_from(
                 Ok(0) => break,
                 Ok(n) => got += n,
                 Err(e) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop.finish();
                     return Err(e.to_string());
                 }
             }
@@ -338,14 +447,17 @@ pub fn decode_from(
             Pixels::U8(buf)
         };
         if !on_frame(i, px) {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop.finish();
             return Ok(i);
         }
         i += 1;
     }
-    let _ = child.wait();
+    stop.finish();
     Ok(i)
+}
+
+fn seek_rate(info: &MovieInfo) -> f64 {
+    [info.rate, info.fps].into_iter().find(|r| *r > 0.0).unwrap_or(25.0)
 }
 
 #[cfg(test)]

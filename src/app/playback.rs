@@ -26,7 +26,18 @@ pub struct Playback {
     pub tc_zero: bool,
     /// Ctrl + drag scrubbing in full screen
     pub scrub: super::scrub::Scrub,
+    /// last move of the playhead by the user
+    pub moved: Option<Instant>,
+    /// the playhead moves fast (timeline dragged, arrow key held): movies show keyframes, their caching waits
+    pub rushing: bool,
 }
+
+/// Two moves of the playhead closer than this (ms): it is being dragged, not a single jump.
+const RUSH_MS: u128 = 250;
+/// Without a move for this long (ms), the playhead rests: the exact image is decoded.
+const REST_MS: u128 = 120;
+/// Longest time (ms) left to the last keyframe before the exact image is decoded.
+const PEEK_MS: u128 = 400;
 
 impl Playback {
     /// In point (an out point before it is dropped).
@@ -70,7 +81,7 @@ impl App {
     pub fn request(&mut self) {
         // one movie shared by A and B, too far apart for one decode to feed both: B gets its own
         let (lo, hi, off) = (self.lo(), self.hi(), self.b_offset());
-        if self.b_active() && off != 0 && self.ab_shared() {
+        if self.b_active() && off != 0 && self.ab_shared() && !self.play.rushing {
             let a = self.a.as_ref().unwrap();
             if a.shared.is_movie() && !self.cache.movie_covers(&a.shared, (lo, hi), off) {
                 self.unshare(1);
@@ -83,14 +94,71 @@ impl App {
                 reqs.push(b.request(off));
             }
         }
-        self.cache.request(&reqs, self.play.frame, lo, hi);
+        self.cache.request(&reqs, self.play.frame, lo, hi, !self.play.rushing);
+    }
+
+    /// Movies on screen: (slot, clip, image at the playhead).
+    fn movies_shown(&self) -> Vec<(usize, Arc<ClipShared>, i64)> {
+        let f = self.play.frame;
+        let a = self.a.as_ref().map(|a| (0, a, f));
+        let b = self.b.as_ref().filter(|_| self.b_active()).map(|b| (1, b, f + self.b_offset()));
+        a.into_iter()
+            .chain(b)
+            .filter(|(_, c, f)| c.shared.is_movie() && c.shared.has(*f))
+            .map(|(w, c, f)| (w, c.shared.clone(), f))
+            .collect()
+    }
+
+    /// The playhead was moved by `step` images: dragged through images that aren't there, movies show the nearest
+    /// keyframes, one at a time, instead of starting a decode at each position.
+    fn rush(&mut self, step: i64) {
+        let quick = self.play.moved.is_some_and(|t| t.elapsed().as_millis() < RUSH_MS);
+        self.play.moved = Some(Instant::now());
+        let movies = self.movies_shown();
+        if !quick || movies.is_empty() {
+            self.end_rush();
+            return;
+        }
+        let far: Vec<_> = movies.into_iter().filter(|(_, c, f)| !self.cache.movie_soon(c, *f)).collect();
+        if far.is_empty() && !self.play.rushing && step.abs() <= 2 {
+            return; // image by image through what is decoded: like playback
+        }
+        self.play.rushing = true;
+        for (which, clip, f) in far {
+            self.cache.peek(&clip, which, f);
+        }
+    }
+
+    fn end_rush(&mut self) {
+        if std::mem::take(&mut self.play.rushing) {
+            for c in [&self.a, &self.b].into_iter().flatten() {
+                self.cache.stop_peek(&c.shared);
+            }
+        }
+    }
+
+    /// Goes back to normal caching once the playhead rests, the exact image first.
+    fn settle(&mut self) {
+        if !self.play.rushing {
+            return;
+        }
+        let still = self.play.moved.map(|t| t.elapsed().as_millis()).unwrap_or(u128::MAX);
+        // the keyframe of the last position is on its way: a single ffmpeg at a time
+        let peeking = [&self.a, &self.b].into_iter().flatten().any(|c| c.shared.peeking());
+        if still < REST_MS || (peeking && still < PEEK_MS) {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(15));
+            return;
+        }
+        self.end_rush();
+        self.request();
     }
 
     pub fn set_frame(&mut self, f: i64) {
         if self.a.is_none() {
             return;
         }
-        self.play.frame = f.clamp(self.play.first, self.play.last);
+        let from = std::mem::replace(&mut self.play.frame, f.clamp(self.play.first, self.play.last));
+        self.rush(self.play.frame - from);
         // also while playing: playback only requests every 12 frames shown, and waits on a frame not cached yet,
         // so a jump would wait forever on the old decode window
         self.request();
@@ -211,6 +279,7 @@ impl App {
 
     /// Advances playback according to the clock (called on every interface frame).
     pub fn tick(&mut self) {
+        self.settle();
         if !self.play.playing || self.a.is_none() {
             return;
         }
@@ -347,6 +416,11 @@ impl App {
             }
             if a.shared.is_movie() {
                 self.play.last = a.last();
+                // shorter than announced: a jump past the real end comes back to its last image
+                if self.play.frame > self.play.last {
+                    self.play.frame = self.play.last;
+                    self.request();
+                }
             }
         }
         if self.a.as_ref().map(|a| a.shared.is_still()).unwrap_or(false) {

@@ -417,6 +417,8 @@ impl App {
                 wait_cache: l_wait_cache,
                 tc_zero: l_tc_zero,
                 scrub: Default::default(),
+                moved: None,
+                rushing: false,
             },
             cmp: Compare {
                 b_enabled: false,
@@ -453,6 +455,8 @@ impl App {
                 zebra_low: l_zebra_low,
                 drag: None,
                 shown: [None, None],
+                approx: [None, None],
+                shot_late: false,
                 rect: egui::Rect::NOTHING,
                 shot: None,
                 copy_full: l_copy_full,
