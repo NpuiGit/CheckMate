@@ -8,6 +8,8 @@ pub(super) const HEADER_H: f32 = 58.0;
 const TAG: f32 = 32.0;
 /// Mode button; the strip holds them with 2 points around and between.
 const MODE_W: f32 = 40.0;
+/// Room of the line between the modes and the alignment of B.
+const STRIP_SEP: f32 = 7.0;
 const LINE_H: f32 = 21.0;
 /// Room kept for A, its letter included, before the modes are centered on the viewer.
 const SLOT_MIN: f32 = 280.0;
@@ -22,7 +24,7 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) 
     let n = MODES.len() as f32;
     // narrow window: the mode buttons give room to the names first
     let mw = if rect.width() < 760.0 { 28.0 } else { MODE_W };
-    let w = n * (mw + 2.0) + 2.0;
+    let w = (n + 1.0) * (mw + 2.0) + 2.0 + STRIP_SEP;
     // but not at the expense of A's names: up to the middle of the header when they lack room
     let least = inner.left() + SLOT_MIN + ITEM_GAP + w / 2.0;
     let cx = center.max(least.min(rect.center().x)).round();
@@ -38,10 +40,17 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) 
     slot(app, ui, 1, b.with_max_x(b.right() - TAG - ITEM_GAP));
 }
 
-/// Comparison modes: A, B, side by side, wipe, difference, overlay.
+/// Comparison modes: A, B, side by side, wipe, difference, overlay; then the alignment of B, common to all of them.
+/// A click on the current mode opens its settings.
 fn mode_strip(app: &mut App, ui: &mut egui::Ui, strip: Rect, w: f32) {
     ui.painter().rect_filled(strip, theme::R, theme::FIELD);
     let (has_a, has_b) = (app.a.is_some(), app.b.is_some());
+    // window under its button, when there is still something to set
+    let open = panel(ui).filter(|p| has_a && has_b && (*p == Panel::Align || has_settings(app.cmp.mode)));
+    if open != panel(ui) {
+        set_panel(ui, open);
+    }
+    let mut open_at = None;
     for (i, (m, key, label)) in MODES.iter().enumerate() {
         let min = strip.min + vec2(2.0 + i as f32 * (w + 2.0), 2.0);
         let r = Rect::from_min_size(min, vec2(w, strip.height() - 4.0));
@@ -60,10 +69,76 @@ fn mode_strip(app: &mut App, ui: &mut egui::Ui, strip: Rect, w: f32) {
             "A" | "B" => icons::draw_letter(ui.painter(), r, key, 14.0, fg),
             k => icons::draw_sized(ui.painter(), r, k, 17.0, fg),
         }
-        let tip = app.hotkeys.tip(crate::i18n::tr(label), &HK_MODES[i]);
-        if resp.tip(tip).clicked() {
-            app.set_mode(*m);
+        let settings = on && has_settings(*m);
+        let mut tip = app.hotkeys.tip(crate::i18n::tr(label), &HK_MODES[i]);
+        if settings {
+            menu_corner(ui, r, fg);
+            tip += "\n";
+            tip += crate::i18n::tr("Clic : réglages du mode");
+            if open == Some(Panel::Mode) {
+                (open_at, tip) = (Some(r), String::new());
+            }
         }
+        if resp.tip(tip).clicked() {
+            if settings {
+                toggle_panel(ui, Panel::Mode);
+            } else {
+                app.set_mode(*m);
+            }
+        }
+    }
+    let r = Rect::from_min_size(pos2(strip.right() - 2.0 - w, strip.top() + 2.0), vec2(w, strip.height() - 4.0));
+    let x = r.left() - 1.0 - STRIP_SEP / 2.0;
+    ui.painter().vline(x.round() + 0.5, strip.y_range().shrink(6.0), Stroke::new(1.0, theme::WIN_LINE));
+    align_button(app, ui, r, has_a && has_b, open == Some(Panel::Align));
+    if open == Some(Panel::Align) {
+        open_at = Some(r);
+    }
+    if let Some(r) = open_at {
+        show_panel(app, ui, r, strip.bottom() + 7.0);
+    }
+}
+
+/// Small triangle of the buttons that open something.
+fn menu_corner(ui: &egui::Ui, r: Rect, fg: Color32) {
+    let (x, y) = (r.right() - 3.0, r.top() + 3.0);
+    let tri = vec![pos2(x - 4.0, y), pos2(x, y), pos2(x, y + 4.0)];
+    ui.painter().add(egui::Shape::convex_polygon(tri, fg.gamma_multiply(0.75), Stroke::NONE));
+}
+
+/// Alignment of B: its offset in B's color once there is one.
+fn align_button(app: &App, ui: &mut egui::Ui, r: Rect, enabled: bool, open: bool) {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let resp = ui.interact(r, ui.scope_id().with("align_b"), sense);
+    let n = app.cmp.b_offset_user;
+    let hot = enabled && (open || resp.hovered());
+    if hot {
+        ui.painter().rect_filled(r, theme::R - 1.0, theme::HOVER);
+    }
+    let fg = match (enabled, n != 0, hot) {
+        (false, ..) => Color32::from_gray(0x5c),
+        (_, true, _) => theme::B,
+        (.., true) => Color32::WHITE,
+        _ => theme::TX2,
+    };
+    if n == 0 || !enabled {
+        icons::draw_sized(ui.painter(), r, "align-left", 17.0, fg);
+    } else {
+        let lay = |size: f32| ui.painter().layout_no_wrap(signed(n), bold(size), fg);
+        let (g, room) = (lay(12.5), r.width() - 6.0);
+        let g = if g.size().x > room { lay((12.5 * room / g.size().x).max(7.0)) } else { g };
+        ui.painter().galley(r.center() - g.size() / 2.0, g, fg);
+    }
+    menu_corner(ui, r, fg);
+    let mut tip = String::new();
+    if !open {
+        tip = crate::tf!("Calage de B : décalage {}", "Alignment of B: offset {}", signed(n));
+        if app.cmp.align_starts {
+            tip += crate::i18n::tr(", débuts alignés");
+        }
+    }
+    if resp.tip(tip).clicked() {
+        toggle_panel(ui, Panel::Align);
     }
 }
 

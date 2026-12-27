@@ -178,7 +178,7 @@ own file:
 | `shortcuts.rs` | keyboard shortcuts: runs the actions the hotkey manager reports pressed |
 | `header.rs` | A / B header (slot blocks) |
 | `slot_bar.rs` | Settings > Slot A-B tab: header menus shown, Cryptomatte |
-| `compare.rs` | parameter row under the header (mode settings, alignment of B), channels list |
+| `compare.rs` | windows under the mode buttons (alignment of B, settings of the mode); full screen button and channels list, shown above the tools |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |

@@ -11,6 +11,16 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- The row under the comparison modes is gone, the picture takes its height (#167). Its settings now open in a small
+  window under the buttons:
+  - **alignment of B**: a button at the end of the comparison modes, the same in every mode (**Align starts** and the
+    offset); it shows the offset, in blue, when there is one;
+  - **settings of the mode** (split, difference, overlay): click the current mode again.
+- **Full screen** and the **channels** (RGB, R, G, B, A, checker) are now above the tools, right of the picture; the
+  tools go down to the playback bar. With the tools hidden, both are in the View menu.
+
 ## [0.9.2]
 
 ### Added

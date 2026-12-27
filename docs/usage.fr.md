@@ -19,7 +19,14 @@ referme d'un coup (aimantation). Le menu **Affichage** coche les panneaux ouvert
 dernière largeur.
 
 **A et B face à face** : les réglages de A sont à gauche de l'en-tête, ceux de B à droite, les modes de comparaison au
-centre. Quand les deux sont chargés, une ligne sous l'en-tête porte les réglages du mode et l'alignement de B.
+centre. Cliquer de nouveau sur le mode actif (split, différence, superposition : petit triangle) ouvre ses réglages. Le
+dernier bouton de la barre est le **calage de B**, le même dans tous les modes : **Aligner les débuts** (décoché : A et B
+sont alignés par numéro de frame ; coché : la première frame de B est calée sur celle de A, ce que CheckMate fait tout
+seul avec une vidéo ou une image fixe) et un décalage en frames, affiché alors en bleu sur le bouton. Un clic en dehors,
+ou Échap, ferme ces fenêtres.
+
+**Plein écran et canaux** (RVB, R, V, B, A, damier) : au-dessus des outils, à droite de l'image. Quand les outils sont
+masqués, ils sont dans le menu **Affichage**.
 
 **?** à côté d'un réglage : le survoler, ou cliquer dessus, pour lire ce que fait le réglage.
 
