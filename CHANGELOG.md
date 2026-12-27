@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.9.3]
+
 ### Changed
 
 - The row under the comparison modes is gone, the picture takes its height (#167). Its settings now open in a small
