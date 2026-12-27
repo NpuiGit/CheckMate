@@ -18,7 +18,7 @@ fn channels() -> [(u8, &'static str, &'static str, Color32); 6] {
     ]
 }
 
-/// Full screen button, above the tools.
+/// Full screen button, in its own block above the annotation tools.
 pub(super) fn full_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
     let tip = app.hotkeys.tip(crate::i18n::tr("Viewer en plein écran"), &HK_FULL_VIEWER);
     if icons::button(ui, "full", s, false, &tip).clicked() {
@@ -27,7 +27,7 @@ pub(super) fn full_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
     }
 }
 
-/// Channels shown on A and B, above the tools: the button carries the current choice, a click opens the list.
+/// Channels shown on A and B, first of the analysis tools: the button carries the current choice, a click opens the list.
 pub(super) fn channels_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
     let chans = channels();
     let cur = chans.iter().find(|c| c.0 == app.view.chan).copied().unwrap_or(chans[0]);
@@ -41,7 +41,7 @@ pub(super) fn channels_button(app: &mut App, ui: &mut egui::Ui, s: Vec2) {
             ui.painter().rect_filled(Rect::from_min_size(min, vec2(4.0, 4.0)), 0.0, fg);
         }
     } else {
-        let size = if cur.1.len() > 1 { 11.5 } else { 15.0 };
+        let size = if cur.1.len() > 1 { 10.0 } else { 13.0 };
         ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, cur.1, bold(size), fg);
     }
     let r = r.tip(crate::i18n::tr("Canaux affichés sur A et B. Un seul canal : en niveaux de gris.\nDamier : l'image RVB sur un damier pour voir la transparence (alpha).\nTouche A : RVB → A → damier."));

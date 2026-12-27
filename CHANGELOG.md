@@ -17,9 +17,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   window under the buttons:
   - **alignment of B**: a button at the end of the comparison modes, the same in every mode (**Align starts** and the
     offset); it shows the offset, in blue, when there is one;
-  - **settings of the mode** (split, difference, overlay): click the current mode again.
-- **Full screen** and the **channels** (RGB, R, G, B, A, checker) are now above the tools, right of the picture; the
-  tools go down to the playback bar. With the tools hidden, both are in the View menu.
+  - **settings of the mode** (split, difference, overlay): click the current mode again, or right-click any mode.
+- **Full screen** and the **channels** (RGB, R, G, B, A, checker) are now with the tools, right of the picture: full
+  screen in its own block above the annotation tools, the channels first in the second block, before the color
+  correction. With the tools hidden, both are in the View menu.
 
 ## [0.9.2]
 

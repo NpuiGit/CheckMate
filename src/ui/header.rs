@@ -41,7 +41,7 @@ pub(super) fn header(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) 
 }
 
 /// Comparison modes: A, B, side by side, wipe, difference, overlay; then the alignment of B, common to all of them.
-/// A click on the current mode opens its settings.
+/// A click on the current mode opens its settings; a right-click, those of any mode.
 fn mode_strip(app: &mut App, ui: &mut egui::Ui, strip: Rect, w: f32) {
     ui.painter().rect_filled(strip, theme::R, theme::FIELD);
     let (has_a, has_b) = (app.a.is_some(), app.b.is_some());
@@ -71,20 +71,29 @@ fn mode_strip(app: &mut App, ui: &mut egui::Ui, strip: Rect, w: f32) {
         }
         let settings = on && has_settings(*m);
         let mut tip = app.hotkeys.tip(crate::i18n::tr(label), &HK_MODES[i]);
+        if enabled && has_settings(*m) {
+            tip += "\n";
+            tip += crate::i18n::tr(if on {
+                "Clic ou clic droit : réglages du mode"
+            } else {
+                "Clic droit : réglages du mode"
+            });
+        }
         if settings {
             menu_corner(ui, r, fg);
-            tip += "\n";
-            tip += crate::i18n::tr("Clic : réglages du mode");
             if open == Some(Panel::Mode) {
                 (open_at, tip) = (Some(r), String::new());
             }
         }
-        if resp.tip(tip).clicked() {
-            if settings {
-                toggle_panel(ui, Panel::Mode);
-            } else {
-                app.set_mode(*m);
-            }
+        let resp = resp.tip(tip);
+        if settings && (resp.clicked() || resp.secondary_clicked()) {
+            toggle_panel(ui, Panel::Mode);
+        } else if resp.clicked() {
+            app.set_mode(*m);
+        } else if resp.secondary_clicked() && has_settings(*m) {
+            // another mode: shown with its settings
+            app.set_mode(*m);
+            set_panel(ui, Some(Panel::Mode));
         }
     }
     let r = Rect::from_min_size(pos2(strip.right() - 2.0 - w, strip.top() + 2.0), vec2(w, strip.height() - 4.0));
@@ -137,7 +146,8 @@ fn align_button(app: &App, ui: &mut egui::Ui, r: Rect, enabled: bool, open: bool
             tip += crate::i18n::tr(", débuts alignés");
         }
     }
-    if resp.tip(tip).clicked() {
+    let resp = resp.tip(tip);
+    if resp.clicked() || resp.secondary_clicked() {
         toggle_panel(ui, Panel::Align);
     }
 }

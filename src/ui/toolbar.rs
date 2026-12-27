@@ -79,53 +79,39 @@ pub(super) fn bar_sep(ui: &mut egui::Ui) {
 
 /// Width of a block of tools, gap between the two blocks.
 const BLOCK_W: f32 = 42.0;
-/// Heights of the two blocks for buttons of side `s`: annotation tools, then analysis and output.
-fn block_heights(s: f32) -> [f32; 2] {
-    [70.0 + 8.0 * s, 34.0 + 9.0 * s]
+/// Heights of the blocks for buttons of side `s`: full screen, annotation tools, then channels, analysis and output.
+fn block_heights(s: f32) -> [f32; 3] {
+    [12.0 + s, 70.0 + 8.0 * s, 49.0 + 10.0 * s]
 }
 
-/// Height of the block above them: full screen and channels, one above the other, or one per column.
-fn top_height(s: f32, side: bool) -> f32 {
-    12.0 + if side { s } else { 2.0 * s + 1.0 }
-}
-
-/// Tools column for an area `h` high: the blocks one above the other, or side by side when they don't fit; the
-/// buttons shrink on very low windows. Returns (column width, blocks side by side, button side).
+/// Tools column for an area `h` high: the blocks one above the other, or in two columns when they don't fit; the
+/// buttons shrink on very low windows. Returns (column width, two columns, button side).
 pub(super) fn tools_layout(h: f32) -> (f32, bool, f32) {
     const SIDE: f32 = 34.0;
-    let [a, b] = block_heights(SIDE);
-    if top_height(SIDE, false) + a + b + 2.0 * theme::GAP <= h {
+    if block_heights(SIDE).iter().sum::<f32>() + 2.0 * theme::GAP <= h {
         return (BLOCK_W, false, SIDE);
     }
-    // room left by the top block, itself 12 points and a button high
-    let h = h - 12.0 - theme::GAP;
-    let s = ((h - 70.0) / 9.0).min((h - 34.0) / 10.0).floor().clamp(22.0, SIDE);
+    // full screen and annotation tools in the first column, the third block alone in the second one
+    let s = ((h - 82.0 - theme::GAP) / 9.0).min((h - 49.0) / 10.0).floor().clamp(22.0, SIDE);
     (2.0 * BLOCK_W + theme::GAP, true, s)
 }
 
 /// Tools right of the viewer, in `area` (sized by [`tools_layout`]).
 pub(super) fn tools(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     let (_, side, s) = tools_layout(area.height());
-    let col = |x: f32, y0: f32, y1: f32| Rect::from_min_max(pos2(x, y0), pos2(x + BLOCK_W, y1));
-    let (x, y) = (area.left(), area.top());
-    let x2 = if side { x + BLOCK_W + theme::GAP } else { x };
-    let y1 = y + top_height(s, side);
-    let y2 = y1 + theme::GAP;
-    // the last block of each column goes down to the playback bar
-    let ya = if side { area.bottom() } else { y2 + block_heights(s)[0] };
-    let yb = if side { y2 } else { ya + theme::GAP };
+    let [hf, ha, hb] = block_heights(s);
+    let block = |min: Pos2, h: f32| Rect::from_min_size(min, vec2(BLOCK_W, h));
+    let full = block(area.min, hf);
+    let a = block(pos2(area.left(), full.bottom() + theme::GAP), ha);
+    let b = if side { pos2(a.right() + theme::GAP, area.top()) } else { pos2(a.left(), a.bottom() + theme::GAP) };
     let (s, loaded) = (vec2(s, s), app.a.is_some());
-    tool_block(ui, "top", col(x, y, y1), |ui| {
-        full_button(app, ui, s);
-        if !side {
-            channels_button(app, ui, s);
-        }
+    tool_block(ui, "full", full, |ui| full_button(app, ui, s));
+    tool_block(ui, "annot", a, |ui| annot_tools(app, ui, s, loaded));
+    tool_block(ui, "analysis", block(b, hb), |ui| {
+        channels_button(app, ui, s);
+        bar_sep(ui);
+        analysis_tools(app, ui, s, loaded);
     });
-    if side {
-        tool_block(ui, "top2", col(x2, y, y1), |ui| channels_button(app, ui, s));
-    }
-    tool_block(ui, "annot", col(x, y2, ya), |ui| annot_tools(app, ui, s, loaded));
-    tool_block(ui, "analysis", col(x2, yb, area.bottom()), |ui| analysis_tools(app, ui, s, loaded));
 }
 
 fn tool_block(ui: &mut egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut egui::Ui)) {
@@ -701,8 +687,9 @@ mod tests {
     fn tools_fit_the_height() {
         for h in (290..1400).step_by(10).map(|h| h as f32) {
             let (w, side, s) = tools_layout(h);
-            let [a, b] = block_heights(s);
-            let used = top_height(s, side) + theme::GAP + if side { a.max(b) } else { a + theme::GAP + b };
+            let [full, a, b] = block_heights(s);
+            let first = full + theme::GAP + a;
+            let used = if side { first.max(b) } else { first + theme::GAP + b };
             assert!(used <= h, "{used} in {h}");
             assert_eq!(w > BLOCK_W, side);
         }
