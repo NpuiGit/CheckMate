@@ -23,6 +23,7 @@ macro_rules! phosphor {
 }
 
 phosphor!(
+    "align-left",
     "app-window",
     "arrow-counter-clockwise",
     "arrow-down",

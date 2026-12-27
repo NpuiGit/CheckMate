@@ -200,7 +200,7 @@ fn block<R>(ui: &mut egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut egui::Ui
     .inner
 }
 
-/// Menu row, project browser, center column (A / B header, parameters, viewer and tools, playback), notes.
+/// Menu row, project browser, center column (A / B header, viewer and tools, playback), notes.
 fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     use splitter::{Side, BROWSER_MIN, NOTES_MIN};
     let menu = Rect::from_min_size(area.min, vec2(area.width(), MENU_H));
@@ -242,12 +242,7 @@ fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     // center column
     let col = Rect::from_min_max(pos2(x0, body.top()), pos2(x1.max(x0 + 100.0), body.bottom()));
     let head = Rect::from_min_size(col.min, vec2(col.width(), HEADER_H));
-    let mut top = head.bottom() + theme::GAP;
-    let params = (app.a.is_some() && app.b.is_some())
-        .then(|| Rect::from_min_size(pos2(col.left(), top), vec2(col.width(), PARAMS_H)));
-    if let Some(r) = params {
-        top = r.bottom() + theme::GAP;
-    }
+    let top = head.bottom() + theme::GAP;
     let bar = Rect::from_min_max(pos2(col.left(), col.bottom() - transport_height(app)), col.max);
     let mut view =
         Rect::from_min_max(pos2(col.left(), top), pos2(col.right(), (bar.top() - theme::GAP).max(top + 1.0)));
@@ -257,12 +252,9 @@ fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
         view.max.x = r.left() - theme::GAP;
         r
     });
-    // comparison modes, their settings and the play button are centered on the viewer, not on the column
+    // comparison modes and the play button are centered on the viewer, not on the column
     let cx = view.center().x;
     block(ui, "header", head, |ui| header(app, ui, head, cx));
-    if let Some(r) = params {
-        block(ui, "params", r, |ui| params_row(app, ui, r, cx));
-    }
     block(ui, "transport", bar, |ui| transport(app, ui, bar, cx));
     if let Some(r) = tool_area {
         block(ui, "tools", r, |ui| tools(app, ui, r));

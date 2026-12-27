@@ -79,46 +79,51 @@ pub(super) fn bar_sep(ui: &mut egui::Ui) {
 
 /// Width of a block of tools, gap between the two blocks.
 const BLOCK_W: f32 = 42.0;
-/// Heights of the two blocks for buttons of side `s`: annotation tools, then analysis and output.
-fn block_heights(s: f32) -> [f32; 2] {
-    [70.0 + 8.0 * s, 34.0 + 9.0 * s]
+/// Heights of the blocks for buttons of side `s`: full screen, annotation tools, then channels, analysis and output.
+fn block_heights(s: f32) -> [f32; 3] {
+    [12.0 + s, 70.0 + 8.0 * s, 49.0 + 10.0 * s]
 }
 
-/// Tools column for an area `h` high: the blocks one above the other, or side by side when they don't fit; the
-/// buttons shrink on very low windows. Returns (column width, blocks side by side, button side).
+/// Tools column for an area `h` high: the blocks one above the other, or in two columns when they don't fit; the
+/// buttons shrink on very low windows. Returns (column width, two columns, button side).
 pub(super) fn tools_layout(h: f32) -> (f32, bool, f32) {
     const SIDE: f32 = 34.0;
-    let [a, b] = block_heights(SIDE);
-    if a + theme::GAP + b <= h {
+    if block_heights(SIDE).iter().sum::<f32>() + 2.0 * theme::GAP <= h {
         return (BLOCK_W, false, SIDE);
     }
-    let s = ((h - 70.0) / 8.0).min((h - 34.0) / 9.0).floor().clamp(22.0, SIDE);
+    // full screen and annotation tools in the first column, the third block alone in the second one
+    let s = ((h - 82.0 - theme::GAP) / 9.0).min((h - 49.0) / 10.0).floor().clamp(22.0, SIDE);
     (2.0 * BLOCK_W + theme::GAP, true, s)
 }
 
 /// Tools right of the viewer, in `area` (sized by [`tools_layout`]).
 pub(super) fn tools(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     let (_, side, s) = tools_layout(area.height());
-    let [ha, hb] = block_heights(s);
-    let a = Rect::from_min_size(area.min, vec2(BLOCK_W, ha));
-    let at = if side { pos2(a.right() + theme::GAP, a.top()) } else { pos2(a.left(), a.bottom() + theme::GAP) };
-    let b = Rect::from_min_size(at, vec2(BLOCK_W, hb));
-    let loaded = app.a.is_some();
-    for (r, second) in [(a, false), (b, true)] {
-        ui.painter().rect_filled(r, theme::PANEL_R, theme::PANEL);
-        let b = egui::UiBuilder::new()
-            .id_salt(("tools", second))
-            .max_rect(r.shrink2(vec2(0.0, 6.0)))
-            .layout(egui::Layout::top_down(egui::Align::Center));
-        ui.scope_builder(b, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-            if second {
-                analysis_tools(app, ui, vec2(s, s), loaded);
-            } else {
-                annot_tools(app, ui, vec2(s, s), loaded);
-            }
-        });
-    }
+    let [hf, ha, hb] = block_heights(s);
+    let block = |min: Pos2, h: f32| Rect::from_min_size(min, vec2(BLOCK_W, h));
+    let full = block(area.min, hf);
+    let a = block(pos2(area.left(), full.bottom() + theme::GAP), ha);
+    let b = if side { pos2(a.right() + theme::GAP, area.top()) } else { pos2(a.left(), a.bottom() + theme::GAP) };
+    let (s, loaded) = (vec2(s, s), app.a.is_some());
+    tool_block(ui, "full", full, |ui| full_button(app, ui, s));
+    tool_block(ui, "annot", a, |ui| annot_tools(app, ui, s, loaded));
+    tool_block(ui, "analysis", block(b, hb), |ui| {
+        channels_button(app, ui, s);
+        bar_sep(ui);
+        analysis_tools(app, ui, s, loaded);
+    });
+}
+
+fn tool_block(ui: &mut egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut egui::Ui)) {
+    ui.painter().rect_filled(r, theme::PANEL_R, theme::PANEL);
+    let b = egui::UiBuilder::new()
+        .id_salt(("tools", id))
+        .max_rect(r.shrink2(vec2(0.0, 6.0)))
+        .layout(egui::Layout::top_down(egui::Align::Center));
+    ui.scope_builder(b, |ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+        add(ui);
+    });
 }
 
 fn annot_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
@@ -675,5 +680,19 @@ mod tests {
         h.app.probe.button_scopes = true;
         (HK_PROBE.run)(&mut h.app, &h.ctx);
         assert!(!h.app.probe.on && h.app.probe.button_scopes, "turning it off leaves the button alone");
+    }
+
+    /// Every block fits in the height of the viewer, in one column or two.
+    #[test]
+    fn tools_fit_the_height() {
+        for h in (290..1400).step_by(10).map(|h| h as f32) {
+            let (w, side, s) = tools_layout(h);
+            let [full, a, b] = block_heights(s);
+            let first = full + theme::GAP + a;
+            let used = if side { first.max(b) } else { first + theme::GAP + b };
+            assert!(used <= h, "{used} in {h}");
+            assert_eq!(w > BLOCK_W, side);
+        }
+        assert!(tools_layout(709.0).1 && !tools_layout(800.0).1);
     }
 }

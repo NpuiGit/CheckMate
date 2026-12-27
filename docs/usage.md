@@ -17,7 +17,13 @@ to unfold it at the same width. Dragged past the panel's minimum width, the bar 
 **View** menu shows which panels are open; checking one reopens it at its last width.
 
 **A and B face to face**: A's settings are on the left of the header, B's on the right, the comparison modes in the
-middle. With both loaded, a row under the header holds the settings of the mode and the alignment of B.
+middle. Click the current mode again (split, difference, overlay: small triangle), or right-click any of them, for its settings. The last button
+of the row is the **alignment of B**, the same in every mode: **Align starts** (unchecked: A and B are aligned by frame
+number; checked: B's first frame is on A's, which CheckMate does by itself with a video or a still image) and an offset
+in frames, then shown in blue on the button. A click outside, or Escape, closes these windows.
+
+**Full screen and channels** (RGB, R, G, B, A, checker): right of the picture, full screen above the annotation tools
+and the channels above the color correction. With the tools hidden, they are in the **View** menu.
 
 **?** next to a setting: hover or click it to read what the setting does.
 

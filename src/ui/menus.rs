@@ -7,12 +7,6 @@ use super::*;
 pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
     use crate::i18n::tr;
     let r = ui.max_rect();
-    let b = egui::UiBuilder::new().id_salt("display").max_rect(r.with_max_x(r.right() - 8.0));
-    let b = b.layout(egui::Layout::right_to_left(egui::Align::Center));
-    ui.scope_builder(b, |ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        display_controls(app, ui);
-    });
     let b = egui::UiBuilder::new().id_salt("menus").max_rect(r.with_min_x(r.left() + 4.0));
     let b = b.layout(egui::Layout::left_to_right(egui::Align::Center));
     ui.scope_builder(b, |ui| {
@@ -94,6 +88,15 @@ fn view_menu_bar(app: &mut App, ui: &mut egui::Ui) {
         if app.view.hud {
             app.view.hud_info = true;
         }
+    }
+    // tools hidden: their full screen and channels buttons are found here
+    if !app.layout.show_annot_bar {
+        theme::menu_line(ui);
+        if theme::item(ui, "full", tr("Viewer en plein écran"), &app.hotkeys.text(&HK_FULL_VIEWER)).clicked() {
+            app.set_viewer_full(&ui.ctx().clone(), true);
+        }
+        theme::heading(ui, None, tr("Canaux affichés"));
+        channel_items(app, ui);
     }
 }
 
