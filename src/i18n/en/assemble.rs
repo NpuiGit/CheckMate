@@ -13,7 +13,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Cut à définir", "Cut to be set"),
     ("Cut in : première image du shot dans le montage", "Cut in: first frame of the shot in the edit"),
     ("Cut out : dernière image du shot dans le montage", "Cut out: last frame of the shot in the edit"),
-    ("Définir le cut par une longueur de handles", "Set the cut from a length of handles"),
+    ("Poignées", "Handles"),
+    ("Définir le cut par une longueur de poignées", "Set the cut from a length of handles"),
     ("Images de chaque côté", "Frames on each side"),
     ("Appliquer à ce shot", "Apply to this shot"),
     ("Shot entier, cut à définir", "Whole shot, cut to be set"),
@@ -57,7 +58,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ),
     ("Tout sur une piste", "Everything on one track"),
     (
-        "Un shot sur deux sur une seconde piste, avec les handles",
+        "Un shot sur deux sur une seconde piste, avec les poignées",
         "Every other shot on a second track, with the handles",
     ),
     ("Média introuvable", "Media not found"),

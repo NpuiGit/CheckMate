@@ -300,7 +300,7 @@ fn fold_button(app: &mut App, ui: &mut egui::Ui, r: Rect) {
     let tip = if app.asm.two_tracks {
         tr("Tout sur une piste")
     } else {
-        tr("Un shot sur deux sur une seconde piste, avec les handles")
+        tr("Un shot sur deux sur une seconde piste, avec les poignées")
     };
     if resp.tip(tip).clicked() {
         app.asm.two_tracks = !app.asm.two_tracks;

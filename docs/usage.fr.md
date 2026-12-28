@@ -144,10 +144,10 @@ sinon les autres (PNG, EXR…).
 
 **Cuts.** La barre au-dessus de l'image montre le shot sous la tête de lecture : sa version, sa première et sa dernière
 image, son **cut in** et son **cut out**. Sans cut, tout le média est utilisé et le shot affiche **Cut à définir**.
-Tapez les frames, ou utilisez **Handles** pour donner un nombre d'images à
+Tapez les frames, ou utilisez **Poignées** pour donner un nombre d'images à
 laisser de chaque côté, pour ce shot ou pour tous ceux de la timeline.
 
-**Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les handles
+**Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les poignées
 apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment ; le bouton du milieu de la
 souris déplace la timeline, aussi au-delà de ses bords. Elle compte toujours en frames : le bouton **TC** ne change que
 le texte sur l'image. Trois menus sur chaque bloc choisissent son **département** (la dernière version est prise),

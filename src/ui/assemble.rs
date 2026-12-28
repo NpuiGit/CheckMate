@@ -40,8 +40,17 @@ pub(super) fn workspace_menu(app: &mut App, ui: &mut egui::Ui, row: Rect) {
     }
 }
 
-/// Width of the frame and cut fields, up to the right edge of the Handles button.
-const RANGE_W: f32 = 318.0;
+/// Widths of a cut field, of the handles button, and of the whole up to its right edge.
+fn range_w(ui: &egui::Ui, it: &crate::edit::Item) -> (f32, f32, f32) {
+    let w = |t: String| ui.painter().layout_no_wrap(t, FontId::proportional(13.0), theme::TX).size().x.ceil();
+    let longest =
+        [it.first, it.last, it.src_in(), it.src_out()].map(|f| f.to_string()).into_iter().max_by_key(|t| t.len());
+    let field = (w(longest.unwrap_or_default()) + 14.0).max(44.0);
+    let button = w(tr("Poignées").into()) + 20.0;
+    (field, button, CUT_X + 2.0 * (field + 8.0) + button)
+}
+/// Where the cut starts, after the frames of the media.
+const CUT_X: f32 = 104.0;
 
 /// Current shot: its media as in the A / B header, then its frames and its cut.
 pub(super) fn shot_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
@@ -79,7 +88,7 @@ pub(super) fn shot_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let w = g.size().x;
     ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, theme::TX);
     x += w + 16.0;
-    let range = inner.with_min_x((inner.right() - RANGE_W).max(x + 60.0));
+    let range = inner.with_min_x((inner.right() - range_w(ui, &it).2).max(x + 60.0));
     let area = Rect::from_min_max(pos2(x, rect.top()), pos2(range.left() - 14.0, rect.bottom()));
     if app.a.is_some() {
         ui.scope_builder(egui::UiBuilder::new().id_salt("slot").max_rect(area), |ui| {
@@ -103,7 +112,7 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
     let frames = format!("{} – {}", it.first, it.last);
     let at = pos2(area.left(), y + 13.0);
     ui.painter().text(at, Align2::LEFT_CENTER, frames, FontId::proportional(13.0), theme::TX2);
-    let x = area.left() + 104.0;
+    let x = area.left() + CUT_X;
     if it.cut_set {
         label(ui, x, "Cut in / out", theme::TX3);
     } else {
@@ -115,10 +124,11 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.spacing_mut().interact_size.y = 26.0;
         let (mut a, mut b) = (it.src_in(), it.src_out());
+        let (field_w, button_w, _) = range_w(ui, it);
         let field = |ui: &mut egui::Ui, v: &mut i64, tip: &str| {
             let r = theme::num(
                 ui,
-                62.0,
+                field_w,
                 // the cut may go past the media: shown as it is, not brought back (a change nobody made)
                 egui::DragValue::new(v)
                     .speed(0.2)
@@ -148,8 +158,8 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
             ui.data_mut(|d| d.insert_temp(id, (a, b)));
         }
         ui.add_space(4.0);
-        let r = ui.add(egui::Button::new("Handles").min_size(vec2(66.0, 26.0)));
-        let r = r.tip(tr("Définir le cut par une longueur de handles"));
+        let r = ui.add(egui::Button::new(tr("Poignées")).min_size(vec2(button_w, 26.0)));
+        let r = r.tip(tr("Définir le cut par une longueur de poignées"));
         egui::Popup::menu(&r)
             .align(egui::RectAlign::BOTTOM_END)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
