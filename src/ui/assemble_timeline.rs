@@ -20,12 +20,13 @@ const SNAP: f32 = 8.0;
 const GRAB: f32 = 7.0;
 const MAX_PPF: f64 = 40.0;
 
-const BLOCK: Color32 = Color32::from_gray(0x4a);
-const BLOCK_HOVER: Color32 = Color32::from_gray(0x58);
-/// Every other shot of a single track, to tell where each one ends: a gray with a little of the interface's blue.
-const BLOCK_ALT: Color32 = Color32::from_rgb(0x2f, 0x3e, 0x52);
-const BLOCK_ALT_HOVER: Color32 = Color32::from_rgb(0x3b, 0x4d, 0x66);
-const BLOCK_SEL: Color32 = Color32::from_rgb(0x6e, 0x76, 0x80);
+// grays with a little of the interface's blue
+const BLOCK: Color32 = Color32::from_rgb(0x44, 0x56, 0x6c);
+const BLOCK_HOVER: Color32 = Color32::from_rgb(0x50, 0x64, 0x7c);
+/// Every other shot of a single track, to tell where each one ends.
+const BLOCK_ALT: Color32 = Color32::from_rgb(0x2d, 0x3a, 0x4a);
+const BLOCK_ALT_HOVER: Color32 = Color32::from_rgb(0x39, 0x4a, 0x5e);
+const BLOCK_SEL: Color32 = Color32::from_rgb(0x6b, 0x84, 0xa3);
 /// Second line of a block: a little lighter than elsewhere, the blocks are lighter than the panels.
 const BLOCK_TX: Color32 = Color32::from_gray(0xc8);
 
