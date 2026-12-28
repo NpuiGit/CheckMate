@@ -399,6 +399,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The same version opened again keeps its images (they were read again and again), and another department takes
+    /// the place of a shot. A hole of the edit isn't counted as images to read.
+    #[test]
+    fn assemble_replaces_the_media_of_a_shot() {
+        let (dir, mut h) = assembled("replace");
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| e.push(ids[1], 6));
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30 && a.asm.shown_count == 30));
+        let v = h.app.asm_clip(ids[1]).unwrap().version.clone();
+        h.app.defer(crate::app::Deferred::LoadA(v, None, true));
+        assert!(h.until(WAIT, |a| a.asm.adding == 0));
+        // the count is only made a few times a second
+        h.until(Duration::from_millis(400), |_| false);
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30), "{} images in memory", h.app.asm.cached_count);
+        h.app.asm_edit(|e| e.set_handles(ids[1], 2));
+        h.app.asm_depts(ids[1]);
+        assert!(h.until(WAIT, |a| a.browser.shots.iter().any(|s| s.name == "sh_0020" && s.scanned)));
+        assert_eq!(h.app.asm_depts(ids[1]), ["compositing", "lighting"]);
+        h.app.asm_set_dept(ids[1], "lighting".into());
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[1]).unwrap().source.dept == "lighting"));
+        let i = h.app.asm.edit.get(ids[1]).unwrap();
+        assert_eq!((i.source.number, i.format.as_str(), i.src_in(), i.src_out()), (7, "JPG", 1003, 1008));
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 26));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn assemble_edit_comes_back_at_the_next_launch() {
         let (dir, mut h) = assembled("saved");
@@ -475,6 +501,11 @@ mod tests {
         };
         drag(&mut h, b3, b3 + egui::vec2(ppf * 5.0, 0.0));
         assert_eq!(h.app.asm.edit.get(ids[2]).unwrap().start, 26);
+        h.app.asm_undo();
+        // with the one after it
+        h.app.asm.tool = Tool::Push;
+        drag(&mut h, b2, b2 + egui::vec2(ppf * 4.0, 0.0));
+        assert_eq!(h.app.asm.edit.items.iter().map(|i| i.start).collect::<Vec<_>>(), [1, 15, 25]);
         h.app.asm_undo();
         h.app.asm.tool = Tool::Trim;
         drag(&mut h, b2, b2 + egui::vec2(ppf * 2.0, 0.0));

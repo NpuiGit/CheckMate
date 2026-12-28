@@ -148,13 +148,17 @@ Tapez les frames, prenez l'image affichée avec le repère, ou utilisez **Handle
 laisser de chaque côté, pour ce shot ou pour tous ceux sans cut.
 
 **Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les handles
-apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment. Le bouton **TC** de la barre d'outils
-affiche le timecode à la place des frames. Le menu de format de chaque bloc liste les formats de la version. Quand deux
-shots se chevauchent, le suivant est affiché ; un trou est noir. Outils :
+apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment ; le bouton du milieu de la
+souris déplace la timeline, aussi au-delà de ses bords. Elle compte toujours en frames : le bouton **TC** ne change que
+le texte sur l'image. Deux menus sur chaque bloc choisissent son **format**, parmi ceux de la version, et son
+**département** (la dernière version est prise, le shot garde sa place). Sur un bloc étroit, un point remplace « Cut à
+définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou est noir : clic droit dessus pour
+**supprimer et raccorder**. Outils :
 
 | Outil | Action |
 |---|---|
 | Sélection | déplacer les shots sélectionnés, étirer leurs bords |
+| Déplacer avec les suivants | déplacer un shot et tous ceux qui suivent |
 | Trim | changer le cut in ou le cut out ; un second clic choisit si les shots suivants se décalent |
 | Roll | déplacer la coupe entre deux shots |
 | Slip | montrer d'autres images du média, à la même place et pour la même durée |
@@ -162,8 +166,8 @@ shots se chevauchent, le suivant est affiché ; un trou est noir. Outils :
 | Position et échelle | glisser l'image dans le viewer |
 
 L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
-**réglages** (slip, vitesse, position, échelle). Clic droit pour l'ouvrir dans Compare, changer son format, le retirer
-(et refermer le trou) ou ouvrir son dossier.
+**réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Clic droit pour l'ouvrir
+dans Compare, changer son format ou son département, le retirer (et refermer le trou) ou ouvrir son dossier.
 
 Les notes et les dessins restent sur la version : ceux faits ici se voient aussi dans Compare. Pas encore disponible :
 importer un montage (XML), l'exporter, les modes de comparaison.
@@ -291,7 +295,7 @@ profils des modèles. Un profil « CheckMate » modifié est gardé comme modèl
 | M | masque de recadrage : afficher / masquer (Maj+glisser : déplacer le cadre, Maj+molette : le zoomer, Maj+double-clic : recentrer) |
 | Ctrl+Z | annuler la dernière annotation |
 | **Assemble** : ↑ / ↓ | shot précédent / suivant |
-| Alt+1…6 | outils : sélection, trim, roll, slip, vitesse, position et échelle |
+| Alt+1…7 | outils : sélection, déplacer avec les suivants, trim, roll, slip, vitesse, position et échelle |
 | N | aimant |
 | Suppr | retirer les shots sélectionnés |
 | Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z | annuler (quand aucun outil de dessin n'est actif), rétablir un changement du montage |

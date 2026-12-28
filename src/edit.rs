@@ -291,12 +291,32 @@ impl Edit {
         }
         self.items.iter().map(|i| i.start).filter(|s| *s > end).min().map(|s| s - end)
     }
+    /// Hole at the frame `e`, before the last shot: its first frame and the one after it.
+    pub fn hole_at(&self, e: i64) -> Option<(i64, i64)> {
+        if e < 1 || self.at(e).is_some() {
+            return None;
+        }
+        let end = self.items.iter().map(|i| i.start).filter(|s| *s > e).min()?;
+        Some((self.items.iter().map(|i| i.end()).filter(|n| *n <= e).max().unwrap_or(1), end))
+    }
+    /// Takes out the hole at the frame `e`: everything after it comes back over it.
+    pub fn close_hole_at(&mut self, e: i64) {
+        if let Some((a, b)) = self.hole_at(e) {
+            self.shift(b, a - b, 0);
+        }
+    }
     pub fn close_hole(&mut self, id: u64) {
         if let (Some(d), Some(end)) = (self.hole_after(id), self.get(id).map(|i| i.end())) {
             self.shift(end, -d, id);
         }
     }
 
+    /// Moves a shot and all those after it by `d` frames, back to the end of what precedes at most.
+    pub fn push(&mut self, id: u64, d: i64) {
+        let Some(from) = self.get(id).map(|i| i.start) else { return };
+        let before = self.items.iter().filter(|i| i.start < from).map(|i| i.end()).max().unwrap_or(1);
+        self.shift(from, d.max((before - from).min(0)), 0);
+    }
     pub fn move_to(&mut self, id: u64, start: i64) {
         if let Some(i) = self.get_mut(id) {
             i.start = start.max(1);
@@ -532,6 +552,27 @@ mod tests {
         assert_eq!(p[..2], [Part { id: Some(1), from: 1, to: 42 }, Part { id: None, from: 43, to: 84 }]);
         assert_eq!(p.iter().map(|p| p.to - p.from + 1).sum::<i64>(), e.last());
         assert_eq!(e.parts(50, 100)[0], Part { id: None, from: 50, to: 84 });
+    }
+
+    #[test]
+    fn holes_close_and_shots_move_with_what_follows() {
+        let mut e = three();
+        let (ids, was) = (e.items.iter().map(|i| i.id).collect::<Vec<_>>(), starts(&e));
+        let second = e.get(ids[1]).unwrap().start;
+        e.push(ids[1], 7);
+        let moved: Vec<i64> = e.items.iter().zip(&was).map(|(i, w)| i.start - w.1).collect();
+        assert_eq!(moved, [0, 7, 7]);
+        assert_eq!(e.hole_at(second + 3), Some((second, second + 7)));
+        assert_eq!((e.hole_at(second - 1), e.hole_at(e.last() + 5)), (None, None));
+        e.close_hole_at(second + 3);
+        assert_eq!(starts(&e), was);
+        // no further back than the end of the shot before
+        e.push(ids[1], -5);
+        assert_eq!(starts(&e), was);
+        // a hole before the first shot
+        e.push(ids[0], 4);
+        e.close_hole_at(2);
+        assert_eq!(starts(&e), was);
     }
 
     #[test]

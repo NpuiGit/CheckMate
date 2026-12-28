@@ -344,7 +344,7 @@ pub(super) fn apply(app: &mut App, d: Do) {
                 app.asm.selected = [id].into();
             }
         }
-        Do::Settings(id) => app.asm.window = Some(id),
+        Do::Settings(id) => app.asm_open_settings(id),
         Do::Remove(id) => app.asm_remove(&[id], false),
         Do::Compare(s, k, b) => {
             if let Some(v) = app.version(&s, &k).cloned() {

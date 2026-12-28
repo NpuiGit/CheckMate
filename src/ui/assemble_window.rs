@@ -9,8 +9,14 @@ use crate::i18n::tr;
 pub(super) fn window(app: &mut App, ctx: &egui::Context) {
     let Some(it) = app.asm.window.filter(|_| app.asm.on).and_then(|id| app.asm.edit.get(id)).cloned() else { return };
     let title = shot_name(&it.source).to_string();
-    let win =
-        OsWindow::new("assemble_shot", &title, vec2(330.0, 270.0), vec2(330.0, 200.0)).fit().icon("sliders-horizontal");
+    if app.asm.window_ask {
+        // the timeline places it at the next frame
+        return ctx.request_repaint();
+    }
+    let win = OsWindow::new("assemble_shot", &title, vec2(330.0, 253.0), vec2(330.0, 200.0))
+        .fit()
+        .over(app.asm.window_at)
+        .icon("sliders-horizontal");
     if !win.show(ctx, |ui| body(app, ui, &it)) {
         app.asm.window = None;
     }
@@ -47,6 +53,17 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     };
     theme::dim(ui, app.asm_clip(it.id).map(|c| c.label()).unwrap_or_else(|| it.source.name.clone()));
     ui.add_space(4.0);
+    theme::title(ui, tr("Transforme"));
+    let pos = row(ui, "Position", it.pos != [0.0; 2], "", |ui| {
+        for (i, tip) in [(0, "Vers la droite, en pixels du montage"), (1, "Vers le bas, en pixels du montage")] {
+            field(ui, 64.0, egui::DragValue::new(&mut new.pos[i]).speed(1.0).max_decimals(1), tr(tip));
+        }
+    });
+    let scale = row(ui, tr("Échelle"), it.scale != 100.0, "", |ui| {
+        let v = egui::DragValue::new(&mut new.scale).range(SCALES).speed(0.2).max_decimals(1).suffix(" %");
+        field(ui, 80.0, v, tr("100 % : aussi grand que possible dans l'image du montage"));
+    });
+    ui.add_space(6.0);
     theme::title(ui, tr("Temps"));
     let (before, after) = it.handles();
     let note = crate::tf!("{before} avant, {after} après", "{before} before, {after} after");
@@ -60,17 +77,6 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     let speed = row(ui, tr("Vitesse"), it.speed != 100.0, &note, |ui| {
         let v = egui::DragValue::new(&mut new.speed).range(SPEEDS).speed(0.5).max_decimals(2).suffix(" %");
         field(ui, 80.0, v, tr("Le shot garde son début et change de durée ; les autres ne bougent pas"));
-    });
-    ui.add_space(6.0);
-    theme::title(ui, tr("Image"));
-    let pos = row(ui, "Position", it.pos != [0.0; 2], "", |ui| {
-        for (i, tip) in [(0, "Vers la droite, en pixels du montage"), (1, "Vers le bas, en pixels du montage")] {
-            field(ui, 64.0, egui::DragValue::new(&mut new.pos[i]).speed(1.0).max_decimals(1), tr(tip));
-        }
-    });
-    let scale = row(ui, tr("Échelle"), it.scale != 100.0, "", |ui| {
-        let v = egui::DragValue::new(&mut new.scale).range(SCALES).speed(0.2).max_decimals(1).suffix(" %");
-        field(ui, 80.0, v, tr("100 % : aussi grand que possible dans l'image du montage"));
     });
     let d = Item::default();
     if slip {

@@ -13,6 +13,8 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Select,
+    /// a shot and all those after it
+    Push,
     Trim,
     Roll,
     Slip,
@@ -32,6 +34,7 @@ pub struct Drag {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dragged {
     Move(u64),
+    Push(u64),
     In(u64),
     Out(u64),
     Roll(u64, u64),
@@ -61,6 +64,8 @@ pub enum Place {
 pub enum Media {
     /// its version is chosen: latest one of the favorite department, otherwise of the next ones
     Shot(Shot),
+    /// its latest version in this department
+    Dept(Shot, String),
     /// a version, in this format when it has it
     Version(Box<Version>, Option<String>),
     File(PathBuf),
@@ -127,6 +132,16 @@ pub struct Assemble {
     /// images in memory, in edit frames, per shot
     pub cached: HashMap<u64, Vec<(i64, i64)>>,
     pub cached_count: usize,
+    /// frames of the edit that show a shot (its holes have no image to read)
+    pub shown_count: usize,
+    /// hole of the timeline whose menu is open: one of its frames
+    pub hole: Option<i64>,
+    /// the timeline follows the mouse, middle button down
+    pub panning: bool,
+    /// middle of the top of the block the settings window opens on, and how many times it was opened
+    pub window_at: Option<(egui::Pos2, u64)>,
+    /// just opened: its place isn't known yet
+    pub window_ask: bool,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     parked: Option<Parked>,
@@ -174,6 +189,11 @@ impl Assemble {
             base: None,
             cached: HashMap::new(),
             cached_count: 0,
+            shown_count: 0,
+            hole: None,
+            panning: false,
+            window_at: None,
+            window_ask: false,
             undo: vec![],
             redo: vec![],
             parked: None,
@@ -273,6 +293,14 @@ fn find_media(m: Media, favorite: &str, known: &HashMap<String, PrepResult>) -> 
             let versions = order.iter().filter_map(|n| shot.dept(n)).flat_map(|d| d.versions.iter());
             let mut found = versions.map(scanned).filter_map(|v| pick_seq(&v, None).map(|s| (v, s)));
             found.next().ok_or_else(|| none(&shot.name))?
+        }
+        Media::Dept(mut shot, dept) => {
+            if !shot.scanned {
+                scanner::scan_shot(&mut shot);
+            }
+            let versions = shot.dept(&dept).into_iter().flat_map(|d| d.versions.iter());
+            let mut found = versions.map(scanned).filter_map(|v| pick_seq(&v, None).map(|s| (v, s)));
+            found.next().ok_or_else(|| none(&format!("{} · {dept}", shot.name)))?
         }
         Media::Version(v, format) => {
             let v = scanned(&v);
@@ -453,7 +481,11 @@ impl App {
     }
     /// Forgets the media of a shot and its images, unless another shot plays them too.
     fn asm_drop(&mut self, id: u64) {
-        let Some(c) = self.asm_take(id) else { return };
+        if let Some(c) = self.asm_take(id) {
+            self.asm_drop_clip(c);
+        }
+    }
+    fn asm_drop_clip(&mut self, c: ClipState) {
         let uid = c.shared.uid;
         let used = self.a.iter().chain(self.asm.clips.values()).any(|c| c.shared.uid == uid);
         if !used {
@@ -592,13 +624,15 @@ impl App {
             let Some(c) = clips.pop().filter(|_| self.asm.edit.get(id).is_some()) else { return };
             let new = item(&c);
             self.asm_record();
-            self.asm_drop(id);
+            // the same media opened again keeps its images: in the edit before the former clip is dropped
+            let old = self.asm_take(id);
+            self.asm.clips.insert(id, c);
+            old.into_iter().for_each(|o| self.asm_drop_clip(o));
             self.asm.failed.remove(&id);
             if let Some(i) = self.asm.edit.get_mut(id) {
                 (i.source, i.format) = (new.source, new.format);
                 i.set_media(new.first, new.last);
             }
-            self.asm.clips.insert(id, c);
             self.asm_changed();
             return;
         }
@@ -673,6 +707,30 @@ impl App {
     pub fn asm_set_format(&mut self, id: u64, format: String) {
         let Some(v) = self.asm_clip(id).map(|c| c.version.clone()) else { return };
         self.asm_add(vec![Media::Version(Box::new(v), Some(format))], Place::Replace(id));
+    }
+
+    /// Shot of the browser a shot of the edit comes from.
+    fn asm_shot(&self, id: u64) -> Option<&Shot> {
+        let s = &self.asm.edit.get(id)?.source;
+        let all = || self.browser.shots.iter().chain(&self.browser.kept);
+        let mut same = all().filter(|b| b.name == s.shot && s.path.starts_with(&b.path));
+        same.clone().find(|b| b.scanned).or_else(|| same.next())
+    }
+    /// Departments that have versions of a shot of the edit; its own only while its folder is being read.
+    pub fn asm_depts(&mut self, id: u64) -> Vec<String> {
+        let own = self.asm.edit.get(id).map(|i| i.source.dept.clone()).filter(|d| !d.is_empty());
+        let Some(shot) = self.asm_shot(id) else { return own.into_iter().collect() };
+        if !shot.scanned {
+            let name = shot.name.clone();
+            self.scan_shot_bg(&name);
+            return own.into_iter().collect();
+        }
+        shot.departments.iter().filter(|d| !d.versions.is_empty()).map(|d| d.name.clone()).collect()
+    }
+    /// Latest version of a shot in another department, in its place and with its cut.
+    pub fn asm_set_dept(&mut self, id: u64, dept: String) {
+        let Some(shot) = self.asm_shot(id).cloned() else { return };
+        self.asm_add(vec![Media::Dept(shot, dept)], Place::Replace(id));
     }
 
     /// Opens the version of a shot in Compare, on the same source frame.
@@ -754,6 +812,12 @@ impl App {
             self.asm_push_undo(d.base);
             self.asm_changed();
         }
+    }
+
+    /// Opens the settings of a shot; the timeline then puts the window over its block.
+    pub fn asm_open_settings(&mut self, id: u64) {
+        self.asm.window = Some(id);
+        self.asm.window_ask = true;
     }
 
     pub fn asm_remove(&mut self, ids: &[u64], close: bool) {
@@ -921,20 +985,27 @@ impl App {
         }
         self.tl_refresh = Instant::now();
         let mut shorter = vec![];
-        let (mut cached, mut count) = (HashMap::new(), 0);
+        let mut cached = HashMap::new();
         for i in &self.asm.edit.items {
             let Some(c) = self.asm_clip(i.id) else { continue };
             let have: HashSet<i64> = self.cache.cached_list(&c.shared, &c.var()).into_iter().collect();
             let there: Vec<i64> =
                 (i.start..i.end()).filter(|e| have.contains(&c.shared.map(i.source_at(*e)))).collect();
-            count += there.len();
             cached.insert(i.id, crate::timeline::frame_runs(there));
             // movie shorter than announced
             if c.shared.is_movie() && c.last() != i.last {
                 shorter.push((i.id, c.last()));
             }
         }
-        (self.asm.cached, self.asm.cached_count) = (cached, count);
+        // where two shots overlap, the images of the one shown
+        let (mut count, mut shown) = (0, 0);
+        for p in self.asm.edit.parts(1, self.asm.edit.last()) {
+            let Some(id) = p.id else { continue };
+            shown += p.to - p.from + 1;
+            let runs = cached.get(&id).into_iter().flatten();
+            count += runs.map(|&(a, b): &(i64, i64)| (b.min(p.to) - a.max(p.from) + 1).max(0)).sum::<i64>();
+        }
+        (self.asm.cached, self.asm.cached_count, self.asm.shown_count) = (cached, count as usize, shown as usize);
         for (id, last) in shorter {
             if let Some(i) = self.asm.edit.get_mut(id) {
                 i.set_media(i.first, last);
@@ -1042,21 +1113,34 @@ pub const HK_SNAP: Action =
         }
     });
 
-/// Tools, in the order of `Tool` and of their buttons: Alt + 1 to 6.
-pub const HK_TOOLS: [Action; 6] = [
+/// Tools, in the order of `Tool` and of their buttons: Alt + 1 to 7.
+pub const HK_TOOLS: [Action; 7] = [
     Action::new("assemble.select", Group::Assemble, "Outil sélection", &[alt(Key::Num1)], |app, _| {
         app.asm.tool = Tool::Select
     }),
-    Action::new("assemble.trim", Group::Assemble, "Outil trim", &[alt(Key::Num2)], |app, _| app.asm.tool = Tool::Trim),
-    Action::new("assemble.roll", Group::Assemble, "Outil roll", &[alt(Key::Num3)], |app, _| app.asm.tool = Tool::Roll),
-    Action::new("assemble.slip", Group::Assemble, "Outil slip", &[alt(Key::Num4)], |app, _| app.asm.tool = Tool::Slip),
-    Action::new("assemble.speed", Group::Assemble, "Outil vitesse", &[alt(Key::Num5)], |app, _| {
+    Action::new("assemble.push", Group::Assemble, "Outil déplacer avec les suivants", &[alt(Key::Num2)], |app, _| {
+        app.asm.tool = Tool::Push
+    }),
+    Action::new("assemble.trim", Group::Assemble, "Outil trim", &[alt(Key::Num3)], |app, _| app.asm.tool = Tool::Trim),
+    Action::new("assemble.roll", Group::Assemble, "Outil roll", &[alt(Key::Num4)], |app, _| app.asm.tool = Tool::Roll),
+    Action::new("assemble.slip", Group::Assemble, "Outil slip", &[alt(Key::Num5)], |app, _| app.asm.tool = Tool::Slip),
+    Action::new("assemble.speed", Group::Assemble, "Outil vitesse", &[alt(Key::Num6)], |app, _| {
         app.asm.tool = Tool::Speed
     }),
-    Action::new("assemble.place", Group::Assemble, "Outil position et échelle", &[alt(Key::Num6)], |app, _| {
+    Action::new("assemble.place", Group::Assemble, "Outil position et échelle", &[alt(Key::Num7)], |app, _| {
         app.asm.tool = Tool::Place
     }),
 ];
 
-pub(super) const ACTIONS: &[Action] =
-    &[HK_TOOLS[0], HK_TOOLS[1], HK_TOOLS[2], HK_TOOLS[3], HK_TOOLS[4], HK_TOOLS[5], HK_SNAP, HK_REMOVE, HK_REDO];
+pub(super) const ACTIONS: &[Action] = &[
+    HK_TOOLS[0],
+    HK_TOOLS[1],
+    HK_TOOLS[2],
+    HK_TOOLS[3],
+    HK_TOOLS[4],
+    HK_TOOLS[5],
+    HK_TOOLS[6],
+    HK_SNAP,
+    HK_REMOVE,
+    HK_REDO,
+];

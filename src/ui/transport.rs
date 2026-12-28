@@ -97,23 +97,13 @@ fn controls(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
     let half = (4.0 * (BTN + BTN_GAP) + PLAY) / 2.0;
     let (first, last) = app.pos_range();
     let digits = first.to_string().len().max(last.to_string().len()).max(3) as f32;
-    // Assemble: the position in the edit, in timecode with the TC button
-    let tc = app.asm.on && app.view.show_tc;
-    let frame_w = if tc { 104.0 } else { digits * 8.3 + 28.0 };
+    let frame_w = digits * 8.3 + 28.0;
     let cx = center.max(left.right() + GAP + frame_w + GAP + half).round();
     let fr = Rect::from_center_size(pos2(cx - half - GAP - frame_w / 2.0, row.center().y), vec2(frame_w, theme::H));
     ui.scope_builder(egui::UiBuilder::new().id_salt("frame").max_rect(fr), |ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
         let mut f = app.pos();
-        let mut field = egui::DragValue::new(&mut f).speed(0.3);
-        let fps = app.fps();
-        if tc {
-            field = field
-                .custom_formatter(move |v, _| assemble_timeline::timecode(v as i64, fps))
-                .custom_parser(move |s| assemble_timeline::parse_timecode(s, fps).map(|v| v as f64))
-                .update_while_editing(false);
-        }
-        let r = theme::num(ui, frame_w, field);
+        let r = theme::num(ui, frame_w, egui::DragValue::new(&mut f).speed(0.3));
         if r.tip(crate::i18n::tr("Numéro de frame")).changed() {
             app.set_pos(f);
         }
@@ -420,6 +410,10 @@ fn status(app: &App, ui: &mut egui::Ui, room: f32) {
         return;
     }
     let (extra, main, tip) = status_text(app);
+    if app.cache.throughput().is_some() {
+        // the loading speed goes away by itself once everything is read
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    }
     let line = |ui: &egui::Ui, t: &str, size: f32, w: f32| {
         let mut job = egui::text::LayoutJob::simple_singleline(t.into(), FontId::proportional(size), theme::TX3);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
@@ -449,7 +443,13 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     }
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
-    let n = if app.asm.on { app.asm.cached_count } else { app.timeline.cached_count };
+    // Assemble: the holes of the edit have nothing to read
+    let (first, last) = app.pos_range();
+    let (n, of) = if app.asm.on {
+        (app.asm.cached_count, app.asm.shown_count)
+    } else {
+        (app.timeline.cached_count, (last - first + 1).max(0) as usize)
+    };
     // memory always stays on the far right: variable info (loading, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();
@@ -469,8 +469,6 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
     if !miss.is_empty() {
         parts.push(crate::tf!("⚠ {} manquante(s)", "⚠ {} missing", miss.len()));
     }
-    let (first, last) = app.pos_range();
-    let right =
-        crate::tf!("cache {n}/{} · {used:.1}/{tot:.0} Go", "cache {n}/{} · {used:.1}/{tot:.0} GB", last - first + 1);
+    let right = crate::tf!("cache {n}/{of} · {used:.1}/{tot:.0} Go", "cache {n}/{of} · {used:.1}/{tot:.0} GB");
     (parts.join(" · "), right, tip)
 }

@@ -564,7 +564,7 @@ impl FrameCache {
 
     /// Replaces the queue by the images of several clips played one after the other (Assemble), nearest first, as many
     /// as the budget holds. Movies: at most `MOVIES_AT_ONCE` decode at a time, the nearest ones; call again for the
-    /// next ones. `movies`: as in `request`. True when some of these images are still to be read.
+    /// next ones. `movies`: as in `request`. True when images of movies are still to be read (the others are queued).
     pub fn request_spans(&self, spans: &[Span], rev: bool, movies: bool) -> bool {
         // movies with images missing, in playing order: clip, first image wanted, range, images that fit
         let mut films: Vec<(&Span, i64, (i64, i64), i64, bool)> = vec![];
@@ -573,6 +573,8 @@ impl FrameCache {
             let mut s = self.inner.store.lock();
             refresh_limit(&mut s);
             s.protect = spans.iter().map(|p| p.clip.uid).collect();
+            // asked for: its images are kept again
+            s.dropped.retain(|uid| !spans.iter().any(|p| p.clip.uid == *uid));
             s.want.clear();
             s.rev = rev;
             // size of the images of a clip not read yet: like the others
@@ -601,7 +603,7 @@ impl FrameCache {
                     let d = wanted.len() as u32;
                     wanted.insert(k, d);
                     let there = s.map.contains_key(&k);
-                    missing |= !there;
+                    missing |= !there && info.is_some();
                     if info.is_some() {
                         match films.iter_mut().find(|m| m.0.clip.uid == p.clip.uid) {
                             Some(m) => {

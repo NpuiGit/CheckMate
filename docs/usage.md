@@ -139,13 +139,16 @@ frames, use the pin to take the frame shown, or **Handles** to give a number of 
 shot or for every shot without a cut.
 
 **Timeline.** The triangle on its left goes from one track to two: every other shot moves to the second one and the
-handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom. The **TC** button of the toolbar shows
-timecode instead of frames. The format menu of each block lists the formats of the version. Where two shots overlap,
-the later one shows; a gap is black. Tools:
+handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom; the middle mouse button
+moves the timeline, also past its ends. It always counts in frames: the **TC** button only changes the text on the
+picture. Two menus on each block choose its **format**, among those of the version, and its **department** (the latest
+version is taken; the shot keeps its place). A dot in place of "Cut to be set" means the same on a narrow block. Where
+two shots overlap, the later one shows; a gap is black: right-click it to **delete and close** it. Tools:
 
 | Tool | Action |
 |---|---|
 | Select | move the selected shots, drag their ends |
+| Move with the following | move a shot and all those after it |
 | Trim | change the cut in or cut out; click it again to choose whether the following shots shift |
 | Roll | move the cut between two shots |
 | Slip | show other frames of the media, at the same place and for the same length |
@@ -153,8 +156,8 @@ the later one shows; a gap is black. Tools:
 | Position and scale | drag the picture in the viewer |
 
 The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
-(slip, speed, position, scale). Right-click it to open it in Compare, change its format, remove it (and close the gap)
-or open its folder.
+(position, scale, slip, speed): they open just above it and can be moved. Right-click it to open it in Compare, change
+its format or department, remove it (and close the gap) or open its folder.
 
 Notes and drawings stay with the version: those made here also show in Compare. Not available yet: importing an edit
 (XML), exporting it, comparison modes.
@@ -278,7 +281,7 @@ become templates. A modified "CheckMate" profile is kept as the "CheckMate (modi
 | M | crop mask: show / hide (Shift+drag: move the frame, Shift+wheel: zoom it, Shift+double-click: recenter) |
 | Ctrl+Z | undo the last annotation |
 | **Assemble**: ↑ / ↓ | previous / next shot |
-| Alt+1…6 | tools: select, trim, roll, slip, speed, position and scale |
+| Alt+1…7 | tools: select, move with the following, trim, roll, slip, speed, position and scale |
 | N | magnet |
 | Delete | remove the selected shots |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo (when no drawing tool is on), redo a change to the edit |

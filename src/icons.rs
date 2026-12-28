@@ -34,6 +34,7 @@ phosphor!(
     "arrow-up",
     "arrow-up-right",
     "arrows-clockwise",
+    "arrow-fat-lines-right",
     "arrows-horizontal",
     "arrows-left-right",
     "arrows-out-line-horizontal",

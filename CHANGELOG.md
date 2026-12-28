@@ -17,10 +17,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
   other, with their cut in, cut out and handles. The menu at the top right switches between the two; CheckMate reopens
   on the last one used.
   - Shots come from the browser (drag, right-click, or all at once), between two shots too. A shot takes its JPEG
-    sequence by default, then its MOV or MP4, then the other formats; a menu on its block changes it.
-  - Timeline on one or two tracks (the second one shows the handles), zoom, magnet, frames or timecode (TC button), and
-    tools: move, trim, roll, slip, speed, position and scale.
-  - Double-click a shot for its settings (slip, speed, position, scale).
+    sequence by default, then its MOV or MP4, then the other formats; menus on its block change the format and
+    the department.
+  - Timeline on one or two tracks (the second one shows the handles), zoom, magnet, and tools: move, move with the
+    following, trim, roll, slip, speed, position and scale. Right-click a gap to close it.
+  - Double-click a shot for its settings (position, scale, slip, speed).
   - The edit is saved by itself, one per project. Not there yet: importing an XML, exporting the edit.
 
 ## [0.9.3]
