@@ -11,6 +11,11 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- CheckMate's icon looks as large as the others in the Windows taskbar: the green and blue frame now goes to the edges,
+  the check mark is larger, and the split line is there at every size.
+
 ## [0.10.0]
 
 ### Added
