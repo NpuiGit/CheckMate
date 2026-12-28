@@ -33,6 +33,9 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Changed
 
+- Shorter annotation bar, so that the tools fit in one column on a Full HD screen with a two-track timeline: the width of
+  the stroke is now with its color, in a palette of 35 colors, and a **…** menu holds the rest (undo, hide, previous /
+  next annotated frame, delete).
 - New CheckMate icon, flat and drawn in lines like the interface: a screen split between A (green) and B (blue), with a
   check mark. The icon in the title bar and the taskbar has a light and a dark version and follows the Windows theme
   chosen when CheckMate starts.

@@ -186,7 +186,7 @@ own file:
 | `assemble.rs`, `assemble_timeline.rs`, `assemble_notes.rs`, `assemble_window.rs` | Assemble: workspace menu, shot bar, shots dragged from the browser; timeline (tools, blocks, handles, magnet); bars of the notes; shot settings window |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
-| `toolbar.rs` | right-hand toolbar and its menus |
+| `toolbar.rs`, `annot_bar.rs` | right-hand toolbar and its menus; its annotation block |
 | `overlays.rs` | info and metadata windows |
 | `color_tools.rs` | CC button (click on / off, right-click menu) and the Correction, Levels and Curves windows |
 | `os_window.rs` | floating windows and dialogs (`OsWindow`, `OsWindow::dialog`) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside |

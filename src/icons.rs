@@ -57,6 +57,7 @@ phosphor!(
     "crosshair-simple",
     "cursor",
     "database",
+    "dots-three-bold",
     "download-simple",
     "eraser",
     "export",
