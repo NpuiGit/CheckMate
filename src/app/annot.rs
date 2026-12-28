@@ -244,8 +244,18 @@ impl App {
         }
         self.refresh_note_marks();
     }
-    /// Deletes every note of the version (the general note stays).
+    /// Notes that [`App::clear_all_shapes`] deletes.
+    pub fn notes_count(&mut self) -> usize {
+        if self.asm.on {
+            return self.asm_notes_once().len();
+        }
+        self.notes_path().map_or(0, |p| self.store.notes(&p).notes.len())
+    }
+    /// Deletes every note of the version, or in Assemble those of the edit (the general note stays).
     pub fn clear_all_shapes(&mut self) {
+        if self.asm.on {
+            return self.asm_clear_notes();
+        }
         let Some(p) = self.notes_path() else { return };
         self.store.notes(&p).clear_all();
         self.refresh_note_marks();
