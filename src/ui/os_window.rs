@@ -40,7 +40,7 @@ pub struct OsWindow<'a> {
     auto_height: bool,
     /// opens centered on the main window each time, not where it was left (dialogs)
     centered: bool,
-    /// opens with the middle of its bottom edge on this point of the main window; again each time the number changes
+    /// drawn inside the main window, the middle of its bottom edge on this point; again each time the number changes
     over: Option<(Pos2, u64)>,
 }
 
@@ -70,8 +70,9 @@ impl<'a> OsWindow<'a> {
         self
     }
 
-    /// Opens just over a point of the main window, `at.0`, each time the number `at.1` changes; stays where the user
-    /// moves it in between.
+    /// Comes out from under a point of the main window, `at.0`, and stops just over it, each time the number `at.1`
+    /// changes; stays where the user moves it in between. Drawn inside the main window: the system animates the opening
+    /// of its own windows in its own way.
     pub fn over(mut self, at: Option<(Pos2, u64)>) -> Self {
         self.over = at;
         self
@@ -103,7 +104,7 @@ impl<'a> OsWindow<'a> {
 
     /// Same, for a window with widgets in its title bar: `add` is called once for each [`Part`].
     pub fn show_parts(self, ctx: &egui::Context, mut add: impl FnMut(&mut egui::Ui, Part)) -> bool {
-        if ctx.embed_viewports() {
+        if ctx.embed_viewports() || self.over.is_some() {
             return self.show_inside(ctx, add);
         }
         let vid = ViewportId::from_hash_of(self.key);
@@ -121,10 +122,7 @@ impl<'a> OsWindow<'a> {
             let open = viewport_ui(ui, &self, &mut add);
             // where the user left it: reopened there during the session
             if let Some(r) = ui.input(|i| i.viewport().outer_rect) {
-                ui.data_mut(|d| {
-                    d.insert_temp(egui::Id::unique(("os_window_pos", key)), r.min);
-                    d.insert_temp(egui::Id::unique(("os_window_height", key)), r.height());
-                });
+                ui.data_mut(|d| d.insert_temp(egui::Id::unique(("os_window_pos", key)), r.min));
             }
             open
         });
@@ -142,15 +140,6 @@ impl<'a> OsWindow<'a> {
     fn position(&self, ctx: &egui::Context) -> Pos2 {
         let open_id = egui::Id::unique(("os_window_open", self.key));
         let pass = ctx.cumulative_pass_nr();
-        if let Some(at) = self.moved_over(ctx) {
-            let main = ctx.input(|i| i.viewport().inner_rect).unwrap_or(Rect::from_min_size(Pos2::ZERO, self.size));
-            let p = main.min + self.corner(ctx, at, main.size()).to_vec2();
-            // already open and moved by the user: the builder alone wouldn't bring it back
-            let vid = ViewportId::from_hash_of(self.key);
-            ctx.send_viewport_cmd_to(vid, ViewportCommand::OuterPosition(p));
-            ctx.data_mut(|d| d.insert_temp(open_id, (p, pass)));
-            return p;
-        }
         if let Some((p, last)) = ctx.data(|d| d.get_temp::<(Pos2, u64)>(open_id)) {
             if pass <= last + 1 {
                 ctx.data_mut(|d| d.insert_temp(open_id, (p, pass)));
@@ -171,35 +160,27 @@ impl<'a> OsWindow<'a> {
         p
     }
 
-    /// The point the window is to open over, the first time it is given.
-    fn moved_over(&self, ctx: &egui::Context) -> Option<Pos2> {
-        let (at, n) = self.over?;
-        let id = egui::Id::unique(("os_window_over", self.key));
-        ctx.data_mut(|d| {
-            let new = d.get_temp::<u64>(id) != Some(n);
-            d.insert_temp(id, n);
-            new.then_some(at)
-        })
-    }
-    /// Top left corner of a window over `at`, inside a main window of this size.
-    fn corner(&self, ctx: &egui::Context, at: Pos2, main: Vec2) -> Pos2 {
-        let h =
-            ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(("os_window_height", self.key)))).unwrap_or(self.size.y);
-        let x = (at.x - self.size.x / 2.0).min(main.x - self.size.x).max(0.0);
-        pos2(x.round(), (at.y - h).max(0.0).round())
-    }
-
-    /// Fallback: `egui::Window` inside the main window, with the same title bar.
+    /// `egui::Window` inside the main window, with the same title bar: for [`OsWindow::over`], or as a fallback.
     fn show_inside(self, ctx: &egui::Context, mut add: impl FnMut(&mut egui::Ui, Part)) -> bool {
         let screen = ctx.content_rect();
         let size = vec2(self.size.x.min(screen.width() - 40.0), self.size.y.min(screen.height() - 40.0));
         let style = ctx.global_style();
         let mut open = true;
         let mut win = egui::Window::new(self.title);
-        if let Some(at) = self.moved_over(ctx) {
-            win = win.current_pos(self.corner(ctx, at, screen.size()));
+        let mut hidden_under = None;
+        if let Some((at, n)) = self.over {
+            let half = size.x / 2.0;
+            let x = at.x.min(screen.right() - half).max(screen.left() + half);
+            let at = pos2(x.round(), at.y.round());
+            win = win.pivot(egui::Align2::CENTER_BOTTOM).fade_in(false);
+            if let Some(left) = rise(ctx, self.key, n) {
+                let h = ctx.data(|d| d.get_temp::<f32>(height_id(self.key))).unwrap_or(size.y);
+                win = win.current_pos(at + vec2(0.0, (left * h).round())).constrain(left == 0.0);
+                hidden_under = (left > 0.0).then_some(at.y);
+            }
         }
-        win.id(egui::Id::unique(("os_window_inside", self.key)))
+        let shown = win
+            .id(egui::Id::unique(("os_window_inside", self.key)))
             .title_bar(false)
             .frame(egui::Frame::window(&style).inner_margin(0.0))
             .collapsible(false)
@@ -216,6 +197,13 @@ impl<'a> OsWindow<'a> {
                 open = self.title_bar(ui, bar, &mut add);
                 self.body(ui, &mut add);
             });
+        if let Some(shown) = shown {
+            let r = shown.response;
+            ctx.data_mut(|d| d.insert_temp(height_id(self.key), r.rect.height()));
+            if let Some(y) = hidden_under {
+                cut_below(ctx, r.layer_id, y);
+            }
+        }
         open
     }
 
@@ -262,6 +250,41 @@ impl<'a> OsWindow<'a> {
             .rect
             .height()
     }
+}
+
+/// Seconds a window takes to come out ([`OsWindow::over`]).
+const RISE: f64 = 0.18;
+
+fn height_id(key: &str) -> egui::Id {
+    egui::Id::unique(("os_window_height", key))
+}
+/// Part of the way still to go for the window `key`, opened for the `n`th time: 1 to 0, slowing down. None once it has
+/// arrived.
+fn rise(ctx: &egui::Context, key: &str, n: u64) -> Option<f32> {
+    let id = egui::Id::unique(("os_window_rise", key));
+    let now = ctx.input(|i| i.time);
+    let (start, arrived) = match ctx.data(|d| d.get_temp::<(u64, f64, bool)>(id)) {
+        Some((m, start, arrived)) if m == n => (start, arrived),
+        _ => (now, false),
+    };
+    if arrived {
+        return None;
+    }
+    let left = (1.0 - (now - start) / RISE).clamp(0.0, 1.0) as f32;
+    ctx.data_mut(|d| d.insert_temp(id, (n, start, left == 0.0)));
+    if left > 0.0 {
+        ctx.request_repaint();
+    }
+    Some(left.powi(3))
+}
+/// Hides what a window has below `y`.
+fn cut_below(ctx: &egui::Context, layer: egui::LayerId, y: f32) {
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in 0..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| s.clip_rect.max.y = s.clip_rect.max.y.min(y));
+        }
+    });
 }
 
 /// Contents of the system window: CheckMate title bar, content, border, resize bands.

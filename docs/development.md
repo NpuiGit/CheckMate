@@ -189,7 +189,7 @@ own file:
 | `toolbar.rs`, `annot_bar.rs` | right-hand toolbar and its menus; its annotation block |
 | `overlays.rs` | info and metadata windows |
 | `color_tools.rs` | CC button (click on / off, right-click menu) and the Correction, Levels and Curves windows |
-| `os_window.rs` | floating windows and dialogs (`OsWindow`, `OsWindow::dialog`) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside |
+| `os_window.rs` | floating windows and dialogs (`OsWindow`, `OsWindow::dialog`) as system windows (egui viewports): CheckMate title bar, system move/resize, owned by the main window on Windows; `CHECKMATE_INNER_WINDOWS` keeps them inside; `OsWindow::over` (shot settings of Assemble) is always inside, and slides out from under a point |
 | `viewer.rs` | viewer: zoom, pan, wipe, annotation drawing |
 | `viewer_menu.rs` | right-click menu of the viewer (zoom; bookmark, folder and path of the media under the mouse) |
 | `hud.rs`, `loupe.rs` | HUD and PAR menu; color picker loupe |

@@ -249,16 +249,30 @@ impl App {
         let mut seen = HashSet::new();
         self.asm.notes.iter().filter(|n| seen.insert(&n.id)).cloned().collect()
     }
+    /// Lists every note at once, also those of a shot not read yet.
+    fn asm_list_all_notes(&mut self) {
+        for i in &self.asm.edit.items {
+            self.asm.noted.insert(i.source.path.clone());
+        }
+        self.asm_list_notes();
+    }
+    /// Deletes the notes listed in the panel. A version keeps those on frames cut away, which aren't shown.
+    pub(super) fn asm_clear_notes(&mut self) {
+        self.asm_list_all_notes();
+        for n in self.asm_notes_once() {
+            if let Some(file) = self.asm_note_file(n.shot) {
+                self.store.notes(&file).remove(&n.id);
+                self.annot.erase_undo.retain(|(p, _)| *p != file);
+            }
+        }
+        self.asm_list_notes();
+    }
     /// Review of the whole edit.
     pub(super) fn asm_reviewed(&mut self) -> Option<Reviewed> {
         if self.asm.edit.is_empty() {
             return None;
         }
-        // every note counts, also those of a shot not read yet
-        for i in &self.asm.edit.items {
-            self.asm.noted.insert(i.source.path.clone());
-        }
-        self.asm_list_notes();
+        self.asm_list_all_notes();
         let fps = self.fps();
         let mut notes = vec![];
         for n in self.asm_notes_once() {

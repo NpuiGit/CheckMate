@@ -343,7 +343,20 @@ pub(super) fn stroke_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
 
 /// "Delete all annotations" confirmation (trash menu).
 pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
-    let n = app.notes_path().map(|p| app.store.notes(&p).notes.len()).unwrap_or(0);
+    let n = app.notes_count();
+    let (question, kept) = if app.asm.on {
+        (
+            crate::tf!("Effacer les {n} note(s) du montage ?", "Delete the {n} note(s) of the edit?"),
+            crate::i18n::tr(
+                "Celles des shots sont aussi effacées dans Compare.\nLa note générale du montage est gardée.",
+            ),
+        )
+    } else {
+        (
+            crate::tf!("Effacer les {n} note(s) de cette version ?", "Delete the {n} note(s) of this version?"),
+            crate::i18n::tr("La note générale de la version est gardée."),
+        )
+    };
     egui::Area::new(egui::Id::unique("confirm_clear_all"))
         .order(egui::Order::Foreground)
         .pivot(Align2::RIGHT_CENTER)
@@ -351,16 +364,8 @@ pub(super) fn confirm_clear_all(app: &mut App, ctx: &egui::Context, btn: Rect) {
         .constrain(true)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).inner_margin(10).show(ui, |ui| {
-                ui.label(
-                    RichText::new(crate::tf!(
-                        "Effacer les {n} note(s) de cette version ?",
-                        "Delete the {n} note(s) of this version?"
-                    ))
-                    .color(Color32::WHITE),
-                );
-                ui.label(
-                    RichText::new(crate::i18n::tr("La note générale de la version est gardée.")).color(theme::TX3),
-                );
+                ui.label(RichText::new(question).color(Color32::WHITE));
+                ui.label(RichText::new(kept).color(theme::TX3));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui.add_enabled_ui(n > 0, |ui| theme::danger(ui, crate::i18n::tr("Effacer tout"))).inner.clicked()

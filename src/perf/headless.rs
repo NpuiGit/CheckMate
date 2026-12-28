@@ -693,6 +693,61 @@ mod tests {
     }
 
     /// Notes of an edit: on one shot, in its version; over several, in the edit, and they follow the shots.
+    /// The settings of a shot come out from under the top of its block and stop just over it.
+    #[test]
+    fn assemble_settings_come_out_of_the_block() {
+        let (dir, mut h) = assembled("settings");
+        drawn(&mut h);
+        h.app.asm_open_settings(h.app.asm.edit.items[1].id);
+        let id = egui::Id::unique(("os_window_inside", "assemble_shot"));
+        let mut tops = vec![];
+        for _ in 0..100 {
+            let shapes = drawn(&mut h);
+            let (Some(r), Some((at, _))) = (h.ctx.memory(|m| m.area_rect(id)), h.app.asm.window_at) else { continue };
+            let title = |c: &&egui::epaint::ClippedShape| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == "Transform");
+            if let Some(c) = shapes.iter().find(title) {
+                assert!(r.bottom() <= at.y + 1.0 || c.clip_rect.bottom() <= at.y, "seen over the block");
+            }
+            tops.push(r.top());
+            if r.bottom() <= at.y + 1.0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (r, at) = (h.ctx.memory(|m| m.area_rect(id)).unwrap(), h.app.asm.window_at.unwrap().0);
+        assert!((r.bottom() - at.y).abs() <= 1.0, "{r:?} over {at:?}");
+        assert!(tops.len() > 2 && tops.windows(2).all(|w| w[1] <= w[0]), "always up: {tops:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn assemble_clears_every_note_of_the_edit() {
+        let (dir, mut h) = assembled("clear_notes");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        let file = h.app.asm.edit.get(ids[1]).unwrap().source.path.clone();
+        h.app.asm_edit(|e| e.set_cut(ids[1], 1003, 1010, true));
+        // a shot that isn't the one shown: a note cut away, and one on the timeline
+        for (f, text) in [(1001, "cut away"), (1005, "seen")] {
+            let id = h.app.store.notes(&file).add_empty(f);
+            h.app.store.notes(&file).set_text(&id, text);
+        }
+        h.app.refresh_note_marks();
+        // and one over two shots
+        h.app.set_pos(3);
+        h.app.add_text_note();
+        let id = h.app.notes.selected.clone().unwrap();
+        h.app.set_note_text(&id, "both");
+        let on_second = h.app.asm.edit.get(ids[1]).unwrap().start + 1;
+        h.app.asm_set_note(Some(ids[0]), &id, 3, on_second);
+        assert_eq!(h.app.notes_count(), 2);
+        h.app.clear_all_shapes();
+        assert_eq!((h.app.notes_count(), h.app.asm.notes.len()), (0, 0));
+        let left: Vec<&str> = h.app.store.notes(&file).notes.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(left, ["cut away"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn assemble_notes_go_over_several_shots() {
         let (dir, mut h) = assembled("notes");

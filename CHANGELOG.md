@@ -11,6 +11,17 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- Assemble: the settings of a shot come out from under the top of its block, upwards, and stop just over it. They stay
+  inside the main window.
+- The names in the Compare / Assemble menu are centered.
+
+### Fixed
+
+- Assemble: **Delete all annotations** deletes the notes of the whole edit. It only counted those of the shot shown, and
+  its button was greyed out when that shot had none.
+
 ## [0.10.0]
 
 ### Added

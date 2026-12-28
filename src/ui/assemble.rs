@@ -16,21 +16,23 @@ pub(super) fn workspace_menu(app: &mut App, ui: &mut egui::Ui, row: Rect) {
     let names = ["Compare", "Assemble"];
     let cur = app.asm.on as usize;
     let fg = if hot { Color32::WHITE } else { theme::TX };
-    ui.painter().text(
-        pos2(r.left() + 11.0, r.center().y),
-        Align2::LEFT_CENTER,
-        names[cur],
-        FontId::proportional(13.0),
-        fg,
-    );
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, names[cur], FontId::proportional(13.0), fg);
     let a = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(11.0, 11.0));
     icons::draw(ui.painter(), a, "caret-down", theme::TX2);
     let resp = resp.tip(tr("Compare : comparer deux médias. Assemble : lire des shots à la suite."));
     let mut pick = None;
     egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-        theme::menu(ui, 150.0);
+        // as wide as the button, the names under its own
+        ui.set_width(W - ui.spacing().menu_margin.sum().x);
+        ui.spacing_mut().item_spacing.y = 0.0;
         for (i, n) in names.iter().enumerate() {
-            if theme::item_check(ui, i == cur, n, "").clicked() {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::MenuItem, true, *n));
+            if resp.hovered() || i == cur {
+                ui.painter().rect_filled(r, theme::R, if resp.hovered() { theme::SEL } else { theme::RAISE });
+            }
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, n, FontId::proportional(13.0), theme::TX);
+            if resp.clicked() {
                 pick = Some(i == 1);
             }
         }
