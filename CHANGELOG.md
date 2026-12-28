@@ -21,6 +21,7 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     department, the version and the format.
   - Timeline on one or two tracks (the second one shows the handles), zoom, magnet, and tools: move, move with the
     following, trim, roll, slip, speed, position and scale. Right-click a gap to close it.
+  - Several shots selected at once: rectangle, Ctrl + click, Shift + click, Ctrl+A.
   - Double-click a shot for its settings (position, scale, slip, speed). With the checkerboard on, it shows around a shot
     moved or scaled.
   - A negative speed plays a shot in reverse, also from its right-click menu. The position and scale tool shows a frame

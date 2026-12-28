@@ -97,6 +97,12 @@ struct Parked {
     fps_text: String,
 }
 
+/// Selection rectangle: where it started (edit frame, height on screen) and what was selected before it.
+pub struct Lasso {
+    pub from: (f64, f32),
+    pub before: BTreeSet<u64>,
+}
+
 pub struct Assemble {
     pub on: bool,
     pub edit: Edit,
@@ -113,6 +119,10 @@ pub struct Assemble {
     /// shots being added
     pub adding: usize,
     pub selected: BTreeSet<u64>,
+    /// last shot clicked: Shift + click takes everything up to another
+    pub anchor: Option<u64>,
+    /// rectangle drawn to select shots
+    pub lasso: Option<Lasso>,
     pub tool: Tool,
     /// trim: the shots after it shift
     pub ripple: bool,
@@ -180,6 +190,8 @@ impl Assemble {
             failed: HashMap::new(),
             adding: 0,
             selected: BTreeSet::new(),
+            anchor: None,
+            lasso: None,
             tool: Tool::Select,
             ripple: settings.get_bool("assemble/ripple", false),
             snap: settings.get_bool("assemble/snap", true),
@@ -874,6 +886,18 @@ impl App {
     pub fn asm_remove(&mut self, ids: &[u64], close: bool) {
         self.asm_edit(|e| e.remove(ids, close));
     }
+    /// Selects every shot between the last one clicked and this one, in the order of the edit; `add`: besides those
+    /// selected already.
+    pub fn asm_select_to(&mut self, id: u64, add: bool) {
+        let at = |id| self.asm.edit.items.iter().position(|i| i.id == id);
+        let Some(b) = at(id) else { return };
+        let a = self.asm.anchor.and_then(at).unwrap_or(b);
+        let range: Vec<u64> = self.asm.edit.items[a.min(b)..=a.max(b)].iter().map(|i| i.id).collect();
+        if !add {
+            self.asm.selected.clear();
+        }
+        self.asm.selected.extend(range);
+    }
     /// The shots selected, otherwise the one under the playhead.
     pub fn asm_targets(&self) -> Vec<u64> {
         if self.asm.selected.is_empty() {
@@ -1155,6 +1179,12 @@ pub const HK_REMOVE: Action = Action::new(
         }
     },
 );
+pub const HK_SELECT_ALL: Action =
+    Action::new("assemble.select_all", Group::Assemble, "Sélectionner tous les shots", &[ctrl(Key::A)], |app, _| {
+        if app.asm.on {
+            app.asm.selected = app.asm.edit.items.iter().map(|i| i.id).collect();
+        }
+    });
 pub const HK_REDO: Action =
     Action::new("assemble.redo", Group::Assemble, "Rétablir", &[ctrl(Key::Y), ctrl_shift(Key::Z)], |app, _| {
         if app.asm.on {
@@ -1197,6 +1227,7 @@ pub(super) const ACTIONS: &[Action] = &[
     HK_TOOLS[5],
     HK_TOOLS[6],
     HK_SNAP,
+    HK_SELECT_ALL,
     HK_REMOVE,
     HK_REDO,
 ];

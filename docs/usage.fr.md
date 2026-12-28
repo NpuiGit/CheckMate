@@ -165,6 +165,10 @@ définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou 
 | Vitesse | étirer le shot : il garde son début et change de durée, les autres ne bougent pas ; une vitesse négative le lit à l'envers |
 | Position et échelle | un cadre entoure l'image dans le viewer : glisser dedans la déplace, glisser un coin change son échelle |
 
+**Plusieurs shots** se sélectionnent en traçant un rectangle depuis un endroit vide (ou de n'importe où, avec Ctrl ou Maj
+enfoncé), par Ctrl + clic un par un, par Maj + clic jusqu'à un shot, ou par Ctrl+A. Ils se déplacent ensemble ; les retirer
+ou les lire à l'envers vaut pour tous.
+
 L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
 **réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Un shot se lit **à l'envers**, sans son, avec une vitesse négative (-100 %), tapée là ou par **Lire à l'envers** dans son menu du clic droit. Clic droit pour l'ouvrir
 dans Compare, le retrouver dans le navigateur, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
@@ -297,6 +301,7 @@ profils des modèles. Un profil « CheckMate » modifié est gardé comme modèl
 | **Assemble** : ↑ / ↓ | shot précédent / suivant |
 | Alt+1…7 | outils : sélection, déplacer avec les suivants, trim, roll, slip, vitesse, position et échelle |
 | N | aimant |
+| Ctrl+A | sélectionner tous les shots |
 | Suppr | retirer les shots sélectionnés |
 | Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z | annuler (quand aucun outil de dessin n'est actif), rétablir un changement du montage |
 | Ctrl+C | copier le viewport tel qu'affiché, zoom et cadrage compris, dans le presse-papiers (pas dans un champ texte) |

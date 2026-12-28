@@ -692,13 +692,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Several shots selected: rectangle, range, all; then removed together.
+    #[test]
+    fn assemble_selects_several_shots() {
+        let (dir, mut h) = assembled("select");
+        h.app.asm.two_tracks = true;
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        // a hole after the first shot
+        h.app.asm_edit(|e| e.push(2, 10));
+        let shapes = drawn(&mut h);
+        let name = |t: &str| {
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t => Some(s.pos),
+                _ => None,
+            };
+            shapes.iter().filter_map(text).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap() + egui::vec2(20.0, 8.0)
+        };
+        let (b1, b2, b3) = (name("sh_0010"), name("sh_0020"), name("sh_0030"));
+        let ctrl = egui::Modifiers::COMMAND;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2, modifiers: egui::Modifiers| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_with(h, vec![egui::Event::PointerMoved(from), button(from, true)], modifiers);
+            drawn_with(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)], modifiers);
+            drawn_with(h, vec![button(to, false)], modifiers);
+        };
+        let selected = |h: &Headless| h.app.asm.selected.iter().copied().collect::<Vec<_>>();
+        // from the empty part of the first track, left of the third shot, to the third and second ones
+        let empty = egui::pos2(b2.x, b1.y);
+        drag(&mut h, empty, b3, Default::default());
+        assert_eq!(selected(&h), [ids[2]]);
+        drag(&mut h, empty, egui::pos2(b3.x, b2.y), Default::default());
+        assert_eq!(selected(&h), [ids[1], ids[2]]);
+        assert!(h.app.asm.lasso.is_none());
+        // on a block with Ctrl: adds, and moves nothing
+        let was = h.app.asm.edit.clone();
+        drag(&mut h, b1, b1 + egui::vec2(12.0, 0.0), ctrl);
+        assert_eq!(selected(&h), ids);
+        assert_eq!(h.app.asm.edit, was);
+        // the shots selected move together
+        drag(&mut h, empty, egui::pos2(b3.x, b2.y), Default::default());
+        h.app.asm.snap = false;
+        drag(&mut h, b2, b2 + egui::vec2(60.0, 0.0), Default::default());
+        let d: Vec<i64> = h.app.asm.edit.items.iter().zip(&was.items).map(|(a, b)| a.start - b.start).collect();
+        assert!(d[0] == 0 && d[1] > 0 && d[1] == d[2], "{d:?}");
+        h.app.asm_undo();
+        // click, then Shift + click
+        drag(&mut h, b1, b1, Default::default());
+        assert_eq!(selected(&h), [ids[0]]);
+        drag(&mut h, b3, b3, egui::Modifiers::SHIFT);
+        assert_eq!(selected(&h), ids);
+        drag(&mut h, b2, b2, ctrl);
+        assert_eq!(selected(&h), [ids[0], ids[2]]);
+        (crate::app::HK_SELECT_ALL.run)(&mut h.app, &h.ctx.clone());
+        assert_eq!(selected(&h), ids);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// One frame with these events, then the shapes of the following ones.
     fn drawn_after(h: &mut Headless, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        drawn_with(h, events, Default::default())
+    }
+    /// The same with keys held.
+    fn drawn_with(
+        h: &mut Headless,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> Vec<egui::epaint::ClippedShape> {
         for e in events {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 time: Some(h.t0.elapsed().as_secs_f64()),
-                events: vec![e],
+                events: vec![egui::Event::ModifiersChanged(modifiers), e],
                 ..Default::default()
             };
             let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));

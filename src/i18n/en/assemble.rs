@@ -99,6 +99,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Ouvrir dans Compare, en B", "Open in Compare, in B"),
     // shortcuts
     ("Assemble", "Assemble"),
+    ("Sélectionner tous les shots", "Select all the shots"),
     ("Retirer les shots sélectionnés", "Remove the selected shots"),
     ("Rétablir", "Redo"),
     ("Aimantation sur les coupes", "Snap to the cuts"),

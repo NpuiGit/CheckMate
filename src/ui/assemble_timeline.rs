@@ -124,7 +124,11 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     wheel(app, ui, area, s);
     // under the blocks: the empty parts of the tracks
-    let back = ui.interact(tracks, ui.scope_id().with("asm_back"), Sense::click());
+    let back = ui.interact(tracks, ui.scope_id().with("asm_back"), Sense::click_and_drag());
+    if back.drag_started_by(egui::PointerButton::Primary) {
+        let mods = ui.input(|i| i.modifiers);
+        lasso_start(app, ui, s, mods.command || mods.shift);
+    }
     hole_menu(app, &back, tracks, s);
     if back.clicked() {
         app.asm.selected.clear();
@@ -159,6 +163,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         app.asm.window_at = Some((pos2(x, r.top()), count + 1));
         app.asm.window_ask = false;
     }
+    lasso(app, ui, s, |i| track(if n == 2 { i % 2 } else { 0 }));
     drag(app, ui, s);
     playhead(app, ui, area, s);
     drop_place(app, ui, area, s);
@@ -737,8 +742,15 @@ fn block_menu(app: &mut App, resp: &egui::Response, it: &Item, formats: &[String
         if theme::item(ui, "sliders-horizontal", tr("Réglages du shot…"), "").clicked() {
             app.asm_open_settings(it.id);
         }
+        // for all the shots selected, when it is one of them
+        let ids = if app.asm.selected.contains(&it.id) { app.asm_targets() } else { vec![it.id] };
         if theme::item_check(ui, it.reversed(), tr("Lire à l'envers"), "").clicked() {
-            app.asm_edit(|e| e.set_speed(it.id, -it.speed));
+            app.asm_edit(|e| {
+                for id in &ids {
+                    let speed = e.get(*id).map_or(100.0, |i| i.speed);
+                    e.set_speed(*id, speed.copysign(-it.speed));
+                }
+            });
         }
         if theme::item(ui, "", tr("Ouvrir dans Compare"), "").clicked() {
             app.asm_open_in_compare(it.id, false);
@@ -763,7 +775,6 @@ fn block_menu(app: &mut App, resp: &egui::Response, it: &Item, formats: &[String
             format_items(app, ui, it, formats);
         }
         theme::menu_line(ui);
-        let ids = if app.asm.selected.contains(&it.id) { app.asm_targets() } else { vec![it.id] };
         if theme::item(ui, "trash", tr("Retirer du montage"), "").clicked() {
             app.asm_remove(&ids, false);
         }
@@ -823,17 +834,23 @@ fn mouse(app: &mut App, ui: &egui::Ui, it: &Item, r: Rect, resp: &egui::Response
     if resp.double_clicked() {
         app.asm_open_settings(it.id);
     } else if resp.clicked() {
-        if mods.command || mods.shift {
-            if !app.asm.selected.remove(&it.id) {
+        if mods.shift {
+            app.asm_select_to(it.id, mods.command);
+        } else {
+            if !mods.command {
+                app.asm.selected = [it.id].into();
+            } else if !app.asm.selected.remove(&it.id) {
                 app.asm.selected.insert(it.id);
             }
-        } else {
-            app.asm.selected = [it.id].into();
+            app.asm.anchor = Some(it.id);
         }
     } else if resp.secondary_clicked() && !app.asm.selected.contains(&it.id) {
         app.asm.selected = [it.id].into();
     }
-    if resp.drag_started_by(egui::PointerButton::Primary) {
+    if resp.drag_started_by(egui::PointerButton::Primary) && (mods.command || mods.shift) {
+        // blocks that touch leave no empty place to start from
+        lasso_start(app, ui, s, true);
+    } else if resp.drag_started_by(egui::PointerButton::Primary) {
         // where the button went down: egui starts the drag a few points later
         let from = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
         if let Some(p) = from {
@@ -851,6 +868,41 @@ fn snapped(edges: &[i64], d: f64, cuts: &[i64], ppf: f64) -> Option<(i64, i64)> 
     let gap = |(c, e): (i64, i64)| (e as f64 + d - c as f64).abs() * ppf;
     let best = near.min_by(|a, b| gap(*a).total_cmp(&gap(*b)))?;
     (gap(best) <= SNAP as f64).then_some((best.0 - best.1, best.0))
+}
+
+/// Starts a selection rectangle where the button went down; `add`: besides the shots selected already.
+fn lasso_start(app: &mut App, ui: &egui::Ui, s: Scale, add: bool) {
+    let Some(p) = ui.input(|i| i.pointer.press_origin()) else { return };
+    let before = if add { app.asm.selected.clone() } else { Default::default() };
+    app.asm.lasso = Some(crate::app::Lasso { from: (s.frame(p.x), p.y), before });
+}
+
+/// Selects the shots the rectangle touches, until the button is released.
+fn lasso(app: &mut App, ui: &egui::Ui, s: Scale, track: impl Fn(usize) -> Rect) {
+    let Some(l) = &app.asm.lasso else { return };
+    let (down, pos, cancel) =
+        ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.key_pressed(Key::Escape)));
+    if cancel {
+        app.asm.selected = l.before.clone();
+    }
+    let Some(pos) = pos.filter(|_| down && !cancel) else {
+        app.asm.lasso = None;
+        return;
+    };
+    let r = Rect::from_two_pos(pos2(s.x(l.from.0), l.from.1), pos);
+    let mut now = l.before.clone();
+    let items = app.asm.edit.items.iter().enumerate();
+    now.extend(items.filter(|(k, i)| block_rect(i, track(*k), s).intersects(r)).map(|(_, i)| i.id));
+    app.asm.selected = now;
+    ui.painter().rect(
+        r,
+        0.0,
+        Color32::from_white_alpha(22),
+        Stroke::new(1.0, Color32::from_white_alpha(190)),
+        egui::StrokeKind::Inside,
+    );
+    // the blocks under it are already drawn
+    ui.ctx().request_repaint();
 }
 
 /// Follows a drag started on a shot, until the button is released.

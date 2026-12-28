@@ -155,6 +155,10 @@ two shots overlap, the later one shows; a gap is black: right-click it to **dele
 | Speed | stretch the shot: it keeps its start and changes length, the others don't move; a negative speed plays it in reverse |
 | Position and scale | a frame shows around the picture in the viewer: drag inside to move it, drag a corner to scale it |
 
+**Several shots** are selected by drawing a rectangle from an empty place (or anywhere, with Ctrl or Shift held), with
+Ctrl + click one by one, with Shift + click up to a shot, or with Ctrl+A. They move together; removing them and playing them
+in reverse apply to all of them.
+
 The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
 (position, scale, slip, speed): they open just above it and can be moved. A shot plays **in reverse**, without sound, at a
 negative speed (-100 %), typed there or set with **Play in reverse** in its right-click menu. Right-click it to open it in Compare, find it in the browser, change
@@ -284,6 +288,7 @@ become templates. A modified "CheckMate" profile is kept as the "CheckMate (modi
 | **Assemble**: ↑ / ↓ | previous / next shot |
 | Alt+1…7 | tools: select, move with the following, trim, roll, slip, speed, position and scale |
 | N | magnet |
+| Ctrl+A | select all the shots |
 | Delete | remove the selected shots |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo (when no drawing tool is on), redo a change to the edit |
 | Ctrl+C | copy the viewport as displayed, zoom and pan included, to the clipboard (not in a text field) |
