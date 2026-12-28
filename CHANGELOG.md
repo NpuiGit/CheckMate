@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.10.1]
+
 ### Changed
 
 - CheckMate's icon looks as large as the others in the Windows taskbar: the green and blue frame now goes to the edges,
