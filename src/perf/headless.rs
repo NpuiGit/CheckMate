@@ -382,6 +382,114 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A shot in reverse: from its cut out to its cut in, all in memory, and played to the next one.
+    #[test]
+    fn assemble_plays_a_shot_in_reverse() {
+        let (dir, mut h) = assembled("reverse");
+        let id = h.app.asm.edit.items[1].id;
+        h.app.asm_edit(|e| e.set_speed(id, -50.0));
+        h.app.asm_edit(|e| e.move_to(3, 31));
+        for (pos, frame) in [(10, 1010), (11, 1010), (12, 1010), (13, 1009), (30, 1001), (31, 1001)] {
+            h.app.set_pos(pos);
+            assert_eq!(h.app.play.frame, frame, "at {pos}");
+        }
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 40), "{} images in memory", h.app.asm.cached_count);
+        h.app.play.fps_text = "200".into();
+        h.app.set_pos(9);
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos > 31));
+        h.app.stop();
+        h.app.asm_undo();
+        h.app.asm_undo();
+        assert_eq!(h.app.asm.edit.get(id).unwrap().speed, 100.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A movie in reverse, longer than the cache: decoded from its end, it plays to the next shot. Needs ffmpeg.
+    #[test]
+    fn assemble_plays_a_movie_in_reverse() {
+        let (dir, mut h) = assembled("reverse_movie");
+        let mov = dir.join("clip.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=8", "-y"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return;
+        }
+        h.app.asm_add(vec![crate::app::Media::File(mov)], crate::app::Place::At { frame: 1, shift: true });
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4 && a.asm.adding == 0));
+        let id = h.app.asm.edit.items[0].id;
+        assert_eq!(h.app.asm.edit.items[0].len(), 200);
+        h.app.asm_edit(|e| e.set_speed(id, -100.0));
+        h.app.cache.clear();
+        h.app.cache.set_budget_mb(80);
+        h.app.go_to_start();
+        assert_eq!(h.app.play.frame, 200);
+        assert!(h.until(WAIT, |a| a.asm_ready(1) && a.asm_ready(10)), "the end of the movie isn't read first");
+        assert!(!h.app.asm_ready(200), "the whole movie fits, the test proves nothing");
+        h.app.play.fps_text = "100".into();
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos > 202), "stuck at {}", h.app.asm.pos);
+        h.app.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The position and scale tool in the viewer: a corner of the frame scales the picture, its inside moves it.
+    #[test]
+    fn assemble_frame_moves_and_scales_the_picture() {
+        let (dir, mut h) = assembled_at("frame", 160, 90);
+        let id = h.app.asm.cur.unwrap();
+        h.app.asm.tool = crate::app::Tool::Place;
+        assert!(h.until(WAIT, |a| a.view.shown[0].is_some()));
+        // white squares of the handles
+        let handles = |shapes: &[egui::epaint::ClippedShape]| -> Vec<egui::Rect> {
+            let square = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == egui::Color32::WHITE && r.rect.size() == egui::Vec2::splat(10.0) => {
+                    Some(r.rect)
+                }
+                _ => None,
+            };
+            shapes.iter().filter_map(square).collect()
+        };
+        let shapes = drawn(&mut h);
+        let c = handles(&shapes);
+        assert_eq!(c.len(), 4);
+        let center = c[0].center() + (c[2].center() - c[0].center()) / 2.0;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_after(h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+            drawn_after(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)]);
+            drawn_after(h, vec![button(to, false)])
+        };
+        let corner = c[2].center();
+        let shapes = drag(&mut h, corner, center + (corner - center) * 0.5);
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (50.0, [0.0, 0.0]));
+        // the frame follows
+        let half = handles(&shapes);
+        assert!((half[2].center() - center).length() < (corner - center).length() * 0.55);
+        let right = center + egui::vec2(h.app.view.zoom * 20.0, 0.0);
+        drag(&mut h, center, right);
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (50.0, [20.0, 0.0]));
+        h.app.asm_undo();
+        h.app.asm_undo();
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (100.0, [0.0, 0.0]));
+        // another tool: no frame
+        h.app.asm.tool = crate::app::Tool::Select;
+        assert!(handles(&drawn(&mut h)).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Longer than the cache: the images ahead of the playhead replace those behind it, playback goes to the end.
     #[test]
     fn assemble_plays_an_edit_longer_than_the_cache() {

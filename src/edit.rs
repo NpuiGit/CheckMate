@@ -1,7 +1,7 @@
 //! An edit: shots placed end to end on a timeline (Assemble workspace). Data only, no interface and no media.
 //!
 //! Edit frames count from 1. Each shot plays its source frames from cut in to cut out (moved by its slip) at its own
-//! speed, from its `start`. The shots don't have to touch: a hole is black, and where two shots overlap the one that
+//! speed, from its `start`; a negative speed plays them from cut out to cut in. The shots don't have to touch: a hole is black, and where two shots overlap the one that
 //! starts last is shown.
 
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,16 @@ use std::path::PathBuf;
 /// Version of the file format (`Edit` saved per project).
 pub const FORMAT: u32 = 1;
 
-/// Speeds accepted for a shot, in %.
+/// Speeds accepted for a shot, in %, forward; the same with a minus sign play it in reverse.
 pub const SPEEDS: std::ops::RangeInclusive<f64> = 10.0..=1000.0;
+/// Speed brought back to what is accepted, in the same direction.
+fn legal_speed(speed: f64) -> f64 {
+    if speed.is_finite() {
+        speed.abs().clamp(*SPEEDS.start(), *SPEEDS.end()).copysign(if speed < 0.0 { -1.0 } else { 1.0 })
+    } else {
+        100.0
+    }
+}
 /// Scales accepted for a shot, in %.
 pub const SCALES: std::ops::RangeInclusive<f32> = 1.0..=1000.0;
 
@@ -50,7 +58,7 @@ pub struct Item {
     pub slip: i64,
     /// edit frame of its first image
     pub start: i64,
-    /// %
+    /// %, negative in reverse
     pub speed: f64,
     /// offset of the picture in the output frame, in output pixels
     pub pos: [f32; 2],
@@ -91,9 +99,13 @@ impl Item {
     pub fn src_out(&self) -> i64 {
         self.cut_out + self.slip
     }
+    /// Played from its cut out to its cut in.
+    pub fn reversed(&self) -> bool {
+        self.speed < 0.0
+    }
     /// Edit frames it lasts.
     pub fn len(&self) -> i64 {
-        (((self.cut_out - self.cut_in + 1) as f64 * 100.0 / self.speed).round() as i64).max(1)
+        (((self.cut_out - self.cut_in + 1) as f64 * 100.0 / self.speed.abs()).round() as i64).max(1)
     }
     /// Edit frame just after its last image.
     pub fn end(&self) -> i64 {
@@ -104,17 +116,29 @@ impl Item {
     }
     /// Source frame shown at the edit frame `e`.
     pub fn source_at(&self, e: i64) -> i64 {
-        let d = ((e - self.start) as f64 * self.speed / 100.0 + 1e-6).floor() as i64;
-        (self.src_in() + d).clamp(self.src_in(), self.src_out())
+        let d = ((e - self.start) as f64 * self.speed.abs() / 100.0 + 1e-6).floor() as i64;
+        let f = if self.reversed() { self.src_out() - d } else { self.src_in() + d };
+        f.clamp(self.src_in(), self.src_out())
     }
     /// First edit frame showing the source frame `f` (brought back into the cut).
     pub fn edit_at(&self, f: i64) -> i64 {
-        let d = (f.clamp(self.src_in(), self.src_out()) - self.src_in()) as f64 * 100.0 / self.speed;
+        let f = f.clamp(self.src_in(), self.src_out());
+        let d = if self.reversed() { self.src_out() - f } else { f - self.src_in() };
+        let d = d as f64 * 100.0 / self.speed.abs();
         self.start + ((d - 1e-6).ceil() as i64).clamp(0, self.len() - 1)
     }
     /// Source frames available before the cut in and after the cut out.
     pub fn handles(&self) -> (i64, i64) {
         ((self.src_in() - self.first).max(0), (self.last - self.src_out()).max(0))
+    }
+    /// The same on the timeline: source frames left of the block and right of it.
+    pub fn sides(&self) -> (i64, i64) {
+        let (before, after) = self.handles();
+        if self.reversed() {
+            (after, before)
+        } else {
+            (before, after)
+        }
     }
     /// The media doesn't hold every image of the cut.
     pub fn uncovered(&self) -> bool {
@@ -123,7 +147,7 @@ impl Item {
 
     /// Timeline frames as source frames.
     fn to_source(&self, d: i64) -> i64 {
-        (d as f64 * self.speed / 100.0).round() as i64
+        (d as f64 * self.speed.abs() / 100.0).round() as i64
     }
 
     /// Another media takes its place (version, format). Numbers are common to all the versions of a shot, except in
@@ -323,14 +347,17 @@ impl Edit {
         }
         self.sort();
     }
-    /// Moves the cut in by `d` edit frames. The end of the shot stays in place, unless what follows shifts (`ripple`):
+    /// Moves the first image by `d` edit frames: the cut in, or the cut out of a shot in reverse. The end of the shot stays in place, unless what follows shifts (`ripple`):
     /// its start stays then.
     pub fn trim_in(&mut self, id: u64, d: i64, ripple: bool) {
         let Some(i) = self.get_mut(id) else { return };
         let (len, end) = (i.len(), i.end());
-        let lo = (i.first - i.src_in()).min(0);
-        let s = i.to_source(d).clamp(lo, i.cut_out - i.cut_in);
-        i.cut_in += s;
+        let s = i.to_source(d).clamp(-i.sides().0, i.cut_out - i.cut_in);
+        if i.reversed() {
+            i.cut_out -= s;
+        } else {
+            i.cut_in += s;
+        }
         i.cut_set = true;
         let d = i.len() - len;
         if ripple {
@@ -340,12 +367,16 @@ impl Edit {
         }
         self.sort();
     }
-    /// Moves the cut out by `d` edit frames.
+    /// Moves the last image by `d` edit frames: the cut out, or the cut in of a shot in reverse.
     pub fn trim_out(&mut self, id: u64, d: i64, ripple: bool) {
         let Some(i) = self.get_mut(id) else { return };
         let (len, end) = (i.len(), i.end());
-        let hi = (i.last - i.src_out()).max(0);
-        i.cut_out += i.to_source(d).clamp(i.cut_in - i.cut_out, hi);
+        let s = i.to_source(d).clamp(i.cut_in - i.cut_out, i.sides().1);
+        if i.reversed() {
+            i.cut_in -= s;
+        } else {
+            i.cut_out += s;
+        }
         i.cut_set = true;
         let d = i.len() - len;
         if ripple {
@@ -356,9 +387,9 @@ impl Edit {
     pub fn roll(&mut self, left: u64, right: u64, d: i64) {
         let (Some(l), Some(r)) = (self.get(left), self.get(right)) else { return };
         // as far as both can go
-        let room = |n: i64, i: &Item| (n as f64 * 100.0 / i.speed).floor() as i64;
-        let lo = (1 - l.len()).max(-room((r.src_in() - r.first).max(0), r));
-        let hi = room((l.last - l.src_out()).max(0), l).min(r.len() - 1);
+        let room = |n: i64, i: &Item| (n as f64 * 100.0 / i.speed.abs()).floor() as i64;
+        let lo = (1 - l.len()).max(-room(r.sides().0, r));
+        let hi = room(l.sides().1, l).min(r.len() - 1);
         let d = d.clamp(lo.min(0), hi.max(0));
         self.trim_out(left, d, false);
         self.trim_in(right, d, false);
@@ -395,7 +426,7 @@ impl Edit {
     /// The shot keeps its start and changes length; the others don't move.
     pub fn set_speed(&mut self, id: u64, speed: f64) {
         if let Some(i) = self.get_mut(id).filter(|_| speed.is_finite()) {
-            i.speed = speed.clamp(*SPEEDS.start(), *SPEEDS.end());
+            i.speed = legal_speed(speed);
         }
     }
 
@@ -409,7 +440,7 @@ impl Edit {
             i.last = i.last.max(i.first);
             i.cut_out = i.cut_out.max(i.cut_in);
             i.start = i.start.max(1);
-            i.speed = if i.speed.is_finite() { i.speed.clamp(*SPEEDS.start(), *SPEEDS.end()) } else { 100.0 };
+            i.speed = legal_speed(i.speed);
             i.scale = if i.scale.is_finite() { i.scale.clamp(*SCALES.start(), *SCALES.end()) } else { 100.0 };
         }
         e.next_id = e.items.iter().map(|i| i.id + 1).max().unwrap_or(1).max(e.next_id);
@@ -476,7 +507,7 @@ mod tests {
 
     #[test]
     fn source_and_edit_frames_match_at_any_speed() {
-        for speed in [10.0, 33.0, 50.0, 100.0, 150.0, 240.0] {
+        for speed in [10.0, 33.0, 50.0, 100.0, 150.0, 240.0, -10.0, -33.0, -100.0, -150.0, -240.0] {
             let mut e = three();
             e.set_speed(1, speed);
             let i = &e.items[0];
@@ -485,6 +516,34 @@ mod tests {
                 // the first edit frame of an image shows it
                 assert_eq!(i.source_at(i.edit_at(i.source_at(f))), i.source_at(f), "{speed} % at {f}");
             }
+        }
+    }
+
+    #[test]
+    fn a_negative_speed_plays_the_shot_in_reverse() {
+        let mut e = three();
+        e.set_speed(2, -100.0);
+        assert_eq!(starts(&e), starts(&three()));
+        assert_eq!((at(&e, 85).1, at(&e, 86).1, at(&e, 168).1), (1092, 1091, 1009));
+        // its edges change the image they show: the cut out on the left, the cut in on the right
+        e.get_mut(2).unwrap().cut_in += 2;
+        e.get_mut(2).unwrap().start = 87;
+        assert_eq!((e.items[1].handles(), e.items[1].sides()), ((10, 8), (8, 10)));
+        e.trim_in(2, 5, false);
+        assert_eq!((e.items[1].start, e.items[1].end(), at(&e, 92).1, at(&e, 168).1), (92, 169, 1087, 1011));
+        e.trim_out(2, -4, false);
+        assert_eq!((e.items[1].end(), at(&e, 164).1), (165, 1015));
+        e.trim_out(2, 50, false);
+        assert_eq!(e.items[1].src_in(), 1001);
+        // the cut before it: no more than the frames left after its cut out
+        let mut e = three();
+        e.set_speed(2, -100.0);
+        e.roll(1, 2, -50);
+        assert_eq!((e.items[1].start, at(&e, 77).1, at(&e, 168).1, e.last()), (77, 1100, 1009, 252));
+        // the smallest speed in either direction
+        for (typed, kept) in [(-50.0, -50.0), (-3.0, -10.0), (0.0, 10.0), (3.0, 10.0), (-5000.0, -1000.0)] {
+            e.set_speed(2, typed);
+            assert_eq!(e.items[1].speed, kept);
         }
     }
 
@@ -605,6 +664,7 @@ mod tests {
     fn saved_and_read_back() {
         let mut e = three();
         e.set_speed(2, 50.0);
+        e.set_speed(3, -50.0);
         let s = serde_json::to_string(&e).unwrap();
         assert_eq!(Edit::from_json(&s).unwrap(), e);
         assert!(Edit::from_json(&s.replace("\"format\":1", "\"format\":2")).is_err());

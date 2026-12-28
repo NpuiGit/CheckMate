@@ -75,8 +75,13 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     let n = it.len();
     let note = crate::tf!("dure {n} images", "lasts {n} frames");
     let speed = row(ui, tr("Vitesse"), it.speed != 100.0, &note, |ui| {
-        let v = egui::DragValue::new(&mut new.speed).range(SPEEDS).speed(0.5).max_decimals(2).suffix(" %");
-        field(ui, 80.0, v, tr("Le shot garde son début et change de durée ; les autres ne bougent pas"));
+        let v = egui::DragValue::new(&mut new.speed)
+            .range(-SPEEDS.end()..=*SPEEDS.end())
+            .speed(0.5)
+            .max_decimals(2)
+            .suffix(" %");
+        let tip = "Le shot garde son début et change de durée ; les autres ne bougent pas.\nValeur négative : il se lit à l'envers (-100 %)";
+        field(ui, 80.0, v, tr(tip));
     });
     let d = Item::default();
     if slip {

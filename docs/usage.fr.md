@@ -162,11 +162,11 @@ définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou 
 | Trim | changer le cut in ou le cut out ; un second clic choisit si les shots suivants se décalent |
 | Roll | déplacer la coupe entre deux shots |
 | Slip | montrer d'autres images du média, à la même place et pour la même durée |
-| Vitesse | étirer le shot : il garde son début et change de durée, les autres ne bougent pas |
-| Position et échelle | glisser l'image dans le viewer |
+| Vitesse | étirer le shot : il garde son début et change de durée, les autres ne bougent pas ; une vitesse négative le lit à l'envers |
+| Position et échelle | un cadre entoure l'image dans le viewer : glisser dedans la déplace, glisser un coin change son échelle |
 
 L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
-**réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Clic droit pour l'ouvrir
+**réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Un shot se lit **à l'envers**, sans son, avec une vitesse négative (-100 %), tapée là ou par **Lire à l'envers** dans son menu du clic droit. Clic droit pour l'ouvrir
 dans Compare, le retrouver dans le navigateur, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
 
 Les notes et les dessins restent sur la version : ceux faits ici se voient aussi dans Compare. Pas encore disponible :

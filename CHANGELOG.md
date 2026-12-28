@@ -23,6 +23,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     following, trim, roll, slip, speed, position and scale. Right-click a gap to close it.
   - Double-click a shot for its settings (position, scale, slip, speed). With the checkerboard on, it shows around a shot
     moved or scaled.
+  - A negative speed plays a shot in reverse, also from its right-click menu. The position and scale tool shows a frame
+    around the picture: drag it to move the picture, drag a corner to scale it.
   - The edit is saved by itself, one per project. Not there yet: importing an XML, exporting the edit.
 
 ### Changed

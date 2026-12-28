@@ -972,7 +972,7 @@ impl App {
         self.asm.pos = pos;
         self.asm_sync();
     }
-    pub(super) fn asm_ready(&self, pos: i64) -> bool {
+    pub fn asm_ready(&self, pos: i64) -> bool {
         let Some(i) = self.asm.edit.at(pos) else { return true };
         match self.asm_clip(i.id) {
             Some(c) => self.ready(c, i.source_at(pos)),
@@ -1013,7 +1013,12 @@ impl App {
                 let i = self.asm.edit.get(p.id?)?;
                 let c = self.asm_clip(i.id)?;
                 let mut frames: Vec<i64> = if c.shared.is_movie() {
-                    (i.source_at(p.from)..=i.source_at(p.to)).collect()
+                    let (a, b) = (i.source_at(p.from), i.source_at(p.to));
+                    if a <= b {
+                        (a..=b).collect()
+                    } else {
+                        (b..=a).rev().collect()
+                    }
                 } else {
                     (p.from..=p.to).map(|e| i.source_at(e)).collect()
                 };
@@ -1021,7 +1026,7 @@ impl App {
                 if rev {
                     frames.reverse();
                 }
-                Some(Span { clip: c.shared.clone(), var: c.var(), frames })
+                Some(Span { clip: c.shared.clone(), var: c.var(), frames, back: rev != i.reversed() })
             })
             .collect();
         self.asm.incomplete = self.cache.request_spans(&spans, rev, !self.play.rushing);

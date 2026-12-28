@@ -187,7 +187,11 @@ fn tool_row(app: &mut App, ui: &mut egui::Ui, r: Rect, area: Rect, s: Scale) {
             (Tool::Roll, "split-horizontal", "Roll : déplace la coupe entre deux shots"),
             (Tool::Slip, "arrows-left-right", "Slip : d'autres images, à la même place"),
             (Tool::Speed, "gauge", "Vitesse : étire le shot"),
-            (Tool::Place, "bounding-box", "Position et échelle : glisser l'image dans le viewer"),
+            (
+                Tool::Place,
+                "bounding-box",
+                "Position et échelle : glisser l'image, ou un coin de son cadre, dans le viewer",
+            ),
         ];
         for (k, (t, icon, tip)) in tools.into_iter().enumerate() {
             let on = app.asm.tool == t;
@@ -438,8 +442,8 @@ fn block_rect(it: &Item, track: Rect, s: Scale) -> Rect {
 /// Images around the cut, as far as the media goes.
 fn handles(app: &App, ui: &egui::Ui, it: &Item, track: Rect, s: Scale) {
     let r = block_rect(it, track, s);
-    let (before, after) = it.handles();
-    let w = |n: i64| (n as f64 * 100.0 / it.speed * s.ppf) as f32;
+    let (before, after) = it.sides();
+    let w = |n: i64| (n as f64 * 100.0 / it.speed.abs() * s.ppf) as f32;
     let left = Rect::from_min_max(pos2(r.left() - w(before), r.top()), r.left_bottom());
     let right = Rect::from_min_max(r.right_top(), pos2(r.right() + w(after), r.bottom()));
     let sel = app.asm.selected.contains(&it.id);
@@ -731,6 +735,9 @@ fn block_menu(app: &mut App, resp: &egui::Response, it: &Item, formats: &[String
         if theme::item(ui, "sliders-horizontal", tr("Réglages du shot…"), "").clicked() {
             app.asm_open_settings(it.id);
         }
+        if theme::item_check(ui, it.reversed(), tr("Lire à l'envers"), "").clicked() {
+            app.asm_edit(|e| e.set_speed(it.id, -it.speed));
+        }
         if theme::item(ui, "", tr("Ouvrir dans Compare"), "").clicked() {
             app.asm_open_in_compare(it.id, false);
             return;
@@ -913,7 +920,8 @@ fn drag(app: &mut App, ui: &egui::Ui, s: Scale) {
         Dragged::Speed(id) => {
             if let Some(i) = base.get(id) {
                 let len = (i.len() + n).max(1);
-                e.set_speed(id, (i.cut_out - i.cut_in + 1) as f64 * 100.0 / len as f64);
+                let speed = (i.cut_out - i.cut_in + 1) as f64 * 100.0 / len as f64;
+                e.set_speed(id, speed.copysign(i.speed));
             }
         }
         Dragged::Settings(_) | Dragged::Place(_) => {}
@@ -959,15 +967,20 @@ fn is_part(what: Dragged, id: u64) -> bool {
 /// Values under the mouse during a drag.
 fn drag_text(app: &App, what: Dragged) -> Option<String> {
     let get = |id| app.asm.edit.get(id);
+    // the cut at the left or the right edge of a block: swapped in reverse
+    let edge = |i: &Item, left: bool| match left != i.reversed() {
+        true => format!("cut in {}", i.src_in()),
+        false => format!("cut out {}", i.src_out()),
+    };
     Some(match what {
         Dragged::Move(id) | Dragged::Push(id) => crate::tf!("début {}", "start {}", get(id)?.start),
         Dragged::In(id) => {
-            crate::tf!("cut in {} · {} images", "cut in {} · {} frames", get(id)?.src_in(), get(id)?.len())
+            crate::tf!("{} · {} images", "{} · {} frames", edge(get(id)?, true), get(id)?.len())
         }
         Dragged::Out(id) => {
-            crate::tf!("cut out {} · {} images", "cut out {} · {} frames", get(id)?.src_out(), get(id)?.len())
+            crate::tf!("{} · {} images", "{} · {} frames", edge(get(id)?, false), get(id)?.len())
         }
-        Dragged::Roll(a, b) => format!("cut out {} · cut in {}", get(a)?.src_out(), get(b)?.src_in()),
+        Dragged::Roll(a, b) => format!("{} · {}", edge(get(a)?, false), edge(get(b)?, true)),
         Dragged::Slip(id) => format!("slip {:+} · {} – {}", get(id)?.slip, get(id)?.src_in(), get(id)?.src_out()),
         Dragged::Speed(id) => crate::tf!("{:.1} % · {} images", "{:.1} % · {} frames", get(id)?.speed, get(id)?.len()),
         Dragged::Settings(_) | Dragged::Place(_) => return None,

@@ -158,6 +158,8 @@ pub struct Span {
     pub var: Variant,
     /// for a movie, every image from the first to the last, whatever the speed: they are all decoded
     pub frames: Vec<i64>,
+    /// `frames` go down: playback in reverse, or a shot in reverse
+    pub back: bool,
 }
 
 #[derive(Clone)]
@@ -635,7 +637,7 @@ impl FrameCache {
             keep
         });
         for (p, from, range, n, _) in films {
-            self.ensure_movie(&p.clip, from, range, rev, Room::Images(n));
+            self.ensure_movie(&p.clip, from, range, p.back, Room::Images(n));
         }
         missing
     }

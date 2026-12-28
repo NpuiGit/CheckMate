@@ -152,11 +152,12 @@ two shots overlap, the later one shows; a gap is black: right-click it to **dele
 | Trim | change the cut in or cut out; click it again to choose whether the following shots shift |
 | Roll | move the cut between two shots |
 | Slip | show other frames of the media, at the same place and for the same length |
-| Speed | stretch the shot: it keeps its start and changes length, the others don't move |
-| Position and scale | drag the picture in the viewer |
+| Speed | stretch the shot: it keeps its start and changes length, the others don't move; a negative speed plays it in reverse |
+| Position and scale | a frame shows around the picture in the viewer: drag inside to move it, drag a corner to scale it |
 
 The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
-(position, scale, slip, speed): they open just above it and can be moved. Right-click it to open it in Compare, find it in the browser, change
+(position, scale, slip, speed): they open just above it and can be moved. A shot plays **in reverse**, without sound, at a
+negative speed (-100 %), typed there or set with **Play in reverse** in its right-click menu. Right-click it to open it in Compare, find it in the browser, change
 its department, version or format, remove it (and close the gap) or open its folder.
 
 Notes and drawings stay with the version: those made here also show in Compare. Not available yet: importing an edit

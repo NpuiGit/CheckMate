@@ -37,7 +37,10 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Roll : déplace la coupe entre deux shots", "Roll: moves the cut between two shots"),
     ("Slip : d'autres images, à la même place", "Slip: other frames, at the same place"),
     ("Vitesse : étire le shot", "Speed: stretches the shot"),
-    ("Position et échelle : glisser l'image dans le viewer", "Position and scale: drag the picture in the viewer"),
+    (
+        "Position et échelle : glisser l'image, ou un coin de son cadre, dans le viewer",
+        "Position and scale: drag the picture, or a corner of its frame, in the viewer",
+    ),
     (
         "Clic droit, ou second clic : les shots suivants bougent ou non",
         "Right-click, or click again: the following shots move or not",
@@ -65,6 +68,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Ouvrir dans Compare", "Open in Compare"),
     ("Ouvrir dans le navigateur", "Open in the browser"),
     ("Montre où se trouve ce shot dans le navigateur", "Shows where this shot is in the browser"),
+    ("Lire à l'envers", "Play in reverse"),
     ("Retirer du montage", "Remove from the edit"),
     ("Retirer et raccorder", "Remove and close the gap"),
     ("Supprimer et raccorder", "Delete and close the gap"),
@@ -81,8 +85,8 @@ pub const PAIRS: &[(&str, &str)] = &[
         "Shows other frames of the media, at the same place and for the same length",
     ),
     (
-        "Le shot garde son début et change de durée ; les autres ne bougent pas",
-        "The shot keeps its start and changes length; the others don't move",
+        "Le shot garde son début et change de durée ; les autres ne bougent pas.\nValeur négative : il se lit à l'envers (-100 %)",
+        "The shot keeps its start and changes length; the others don't move.\nNegative value: it plays in reverse (-100 %)",
     ),
     ("Vers la droite, en pixels du montage", "To the right, in pixels of the edit"),
     ("Vers le bas, en pixels du montage", "Down, in pixels of the edit"),

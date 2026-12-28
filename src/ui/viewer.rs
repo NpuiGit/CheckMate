@@ -40,6 +40,61 @@ fn eraser_r(app: &App) -> f32 {
     ERASER_R / (app.view.zoom * app.note_space().1[0]).max(1e-3)
 }
 
+// ---------------------------------------------------------------------- position and scale (Assemble)
+/// The current shot can be moved and scaled with the mouse: its frame shows. Not during playback.
+fn placing(app: &App) -> bool {
+    app.asm.on
+        && app.asm.tool == crate::app::Tool::Place
+        && app.asm.cur.is_some()
+        && app.annot.tool.is_none()
+        && !app.play.playing
+}
+/// The picture of the current shot on screen.
+fn place_frame(app: &App, vp: Rect, c: Vec2) -> Rect {
+    let r = app.slot_rect(0);
+    Rect::from_min_max(to_screen(app, vp, c, [r[0], r[1]]), to_screen(app, vp, c, [r[0] + r[2], r[1] + r[3]]))
+}
+/// Its corner handles, brought back inside the viewer when the picture is larger.
+fn place_corners(app: &App, vp: Rect, c: Vec2) -> Vec<Pos2> {
+    let (r, inside) = (place_frame(app, vp, c), vp.shrink(HANDLE));
+    if !r.intersects(inside) {
+        return vec![];
+    }
+    [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| inside.clamp(p)).to_vec()
+}
+/// Half the side of a handle, in points.
+const HANDLE: f32 = 5.0;
+fn place_corner(app: &App, vp: Rect, c: Vec2, at: Pos2) -> Option<Pos2> {
+    place_corners(app, vp, c).into_iter().find(|p| (at - *p).abs().max_elem() <= HANDLE + 5.0)
+}
+fn draw_place(app: &App, p: &egui::Painter, vp: Rect, c: Vec2, pointer: Option<Pos2>) {
+    let r = place_frame(app, vp, c);
+    // white over a dark line: seen on any picture
+    p.rect_stroke(r, 0.0, Stroke::new(3.0, Color32::from_black_alpha(130)), egui::StrokeKind::Middle);
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Middle);
+    let m = r.center();
+    for d in [vec2(7.0, 0.0), vec2(0.0, 7.0)] {
+        p.line_segment([m - d, m + d], Stroke::new(3.0, Color32::from_black_alpha(130)));
+        p.line_segment([m - d, m + d], Stroke::new(1.0, Color32::WHITE));
+    }
+    for q in place_corners(app, vp, c) {
+        let h = Rect::from_center_size(q, Vec2::splat(2.0 * HANDLE));
+        p.rect(h, 1.0, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
+    }
+    let Some(i) = app.asm.cur.and_then(|id| app.asm.edit.get(id)) else { return };
+    let text = match app.view.drag {
+        Some("scale") => format!("{} %", i.scale),
+        Some("place") => format!("{:+}, {:+}", i.pos[0], i.pos[1]),
+        _ => return,
+    };
+    if let Some(at) = pointer {
+        let g = p.layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
+        let b = Rect::from_min_size(at + vec2(16.0, 16.0), g.size() + vec2(16.0, 8.0));
+        p.rect_filled(b, theme::R, Color32::from_black_alpha(220));
+        p.galley(b.min + vec2(8.0, 4.0), g, Color32::WHITE);
+    }
+}
+
 pub(super) fn fit_zoom(vp: Rect, c: Vec2) -> f32 {
     ((vp.width() - 2.0) / c.x).min((vp.height() - 2.0) / c.y).max(0.01)
 }
@@ -200,11 +255,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.scrub_start();
         } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
-        } else if let Some(id) =
-            app.asm.cur.filter(|_| app.asm.on && app.asm.tool == crate::app::Tool::Place && app.annot.tool.is_none())
-        {
+        } else if let Some(id) = app.asm.cur.filter(|_| placing(app)) {
             app.asm_drag_start(crate::app::Dragged::Place(id), 0.0, (0.0, 0.0));
-            app.view.drag = Some("place");
+            app.view.drag = Some(if place_corner(app, vp, c, pos).is_some() { "scale" } else { "place" });
         } else if app.annot.tool == Some("erase") {
             app.annot.draft_vp = vi;
             app.view.drag = Some("erase");
@@ -326,6 +379,22 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         |_| None,
                     );
                 }
+                Some("scale") => {
+                    // around the center of the picture: as far from it as the mouse is, compared with the start
+                    let from = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    let center = place_frame(app, vp, c).center();
+                    let k = (pos - center).length() / (from - center).length().max(1.0);
+                    let id = app.asm.cur.unwrap_or_default();
+                    app.asm_drag_to(
+                        |e| {
+                            if let Some(i) = e.get_mut(id) {
+                                let s = (i.scale * k * 10.0).round() / 10.0;
+                                i.scale = s.clamp(*crate::edit::SCALES.start(), *crate::edit::SCALES.end());
+                            }
+                        },
+                        |_| None,
+                    );
+                }
                 Some("scrub") => {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
                     app.scrub_by(delta.x as f64 * k);
@@ -363,7 +432,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
-        if app.view.drag == Some("place") {
+        if matches!(app.view.drag, Some("place" | "scale")) {
             app.asm_drag_end();
         }
         if app.view.drag == Some("scrub") {
@@ -400,6 +469,20 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         ctx.set_cursor_icon(egui::CursorIcon::Move);
     }
     let _ = primary_pressed;
+    if placing(app) {
+        if app.view.drag == Some("place") {
+            ctx.set_cursor_icon(egui::CursorIcon::Move);
+        } else if let Some(p) = resp.hover_pos().or(pointer.filter(|_| app.view.drag == Some("scale"))) {
+            let corner = place_corner(app, vps[0], c, p);
+            if app.view.drag == Some("scale") || (app.view.drag.is_none() && corner.is_some()) {
+                let v = p - place_frame(app, vps[0], c).center();
+                let down = (v.x > 0.0) == (v.y > 0.0);
+                ctx.set_cursor_icon(if down { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw });
+            } else if app.view.drag.is_none() && place_frame(app, vps[0], c).contains(p) {
+                ctx.set_cursor_icon(egui::CursorIcon::Move);
+            }
+        }
+    }
     if app.cmp.mode == Mode::Wipe && app.annot.tool.is_none() {
         if let Some(hp) = resp.hover_pos() {
             let cs = to_screen(app, vps[0], c, wipe_c);
@@ -644,6 +727,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         let (o, k) = app.note_space();
         draw_shapes(&p, &half, |q| to_screen(app, *vp, c, [o[0] + q[0] * k[0], o[1] + q[1] * k[1]]), 1.0);
         images.push(img_rect.intersect(*vp));
+    }
+    if placing(app) {
+        draw_place(app, &painter.with_clip_rect(vps[0]), vps[0], c, pointer);
     }
     if app.cmp.mode == Mode::Side && vps.len() > 1 {
         let sep = Rect::from_min_max(pos2(vps[0].right(), rect.top()), pos2(vps[1].left(), rect.bottom()));
