@@ -49,6 +49,7 @@ After a crash, details are written to `%APPDATA%\CheckMate\crash.log` and errors
 
 - **Project browser**: shots, departments, versions, status badges (missing frames, different range…).
 - **A / B comparison**: A, B, side by side, rotatable split, difference, matte overlay.
+- **Assemble**: play the shots one after the other with their cuts and handles, on a small editing timeline.
 - **Color**: built-in OpenColorIO, ACES studio config (ACES 2.0) by default or the studio's own OCIO config (.ocio
   file, OCIO variable, file rules); applied on the GPU, HDR videos (PQ, HLG) recognized.
 - **Annotations** as review notes (comment, drawings, frame range, reference images), PDF review export.

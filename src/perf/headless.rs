@@ -282,11 +282,11 @@ mod tests {
     }
 
     /// Three shots of ten frames, each in JPEG and PNG.
-    fn three_shots(tag: &str) -> (std::path::PathBuf, crate::projects::Store) {
+    fn three_shots(tag: &str, w: u32, h: u32) -> (std::path::PathBuf, crate::projects::Store) {
         use crate::projects::{templates, Project, Store};
         let dir = std::env::temp_dir().join(format!("checkmate_assemble_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let img = image::RgbImage::new(16, 8);
+        let img = image::RgbImage::new(w, h);
         for shot in ["sh_0010", "sh_0020", "sh_0030"] {
             for (dept, v) in [("compositing", 1), ("compositing", 2), ("lighting", 7)] {
                 let name = format!("{shot}-{dept}-work_v{v:03}");
@@ -307,7 +307,10 @@ mod tests {
     }
 
     fn assembled(tag: &str) -> (std::path::PathBuf, Headless) {
-        let (dir, store) = three_shots(tag);
+        assembled_at(tag, 16, 8)
+    }
+    fn assembled_at(tag: &str, w: u32, h: u32) -> (std::path::PathBuf, Headless) {
+        let (dir, store) = three_shots(tag, w, h);
         let mut h = with_store(&dir, store);
         h.app.asm.dir = Some(dir.join("edits"));
         assert!(h.until(WAIT, |a| a.browser.shots.len() == 3));
@@ -376,6 +379,23 @@ mod tests {
         h.frame();
         h.app.set_assemble(false);
         assert_eq!((h.app.play.frame, h.app.a.as_ref().unwrap().version.shot.as_str()), (1006, "sh_0010"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Longer than the cache: the images ahead of the playhead replace those behind it, playback goes to the end.
+    #[test]
+    fn assemble_plays_an_edit_longer_than_the_cache() {
+        let (dir, mut h) = assembled_at("long", 1024, 512);
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30));
+        let mb = (h.app.cache.used_bytes() >> 20) as u64 * 2 / 3;
+        h.app.cache.set_budget_mb(mb);
+        h.app.cache.clear();
+        h.app.go_to_start();
+        h.app.play.fps_text = "50".into();
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos >= 28), "stuck at {}", h.app.asm.pos);
+        assert!(h.app.cache.used_bytes() <= (mb as usize) << 20, "over the budget");
+        h.app.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

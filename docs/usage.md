@@ -122,6 +122,43 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Updates: see below.
 - Color config: see below.
 
+## Assemble
+
+The menu at the top right switches between **Compare** (A / B) and **Assemble**, which plays shots one after the other.
+Each keeps what it had open; CheckMate starts on the last one used. There is one edit per project, saved by itself.
+
+**Adding shots.** Drag a shot or a version from the browser to the timeline (Ctrl + click or Shift + click picks
+several shots): a line shows where it goes. Between two shots, the following ones shift; hold Ctrl to leave them in
+place. The right-click menu of the browser does the same (after or before the current shot, at the end), and an empty
+edit offers to assemble every shot of the list. A shot is added in its latest compositing version if it has one, else
+lighting, else another department. Its format is the JPEG sequence, else MOV or MP4, else the others (PNG, EXR…).
+
+**Cuts.** The bar above the picture shows the shot under the playhead: its version, its first and last frames, its
+**cut in** and **cut out**. Without a cut, the whole media is used and the shot says **Cut to be set**. Type the
+frames, use the pin to take the frame shown, or **Handles** to give a number of frames to leave on each side, for this
+shot or for every shot without a cut.
+
+**Timeline.** The triangle on its left goes from one track to two: every other shot moves to the second one and the
+handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom. The **TC** button of the toolbar shows
+timecode instead of frames. The format menu of each block lists the formats of the version. Where two shots overlap,
+the later one shows; a gap is black. Tools:
+
+| Tool | Action |
+|---|---|
+| Select | move the selected shots, drag their ends |
+| Trim | change the cut in or cut out; click it again to choose whether the following shots shift |
+| Roll | move the cut between two shots |
+| Slip | show other frames of the media, at the same place and for the same length |
+| Speed | stretch the shot: it keeps its start and changes length, the others don't move |
+| Position and scale | drag the picture in the viewer |
+
+The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
+(slip, speed, position, scale). Right-click it to open it in Compare, change its format, remove it (and close the gap)
+or open its folder.
+
+Notes and drawings stay with the version: those made here also show in Compare. Not available yet: importing an edit
+(XML), exporting it, comparison modes.
+
 ## Color config
 
 **Settings > General > Color config** chooses where Inputs, Displays and Views come from:
@@ -240,6 +277,11 @@ become templates. A modified "CheckMate" profile is kept as the "CheckMate (modi
 | A | channels: RGB → A → checkerboard to view A → RGB |
 | M | crop mask: show / hide (Shift+drag: move the frame, Shift+wheel: zoom it, Shift+double-click: recenter) |
 | Ctrl+Z | undo the last annotation |
+| **Assemble**: ↑ / ↓ | previous / next shot |
+| Alt+1…6 | tools: select, trim, roll, slip, speed, position and scale |
+| N | magnet |
+| Delete | remove the selected shots |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo (when no drawing tool is on), redo a change to the edit |
 | Ctrl+C | copy the viewport as displayed, zoom and pan included, to the clipboard (not in a text field) |
 | Ctrl+Shift+C | copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) |
 | [ / ] | previous / next annotated frame |
@@ -262,6 +304,7 @@ Everything is in `%APPDATA%\CheckMate\`, except the downloaded dev builds (nothi
 | Settings, layout, session | `settings.json` |
 | Annotations, notes, shot-change notches and reference images | `annotations\` (images in `annotations\attachments\`) |
 | Projects, their settings and bookmarks | `projects.json` |
+| Edits of Assemble, one per project | `assemblies\` |
 | Project templates | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 | Downloaded dev builds | `%LOCALAPPDATA%\CheckMate\dev\` |

@@ -67,6 +67,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `project_settings_ui.rs` | Settings > Projects tab |
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
+| `edit.rs` | the edit of Assemble, without interface nor media: shots with their place, cut, slip, speed, scale; what plays at each frame (`Part`), trim, roll, insertion |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
@@ -108,6 +109,7 @@ defined alongside the `App` methods that handle it:
 | `media.rs` | — | background sequence preparation, loading a version, pending opens |
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
 | `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, speed, direction, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
+| `assemble.rs` | `asm: Assemble` | Assemble workspace: the edit, its media prepared in the background, undo, drags, file. The clip under the playhead is `a`; Compare's clips are set aside (`Parked`). `asm_request` gives the cache the parts to load (`FrameCache::request_spans`), from the playhead on; `playback.rs` counts in positions of the edit (`pos`, `lo`, `hi`) |
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
@@ -179,6 +181,7 @@ own file:
 | `header.rs` | A / B header (slot blocks) |
 | `slot_bar.rs` | Settings > Slot A-B tab: header menus shown, Cryptomatte |
 | `compare.rs` | windows under the mode buttons (alignment of B, settings of the mode); full screen button and channels list, shown with the tools |
+| `assemble.rs`, `assemble_timeline.rs`, `assemble_window.rs` | Assemble: workspace menu, shot bar, shots dragged from the browser; timeline (tools, blocks, handles, magnet); shot settings window |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |
@@ -212,6 +215,7 @@ Translations are grouped by area, so two PRs don't add their lines in the same p
 | `browser.rs` | browser, drag to Explorer |
 | `header.rs` | A / B header, comparison, color (input, view, display, AOV) |
 | `playback.rs` | playback bar, sound, timeline |
+| `assemble.rs` | Assemble workspace |
 | `viewer.rs` | viewer, HUD, color picker, loupe |
 | `toolbar.rs` | right-hand toolbar, info / metadata / color correction windows, annotations, notes |
 | `settings.rs`, `export.rs`, `updater.rs`, `dev_builds.rs` | Settings, Export, Update, Dev builds windows |

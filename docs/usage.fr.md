@@ -129,6 +129,45 @@ ce choix restent en français.
 - Mises à jour : voir ci-dessous.
 - Config couleur : voir ci-dessous.
 
+## Assemble
+
+Le menu en haut à droite passe de **Compare** (A / B) à **Assemble**, qui lit des shots les uns après les autres.
+Chacun garde ce qu'il avait d'ouvert ; CheckMate démarre sur le dernier utilisé. Il y a un montage par projet,
+enregistré tout seul.
+
+**Ajouter des shots.** Glissez un shot ou une version du navigateur dans la timeline (Ctrl + clic ou Maj + clic pour
+choisir plusieurs shots) : un trait montre où il se place. Entre deux shots, les suivants se décalent ; tenez Ctrl pour
+les laisser en place. Le clic droit du navigateur fait la même chose (après ou avant le shot actuel, à la fin), et un
+montage vide propose d'assembler tous les shots de la liste. Un shot est ajouté dans sa dernière version de compositing
+s'il en a une, sinon de lighting, sinon d'un autre département. Son format est la séquence JPEG, sinon le MOV ou le MP4,
+sinon les autres (PNG, EXR…).
+
+**Cuts.** La barre au-dessus de l'image montre le shot sous la tête de lecture : sa version, sa première et sa dernière
+image, son **cut in** et son **cut out**. Sans cut, tout le média est utilisé et le shot affiche **Cut à définir**.
+Tapez les frames, prenez l'image affichée avec le repère, ou utilisez **Handles** pour donner un nombre d'images à
+laisser de chaque côté, pour ce shot ou pour tous ceux sans cut.
+
+**Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les handles
+apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment. Le bouton **TC** de la barre d'outils
+affiche le timecode à la place des frames. Le menu de format de chaque bloc liste les formats de la version. Quand deux
+shots se chevauchent, le suivant est affiché ; un trou est noir. Outils :
+
+| Outil | Action |
+|---|---|
+| Sélection | déplacer les shots sélectionnés, étirer leurs bords |
+| Trim | changer le cut in ou le cut out ; un second clic choisit si les shots suivants se décalent |
+| Roll | déplacer la coupe entre deux shots |
+| Slip | montrer d'autres images du média, à la même place et pour la même durée |
+| Vitesse | étirer le shot : il garde son début et change de durée, les autres ne bougent pas |
+| Position et échelle | glisser l'image dans le viewer |
+
+L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
+**réglages** (slip, vitesse, position, échelle). Clic droit pour l'ouvrir dans Compare, changer son format, le retirer
+(et refermer le trou) ou ouvrir son dossier.
+
+Les notes et les dessins restent sur la version : ceux faits ici se voient aussi dans Compare. Pas encore disponible :
+importer un montage (XML), l'exporter, les modes de comparaison.
+
 ## Config couleur
 
 **Réglages > Général > Config couleur** choisit d'où viennent les Entrées, Écrans et Views :
@@ -251,6 +290,11 @@ profils des modèles. Un profil « CheckMate » modifié est gardé comme modèl
 | A | canaux : RVB → A → damier pour visualiser A → RVB |
 | M | masque de recadrage : afficher / masquer (Maj+glisser : déplacer le cadre, Maj+molette : le zoomer, Maj+double-clic : recentrer) |
 | Ctrl+Z | annuler la dernière annotation |
+| **Assemble** : ↑ / ↓ | shot précédent / suivant |
+| Alt+1…6 | outils : sélection, trim, roll, slip, vitesse, position et échelle |
+| N | aimant |
+| Suppr | retirer les shots sélectionnés |
+| Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z | annuler (quand aucun outil de dessin n'est actif), rétablir un changement du montage |
 | Ctrl+C | copier le viewport tel qu'affiché, zoom et cadrage compris, dans le presse-papiers (pas dans un champ texte) |
 | Ctrl+Maj+C | copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) |
 | [ / ] | frame annotée précédente / suivante |
@@ -273,6 +317,7 @@ Tout est dans `%APPDATA%\CheckMate\`, sauf les builds de dev téléchargés (rie
 | Réglages, disposition, session | `settings.json` |
 | Annotations, notes, encoches de changement de plan et images de référence | `annotations\` (images dans `annotations\attachments\`) |
 | Projets, leurs réglages et leurs bookmarks | `projects.json` |
+| Montages d'Assemble, un par projet | `assemblies\` |
 | Modèles de projet | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 | Builds de dev téléchargés | `%LOCALAPPDATA%\CheckMate\dev\` |

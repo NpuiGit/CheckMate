@@ -396,11 +396,11 @@ fn ui(r: &mut Runner, fx: &Fixtures) {
         h.app.set_assemble(true);
         let shots = vec![crate::app::Media::File(first.clone()); 40];
         h.app.asm_add(shots, crate::app::Place::End);
-        // cuts of 8 frames: one is crossed at almost every step
+        // cuts of 4 frames: each step crosses one, and the whole edit fits in the cache
         assert!(h.until(Duration::from_secs(120), |a| a.a.is_some()), "perf: edit not opened");
         let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
-        h.app.asm_edit(|e| ids.iter().for_each(|id| e.set_handles(*id, (SEQ_FRAMES - 8) / 2)));
-        assert!(h.until(Duration::from_secs(120), |a| a.asm.cached_count >= 320), "perf: edit not cached");
+        h.app.asm_edit(|e| ids.iter().for_each(|id| e.set_handles(*id, (SEQ_FRAMES - 4) / 2)));
+        assert!(h.until(Duration::from_secs(120), |a| a.asm.cached_count >= 160), "perf: edit not cached");
         if r.wants("ui/assemble-step") {
             r.measure(
                 find("ui/assemble-step"),
