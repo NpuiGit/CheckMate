@@ -20,6 +20,7 @@ const DECLARED: &[&[Action]] = &[
     crop_mask::ACTIONS,
     probe::ACTIONS,
     compare::ACTIONS,
+    assemble::ACTIONS,
     annot::ACTIONS,
     review::ACTIONS,
     session::ACTIONS,
@@ -31,13 +32,15 @@ pub enum Group {
     Playback,
     View,
     Compare,
+    Assemble,
     Annotations,
     General,
 }
 
 impl Group {
     /// Display order in the help window.
-    pub const ALL: [Group; 5] = [Group::Playback, Group::View, Group::Compare, Group::Annotations, Group::General];
+    pub const ALL: [Group; 6] =
+        [Group::Playback, Group::View, Group::Compare, Group::Assemble, Group::Annotations, Group::General];
 
     /// French title (translate with `tr`).
     pub fn title(self) -> &'static str {
@@ -45,6 +48,7 @@ impl Group {
             Group::Playback => "Lecture",
             Group::View => "Vue",
             Group::Compare => "Comparaison",
+            Group::Assemble => "Assemble",
             Group::Annotations => "Annotations",
             Group::General => "Général",
         }

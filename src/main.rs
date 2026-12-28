@@ -18,6 +18,7 @@ mod cursor;
 mod dev_builds;
 mod dev_builds_ui;
 mod dragout;
+mod edit;
 mod export_ui;
 mod file_assoc;
 mod gpu;
@@ -79,6 +80,7 @@ impl eframe::App for CheckMate {
     fn on_exit(&mut self) {
         self.app.save_note();
         self.app.save_session();
+        self.app.asm_save();
         self.app.save_layout();
         self.app.settings.save();
         self.app.cache.shutdown();

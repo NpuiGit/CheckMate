@@ -741,6 +741,8 @@ pub(super) enum TreeAction {
     /// shows a bookmark in the tree
     OpenBookmark(Bookmark),
     DragOut(String, String, Rect),
+    /// something to do in the edit (Assemble)
+    Edit(assemble::Do),
 }
 
 pub(super) const STAR_C: Color32 = theme::AMBER;
@@ -750,8 +752,30 @@ pub(super) fn arrow(p: &egui::Painter, c: Pos2, open: bool, col: Color32) {
     icons::draw(p, Rect::from_center_size(c, vec2(10.0, 10.0)), kind, col);
 }
 
+/// Mark of what is in the edit.
+fn in_edit(p: &egui::Painter, x: f32, y: f32) {
+    icons::draw(p, Rect::from_center_size(pos2(x + 7.0, y), vec2(14.0, 14.0)), "film-strip", theme::TX2);
+}
+
+/// Entries for a shot already in the edit.
+fn edit_entries(ui: &mut egui::Ui, id: u64, actions: &mut Vec<TreeAction>) {
+    use assemble::Do;
+    let tr = crate::i18n::tr;
+    if theme::item(ui, "", tr("Aller au shot dans la timeline"), "").clicked() {
+        actions.push(TreeAction::Edit(Do::GoTo(id)));
+    }
+    if theme::item(ui, "sliders-horizontal", tr("Réglages du shot…"), "").clicked() {
+        actions.push(TreeAction::Edit(Do::Settings(id)));
+    }
+    if theme::item(ui, "trash", tr("Retirer du montage"), "").clicked() {
+        actions.push(TreeAction::Edit(Do::Remove(id)));
+    }
+    theme::menu_line(ui);
+}
+
 pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions: &mut Vec<TreeAction>) {
-    let sense = if matches!(row, Row::Version(..)) { Sense::click_and_drag() } else { Sense::click() };
+    let drags = matches!(row, Row::Version(..)) || (app.asm.on && matches!(row, Row::Shot(_)));
+    let sense = if drags { Sense::click_and_drag() } else { Sense::click() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), sense);
     let p = ui.painter_at(rect);
     let txt = theme::TX;
@@ -772,7 +796,8 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
         }
         Row::Shot(name) => {
             let open = app.browser.expanded.contains(name);
-            if matches!(&app.browser.selected, Some(Selection::Shot(s)) if s == name) {
+            let picked = app.asm.on && app.asm.picked.contains(name);
+            if picked || matches!(&app.browser.selected, Some(Selection::Shot(s)) if s == name) {
                 p.rect_filled(rect, 4.0, theme::SEL);
             } else if resp.hovered() {
                 p.rect_filled(rect, 4.0, ROW_HOVER);
@@ -781,19 +806,41 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             let r = p.text(pos2(rect.left() + 21.0, y), Align2::LEFT_CENTER, name, bold(13.0), txt);
             let on = app.is_bookmarked(name, "", None);
             let mark = || app.bookmark_for(name, "", None);
-            star(ui, &resp, r.right() + 6.0, on, mark, actions);
+            let mut x = r.right() + 6.0;
+            let placed = app.shot(name).filter(|_| app.asm.on).and_then(|s| app.asm_find_shot(s));
+            if placed.is_some() {
+                in_edit(&p, x, y);
+                x += 20.0;
+            }
+            star(ui, &resp, x, on, mark, actions);
             let right = if app.browser.scanning_shots.contains(name) {
                 crate::i18n::tr("scan…").to_string()
             } else {
                 media_count(app, name)
             };
             p.text(pos2(rect.right() - 6.0, y), Align2::RIGHT_CENTER, right, FontId::proportional(11.5), UNK_C);
-            if resp.clicked() {
+            let mods = ui.input(|i| i.modifiers);
+            if app.asm.on && resp.drag_started() {
+                actions.push(TreeAction::Edit(assemble::Do::Drag(name.clone())));
+            }
+            if app.asm.on && resp.clicked() && (mods.command || mods.shift) {
+                actions.push(TreeAction::Edit(assemble::Do::Pick(name.clone(), mods.shift)));
+            } else if resp.clicked() {
                 actions.push(TreeAction::ToggleShot(name.clone()));
                 actions.push(TreeAction::Select(Selection::Shot(name.clone())));
             }
             resp.context_menu(|ui| {
                 theme::menu(ui, 230.0);
+                if app.asm.on {
+                    if let Some(id) = placed {
+                        edit_entries(ui, id, actions);
+                    }
+                    if let Some(place) = assemble::insert_entries(app, ui, placed.is_some()) {
+                        let l = if picked { app.asm.picked.iter().cloned().collect() } else { vec![name.clone()] };
+                        actions.push(TreeAction::Edit(assemble::Do::Shots(l, place)));
+                    }
+                    theme::menu_line(ui);
+                }
                 if theme::item(ui, star_icon(on), bookmark_label(on), "").clicked() {
                     actions.push(TreeAction::Bookmark(mark()));
                 }
@@ -934,8 +981,12 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
             let name_w = galley.size().x;
             p.galley(pos2(x + 14.0, y - galley.size().y / 2.0), galley, txt);
             let mut tag_x = x + 20.0 + name_w;
+            if app.asm.on && app.asm_find_version(k).is_some() {
+                in_edit(&p, tag_x, y);
+                tag_x += 20.0;
+            }
             for (which, on) in [in_a, in_b].into_iter().enumerate() {
-                if on {
+                if on && !app.asm.on {
                     theme::paint_tag(&p, Rect::from_center_size(pos2(tag_x + 7.0, y), vec2(14.0, 14.0)), which);
                     tag_x += 19.0;
                 }
@@ -987,13 +1038,28 @@ pub(super) fn tree_row(app: &App, ui: &mut egui::Ui, row: &Row, h: f32, actions:
                     }
                     theme::menu_line(ui);
                 }
-                if theme::item(ui, "", crate::i18n::tr("Lire en A"), "").clicked() {
+                if app.asm.on {
+                    let edit = |d| TreeAction::Edit(d);
+                    let t = crate::i18n::tr("Utiliser cette version dans le montage");
+                    if theme::item(ui, "", t, "").clicked() {
+                        actions.push(edit(assemble::Do::Use(s.clone(), k.clone())));
+                    }
+                    if let Some(place) = assemble::insert_entries(app, ui, false) {
+                        actions.push(edit(assemble::Do::Version(s.clone(), k.clone(), place)));
+                    }
+                    theme::menu_line(ui);
+                    for (b, t) in [(false, "Ouvrir dans Compare, en A"), (true, "Ouvrir dans Compare, en B")] {
+                        if theme::item(ui, "", crate::i18n::tr(t), "").clicked() {
+                            actions.push(edit(assemble::Do::Compare(s.clone(), k.clone(), b)));
+                        }
+                    }
+                } else if theme::item(ui, "", crate::i18n::tr("Lire en A"), "").clicked() {
                     actions.push(TreeAction::LoadA(s.clone(), k.clone()));
                 }
-                if item_if(ui, has_a, crate::i18n::tr("Lire en B (Ctrl+double-clic)")) {
+                if !app.asm.on && item_if(ui, has_a, crate::i18n::tr("Lire en B (Ctrl+double-clic)")) {
                     actions.push(TreeAction::LoadB(s.clone(), k.clone()));
                 }
-                if item_if(ui, has_b, crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)")) {
+                if !app.asm.on && item_if(ui, has_b, crate::i18n::tr("Remplacer A, garder B (Maj+double-clic)")) {
                     actions.push(TreeAction::LoadAKeepB(s.clone(), k.clone()));
                 }
                 theme::menu_line(ui);
@@ -1175,7 +1241,10 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
                 app.browser.expanded_ignored.insert(k);
             }
         }
-        TreeAction::Select(s) => app.browser.selected = Some(s),
+        TreeAction::Select(s) => {
+            app.browser.selected = Some(s);
+            app.asm.picked.clear();
+        }
         TreeAction::LoadA(s, k) => {
             app.browser.selected = Some(Selection::Version(s.clone(), k.clone()));
             if let Some(v) = app.version(&s, &k).cloned() {
@@ -1204,6 +1273,7 @@ pub(super) fn apply_tree_action(app: &mut App, a: TreeAction) {
         TreeAction::Validate(s, k, on) => app.set_validated(&s, &k, on),
         TreeAction::Bookmark(b) => app.toggle_bookmark(b),
         TreeAction::OpenBookmark(b) => app.open_bookmark(&b),
+        TreeAction::Edit(d) => assemble::apply(app, d),
     }
 }
 

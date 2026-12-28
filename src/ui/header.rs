@@ -275,7 +275,7 @@ fn fit_line(w: &mut [f32], avail: f32, min: f32) {
 }
 
 /// Name and settings of a slot, on two lines; B is aligned to the right.
-fn slot(app: &mut App, ui: &mut egui::Ui, which: usize, area: Rect) {
+pub(super) fn slot(app: &mut App, ui: &mut egui::Ui, which: usize, area: Rect) {
     let lines = slot_items(app, which);
     let y0 = area.center().y - LINE_H - 0.5;
     for (l, items) in lines.iter().enumerate() {

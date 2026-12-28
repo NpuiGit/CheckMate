@@ -62,6 +62,10 @@ impl App {
     }
 
     pub fn set_b(&mut self, v: Option<&Version>, seq: Option<Arc<Sequence>>) {
+        // no B in an edit
+        if self.asm.on {
+            return;
+        }
         self.cmp.matte_src = 0;
         log::info!("B : {}", v.map(|v| v.name.clone()).unwrap_or_else(|| "(aucune)".into()));
         let shared = self.ab_shared();
@@ -108,6 +112,9 @@ impl App {
     }
 
     pub fn b_toggled(&mut self, on: bool) {
+        if self.asm.on {
+            return;
+        }
         if on {
             self.cmp.b_enabled = true;
             if self.b.is_none() {
@@ -217,6 +224,9 @@ impl App {
     }
 
     pub fn cycle_b(&mut self, d: i64) {
+        if self.asm.on {
+            return self.asm_jump(-d);
+        }
         let Some(a) = &self.a else { return };
         let akey = a.version.key();
         let items: Vec<Version> = self.version_items().into_iter().map(|x| x.1).filter(|v| v.key() != akey).collect();

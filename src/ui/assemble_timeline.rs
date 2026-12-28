@@ -1,0 +1,890 @@
+//! Timeline of the Assemble workspace: tools, ruler, shots on one or two tracks.
+
+use super::assemble::dragging;
+use super::theme::Tip as _;
+use super::*;
+use crate::app::{shot_name, Dragged, Place, Tool, HK_SNAP, HK_TOOLS};
+use crate::edit::{Edit, Item};
+use crate::i18n::tr;
+
+const TOOLS_H: f32 = 28.0;
+const RULER_H: f32 = 22.0;
+const ONE_H: f32 = 48.0;
+const TWO_H: f32 = 44.0;
+const TRACK_GAP: f32 = 4.0;
+const BAR_H: f32 = 10.0;
+/// Room of the triangle, left of the tracks.
+const SIDE_W: f32 = 22.0;
+/// Distance to a cut within which things snap, and to the end of a block within which it is grabbed (points).
+const SNAP: f32 = 8.0;
+const GRAB: f32 = 7.0;
+const MAX_PPF: f64 = 40.0;
+
+const BLOCK: Color32 = Color32::from_gray(0x3e);
+const BLOCK_SEL: Color32 = Color32::from_gray(0x60);
+
+pub(super) fn height(app: &App) -> f32 {
+    let tracks = if app.asm.two_tracks { 2.0 * TWO_H + TRACK_GAP } else { ONE_H };
+    TOOLS_H + RULER_H + tracks + BAR_H
+}
+
+/// HH:MM:SS:FF of a frame of the edit, from 00:00:00:00.
+pub(super) fn timecode(pos: i64, fps: f64) -> String {
+    let (n, f) = ((pos - 1).max(0), fps.round().max(1.0) as i64);
+    format!("{:02}:{:02}:{:02}:{:02}", n / (3600 * f), n / (60 * f) % 60, n / f % 60, n % f)
+}
+/// Frame of the edit typed as a timecode; the last numbers are enough (`12:05`).
+pub(super) fn parse_timecode(s: &str, fps: f64) -> Option<i64> {
+    let f = fps.round().max(1.0) as i64;
+    let v: Vec<i64> = s.trim().split([':', ';', '.']).map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    if v.is_empty() || v.len() > 4 || v.iter().any(|x| *x < 0) {
+        return None;
+    }
+    let units = [1, f, 60 * f, 3600 * f];
+    Some(v.iter().rev().zip(units).map(|(x, u)| x.saturating_mul(u)).fold(1, i64::saturating_add))
+}
+
+/// Frames to points.
+#[derive(Clone, Copy)]
+struct Scale {
+    /// edit frame at the left edge
+    v0: f64,
+    ppf: f64,
+    left: f32,
+}
+impl Scale {
+    fn x(&self, f: f64) -> f32 {
+        self.left + ((f - self.v0) * self.ppf) as f32
+    }
+    fn frame(&self, x: f32) -> f64 {
+        self.v0 + (x - self.left) as f64 / self.ppf
+    }
+}
+
+/// Frames the whole edit takes, with a little room to drop a shot at the end.
+fn span(app: &App) -> f64 {
+    let n = app.asm.edit.last() as f64;
+    n * 1.03 + 2.0
+}
+
+/// Zoom of the last frames: stays inside the edit.
+fn scale(app: &mut App, r: Rect) -> Scale {
+    if let Some(d) = app.asm.drag.as_ref().filter(|d| d.view.1 > 0.0) {
+        return Scale { v0: d.view.0, ppf: d.view.1, left: r.left() };
+    }
+    let (w, n) = (r.width().max(1.0) as f64, span(app));
+    let fit = w / n;
+    let Some((v0, ppf)) = app.asm.zoom.filter(|z| z.1 > fit * 1.001) else {
+        app.asm.zoom = None;
+        return Scale { v0: 1.0, ppf: fit, left: r.left() };
+    };
+    let ppf = ppf.min(MAX_PPF.max(fit));
+    let v0 = v0.clamp(1.0, (n + 1.0 - w / ppf).max(1.0));
+    app.asm.zoom = Some((v0, ppf));
+    Scale { v0, ppf, left: r.left() }
+}
+
+/// Zooms to `ppf`, `at` staying where it is.
+fn zoom_to(app: &mut App, s: Scale, ppf: f64, at: f32) {
+    let f = s.frame(at);
+    app.asm.zoom = Some((f - (at - s.left) as f64 / ppf, ppf));
+}
+
+pub(super) fn show(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+    let top = Rect::from_min_size(rect.min, vec2(rect.width(), TOOLS_H));
+    let area = Rect::from_min_max(pos2(rect.left() + SIDE_W, top.bottom()), pos2(rect.right(), rect.bottom() - BAR_H));
+    let mut s = scale(app, area);
+    // follows the playhead
+    if app.play.playing && app.asm.zoom.is_some() {
+        let x = s.x(app.asm.pos as f64);
+        if x < area.left() || x > area.right() - 20.0 {
+            app.asm.zoom = Some((app.asm.pos as f64 - 20.0 / s.ppf, s.ppf));
+            s = scale(app, area);
+        }
+    }
+    tool_row(app, ui, top, area, s);
+    app.asm.drop_at = None;
+    let tracks = Rect::from_min_max(pos2(area.left(), area.top() + RULER_H), area.max);
+    let n = if app.asm.two_tracks { 2 } else { 1 };
+    let h = if n == 2 { TWO_H } else { ONE_H };
+    let track = |k: usize| {
+        Rect::from_min_size(pos2(area.left(), tracks.top() + k as f32 * (h + TRACK_GAP)), vec2(area.width(), h))
+    };
+    for k in 0..n {
+        ui.painter().rect_filled(track(k), 0.0, theme::FIELD);
+    }
+    fold_button(app, ui, Rect::from_min_size(pos2(rect.left(), tracks.top()), vec2(SIDE_W - 5.0, h)));
+    if app.asm.edit.is_empty() {
+        let t = if app.asm.adding > 0 { tr("Lecture des médias…") } else { tr("Déposez des shots ici") };
+        ui.painter().text(tracks.center(), Align2::CENTER_CENTER, t, FontId::proportional(13.0), theme::TX3);
+        return drop_place(app, ui, area, s);
+    }
+    wheel(app, ui, area, s);
+    // under the blocks: the empty parts of the tracks
+    let back = ui.interact(tracks, ui.scope_id().with("asm_back"), Sense::click());
+    if back.clicked() {
+        app.asm.selected.clear();
+        if let Some(p) = back.interact_pointer_pos() {
+            app.stop();
+            app.set_pos(s.frame(p.x).floor() as i64);
+        }
+    }
+    let clip = ui.clip_rect();
+    ui.set_clip_rect(area.expand2(vec2(1.0, 2.0)).intersect(clip));
+    ruler(app, ui, Rect::from_min_size(area.min, vec2(area.width(), RULER_H)), s);
+    let items = app.asm.edit.items.clone();
+    // the next shot is on top where two overlap
+    for (i, it) in items.iter().enumerate() {
+        let tr = track(if n == 2 { i % 2 } else { 0 });
+        // two tracks: the handles don't hide the neighbours, they are on the other track
+        if n == 2 {
+            handles(app, ui, it, tr, s);
+        }
+        block_ui(app, ui, it, tr, s);
+    }
+    drag(app, ui, s);
+    playhead(app, ui, area, s);
+    drop_place(app, ui, area, s);
+    ui.set_clip_rect(clip);
+    scrollbar(
+        app,
+        ui,
+        Rect::from_min_max(pos2(area.left(), area.bottom() + 3.0), pos2(area.right(), rect.bottom())),
+        s,
+    );
+}
+
+// ====================================================================== tools
+fn tool_row(app: &mut App, ui: &mut egui::Ui, r: Rect, area: Rect, s: Scale) {
+    let b = |id: &'static str, r: Rect, l: egui::Layout| egui::UiBuilder::new().id_salt(id).max_rect(r).layout(l);
+    let size = vec2(34.0, TOOLS_H - 4.0);
+    ui.scope_builder(b("tools", r, egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let back = Rect::from_min_size(r.min, vec2(6.0 * 36.0 + 2.0, TOOLS_H));
+        ui.painter().rect_filled(back, theme::R, theme::FIELD);
+        ui.add_space(2.0);
+        let tools = [
+            (Tool::Select, "cursor", "Sélection : déplacer les shots, étirer leurs bords"),
+            (Tool::Trim, "arrows-out-line-horizontal", "Trim : change le cut in ou le cut out"),
+            (Tool::Roll, "split-horizontal", "Roll : déplace la coupe entre deux shots"),
+            (Tool::Slip, "arrows-left-right", "Slip : d'autres images, à la même place"),
+            (Tool::Speed, "gauge", "Vitesse : étire le shot"),
+            (Tool::Place, "bounding-box", "Position et échelle : glisser l'image dans le viewer"),
+        ];
+        for (k, (t, icon, tip)) in tools.into_iter().enumerate() {
+            let on = app.asm.tool == t;
+            let mut tip = app.hotkeys.tip(tr(tip), &HK_TOOLS[k]);
+            if t == Tool::Trim {
+                tip += "\n";
+                tip += tr("Clic droit, ou second clic : les shots suivants bougent ou non");
+            }
+            let resp = icons::Button::new(icon, size, 17.0).on(on).menu(t == Tool::Trim).tip(&tip).show(ui);
+            if t == Tool::Trim {
+                let open = resp.secondary_clicked() || (on && resp.clicked());
+                trim_menu(app, &resp, open);
+            }
+            if resp.clicked() {
+                app.asm.tool = t;
+            }
+        }
+        ui.add_space(10.0);
+        let tip =
+            app.hotkeys.tip(tr("Aimant : se caler sur les coupes (Alt : l'inverse, le temps d'un geste)"), &HK_SNAP);
+        if icons::Button::new("magnet-straight", size, 17.0).on(app.asm.snap).tip(&tip).show(ui).clicked() {
+            app.asm.snap = !app.asm.snap;
+            app.settings.set("assemble/snap", app.asm.snap);
+        }
+        ui.add_space(10.0);
+        let undo = app.asm.can_undo();
+        let redo = app.asm.can_redo();
+        ui.add_enabled_ui(undo, |ui| {
+            if icons::Button::new("undo", size, 17.0)
+                .tip(tr("Annuler le dernier changement du montage"))
+                .show(ui)
+                .clicked()
+            {
+                app.asm_undo();
+            }
+        });
+        ui.add_enabled_ui(redo, |ui| {
+            if icons::Button::new("arrow-u-up-right", size, 17.0).tip(tr("Rétablir")).show(ui).clicked() {
+                app.asm_redo();
+            }
+        });
+        if app.asm.adding > 0 {
+            ui.add_space(10.0);
+            theme::hint(ui, tr("Lecture des médias…"));
+        }
+    });
+    let zr = r.with_min_x((r.right() - 230.0).max(r.left() + 340.0));
+    ui.scope_builder(b("zoom", zr, egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let small = vec2(26.0, TOOLS_H - 4.0);
+        if icons::Button::new("arrows-horizontal", small, 16.0).tip(tr("Voir tout le montage")).show(ui).clicked() {
+            app.asm.zoom = None;
+        }
+        // around the playhead when it is on screen
+        let x = s.x(app.asm.pos as f64);
+        let at = if area.x_range().contains(x) { x } else { area.center().x };
+        let fit = area.width() as f64 / span(app);
+        let top = (MAX_PPF / fit).max(1.0).ln().max(1e-6);
+        if icons::Button::new("magnifying-glass-plus", small, 16.0)
+            .tip(tr("Zoomer (Ctrl + molette)"))
+            .show(ui)
+            .clicked()
+        {
+            zoom_to(app, s, s.ppf * 1.5, at);
+        }
+        let mut t = ((s.ppf / fit).max(1.0).ln() / top) as f32;
+        if ui.available_width() > 150.0 && theme::slider(ui, &mut t, 0.0..=1.0, 104.0, None).changed() {
+            zoom_to(app, s, fit * (t as f64 * top).exp(), at);
+        }
+        if icons::Button::new("magnifying-glass-minus", small, 16.0).tip(tr("Dézoomer")).show(ui).clicked() {
+            zoom_to(app, s, s.ppf / 1.5, at);
+        }
+    });
+}
+
+fn trim_menu(app: &mut App, r: &egui::Response, open: bool) {
+    let mut pick = None;
+    let set = open.then_some(egui::SetOpenCommand::Toggle);
+    egui::Popup::from_response(r).open_memory(set).align(egui::RectAlign::TOP_START).show(|ui| {
+        theme::menu(ui, 260.0);
+        for (v, t) in [(false, "Les autres shots ne bougent pas"), (true, "Les shots suivants se décalent")] {
+            if theme::item_check(ui, app.asm.ripple == v, tr(t), "").clicked() {
+                pick = Some(v);
+                ui.close();
+            }
+        }
+    });
+    if let Some(v) = pick {
+        app.asm.ripple = v;
+        app.asm.tool = Tool::Trim;
+        app.settings.set("assemble/ripple", v);
+    }
+}
+
+/// Triangle that unfolds the timeline on two tracks.
+fn fold_button(app: &mut App, ui: &mut egui::Ui, r: Rect) {
+    let resp = ui.interact(r, ui.scope_id().with("asm_fold"), Sense::click());
+    ui.painter().rect_filled(r, 3.0, if resp.hovered() { theme::HOVER } else { theme::RAISE });
+    let icon = if app.asm.two_tracks { "caret-down-fill" } else { "caret-right-fill" };
+    icons::draw_sized(ui.painter(), r, icon, 11.0, if resp.hovered() { Color32::WHITE } else { theme::TX2 });
+    let tip = if app.asm.two_tracks {
+        tr("Tout sur une piste")
+    } else {
+        tr("Un shot sur deux sur une seconde piste, avec les handles")
+    };
+    if resp.tip(tip).clicked() {
+        app.asm.two_tracks = !app.asm.two_tracks;
+        app.settings.set("assemble/two_tracks", app.asm.two_tracks);
+    }
+}
+
+/// Ctrl + wheel zooms around the pointer, the wheel alone moves along the edit.
+fn wheel(app: &mut App, ui: &egui::Ui, area: Rect, s: Scale) {
+    let Some(p) = ui.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p) && ui.rect_contains_pointer(area))
+    else {
+        return;
+    };
+    let (zoom, d) = ui.input(|i| (i.zoom_delta() as f64, i.smooth_scroll_delta));
+    if (zoom - 1.0).abs() > 1e-4 {
+        zoom_to(app, s, s.ppf * zoom, p.x);
+    } else if app.asm.zoom.is_some() && d != Vec2::ZERO {
+        app.asm.zoom = Some((s.v0 - (d.x + d.y) as f64 / s.ppf, s.ppf));
+    }
+}
+
+fn scrollbar(app: &mut App, ui: &mut egui::Ui, r: Rect, s: Scale) {
+    if app.asm.zoom.is_none() {
+        return;
+    }
+    let n = span(app);
+    let seen = r.width() as f64 / s.ppf;
+    let x = |f: f64| r.left() + (f / n) as f32 * r.width();
+    let thumb = Rect::from_min_max(
+        pos2(x(s.v0 - 1.0), r.top()),
+        pos2(x(s.v0 - 1.0 + seen).max(x(s.v0 - 1.0) + 24.0), r.bottom()),
+    );
+    let resp = ui.interact(r, ui.scope_id().with("asm_scroll"), Sense::click_and_drag());
+    if resp.dragged() {
+        app.asm.zoom = Some((s.v0 + resp.drag_delta().x as f64 / r.width() as f64 * n, s.ppf));
+    } else if let Some(p) = resp.interact_pointer_pos().filter(|p| resp.clicked() && !thumb.contains(*p)) {
+        app.asm.zoom = Some(((p.x - r.left()) as f64 / r.width() as f64 * n - seen / 2.0, s.ppf));
+    }
+    let c = if resp.hovered() || resp.dragged() { theme::TX3 } else { theme::RAIL };
+    ui.painter().rect_filled(thumb.shrink2(vec2(0.0, 1.0)), 3.0, c);
+}
+
+// ====================================================================== ruler, playhead
+/// Frames between two labels `room` points wide.
+fn tick_step(ppf: f64, room: f64, fps: Option<f64>) -> i64 {
+    let steps: Vec<i64> = match fps {
+        // timecode: round numbers of seconds
+        Some(f) => {
+            let f = f.round().max(1.0) as i64;
+            let small = [1, 5].into_iter().chain((f % 2 == 0).then_some(f / 2));
+            small.chain([1, 2, 5, 10, 30, 60, 300, 600, 1800, 3600].map(|s| s * f)).collect()
+        }
+        None => [1, 2, 5].iter().flat_map(|k| (0..7).map(move |e| k * 10i64.pow(e))).collect(),
+    };
+    let fits = steps.iter().copied().filter(|n| *n as f64 * ppf >= room).min();
+    fits.unwrap_or_else(|| steps.iter().copied().max().unwrap_or(1))
+}
+
+fn ruler(app: &mut App, ui: &mut egui::Ui, r: Rect, s: Scale) {
+    let resp = ui.interact(r, ui.scope_id().with("asm_ruler"), Sense::click_and_drag());
+    if let Some(p) = resp.interact_pointer_pos() {
+        if resp.drag_started() {
+            app.stop();
+        }
+        let f = s.frame(p.x).floor() as i64;
+        if f != app.asm.pos {
+            app.set_pos(f);
+        }
+    }
+    let p = ui.painter();
+    let fps = app.fps();
+    let tc = app.view.show_tc;
+    let step = tick_step(s.ppf, if tc { 96.0 } else { 60.0 }, tc.then_some(fps));
+    // in and out points
+    if app.asm.inp.is_some() || app.asm.out.is_some() {
+        let (a, b) = (s.x(app.lo() as f64), s.x(app.hi() as f64 + 1.0));
+        p.rect_filled(Rect::from_min_max(pos2(a, r.bottom() - 5.0), pos2(b, r.bottom() - 2.0)), 0.0, theme::AMBER);
+    }
+    // timecodes start at 0 on frame 1; frame numbers are round, after 1
+    let at = |k: i64| if tc { k * step + 1 } else { (k * step).max(1) };
+    let (from, to) = (s.frame(r.left()) as i64 / step, s.frame(r.right()) as i64 / step + 1);
+    for k in from..=to {
+        let f = at(k);
+        let x = s.x(f as f64).round() + 0.5;
+        p.vline(x, r.top() + 5.0..=r.top() + 14.0, Stroke::new(1.0, theme::RAIL));
+        let t = if tc { timecode(f, fps) } else { f.to_string() };
+        p.text(pos2(x + 4.0, r.top() + 10.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), theme::TX3);
+    }
+}
+
+fn playhead(app: &App, ui: &egui::Ui, area: Rect, s: Scale) {
+    let (a, b) = (s.x(app.asm.pos as f64), s.x(app.asm.pos as f64 + 1.0));
+    let p = ui.painter();
+    if b - a > 3.0 {
+        p.rect_filled(
+            Rect::from_x_y_ranges(a..=b, area.top() + RULER_H..=area.bottom()),
+            0.0,
+            Color32::from_white_alpha(26),
+        );
+    }
+    let x = a.max(area.left() + 1.0);
+    p.vline(x, area.top() + 12.0..=area.bottom(), Stroke::new(2.0, Color32::WHITE));
+    let y = area.top() + 12.0;
+    let tri = vec![pos2(x - 5.0, y - 7.0), pos2(x + 5.0, y - 7.0), pos2(x, y)];
+    p.add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::NONE));
+}
+
+// ====================================================================== shots
+fn block_rect(it: &Item, track: Rect, s: Scale) -> Rect {
+    let (a, b) = (s.x(it.start as f64), s.x(it.end() as f64));
+    Rect::from_min_max(pos2(a, track.top()), pos2((b - 1.0).max(a + 1.0), track.bottom()))
+}
+
+/// Images around the cut, as far as the media goes.
+fn handles(app: &App, ui: &egui::Ui, it: &Item, track: Rect, s: Scale) {
+    let r = block_rect(it, track, s);
+    let (before, after) = it.handles();
+    let w = |n: i64| (n as f64 * 100.0 / it.speed * s.ppf) as f32;
+    let left = Rect::from_min_max(pos2(r.left() - w(before), r.top()), r.left_bottom());
+    let right = Rect::from_min_max(r.right_top(), pos2(r.right() + w(after), r.bottom()));
+    let sel = app.asm.selected.contains(&it.id);
+    for (h, n) in [(left, before), (right, after)] {
+        if h.width() < 1.0 {
+            continue;
+        }
+        let p = ui.painter();
+        p.rect_filled(h, 2.0, if sel { BLOCK_SEL } else { BLOCK }.gamma_multiply(0.42));
+        p.rect_stroke(h, 2.0, Stroke::new(1.0, Color32::from_white_alpha(38)), egui::StrokeKind::Inside);
+        if h.width() > 16.0 {
+            p.text(h.center(), Align2::CENTER_CENTER, n.to_string(), FontId::proportional(11.0), theme::TX3);
+        }
+    }
+}
+
+fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale) {
+    let r = block_rect(it, track, s);
+    if r.right() < ui.clip_rect().left() || r.left() > ui.clip_rect().right() {
+        return;
+    }
+    let resp = ui.interact(r, ui.scope_id().with(("asm_block", it.id)), Sense::click_and_drag());
+    let sel = app.asm.selected.contains(&it.id);
+    let failed = app.asm.failed.get(&it.id).cloned();
+    let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+    let bg = match (sel, resp.hovered()) {
+        (true, _) => BLOCK_SEL,
+        (_, true) => Color32::from_gray(0x48),
+        _ => BLOCK,
+    };
+    p.rect_filled(r, 2.0, bg);
+    let name = p.layout_no_wrap(shot_name(&it.source).into(), bold(13.0), theme::TX);
+    let mut x = r.left() + 8.0;
+    let (y1, y2) = (r.top() + 14.0, r.top() + 32.0);
+    let formats = formats(app, it);
+    let chip_w = 56.0;
+    let chip = (r.width() > chip_w + 44.0)
+        .then(|| Rect::from_min_size(pos2(r.right() - chip_w - 5.0, r.top() + 4.0), vec2(chip_w, 19.0)));
+    let text_r = chip.map_or(r.right(), |c| c.left() - 4.0);
+    let np = p.with_clip_rect(Rect::from_min_max(r.min, pos2(text_r, r.bottom())).intersect(p.clip_rect()));
+    if r.width() > 14.0 {
+        np.galley(pos2(x, y1 - name.size().y / 2.0), name.clone(), theme::TX);
+        x += name.size().x + 8.0;
+        // what differs from the media played plainly
+        let mut marks = vec![];
+        if it.slip != 0 {
+            marks.push(format!("{:+}", it.slip));
+        }
+        if it.speed != 100.0 {
+            marks.push(format!("{} %", (it.speed * 10.0).round() / 10.0));
+        }
+        for m in marks {
+            let g = np.layout_no_wrap(m, bold(11.0), theme::ON_FG);
+            let b = Rect::from_min_size(pos2(x, y1 - 7.5), vec2(g.size().x + 8.0, 15.0));
+            np.rect_filled(b, 3.0, theme::ON);
+            np.galley(pos2(x + 4.0, y1 - g.size().y / 2.0), g, theme::ON_FG);
+            x += b.width() + 4.0;
+        }
+        let (range, col) = match &failed {
+            Some(_) => (tr("Média introuvable").to_string(), theme::RED),
+            None if !it.cut_set => (tr("Cut à définir").to_string(), theme::AMBER),
+            None => {
+                (format!("{} – {}", it.src_in(), it.src_out()), if it.uncovered() { theme::WARN } else { theme::TX2 })
+            }
+        };
+        let small = FontId::proportional(11.5);
+        let g = p.layout_no_wrap(range, small.clone(), col);
+        let gx = (r.right() - 7.0 - g.size().x).max(r.left() + 8.0);
+        let version = version_text(it);
+        let vw = gx - r.left() - 16.0;
+        if vw > 24.0 {
+            let mut job = egui::text::LayoutJob::simple_singleline(version, small, theme::TX2);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(vw);
+            let v = p.layout_job(job);
+            p.galley(pos2(r.left() + 8.0, y2 - v.size().y / 2.0), v, theme::TX2);
+        }
+        p.galley(pos2(gx, y2 - g.size().y / 2.0), g, col);
+    }
+    // images in memory
+    for &(a, b) in app.asm.cached.get(&it.id).into_iter().flatten() {
+        let (a, b) = (s.x(a.max(it.start) as f64), s.x((b + 1).min(it.end()) as f64));
+        p.rect_filled(Rect::from_min_max(pos2(a, r.bottom() - 3.0), pos2(b, r.bottom())), 0.0, theme::CACHE_A);
+    }
+    if sel || failed.is_some() {
+        let c = if failed.is_some() { theme::RED } else { Color32::WHITE };
+        p.rect_stroke(r, 2.0, Stroke::new(1.5, c), egui::StrokeKind::Inside);
+    }
+    mouse(app, ui, it, r, &resp, s);
+    block_menu(app, &resp, it, &formats);
+    if let Some(c) = chip.filter(|_| !formats.is_empty()) {
+        format_chip(app, ui, it, c, &formats);
+    }
+    if app.asm.drag.is_none() && !dragging(app) {
+        let c = app.asm_clip(it.id).map(|c| c.label()).unwrap_or_else(|| it.source.name.clone());
+        let mut tip = crate::tf!(
+            "{c}\nFrames {} – {} · cut {} – {} · {} images",
+            "{c}\nFrames {} – {} · cut {} – {} · {} frames",
+            it.first,
+            it.last,
+            it.src_in(),
+            it.src_out(),
+            it.len()
+        );
+        if it.uncovered() {
+            tip += "\n";
+            tip += tr("Le média n'a pas toutes les images du cut");
+        }
+        if let Some(e) = failed {
+            tip = e;
+        }
+        resp.tip(tip);
+    }
+}
+
+/// "compositing · v012".
+fn version_text(it: &Item) -> String {
+    let s = &it.source;
+    match (s.dept.is_empty(), s.number) {
+        _ if s.shot.is_empty() => String::new(),
+        (true, _) => s.name.clone(),
+        (_, n) if n > 0 => format!("{} · v{n:03}", s.dept),
+        _ => format!("{} · {}", s.dept, s.name),
+    }
+}
+
+/// Formats the version exists in.
+fn formats(app: &App, it: &Item) -> Vec<String> {
+    let mut l: Vec<String> = vec![];
+    for q in app.asm_clip(it.id).iter().flat_map(|c| &c.version.sequences) {
+        let e = q.ext_upper();
+        if !l.contains(&e) {
+            l.push(e);
+        }
+    }
+    l
+}
+
+fn format_chip(app: &mut App, ui: &mut egui::Ui, it: &Item, r: Rect, formats: &[String]) {
+    let many = formats.len() > 1;
+    let sense = if many { Sense::click() } else { Sense::hover() };
+    let resp = ui.interact(r, ui.scope_id().with(("asm_format", it.id)), sense);
+    let p = ui.painter();
+    p.rect_filled(r, 3.0, if many && resp.hovered() { theme::RAIL } else { theme::WIN });
+    let x = if many { r.center().x - 6.0 } else { r.center().x };
+    p.text(pos2(x, r.center().y), Align2::CENTER_CENTER, &it.format, FontId::proportional(11.5), theme::TX);
+    if !many {
+        return;
+    }
+    icons::draw_sized(
+        p,
+        Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0)),
+        "caret-down",
+        9.0,
+        theme::TX2,
+    );
+    let mut pick = None;
+    egui::Popup::menu(&resp).align(egui::RectAlign::TOP_END).show(|ui| {
+        theme::menu(ui, 110.0);
+        for f in formats {
+            if theme::item_check(ui, *f == it.format, f, "").clicked() {
+                pick = Some(f.clone());
+            }
+        }
+    });
+    if let Some(f) = pick.filter(|f| *f != it.format) {
+        app.asm_set_format(it.id, f);
+    }
+}
+
+fn block_menu(app: &mut App, resp: &egui::Response, it: &Item, formats: &[String]) {
+    resp.context_menu(|ui| {
+        theme::menu(ui, 240.0);
+        if theme::item(ui, "sliders-horizontal", tr("Réglages du shot…"), "").clicked() {
+            app.asm.window = Some(it.id);
+        }
+        if theme::item(ui, "", tr("Ouvrir dans Compare"), "").clicked() {
+            app.asm_open_in_compare(it.id, false);
+            return;
+        }
+        // the block may be too small for its own list
+        if formats.len() > 1 {
+            theme::menu_line(ui);
+            for f in formats {
+                if theme::item_check(ui, *f == it.format, f, "").clicked() && *f != it.format {
+                    app.asm_set_format(it.id, f.clone());
+                }
+            }
+        }
+        theme::menu_line(ui);
+        let ids = if app.asm.selected.contains(&it.id) { app.asm_targets() } else { vec![it.id] };
+        if theme::item(ui, "trash", tr("Retirer du montage"), "").clicked() {
+            app.asm_remove(&ids, false);
+        }
+        if theme::item(ui, "", tr("Retirer et refermer le trou"), "").clicked() {
+            app.asm_remove(&ids, true);
+        }
+        if app.asm.edit.hole_after(it.id).is_some()
+            && theme::item(ui, "", tr("Refermer le trou qui suit"), "").clicked()
+        {
+            app.asm_edit(|e| e.close_hole(it.id));
+        }
+        theme::menu_line(ui);
+        let dir = folder_of(&it.source.path);
+        if theme::item(ui, "folder-open", tr("Ouvrir le dossier"), "").clicked() {
+            open_folder(&it.source.path);
+        }
+        if theme::item(ui, "copy", tr("Copier le chemin"), "").clicked() {
+            ui.ctx().copy_text(shown_path(dir));
+        }
+    });
+}
+
+// ====================================================================== mouse on the shots
+/// What a drag starting at `x` changes, with the current tool.
+fn grabbed(app: &App, it: &Item, r: Rect, x: f32) -> Dragged {
+    let e = &app.asm.edit;
+    let grab = GRAB.min(r.width() / 4.0);
+    let left_half = x < r.center().x;
+    let before = || e.items.iter().find(|i| i.id != it.id && i.end() == it.start);
+    let after = || e.items.iter().find(|i| i.id != it.id && i.start == it.end());
+    match app.asm.tool {
+        Tool::Trim if left_half => Dragged::In(it.id),
+        Tool::Trim => Dragged::Out(it.id),
+        Tool::Roll => match if left_half { before().map(|b| (b.id, it.id)) } else { after().map(|a| (it.id, a.id)) } {
+            Some((a, b)) => Dragged::Roll(a, b),
+            None if left_half => Dragged::In(it.id),
+            None => Dragged::Out(it.id),
+        },
+        Tool::Slip => Dragged::Slip(it.id),
+        Tool::Speed => Dragged::Speed(it.id),
+        _ if x < r.left() + grab => Dragged::In(it.id),
+        _ if x > r.right() - grab => Dragged::Out(it.id),
+        _ => Dragged::Move(it.id),
+    }
+}
+
+fn mouse(app: &mut App, ui: &egui::Ui, it: &Item, r: Rect, resp: &egui::Response, s: Scale) {
+    let mods = ui.input(|i| i.modifiers);
+    if let Some(p) = resp.hover_pos().filter(|_| app.asm.drag.is_none()) {
+        ui.ctx().set_cursor_icon(match grabbed(app, it, r, p.x) {
+            Dragged::In(_) | Dragged::Out(_) | Dragged::Speed(_) => egui::CursorIcon::ResizeHorizontal,
+            Dragged::Roll(..) | Dragged::Slip(_) => egui::CursorIcon::ResizeColumn,
+            _ => egui::CursorIcon::Default,
+        });
+    }
+    if resp.double_clicked() {
+        app.asm.window = Some(it.id);
+    } else if resp.clicked() {
+        if mods.command || mods.shift {
+            if !app.asm.selected.remove(&it.id) {
+                app.asm.selected.insert(it.id);
+            }
+        } else {
+            app.asm.selected = [it.id].into();
+        }
+    } else if resp.secondary_clicked() && !app.asm.selected.contains(&it.id) {
+        app.asm.selected = [it.id].into();
+    }
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        // where the button went down: egui starts the drag a few points later
+        let from = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+        if let Some(p) = from {
+            if !app.asm.selected.contains(&it.id) {
+                app.asm.selected = [it.id].into();
+            }
+            app.asm_drag_start(grabbed(app, it, r, p.x), s.frame(p.x), (s.v0, s.ppf));
+        }
+    }
+}
+
+/// Offset that brings one of the `edges` (frames) moved by `d` on a cut, when one is near enough.
+fn snapped(edges: &[i64], d: f64, cuts: &[i64], ppf: f64) -> Option<(i64, i64)> {
+    let near = edges.iter().flat_map(|e| cuts.iter().map(move |c| (*c, *e)));
+    let gap = |(c, e): (i64, i64)| (e as f64 + d - c as f64).abs() * ppf;
+    let best = near.min_by(|a, b| gap(*a).total_cmp(&gap(*b)))?;
+    (gap(best) <= SNAP as f64).then_some((best.0 - best.1, best.0))
+}
+
+/// Follows a drag started on a shot, until the button is released.
+fn drag(app: &mut App, ui: &egui::Ui, s: Scale) {
+    let Some(g) = &app.asm.drag else { return };
+    let (what, base, from) = (g.what, g.base.clone(), g.from);
+    if matches!(what, Dragged::Settings(_) | Dragged::Place(_)) {
+        return;
+    }
+    let (down, pos, alt, cancel) =
+        ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers.alt, i.key_pressed(Key::Escape)));
+    if cancel {
+        app.asm_drag_to(|e| *e = base, |_| None);
+        app.asm_drag_end();
+        return;
+    }
+    let Some(pos) = pos.filter(|_| down) else { return app.asm_drag_end() };
+    let d = s.frame(pos.x) - from;
+    // what moves, and the edges that snap
+    let moved: Vec<u64> = match what {
+        Dragged::Move(_) => app.asm.selected.iter().copied().collect(),
+        _ => vec![],
+    };
+    let item = |id: u64| base.get(id);
+    let edges: Vec<i64> = match what {
+        Dragged::Move(id) => item(id).map(|i| vec![i.start, i.end()]).unwrap_or_default(),
+        Dragged::In(id) => item(id).map(|i| vec![i.start]).unwrap_or_default(),
+        Dragged::Out(id) | Dragged::Speed(id) | Dragged::Roll(id, _) => {
+            item(id).map(|i| vec![i.end()]).unwrap_or_default()
+        }
+        _ => vec![],
+    };
+    let mut still = base.clone();
+    still.items.retain(|i| !moved.contains(&i.id) && !is_part(what, i.id));
+    let mut cuts = still.cuts(None);
+    cuts.push(app.asm.pos);
+    // a trim shows the image at its edge: the playhead follows it
+    if !matches!(what, Dragged::Move(_)) {
+        cuts.pop();
+    }
+    let snap = if app.asm.snap != alt { snapped(&edges, d, &cuts, s.ppf) } else { None };
+    let n = snap.map_or(d.round() as i64, |x| x.0);
+    let ripple = app.asm.ripple;
+    let apply = |e: &mut Edit| match what {
+        Dragged::Move(_) => {
+            let first = moved.iter().filter_map(|id| base.get(*id)).map(|i| i.start).min().unwrap_or(1);
+            let n = n.max(1 - first);
+            for id in &moved {
+                if let Some(i) = base.get(*id) {
+                    e.move_to(*id, i.start + n);
+                }
+            }
+        }
+        Dragged::In(id) => e.trim_in(id, n, ripple),
+        Dragged::Out(id) => e.trim_out(id, n, ripple),
+        Dragged::Roll(a, b) => e.roll(a, b, n),
+        Dragged::Slip(id) => {
+            // the images follow the mouse: to the right, earlier ones
+            if let Some(i) = e.get_mut(id) {
+                let n = (d * i.speed / 100.0).round() as i64;
+                i.set_slip(i.slip - n);
+            }
+        }
+        Dragged::Speed(id) => {
+            if let Some(i) = base.get(id) {
+                let len = (i.len() + n).max(1);
+                e.set_speed(id, (i.cut_out - i.cut_in + 1) as f64 * 100.0 / len as f64);
+            }
+        }
+        Dragged::Settings(_) | Dragged::Place(_) => {}
+    };
+    let pos_now = app.asm.pos;
+    app.asm_drag_to(apply, |e| match what {
+        Dragged::In(id) => e.get(id).map(|i| i.start),
+        Dragged::Out(id) => e.get(id).map(|i| i.end() - 1),
+        Dragged::Roll(_, b) => e.get(b).map(|i| i.start),
+        Dragged::Slip(id) => e.get(id).map(|i| pos_now.clamp(i.start, i.end() - 1)),
+        _ => None,
+    });
+    if let Some((_, c)) = snap {
+        let x = s.x(c as f64);
+        ui.painter().vline(x, ui.clip_rect().y_range(), Stroke::new(1.5, theme::B));
+    }
+    if let Some(t) = drag_text(app, what) {
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("asm_drag")));
+        let g = p.layout_no_wrap(t, FontId::proportional(13.0), Color32::WHITE);
+        let at = pos2(pos.x + 14.0, ui.clip_rect().top() - g.size().y - 12.0);
+        p.rect_filled(
+            Rect::from_min_size(at - vec2(8.0, 4.0), g.size() + vec2(16.0, 8.0)),
+            theme::R,
+            Color32::from_black_alpha(220),
+        );
+        p.galley(at, g, Color32::WHITE);
+    }
+}
+
+fn is_part(what: Dragged, id: u64) -> bool {
+    match what {
+        Dragged::Roll(a, b) => a == id || b == id,
+        Dragged::Move(i) | Dragged::In(i) | Dragged::Out(i) | Dragged::Slip(i) | Dragged::Speed(i) => i == id,
+        Dragged::Settings(i) | Dragged::Place(i) => i == id,
+    }
+}
+
+/// Values under the mouse during a drag.
+fn drag_text(app: &App, what: Dragged) -> Option<String> {
+    let get = |id| app.asm.edit.get(id);
+    Some(match what {
+        Dragged::Move(id) => crate::tf!("début {}", "start {}", get(id)?.start),
+        Dragged::In(id) => {
+            crate::tf!("cut in {} · {} images", "cut in {} · {} frames", get(id)?.src_in(), get(id)?.len())
+        }
+        Dragged::Out(id) => {
+            crate::tf!("cut out {} · {} images", "cut out {} · {} frames", get(id)?.src_out(), get(id)?.len())
+        }
+        Dragged::Roll(a, b) => format!("cut out {} · cut in {}", get(a)?.src_out(), get(b)?.src_in()),
+        Dragged::Slip(id) => format!("slip {:+} · {} – {}", get(id)?.slip, get(id)?.src_in(), get(id)?.src_out()),
+        Dragged::Speed(id) => crate::tf!("{:.1} % · {} images", "{:.1} % · {} frames", get(id)?.speed, get(id)?.len()),
+        Dragged::Settings(_) | Dragged::Place(_) => return None,
+    })
+}
+
+// ====================================================================== drop from the browser
+/// Where something dropped at `x` goes: on the nearest end of the shot under the mouse, at the start of a hole, or
+/// after the last shot.
+fn place_at(e: &Edit, x: f64, shift: bool) -> Place {
+    let f = (x.floor() as i64).max(1);
+    if let Some(i) = e.at(f) {
+        let first = x < (i.start + i.end()) as f64 / 2.0;
+        return Place::At { frame: if first { i.start } else { i.end() }, shift };
+    }
+    if f > e.last() {
+        return Place::End;
+    }
+    let hole = e.items.iter().map(|i| i.end()).filter(|n| *n <= f).max().unwrap_or(1);
+    Place::At { frame: hole, shift }
+}
+
+fn drop_place(app: &mut App, ui: &egui::Ui, area: Rect, s: Scale) {
+    if !dragging(app) {
+        return;
+    }
+    let (pos, ctrl) = ui.input(|i| (i.pointer.latest_pos(), i.modifiers.command));
+    let Some(pos) = pos else { return };
+    if app.view.rect.contains(pos) {
+        app.asm.drop_at = Some(Place::End);
+    } else if area.expand(10.0).contains(pos) {
+        app.asm.drop_at = Some(place_at(&app.asm.edit, s.frame(pos.x), !ctrl));
+    }
+    let Some(place) = app.asm.drop_at else { return };
+    let (f, shift) = match place {
+        Place::At { frame, shift } => (frame, shift),
+        _ => (app.asm.edit.append_at(), false),
+    };
+    let x = s.x(f as f64).max(area.left() + 1.0);
+    let p = ui.painter();
+    p.vline(x, area.top() + 6.0..=area.bottom(), Stroke::new(4.0, theme::B));
+    if shift && f <= app.asm.edit.last() {
+        let t = tr("Les suivants se décalent · Ctrl : sans décaler");
+        let g = p.layout_no_wrap(t.into(), FontId::proportional(12.0), theme::TX);
+        let at = pos2((x + 8.0).min(area.right() - g.size().x - 8.0), area.top() + 3.0);
+        p.rect_filled(Rect::from_min_size(at - vec2(5.0, 1.0), g.size() + vec2(10.0, 3.0)), 3.0, theme::HOVER);
+        p.galley(at, g, theme::TX);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::Source;
+
+    #[test]
+    fn timecodes_read_back() {
+        for (f, t) in [(1, "00:00:00:00"), (25, "00:00:00:24"), (26, "00:00:01:00"), (90_001, "01:00:00:00")] {
+            assert_eq!(timecode(f, 25.0), t);
+            assert_eq!(parse_timecode(t, 25.0), Some(f));
+        }
+        assert_eq!(timecode(25, 23.976), "00:00:01:00");
+        assert_eq!(parse_timecode("1:05", 24.0), Some(30));
+        assert_eq!(parse_timecode("a", 24.0), None);
+    }
+
+    #[test]
+    fn labels_have_room() {
+        for ppf in [0.01, 0.4, 3.0, 40.0] {
+            assert!(tick_step(ppf, 60.0, None) as f64 * ppf >= 60.0);
+            assert!(tick_step(ppf, 96.0, Some(24.0)) as f64 * ppf >= 96.0);
+        }
+        assert_eq!(tick_step(1.0, 60.0, None), 100);
+        assert_eq!(tick_step(5.0, 96.0, Some(24.0)), 24);
+    }
+
+    #[test]
+    fn snaps_the_nearest_edge() {
+        // a shot of 10 frames moved by 38.6, near a cut at 50 by its end
+        assert_eq!(snapped(&[1, 11], 38.6, &[1, 30, 50], 4.0), Some((39, 50)));
+        assert_eq!(snapped(&[1, 11], 34.0, &[1, 30, 50], 4.0), None);
+    }
+
+    #[test]
+    fn a_drop_goes_to_the_nearest_cut() {
+        let mut e = Edit::default();
+        e.insert(
+            vec![Item::new(Source::default(), "JPG", 1, 10), Item::new(Source::default(), "JPG", 1, 10)],
+            1,
+            false,
+        );
+        assert_eq!(place_at(&e, 3.0, true), Place::At { frame: 1, shift: true });
+        assert_eq!(place_at(&e, 9.0, true), Place::At { frame: 11, shift: true });
+        assert_eq!(place_at(&e, 12.0, false), Place::At { frame: 11, shift: false });
+        assert_eq!(place_at(&e, 30.0, true), Place::End);
+        let last = e.items[1].id;
+        e.move_to(last, 31);
+        assert_eq!(
+            place_at(&e, 20.0, true),
+            Place::At { frame: 11, shift: true },
+            "in the hole, against the first shot"
+        );
+    }
+}

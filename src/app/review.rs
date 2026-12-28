@@ -34,7 +34,8 @@ impl App {
             ],
             grade: [self.grade_for(0), self.grade_for(1)],
             mode,
-            base: self.base_size(),
+            // Assemble: the image of the shot itself, not placed in the frame of the edit
+            base: self.disp_size(0).filter(|_| self.asm.on).unwrap_or_else(|| self.base_size()),
             slot_b: self.slot_rect(1),
             mask: (0..4).filter(|i| self.cmp.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i)),
             from_b: self.matte_from_b(),

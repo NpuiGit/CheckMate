@@ -55,7 +55,12 @@ impl App {
     /// Forgets the tracks of clips no longer loaded in A or B and stops their decodes
     /// (a long movie's track weighs hundreds of MB: replacing the media must free it).
     pub(super) fn prune_audio(&mut self) {
-        let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()].into_iter().flatten().map(|c| c.shared.uid).collect();
+        let keep: Vec<u64> = [self.a.as_ref(), self.b.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|c| c.shared.uid)
+            .chain(self.asm_uids())
+            .collect();
         self.audio.tracks.retain(|k, _| keep.contains(k));
         self.audio.jobs.retain(|k, cancel| {
             let alive = keep.contains(k);
@@ -106,7 +111,7 @@ impl App {
         let (Some(c), Some(_)) = (c, track) else { return };
         let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
         // sound is only played at the movie's frame rate (otherwise it would drift constantly)
-        let same_speed = movie_fps > 0.0 && (self.play_rate() - movie_fps).abs() < 0.01;
+        let same_speed = movie_fps > 0.0 && self.shot_speed_ok() && (self.play_rate() - movie_fps).abs() < 0.01;
         if !self.audio.on || !self.play.playing || self.play.waiting || self.play.dir < 0 || !same_speed {
             self.audio.out.pause();
             return;
@@ -120,6 +125,11 @@ impl App {
         self.audio.out.play_at(secs, 0.12);
     }
 
+    /// The shot of the edit isn't sped up nor slowed down (always true in Compare).
+    fn shot_speed_ok(&self) -> bool {
+        !self.asm.on || self.asm_plain_speed()
+    }
+
     /// Sound is playing along with the image (on, forward, at the movie's frame rate, track loaded).
     pub(super) fn sound_leads(&self) -> bool {
         if !self.audio.on || !self.audio.out.ok || self.play.dir < 0 {
@@ -130,6 +140,7 @@ impl App {
         let Some(c) = c else { return false };
         let movie_fps = c.shared.movie.as_ref().map(|m| m.fps).unwrap_or(0.0);
         movie_fps > 0.0
+            && self.shot_speed_ok()
             && (self.play_rate() - movie_fps).abs() < 0.01
             && matches!(self.audio.tracks.get(&c.shared.uid), Some(Some(_)))
     }

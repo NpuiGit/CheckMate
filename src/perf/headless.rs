@@ -281,6 +281,201 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Three shots of ten frames, each in JPEG and PNG.
+    fn three_shots(tag: &str) -> (std::path::PathBuf, crate::projects::Store) {
+        use crate::projects::{templates, Project, Store};
+        let dir = std::env::temp_dir().join(format!("checkmate_assemble_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let img = image::RgbImage::new(16, 8);
+        for shot in ["sh_0010", "sh_0020", "sh_0030"] {
+            for (dept, v) in [("compositing", 1), ("compositing", 2), ("lighting", 7)] {
+                let name = format!("{shot}-{dept}-work_v{v:03}");
+                let d = dir.join("p/WORK/shots").join(shot).join("images").join(dept).join(&name);
+                for ext in ["jpg", "png"] {
+                    std::fs::create_dir_all(d.join(ext)).unwrap();
+                    for f in 1001..=1010 {
+                        img.save(d.join(ext).join(format!("{name}.{f}.{ext}"))).unwrap();
+                    }
+                }
+            }
+        }
+        let mut store = Store::transient(None);
+        store.add(Project::new("p", &dir.join("p").to_string_lossy(), templates::builtin().folders));
+        let first = store.list[0].id.clone();
+        store.set_active(&first);
+        (dir, store)
+    }
+
+    fn assembled(tag: &str) -> (std::path::PathBuf, Headless) {
+        let (dir, store) = three_shots(tag);
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        assert!(h.until(WAIT, |a| a.browser.shots.len() == 3));
+        h.app.set_assemble(true);
+        h.frame();
+        let names: Vec<String> = h.app.browser.shots.iter().map(|s| s.name.clone()).collect();
+        h.app.asm_add_shots(names, crate::app::Place::End);
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 3 && a.a.is_some()));
+        (dir, h)
+    }
+
+    /// Slot A follows the playhead of the edit; Compare comes back as it was.
+    #[test]
+    fn assemble_plays_shots_in_a_row() {
+        let (dir, mut h) = assembled("row");
+        let a = &h.app.asm.edit;
+        assert!(a.items.iter().all(|i| i.format == "JPG" && i.source.dept == "compositing" && i.source.number == 2));
+        assert_eq!(a.items.iter().map(|i| i.start).collect::<Vec<_>>(), [1, 11, 21]);
+        h.app.set_pos(15);
+        assert_eq!((h.app.play.frame, h.app.a.as_ref().unwrap().version.shot.as_str()), (1005, "sh_0020"));
+        // cuts from handles: the shots still touch
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| ids.iter().for_each(|id| e.set_handles(*id, 2)));
+        assert_eq!(h.app.pos_range(), (1, 18));
+        h.app.set_pos(7);
+        assert_eq!(h.app.play.frame, 1003);
+        // every image, across the cuts, without waiting
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 18), "{} images in memory", h.app.asm.cached_count);
+        h.app.play.fps_text = "200".into();
+        h.app.go_to_start();
+        h.app.toggle_play();
+        let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        assert!(h.until(WAIT, |a| {
+            seen.borrow_mut().extend(a.a.as_ref().map(|c| c.version.shot.clone()));
+            seen.borrow().len() == 3 && a.asm.pos < 6
+        }));
+        h.app.stop();
+        // other format, same cut
+        h.app.asm_set_format(ids[1], "PNG".into());
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[1]).unwrap().format == "PNG"));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().len(), 6);
+        // version opened from the browser: takes the place of the one of its shot
+        let v = h.app.asm_clip(ids[2]).unwrap().version.clone();
+        let old = std::path::PathBuf::from(v.path.to_string_lossy().replace("v002", "v001"));
+        let old =
+            crate::scanner::Version { name: v.name.replace("v002", "v001"), number: 1, path: old, scanned: false, ..v };
+        h.app.defer(crate::app::Deferred::LoadA(old, None, true));
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[2]).unwrap().source.number == 1));
+        assert_eq!(h.app.asm.edit.items.len(), 3);
+        h.app.asm_undo();
+        assert!(h.until(WAIT, |a| a.asm_clip(ids[2]).is_some_and(|c| c.version.number == 2)));
+        // a hole is black, a drawing of it doesn't need an image
+        h.app.asm_edit(|e| e.move_to(ids[2], 40));
+        h.app.set_pos(30);
+        assert!(h.app.a.is_none());
+        h.frame();
+        // back to Compare, then to the edit
+        h.app.set_assemble(false);
+        assert!(h.app.a.is_none());
+        h.frame();
+        h.app.asm_open_in_compare(ids[0], false);
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        h.app.set_frame(1006);
+        h.app.set_assemble(true);
+        assert_eq!(h.app.asm.pos, 30);
+        h.frame();
+        h.app.set_assemble(false);
+        assert_eq!((h.app.play.frame, h.app.a.as_ref().unwrap().version.shot.as_str()), (1006, "sh_0010"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn assemble_edit_comes_back_at_the_next_launch() {
+        let (dir, mut h) = assembled("saved");
+        let id = h.app.asm.edit.items[1].id;
+        h.app.asm_edit(|e| {
+            e.set_cut(id, 1003, 1005, true);
+            e.set_speed(id, 50.0);
+        });
+        h.app.set_pos(12);
+        h.app.asm_save();
+        let items = h.app.asm.edit.items.clone();
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        h.app.set_assemble(true);
+        assert_eq!(h.app.asm.edit.items, items);
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        assert_eq!((h.app.asm.pos, h.app.play.frame), (12, 1003));
+        // a file that can't be read is left alone
+        h.app.set_assemble(false);
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let file = std::fs::read_dir(dir.join("edits")).unwrap().next().unwrap().unwrap().path();
+        std::fs::write(&file, "{ later").unwrap();
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        h.app.set_assemble(true);
+        assert!(h.app.asm.edit.is_empty() && h.app.dialog.is_some());
+        h.app.asm_edit(|e| {
+            e.insert(items, 1, false);
+        });
+        h.app.asm_save();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ later");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The timeline with the mouse: a block moved, trimmed, slipped; a shot of the browser dropped between two others.
+    #[test]
+    fn assemble_timeline_follows_the_mouse() {
+        use crate::app::Tool;
+        let (dir, mut h) = assembled("mouse");
+        h.app.asm.two_tracks = true;
+        h.app.asm.snap = false;
+        h.app.asm.window = Some(h.app.asm.edit.items[0].id);
+        drawn(&mut h);
+        h.app.asm.window = None;
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        let shapes = drawn(&mut h);
+        let at = |shapes: &[egui::epaint::ClippedShape], t: &str| -> Vec<egui::Pos2> {
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t => Some(s.pos),
+                _ => None,
+            };
+            shapes.iter().filter_map(text).collect()
+        };
+        // the names in the blocks (the first ones are in the browser)
+        let block = |shapes: &[egui::epaint::ClippedShape], t: &str| {
+            at(shapes, t).into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap() + egui::vec2(20.0, 8.0)
+        };
+        let (b2, b3) = (block(&shapes, "sh_0020"), block(&shapes, "sh_0030"));
+        let ppf = (block(&shapes, "sh_0030").x - block(&shapes, "sh_0010").x) / 20.0;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_after(h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+            drawn_after(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)]);
+            drawn_after(h, vec![button(to, false)]);
+        };
+        drag(&mut h, b3, b3 + egui::vec2(ppf * 5.0, 0.0));
+        assert_eq!(h.app.asm.edit.get(ids[2]).unwrap().start, 26);
+        h.app.asm_undo();
+        h.app.asm.tool = Tool::Trim;
+        drag(&mut h, b2, b2 + egui::vec2(ppf * 2.0, 0.0));
+        let i = h.app.asm.edit.get(ids[1]).unwrap().clone();
+        assert_eq!((i.cut_in, i.start, i.end()), (1003, 13, 21));
+        // the view follows the length of the edit, unchanged here
+        h.app.asm.tool = Tool::Slip;
+        drag(&mut h, b2 + egui::vec2(ppf * 3.0, 0.0), b2 + egui::vec2(ppf * 4.0, 0.0));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().slip, -1);
+        h.app.asm.tool = Tool::Select;
+        // from the browser, on the left half of the second shot
+        let row = at(&shapes, "sh_0010").into_iter().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap() + egui::vec2(8.0, 6.0);
+        let start = h.app.asm.edit.get(ids[1]).unwrap().start;
+        drag(&mut h, row, b2 + egui::vec2(ppf * 2.5, 0.0));
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4));
+        let new = h.app.asm.edit.items.iter().find(|i| !ids.contains(&i.id)).unwrap();
+        assert_eq!((new.source.shot.as_str(), new.start), ("sh_0010", start));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().start, start + 10);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// One frame with these events, then the shapes of the following ones.
     fn drawn_after(h: &mut Headless, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
         for e in events {

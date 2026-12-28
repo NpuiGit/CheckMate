@@ -29,6 +29,17 @@ pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
     [v.x, v.y]
 }
 
+/// Screen to the space of the annotations: the display space, or in Assemble the current shot, moved and scaled in it.
+fn to_note(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
+    let p = to_image(app, vp, c, s);
+    let (o, k) = app.note_space();
+    [(p[0] - o[0]) / k[0], (p[1] - o[1]) / k[1]]
+}
+/// Eraser radius in that space.
+fn eraser_r(app: &App) -> f32 {
+    ERASER_R / (app.view.zoom * app.note_space().1[0]).max(1e-3)
+}
+
 pub(super) fn fit_zoom(vp: Rect, c: Vec2) -> f32 {
     ((vp.width() - 2.0) / c.x).min((vp.height() - 2.0) / c.y).max(0.01)
 }
@@ -65,6 +76,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     app.view.size = rect.size();
     app.view.rect = rect;
     let painter = ui.painter_at(rect);
+    if app.asm.on && app.a.is_none() {
+        return assemble::no_image(app, ui, rect);
+    }
     if app.a.is_none() {
         let c = rect.center();
         let icon = Rect::from_center_size(c - vec2(0.0, 46.0), vec2(46.0, 46.0));
@@ -186,15 +200,20 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.scrub_start();
         } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
+        } else if let Some(id) =
+            app.asm.cur.filter(|_| app.asm.on && app.asm.tool == crate::app::Tool::Place && app.annot.tool.is_none())
+        {
+            app.asm_drag_start(crate::app::Dragged::Place(id), 0.0, (0.0, 0.0));
+            app.view.drag = Some("place");
         } else if app.annot.tool == Some("erase") {
             app.annot.draft_vp = vi;
             app.view.drag = Some("erase");
             app.erase_begin();
             let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
-            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_at(side, to_note(app, vp, c, pos), eraser_r(app));
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
-                let ip = to_image(app, vp, c, pos);
+                let ip = to_note(app, vp, c, pos);
                 app.annot.draft = Some(Shape {
                     kind: t.into(),
                     pts: vec![ip, ip],
@@ -257,7 +276,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     if moves.last() != Some(&pos) {
                         moves.push(pos);
                     }
-                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_image(app, vp, c, *p)).collect();
+                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_note(app, vp, c, *p)).collect();
                     if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
                             d.pts.extend(ips);
@@ -270,7 +289,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     let vi = app.annot.draft_vp;
                     let vp = vps.get(vi).copied().unwrap_or(vp);
                     let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
-                    let r = ERASER_R / app.view.zoom.max(1e-3);
+                    let r = eraser_r(app);
                     // along the whole move, so a fast swipe doesn't jump over a thin line
                     let mut moves: Vec<Pos2> = ctx.input(|i| {
                         i.events
@@ -289,10 +308,23 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         let steps = ((m - last).length() / ERASER_R).ceil().max(1.0) as usize;
                         for k in 1..=steps {
                             let q = last + (m - last) * (k as f32 / steps as f32);
-                            app.erase_at(side, to_image(app, vp, c, q), r);
+                            app.erase_at(side, to_note(app, vp, c, q), r);
                         }
                         last = m;
                     }
+                }
+                Some("place") => {
+                    let from = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    let d = (pos - from) / app.view.zoom.max(1e-3);
+                    let id = app.asm.cur.unwrap_or_default();
+                    app.asm_drag_to(
+                        |e| {
+                            if let Some(i) = e.get_mut(id) {
+                                i.pos = [(i.pos[0] + d.x).round(), (i.pos[1] + d.y).round()];
+                            }
+                        },
+                        |_| None,
+                    );
                 }
                 Some("scrub") => {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
@@ -331,6 +363,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
+        if app.view.drag == Some("place") {
+            app.asm_drag_end();
+        }
         if app.view.drag == Some("scrub") {
             app.scrub_end();
         }
@@ -344,7 +379,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             let (vi, vp) = vp_at(pos);
             let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
             app.erase_begin();
-            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_at(side, to_note(app, vp, c, pos), eraser_r(app));
             app.erase_end();
         }
     }
@@ -352,7 +387,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(pos) = pointer {
             let (vi, vp) = vp_at(pos);
             app.annot.draft_vp = if app.cmp.mode == Mode::Side { vi.min(1) } else { 0 };
-            app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
+            app.annot.text_prompt = Some((to_note(app, vp, c, pos), String::new()));
         }
     }
     if resp.double_clicked() && mods.shift && app.crop_frame().is_some() {
@@ -606,7 +641,8 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         }
         // side by side: each half shows the shapes drawn on it; the other modes show the A ones
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
-        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
+        let (o, k) = app.note_space();
+        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, [o[0] + q[0] * k[0], o[1] + q[1] * k[1]]), 1.0);
         images.push(img_rect.intersect(*vp));
     }
     if app.cmp.mode == Mode::Side && vps.len() > 1 {

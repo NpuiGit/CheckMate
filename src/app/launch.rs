@@ -71,6 +71,8 @@ impl App {
         let Some(first) = req.paths.first().cloned() else {
             return;
         };
+        // opened from Explorer: to look at it alone
+        self.set_assemble(false);
         self.restore_pending = false;
         match req.slot {
             Slot::A => self.defer(Deferred::OpenDroppedA(first)),

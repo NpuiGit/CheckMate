@@ -305,7 +305,12 @@ pub const HK_TOOL_ERASE: Action =
     Action::new("annot.erase", Group::Annotations, "Gomme", &[plain(Key::X)], |app, _| app.select_tool("erase"));
 pub const HK_UNDO: Action =
     Action::new("annot.undo", Group::Annotations, "Annuler la dernière annotation", &[ctrl(Key::Z)], |app, _| {
-        app.undo_shape()
+        // Assemble: the edit, unless an annotation tool is in hand
+        if app.asm.on && app.annot.tool.is_none() {
+            app.asm_undo()
+        } else {
+            app.undo_shape()
+        }
     });
 pub const HK_PREV_ANNOTATED: Action = Action::new(
     "annot.prev_frame",

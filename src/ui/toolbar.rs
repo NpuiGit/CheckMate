@@ -379,6 +379,8 @@ fn analysis_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
         if icons::button(ui, "export", s, open, tip).clicked() {
             if open {
                 app.export_win = None;
+            } else if app.asm.on {
+                app.warn(crate::i18n::tr("L'export du montage arrivera dans une prochaine version. Pour exporter un shot seul : clic droit sur lui dans la timeline, Ouvrir dans Compare."));
             } else {
                 app.export_win = Some(crate::export_ui::ExportWin::open(app));
             }

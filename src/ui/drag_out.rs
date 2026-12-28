@@ -44,14 +44,21 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
     let (down, pos, screen, gone) = ctx.input(|i| {
         (i.pointer.primary_down(), i.pointer.latest_pos(), i.content_rect(), i.pointer.hover_pos().is_none())
     });
-    if !down || ctx.input(|i| i.key_pressed(Key::Escape)) {
-        app.dragout.current = None;
+    let cancel = ctx.input(|i| i.key_pressed(Key::Escape));
+    if !down || cancel {
+        let d = app.dragout.current.take();
+        // Assemble: dropped in the edit
+        if let (Some(d), Some(place)) = (d, app.asm.drop_at.take().filter(|_| app.asm.on && !cancel)) {
+            app.asm_add(vec![crate::app::Media::Version(Box::new(d.version), None)], place);
+        }
         return;
     }
     let Some(pos) = pos else { return };
     // label under the mouse
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag_out_tag")));
-    let txt = if d.items.len() > 1 {
+    let txt = if app.asm.on {
+        d.version.short()
+    } else if d.items.len() > 1 {
         crate::tf!(
             "⇲ {} — {} médias : choix au lâcher",
             "⇲ {} — {} media: pick on release",
