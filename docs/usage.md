@@ -169,7 +169,9 @@ on. On the timeline, each note is a yellow bar above the shots; clicking it goes
 note of its version, also shown in Compare. To make it cover **several shots**, pull an end of its bar or type its frames in
 the panel: it then belongs to the edit, is shown with its drawings over all these shots, and its ends follow the images they
 were put on when the edit changes. Back on a single shot, it is a note of its version again. The general remarks at the top
-of the panel are those of the edit; the PDF is the one of the notes of the shot shown.
+of the panel are those of the edit. The **PDF export** takes every note of the edit, in the order of the timeline: for each
+one, its frames and timecode in the edit, its shots, and its first image with its drawings (the image of the shot, without
+its position and scale).
 
 Not available yet: importing an edit (XML), exporting it, comparison modes.
 

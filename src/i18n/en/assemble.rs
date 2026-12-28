@@ -95,10 +95,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Montage", "Edit"),
     ("Notes du montage", "Notes of the edit"),
     ("Remarques générales sur ce montage…", "General remarks about this edit…"),
-    (
-        "Voir le PDF des notes du shot affiché, puis l'exporter",
-        "See the PDF of the notes of the shot shown, then export it",
-    ),
+    ("Shots", "Shots"),
     // browser
     ("Ajouter à la fin du montage", "Add at the end of the edit"),
     ("Aller au shot dans la timeline", "Go to the shot in the timeline"),

@@ -30,6 +30,8 @@ pub struct NotesState {
     pub reveal: bool,
     /// give the keyboard to the selected note's text (note just created)
     pub focus_text: bool,
+    /// notes of the panel in the order shown
+    pub order: Vec<String>,
     /// version whose general note is `text`
     pub text_of: Option<PathBuf>,
     /// version with a note typed and not saved yet (saved with the general note)

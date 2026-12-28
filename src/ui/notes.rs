@@ -58,8 +58,7 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     if r.lost_focus() {
         app.save_note();
     }
-    // Assemble: the PDF is still the one of a version, the shot shown
-    let has_notes = app.notes_path().is_some_and(|p| !app.store.notes(&p).notes.is_empty());
+    let has_notes = if app.asm.on { !app.asm.notes.is_empty() } else { !app.store.notes(&path).notes.is_empty() };
     let mut preview = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
@@ -69,11 +68,7 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
         }
         // above the list: always visible, however long the list; the export happens from the preview
         if has_notes {
-            let tip = if app.asm.on {
-                crate::i18n::tr("Voir le PDF des notes du shot affiché, puis l'exporter")
-            } else {
-                crate::i18n::tr("Voir le PDF de la review, puis l'exporter")
-            };
+            let tip = crate::i18n::tr("Voir le PDF de la review, puis l'exporter");
             // narrow panel: a shorter label
             let label = if ui.available_width() > 190.0 { crate::i18n::tr("Visualiser / Exporter PDF") } else { "PDF" };
             preview = theme::icon_text(ui, "file-pdf", label).tip(tip).clicked();
@@ -82,7 +77,14 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     if preview {
         app.preview_review();
     }
-    let cards = if app.asm.on { edit_cards(app) } else { version_cards(app, &path) };
+    let mut cards = if app.asm.on { edit_cards(app) } else { version_cards(app, &path) };
+    // a frame dragged past the one of another note: the cards wait for the release to change places
+    if ui.input(|i| i.pointer.primary_down()) {
+        let order = &app.notes.order;
+        cards.sort_by_key(|c| order.iter().position(|id| *id == c.id).unwrap_or(usize::MAX));
+    } else {
+        app.notes.order = cards.iter().map(|c| c.id.clone()).collect();
+    }
     app.notes.images.card_rects.clear();
     let mut view: Option<String> = None;
     let mut unlink: Option<(String, String)> = None;
@@ -106,9 +108,10 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
             let frame = egui::Frame::NONE
                 .inner_margin(egui::Margin { left: 13, right: 12, top: 9, bottom: 10 })
                 .fill(if sel { theme::SEL } else { theme::CARD });
-            // its own ids: the list changes under a field being dragged, when the note goes over other shots
+            // its own ids, whatever its place in the list: a field being typed in keeps the keyboard
+            let own = egui::UiBuilder::new().scope_id(egui::Id::unique(("note_card", &id)));
             let card = ui
-                .push_id(&id, |ui| {
+                .scope_builder(own, |ui| {
                     frame.show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let head = ui.horizontal(|ui| {
@@ -121,11 +124,11 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
                             ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
                             let (mut na, mut nb) = (a, b);
                             let r_in = ui
-                                .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
+                                .add(frame_field(&mut na, bounds))
                                 .tip(crate::i18n::tr("Première frame de la note (clic : taper)"));
                             ui.label(RichText::new("–").color(theme::TX3));
                             let r_out = ui
-                                .add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
+                                .add(frame_field(&mut nb, bounds))
                                 .tip(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
                             // typing or dragging a frame field of another note selects it
                             if !sel && [&r_in, &r_out].iter().any(|r| r.gained_focus() || r.drag_started()) {
@@ -268,6 +271,11 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     review_preview_window(app, ui.ctx());
 }
 
+/// First or last frame of a note. Typed, it is read once typed: the first digit alone would send the note to the start.
+fn frame_field(f: &mut i64, bounds: (i64, i64)) -> egui::DragValue<'_> {
+    egui::DragValue::new(f).speed(0.2).range(bounds.0..=bounds.1).update_while_editing(false)
+}
+
 /// One note of the list; frames of the version, or of the edit.
 struct Card {
     id: String,
@@ -296,16 +304,9 @@ fn version_cards(app: &mut App, path: &std::path::Path) -> Vec<Card> {
 
 /// Notes of the whole edit, in its order; one of a version that is there twice is listed once.
 fn edit_cards(app: &mut App) -> Vec<Card> {
-    let mut seen = std::collections::HashSet::new();
-    let list: Vec<_> = app.asm.notes.iter().filter(|n| seen.insert(n.id.clone())).cloned().collect();
     let mut cards = vec![];
-    for n in list {
-        let at = |f| app.asm.edit.at(f).map(|i| crate::app::shot_name(&i.source).to_string());
-        let place = match (at(n.from), at(n.to)) {
-            (Some(a), Some(b)) if a != b => format!("{a} → {b}"),
-            (Some(a), _) | (None, Some(a)) => a,
-            (None, None) => crate::i18n::tr("Montage").to_string(),
-        };
+    for n in app.asm_notes_once() {
+        let place = app.asm_note_place(&n);
         let Some(file) = app.note_file(&n.id) else { continue };
         if let Some(x) = app.store.notes(&file).notes.iter().find(|x| x.id == n.id) {
             let (text, images) = (x.text.clone(), x.images.clone());

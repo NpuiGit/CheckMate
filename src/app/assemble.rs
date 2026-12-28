@@ -113,7 +113,7 @@ pub struct Assemble {
     /// shot whose media is in slot A
     pub cur: Option<u64>,
     /// media of the other shots
-    clips: HashMap<u64, ClipState>,
+    pub(super) clips: HashMap<u64, ClipState>,
     loading: HashSet<u64>,
     pub failed: HashMap<u64, String>,
     /// shots being added
@@ -296,6 +296,12 @@ fn source_of(v: &Version) -> Source {
         path: v.path.clone(),
         loose: v.loose,
     }
+}
+
+/// HH:MM:SS:FF of a frame of the edit, from 00:00:00:00.
+pub fn asm_timecode(pos: i64, fps: f64) -> String {
+    let (n, f) = ((pos - 1).max(0), fps.round().max(1.0) as i64);
+    format!("{:02}:{:02}:{:02}:{:02}", n / (3600 * f), n / (60 * f) % 60, n / f % 60, n % f)
 }
 
 /// Name of a shot in the edit: without the version for a media outside the projects.
@@ -1259,3 +1265,16 @@ pub(super) const ACTIONS: &[Action] = &[
     HK_REMOVE,
     HK_REDO,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timecodes_read_back() {
+        for (f, t) in [(1, "00:00:00:00"), (25, "00:00:00:24"), (26, "00:00:01:00"), (90_001, "01:00:00:00")] {
+            assert_eq!(asm_timecode(f, 25.0), t);
+        }
+        assert_eq!(asm_timecode(25, 23.976), "00:00:01:00");
+    }
+}

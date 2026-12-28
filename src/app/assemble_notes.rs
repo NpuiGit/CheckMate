@@ -234,6 +234,97 @@ impl App {
         }
     }
 
+    // ============================================================ review
+    /// Shots a note is on: the first and the last one.
+    pub fn asm_note_place(&self, n: &EditNote) -> String {
+        let at = |f| self.asm.edit.at(f).map(|i| shot_name(&i.source).to_string());
+        match (at(n.from), at(n.to)) {
+            (Some(a), Some(b)) if a != b => format!("{a} – {b}"),
+            (Some(a), _) | (None, Some(a)) => a,
+            (None, None) => crate::i18n::tr("Montage").to_string(),
+        }
+    }
+    /// Notes in the order of the edit; one of a version that is there twice is listed once.
+    pub fn asm_notes_once(&self) -> Vec<EditNote> {
+        let mut seen = HashSet::new();
+        self.asm.notes.iter().filter(|n| seen.insert(&n.id)).cloned().collect()
+    }
+    /// Review of the whole edit.
+    pub(super) fn asm_reviewed(&mut self) -> Option<Reviewed> {
+        if self.asm.edit.is_empty() {
+            return None;
+        }
+        // every note counts, also those of a shot not read yet
+        for i in &self.asm.edit.items {
+            self.asm.noted.insert(i.source.path.clone());
+        }
+        self.asm_list_notes();
+        let fps = self.fps();
+        let mut notes = vec![];
+        for n in self.asm_notes_once() {
+            let Some(file) = self.asm_note_file(n.shot) else { continue };
+            let Some(mut note) = self.store.notes(&file).notes.iter().find(|x| x.id == n.id).cloned() else { continue };
+            (note.frame_in, note.frame_out) = (n.from, n.to);
+            let image = self.asm.edit.at(n.from).map(|i| NoteImage {
+                shot: Some(i.id),
+                placed: n.shot.is_none(),
+                frame: i.source_at(n.from),
+                name: i.source.name.clone(),
+            });
+            let (place, tc) = (self.asm_note_place(&n), asm_timecode(n.from, fps));
+            notes.push(ReviewNote { note, place, tc, image });
+        }
+        let edit = &self.asm.edit;
+        let last = edit.last();
+        let info = vec![
+            (crate::i18n::tr("Shots"), edit.items.len().to_string()),
+            (
+                crate::i18n::tr("Durée"),
+                crate::tf!(
+                    "{last} frames  ·  {}  ·  {fps} i/s",
+                    "{last} frames  ·  {}  ·  {fps} fps",
+                    asm_timecode(last + 1, fps)
+                ),
+            ),
+        ];
+        let montage = crate::i18n::tr("Montage").to_string();
+        let project = self.projects.active().map(|p| p.name.clone()).filter(|n| !n.is_empty());
+        let (title, subtitle) = match project {
+            Some(p) => (p, montage),
+            None => (montage, String::new()),
+        };
+        let key = self.asm_notes_key();
+        Some(Reviewed { title, subtitle, info, note: self.store.notes(&key).note.clone(), notes })
+    }
+    /// First image of a note of the edit: slot A is lent to its shot meanwhile.
+    pub(super) fn asm_capture(&mut self, i: &NoteImage, shapes: &[Shape], crop: bool) -> Option<image::RgbImage> {
+        let id = i.shot?;
+        let back = (self.asm.cur, self.view.shown.clone());
+        if back.0 != Some(id) {
+            let clip = self.asm.clips.remove(&id)?;
+            if let (Some(old), Some(a)) = (back.0, self.a.take()) {
+                self.asm.clips.insert(old, a);
+            }
+            (self.a, self.asm.cur) = (Some(clip), Some(id));
+            // the size is the one of this shot
+            self.view.shown = [None, None];
+        }
+        let mut shapes = shapes.to_vec();
+        if i.placed {
+            let space = self.note_space();
+            shapes.iter_mut().for_each(|s| to_shot(s, space));
+        }
+        let img = self.note_capture(i.frame, &shapes, crop);
+        if back.0 != Some(id) {
+            if let Some(a) = self.a.take() {
+                self.asm.clips.insert(id, a);
+            }
+            self.a = back.0.and_then(|c| self.asm.clips.remove(&c));
+            (self.asm.cur, self.view.shown) = back;
+        }
+        img
+    }
+
     // ============================================================ drawings
     /// Place of a shot in the frame of the edit (nothing to change for the edit itself).
     fn asm_space(&self, shot: Option<u64>) -> Space {

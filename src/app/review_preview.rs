@@ -13,9 +13,9 @@ pub struct ReviewPreview {
 }
 
 impl App {
-    /// Builds the review PDF of the version in A and opens its preview.
+    /// Builds the review PDF of the version in A, or of the edit, and opens its preview.
     pub fn preview_review(&mut self) {
-        if self.a.is_none() {
+        if !self.has_media() {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));
             return;
         }

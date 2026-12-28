@@ -178,8 +178,9 @@ chacune. Dans la timeline, chaque note est une barre jaune au-dessus des shots ;
 shot est une note de sa version, visible aussi dans Compare. Pour qu'elle couvre **plusieurs shots**, étirer un bord de sa
 barre ou taper ses frames dans le panneau : elle appartient alors au montage, s'affiche avec ses dessins sur tous ces shots,
 et ses bords suivent les images où ils ont été posés quand le montage change. Ramenée sur un seul shot, elle redevient une
-note de sa version. Les remarques générales en haut du panneau sont celles du montage ; le PDF est celui des notes du shot
-affiché.
+note de sa version. Les remarques générales en haut du panneau sont celles du montage. L'**export PDF** prend toutes les notes du
+montage, dans l'ordre de la timeline : pour chacune, ses frames et son timecode dans le montage, ses shots, et sa première
+image avec ses dessins (l'image du shot, sans sa position ni son échelle).
 
 Pas encore disponible :
 importer un montage (XML), l'exporter, les modes de comparaison.

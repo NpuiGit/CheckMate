@@ -83,7 +83,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
     let right_w = right.iter().map(|l| l.size().x).fold(0.0, f32::max);
     // left: frame, position in the shot, state, missing frames
     let big = match (app.view.show_tc, app.asm.on) {
-        (true, true) => assemble_timeline::timecode(app.asm.pos, app.fps()),
+        (true, true) => crate::app::asm_timecode(app.asm.pos, app.fps()),
         (true, false) => app.timecode(f),
         _ => format!("{f}"),
     };

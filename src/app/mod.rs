@@ -512,6 +512,7 @@ impl App {
                 focus_text: false,
                 notes_dirty: None,
                 text_of: None,
+                order: vec![],
                 images: NoteImages::default(),
                 preview: None,
                 last_frame: None,

@@ -41,11 +41,6 @@ fn ruler_h(app: &App) -> f32 {
     RULER_H + assemble_notes::height(app)
 }
 
-/// HH:MM:SS:FF of a frame of the edit, from 00:00:00:00.
-pub(super) fn timecode(pos: i64, fps: f64) -> String {
-    let (n, f) = ((pos - 1).max(0), fps.round().max(1.0) as i64);
-    format!("{:02}:{:02}:{:02}:{:02}", n / (3600 * f), n / (60 * f) % 60, n / f % 60, n % f)
-}
 /// Frames to points.
 #[derive(Clone, Copy)]
 pub(super) struct Scale {
@@ -1100,14 +1095,6 @@ fn drop_place(app: &mut App, ui: &egui::Ui, area: Rect, s: Scale) {
 mod tests {
     use super::*;
     use crate::edit::Source;
-
-    #[test]
-    fn timecodes_read_back() {
-        for (f, t) in [(1, "00:00:00:00"), (25, "00:00:00:24"), (26, "00:00:01:00"), (90_001, "01:00:00:00")] {
-            assert_eq!(timecode(f, 25.0), t);
-        }
-        assert_eq!(timecode(25, 23.976), "00:00:01:00");
-    }
 
     #[test]
     fn labels_have_room() {

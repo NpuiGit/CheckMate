@@ -767,6 +767,27 @@ mod tests {
         assert_eq!(h.app.shown_shapes(), vec![s]);
         h.app.asm_edit(|e| e.get_mut(ids[1]).unwrap().scale = 50.0);
         assert_eq!(h.app.shown_shapes()[0].pts, [[-4.0, 0.0], [4.0, 8.0]], "at the same place of the frame");
+        // the review: every note of the edit, each with the image of its shot, and slot A as it was
+        let (pos, cur) = (h.app.asm.pos, h.app.asm.cur);
+        h.app.preview_review();
+        let r = &h.app.notes.preview.as_ref().unwrap().review;
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.anchors.len(), 2);
+        let texts: Vec<&str> = r
+            .pages
+            .iter()
+            .flatten()
+            .filter_map(|i| match i {
+                crate::pdf::Item::Text { s, .. } => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        for t in ["p", "Edit", "sh_0010 – sh_0030", "sh_0020"] {
+            assert!(texts.contains(&t), "{t} in {texts:?}");
+        }
+        assert_eq!((h.app.asm.pos, h.app.asm.cur, h.app.asm.edit.items.len()), (pos, cur, 3));
+        assert!(ids.iter().all(|id| h.app.asm_clip(*id).is_some()));
+        h.app.notes.preview = None;
         // follows its shots, and undo brings it back
         h.app.asm_edit(|e| e.move_to(ids[2], third + 10));
         assert_eq!(list(&h)[0], (None, 2, third + 11));
@@ -799,6 +820,75 @@ mod tests {
         assert_eq!(h.app.asm.pos, start + 2);
         h.app.delete_note(&id);
         assert_eq!(list(&h), [(Some(ids[1]), start + 2, start + 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// First and last frames of a note, typed or dragged in the panel: anywhere in the edit, past the other notes.
+    #[test]
+    fn assemble_note_frames_reach_the_whole_edit() {
+        let (dir, mut h) = assembled("note_fields");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        h.app.layout.show_notes = true;
+        for f in [4, 9, 15] {
+            h.app.set_pos(f);
+            h.app.add_text_note();
+            let id = h.app.notes.selected.clone().unwrap();
+            h.app.set_note_text(&id, &format!("n{f}"));
+        }
+        let id = h.app.notes.selected.clone().unwrap();
+        h.app.asm_set_note(Some(h.app.asm.edit.items[1].id), &id, 15, 17);
+        h.app.notes.focus_text = false;
+        let field = |h: &mut Headless, t: &str| {
+            drawn(h);
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t && s.pos.x > c.clip_rect.left() => {
+                    Some(s.pos + s.galley.size() / 2.0)
+                }
+                _ => None,
+            };
+            // the panel is on the right
+            let l: Vec<egui::Pos2> = drawn(h).iter().filter_map(text).collect();
+            l.into_iter().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let range = |h: &Headless| h.app.asm_note(&id).map(|n| (n.shot.is_some(), n.from, n.to)).unwrap();
+        let typed = |h: &mut Headless, was: &str, new: &str| {
+            let at = field(h, was);
+            drawn_after(h, vec![egui::Event::PointerMoved(at), button(at, true)]);
+            drawn_after(h, vec![button(at, false)]);
+            drawn(h);
+            for c in new.chars() {
+                drawn_after(h, vec![egui::Event::Text(c.to_string())]);
+            }
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            drawn_after(h, vec![key(true), key(false)]);
+            drawn(h);
+        };
+        typed(&mut h, "17", "26");
+        assert_eq!(range(&h), (false, 15, 26));
+        typed(&mut h, "15", "2");
+        assert_eq!(range(&h), (false, 2, 26), "before the notes that were before it");
+        typed(&mut h, "2", "15");
+        assert_eq!(range(&h), (false, 15, 26));
+        // dragged to the left, over the starts of the other notes, to the first frame
+        let at = field(&mut h, "15");
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(at), button(at, true)]);
+        for k in 1..=20 {
+            drawn_after(&mut h, vec![egui::Event::PointerMoved(at - egui::vec2(5.0 * k as f32, 0.0))]);
+        }
+        drawn_after(&mut h, vec![button(at - egui::vec2(100.0, 0.0), false)]);
+        assert_eq!(range(&h), (false, 1, 26));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
