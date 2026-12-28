@@ -360,7 +360,11 @@ fn ruler(app: &mut App, ui: &mut egui::Ui, r: Rect, s: Scale) {
         let x = s.x(f as f64).round() + 0.5;
         p.vline(x, r.top() + 5.0..=r.top() + 14.0, Stroke::new(1.0, theme::RAIL));
         let t = if tc { timecode(f, fps) } else { f.to_string() };
-        p.text(pos2(x + 4.0, r.top() + 10.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), theme::TX3);
+        let g = p.layout_no_wrap(t, FontId::proportional(11.5), theme::TX3);
+        // no half number at the right end
+        if x + 4.0 + g.size().x <= r.right() {
+            p.galley(pos2(x + 4.0, r.top() + 10.0 - g.size().y / 2.0), g, theme::TX3);
+        }
     }
 }
 
@@ -423,7 +427,6 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale) 
         _ => BLOCK,
     };
     p.rect_filled(r, 2.0, bg);
-    let name = p.layout_no_wrap(shot_name(&it.source).into(), bold(13.0), theme::TX);
     let mut x = r.left() + 8.0;
     let (y1, y2) = (r.top() + 14.0, r.top() + 32.0);
     let formats = formats(app, it);
@@ -431,6 +434,7 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale) 
     let chip = (r.width() > chip_w + 44.0)
         .then(|| Rect::from_min_size(pos2(r.right() - chip_w - 5.0, r.top() + 4.0), vec2(chip_w, 19.0)));
     let text_r = chip.map_or(r.right(), |c| c.left() - 4.0);
+    let name = fit_end(&p, shot_name(&it.source), text_r - x);
     let np = p.with_clip_rect(Rect::from_min_max(r.min, pos2(text_r, r.bottom())).intersect(p.clip_rect()));
     if r.width() > 14.0 {
         np.galley(pos2(x, y1 - name.size().y / 2.0), name.clone(), theme::TX);
@@ -468,7 +472,10 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale) 
             let v = p.layout_job(job);
             p.galley(pos2(r.left() + 8.0, y2 - v.size().y / 2.0), v, theme::TX2);
         }
-        p.galley(pos2(gx, y2 - g.size().y / 2.0), g, col);
+        // no half number in a narrow block (its tooltip has them all)
+        if gx + g.size().x <= r.right() - 2.0 {
+            p.galley(pos2(gx, y2 - g.size().y / 2.0), g, col);
+        }
     }
     // images in memory
     for &(a, b) in app.asm.cached.get(&it.id).into_iter().flatten() {
@@ -504,6 +511,23 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale) 
         }
         resp.tip(tip);
     }
+}
+
+/// Shot name in `w` points. Cut from its start: the shots of a project often share it, and differ at the end.
+fn fit_end(p: &egui::Painter, name: &str, w: f32) -> std::sync::Arc<egui::Galley> {
+    let lay = |t: String| p.layout_no_wrap(t, bold(13.0), theme::TX);
+    let full = lay(name.into());
+    if full.size().x <= w {
+        return full;
+    }
+    let mut g = full;
+    for (i, _) in name.char_indices().skip(1) {
+        g = lay(format!("…{}", &name[i..]));
+        if g.size().x <= w {
+            break;
+        }
+    }
+    g
 }
 
 /// "compositing · v012".
