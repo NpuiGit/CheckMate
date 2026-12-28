@@ -13,8 +13,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Cut à définir", "Cut to be set"),
     ("Cut in : première image du shot dans le montage", "Cut in: first frame of the shot in the edit"),
     ("Cut out : dernière image du shot dans le montage", "Cut out: last frame of the shot in the edit"),
-    ("Cut in sur l'image affichée", "Cut in at the frame shown"),
-    ("Cut out sur l'image affichée", "Cut out at the frame shown"),
     ("Définir le cut par une longueur de handles", "Set the cut from a length of handles"),
     ("Images de chaque côté", "Frames on each side"),
     ("Appliquer à ce shot", "Apply to this shot"),

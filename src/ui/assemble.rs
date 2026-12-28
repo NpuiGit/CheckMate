@@ -40,8 +40,8 @@ pub(super) fn workspace_menu(app: &mut App, ui: &mut egui::Ui, row: Rect) {
     }
 }
 
-/// Width of the frame and cut fields.
-const RANGE_W: f32 = 412.0;
+/// Width of the frame and cut fields, up to the right edge of the Handles button.
+const RANGE_W: f32 = 318.0;
 
 /// Current shot: its media as in the A / B header, then its frames and its cut.
 pub(super) fn shot_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
@@ -115,7 +115,6 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.spacing_mut().interact_size.y = 26.0;
         let (mut a, mut b) = (it.src_in(), it.src_out());
-        let here = app.play.frame;
         let field = |ui: &mut egui::Ui, v: &mut i64, tip: &str| {
             let r = theme::num(
                 ui,
@@ -137,22 +136,8 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
         }
         let before = (a, b);
         let mut set = field(ui, &mut a, tr("Cut in : première image du shot dans le montage"));
-        if icons::Button::new("map-pin-line", vec2(24.0, 26.0), 15.0)
-            .tip(tr("Cut in sur l'image affichée"))
-            .show(ui)
-            .clicked()
-        {
-            (a, set) = (here, true);
-        }
         ui.add_space(4.0);
         set |= field(ui, &mut b, tr("Cut out : dernière image du shot dans le montage"));
-        if icons::Button::new("map-pin-line", vec2(24.0, 26.0), 15.0)
-            .tip(tr("Cut out sur l'image affichée"))
-            .show(ui)
-            .clicked()
-        {
-            (b, set) = (here, true);
-        }
         if set {
             ui.data_mut(|d| d.remove::<(i64, i64)>(id));
             let ripple = app.asm.ripple;
@@ -174,7 +159,7 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
 
 fn handles_menu(app: &mut App, ui: &mut egui::Ui, it: &crate::edit::Item) {
     theme::menu(ui, 270.0);
-    let mut n = app.settings.get_i64("assemble/handles", 8).clamp(0, 999);
+    let mut n = app.settings.get_i64("assemble/handles", 10).clamp(0, 999);
     ui.horizontal(|ui| {
         ui.set_height(32.0);
         ui.add_space(10.0);

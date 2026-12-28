@@ -144,7 +144,7 @@ sinon les autres (PNG, EXR…).
 
 **Cuts.** La barre au-dessus de l'image montre le shot sous la tête de lecture : sa version, sa première et sa dernière
 image, son **cut in** et son **cut out**. Sans cut, tout le média est utilisé et le shot affiche **Cut à définir**.
-Tapez les frames, prenez l'image affichée avec le repère, ou utilisez **Handles** pour donner un nombre d'images à
+Tapez les frames, ou utilisez **Handles** pour donner un nombre d'images à
 laisser de chaque côté, pour ce shot ou pour tous ceux sans cut.
 
 **Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les handles

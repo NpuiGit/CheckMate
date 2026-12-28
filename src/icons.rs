@@ -84,7 +84,6 @@ phosphor!(
     "magnifying-glass",
     "magnifying-glass-minus",
     "magnifying-glass-plus",
-    "map-pin-line",
     "minus",
     "note-pencil",
     "paperclip",
