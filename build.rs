@@ -11,7 +11,9 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=/STACK:16777216");
         }
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("assets/checkmate.ico");
+        // 1 = icon of the exe (Explorer), 2 = window icon with Windows' light theme (`app_icon.rs`)
+        res.set_icon_with_id("assets/checkmate.ico", "1");
+        res.set_icon_with_id("assets/checkmate_light.ico", "2");
         res.set("ProductName", "CheckMate");
         res.set("FileDescription", "CheckMate - lecteur de vérification des sorties");
         if let Ok(tool) = std::env::var("WINDRES") {
@@ -22,6 +24,7 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=assets/checkmate.ico");
+    println!("cargo:rerun-if-changed=assets/checkmate_light.ico");
     // dev build (Dev build workflow): branch, commit and PR read by option_env! in dev_builds.rs
     for var in ["CHECKMATE_DEV_BRANCH", "CHECKMATE_DEV_SHA", "CHECKMATE_DEV_PR"] {
         println!("cargo:rerun-if-env-changed={var}");

@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="assets/checkmate.png" width="128" alt="CheckMate icon">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/checkmate_light.png">
+    <img src="assets/checkmate.png" width="128" alt="CheckMate icon">
+  </picture>
 </p>
 
 <h1 align="center">CheckMate</h1>

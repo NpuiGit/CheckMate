@@ -25,7 +25,7 @@ Windows exe from Linux (what CI and Release do):
 WINDRES=x86_64-w64-mingw32-windres cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-`WINDRES` embeds the `assets/checkmate.ico` icon; the MinGW linker is set in `.cargo/config.toml`.
+`WINDRES` embeds the `assets/checkmate.ico` and `checkmate_light.ico` icons; the MinGW linker is set in `.cargo/config.toml`.
 `build.rs` also raises the main thread's stack to 16 MB on Windows.
 
 Code quality (blocking in CI, see [ci-cd.md](ci-cd.md)):
@@ -55,6 +55,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | Module | Role |
 |---|---|
 | `main.rs` | entry point, eframe / wgpu window, log and crash capture |
+| `app_icon.rs` | icon of the main window, light or dark like Windows |
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
