@@ -115,4 +115,5 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Outil slip", "Slip tool"),
     ("Outil vitesse", "Speed tool"),
     ("Outil position et échelle", "Position and scale tool"),
+    ("Celles des shots sont aussi effacées dans Compare.\nLa note générale du montage est gardée.", "Those of the shots are also deleted in Compare.\nThe general note of the edit is kept."),
 ];
