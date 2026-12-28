@@ -422,6 +422,10 @@ mod tests {
         let i = h.app.asm.edit.get(ids[1]).unwrap();
         assert_eq!((i.source.number, i.format.as_str(), i.src_in(), i.src_out()), (7, "JPG", 1003, 1008));
         assert!(h.until(WAIT, |a| a.asm.cached_count == 26));
+        // the versions listed are those of the new department
+        let l = h.app.asm_dept_versions(ids[1]);
+        assert!(!l.is_empty() && l.iter().all(|v| v.dept == "lighting"));
+        assert_eq!(l[0].number, 7);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

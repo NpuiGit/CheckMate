@@ -70,7 +70,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Les suivants se décalent · Ctrl : sans décaler", "The following shots shift · Ctrl: no shift"),
     // settings window
     ("Temps", "Time"),
-    ("Transforme", "Transform"),
+    ("Transform", "Transform"),
     ("Vitesse", "Speed"),
     ("Échelle", "Scale"),
     ("Revenir à la valeur par défaut", "Back to the default value"),

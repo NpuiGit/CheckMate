@@ -53,7 +53,7 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     };
     theme::dim(ui, app.asm_clip(it.id).map(|c| c.label()).unwrap_or_else(|| it.source.name.clone()));
     ui.add_space(4.0);
-    theme::title(ui, tr("Transforme"));
+    theme::title(ui, tr("Transform"));
     let pos = row(ui, "Position", it.pos != [0.0; 2], "", |ui| {
         for (i, tip) in [(0, "Vers la droite, en pixels du montage"), (1, "Vers le bas, en pixels du montage")] {
             field(ui, 64.0, egui::DragValue::new(&mut new.pos[i]).speed(1.0).max_decimals(1), tr(tip));

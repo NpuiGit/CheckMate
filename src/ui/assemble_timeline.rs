@@ -20,10 +20,14 @@ const SNAP: f32 = 8.0;
 const GRAB: f32 = 7.0;
 const MAX_PPF: f64 = 40.0;
 
-const BLOCK: Color32 = Color32::from_gray(0x3e);
-/// One shot in two, on a single track.
-const BLOCK_ALT: Color32 = Color32::from_gray(0x2d);
-const BLOCK_SEL: Color32 = Color32::from_gray(0x60);
+const BLOCK: Color32 = Color32::from_gray(0x4a);
+const BLOCK_HOVER: Color32 = Color32::from_gray(0x58);
+/// Every other shot of a single track, to tell where each one ends: a gray with a little of the interface's blue.
+const BLOCK_ALT: Color32 = Color32::from_rgb(0x2f, 0x3e, 0x52);
+const BLOCK_ALT_HOVER: Color32 = Color32::from_rgb(0x3b, 0x4d, 0x66);
+const BLOCK_SEL: Color32 = Color32::from_rgb(0x6e, 0x76, 0x80);
+/// Second line of a block: a little lighter than elsewhere, the blocks are lighter than the panels.
+const BLOCK_TX: Color32 = Color32::from_gray(0xc8);
 
 pub(super) fn height(app: &App) -> f32 {
     let tracks = if app.asm.two_tracks { 2.0 * TWO_H + TRACK_GAP } else { ONE_H };
@@ -459,7 +463,8 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
     let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
     let bg = match (sel, resp.hovered()) {
         (true, _) => BLOCK_SEL,
-        (_, true) => Color32::from_gray(0x48),
+        (_, true) if alt => BLOCK_ALT_HOVER,
+        (_, true) => BLOCK_HOVER,
         _ if alt => BLOCK_ALT,
         _ => BLOCK,
     };
@@ -467,13 +472,56 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
     let mut x = r.left() + 8.0;
     let (y1, y2) = (r.top() + 14.0, r.top() + 32.0);
     let formats = formats(app, it);
-    let mut dept = None;
-    let chip_w = 56.0;
-    let chip = (r.width() > chip_w + 44.0)
-        .then(|| Rect::from_min_size(pos2(r.right() - chip_w - 5.0, r.top() + 4.0), vec2(chip_w, 19.0)));
-    let text_r = chip.map_or(r.right(), |c| c.left() - 4.0);
-    let name = fit_end(&p, shot_name(&it.source), text_r - x);
-    let np = p.with_clip_rect(Rect::from_min_max(r.min, pos2(text_r, r.bottom())).intersect(p.clip_rect()));
+    let src = &it.source;
+    let small = FontId::proportional(11.5);
+    let text = |t: &str, w: f32, c: Color32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(t.into(), small.clone(), c);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+        p.layout_job(job)
+    };
+    let has_dept = !src.shot.is_empty() && !src.dept.is_empty();
+    let version = match src.number {
+        n if n > 0 => format!("v{n:03}"),
+        _ => src.name.clone(),
+    };
+    let (range, col) = match &failed {
+        Some(_) => (tr("Média introuvable").to_string(), theme::RED),
+        None if !it.cut_set => (tr("Cut à définir").to_string(), theme::AMBER),
+        None => (format!("{} – {}", it.src_in(), it.src_out()), if it.uncovered() { theme::WARN } else { BLOCK_TX }),
+    };
+    let state = text(&range, f32::INFINITY, col);
+    // department, version, format: on the row of the name, else the first two under it, else what fits
+    let mut chips = Chips::default();
+    let (right, room) = (r.right() - 5.0, r.width() - 13.0);
+    let format_w = 56.0;
+    if !it.format.is_empty() && room > format_w + 40.0 {
+        chips.format = Some(Rect::from_min_size(pos2(right - format_w, r.top() + 4.0), vec2(format_w, 19.0)));
+    }
+    let mut name_r = chips.format.map_or(r.right(), |c| c.left() - 4.0);
+    let mut one_row = true;
+    if has_dept {
+        let (d, v) = (text(&src.dept, 130.0, theme::TX), text(&version, 90.0, theme::TX));
+        let (dw, vw) = (d.size().x + CHIP_PAD, v.size().x + CHIP_PAD);
+        one_row = chips.format.is_some() && name_r - r.left() - dw - vw - 12.0 >= 96.0;
+        let (y, h) = if one_row { (r.top() + 4.0, 19.0) } else { (y2 - 8.5, 17.0) };
+        let end = if one_row { name_r } else { right };
+        if one_row || room >= vw + 50.0 {
+            let c = Rect::from_min_size(pos2(end - vw, y), vec2(vw, h));
+            let w = dw.min(c.left() - 4.0 - r.left() - 4.0);
+            let d = if w < dw { text(&src.dept, w - CHIP_PAD, theme::TX) } else { d };
+            chips.version = Some((c, v));
+            chips.dept = Some((Rect::from_min_size(pos2(c.left() - 4.0 - w, y), vec2(w, h)), d));
+        } else if room >= 50.0 {
+            let w = dw.min(room + 4.0);
+            let d = if w < dw { text(&src.dept, w - CHIP_PAD, theme::TX) } else { d };
+            chips.dept = Some((Rect::from_min_size(pos2(end - w, y), vec2(w, h)), d));
+        }
+        if let Some((c, _)) = chips.dept.as_ref().filter(|_| one_row) {
+            name_r = c.left() - 6.0;
+        }
+    }
+    let name = fit_end(&p, shot_name(src), name_r - x);
+    let np = p.with_clip_rect(Rect::from_min_max(r.min, pos2(name_r, r.bottom())).intersect(p.clip_rect()));
     if r.width() > 14.0 {
         np.galley(pos2(x, y1 - name.size().y / 2.0), name.clone(), theme::TX);
         x += name.size().x + 8.0;
@@ -492,53 +540,14 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
             np.galley(pos2(x + 4.0, y1 - g.size().y / 2.0), g, theme::ON_FG);
             x += b.width() + 4.0;
         }
-        let (range, col) = match &failed {
-            Some(_) => (tr("Média introuvable").to_string(), theme::RED),
-            None if !it.cut_set => (tr("Cut à définir").to_string(), theme::AMBER),
-            None => {
-                (format!("{} – {}", it.src_in(), it.src_out()), if it.uncovered() { theme::WARN } else { theme::TX2 })
-            }
-        };
-        let small = FontId::proportional(11.5);
-        let g = p.layout_no_wrap(range, small.clone(), col);
-        let gx = (r.right() - 7.0 - g.size().x).max(r.left() + 8.0);
-        let s = &it.source;
-        let line = |t: String, w: f32, c: Color32| {
-            let mut job = egui::text::LayoutJob::simple_singleline(t, small.clone(), c);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(w);
-            p.layout_job(job)
-        };
-        let (mut vx, mut end) = (r.left() + 8.0, gx - 8.0);
-        let mut state = Some(g);
-        let has_dept = !s.shot.is_empty() && !s.dept.is_empty();
-        if has_dept && end - vx < 58.0 && r.width() > 72.0 {
-            // no room for both: the list goes first, a dot stands for what is wrong
-            state = None;
-            end = r.right() - 6.0;
-            if failed.is_some() || !it.cut_set {
-                p.circle_filled(pos2(r.right() - 9.0, y2), 3.0, col);
-                end -= 10.0;
-            }
-        }
-        if has_dept && end - vx >= 54.0 {
-            // department, then the version when there is room for it
-            let t = line(s.dept.clone(), end - r.left() - 32.0, theme::TX);
-            let c = Rect::from_min_size(pos2(r.left() + 4.0, y2 - 8.5), vec2(t.size().x + 25.0, 17.0));
-            vx = c.right() + 7.0;
-            dept = Some((c, t));
-        }
-        let version = match s.number {
-            _ if s.shot.is_empty() => String::new(),
-            n if n > 0 => format!("v{n:03}"),
-            _ => s.name.clone(),
-        };
-        let v = line(version, (end - vx).max(0.0), theme::TX2);
-        if end - vx > 24.0 {
-            p.galley(pos2(vx, y2 - v.size().y / 2.0), v, theme::TX2);
-        }
-        // no half number in a narrow block (its tooltip has them all)
-        if let Some(g) = state.filter(|g| gx + g.size().x <= r.right() - 2.0) {
-            p.galley(pos2(gx, y2 - g.size().y / 2.0), g, col);
+        let first = chips.dept.as_ref().filter(|_| !one_row).map(|d| d.0.left());
+        let w = state.size().x;
+        let sx = if first.is_some() { r.left() + 8.0 } else { (r.right() - 7.0 - w).max(r.left() + 8.0) };
+        if sx + w <= first.map_or(r.right() - 2.0, |f| f - 6.0) {
+            p.galley(pos2(sx, y2 - state.size().y / 2.0), state, col);
+        } else if (failed.is_some() || !it.cut_set) && first.is_none_or(|f| f - r.left() > 13.0) {
+            // no room for the words (the tooltip of the block has them): a dot
+            p.circle_filled(pos2(r.left() + 9.0, y2), 3.0, col);
         }
     }
     // images in memory
@@ -552,11 +561,29 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
     }
     mouse(app, ui, it, r, &resp, s);
     block_menu(app, &resp, it, &formats);
-    if let Some((c, t)) = dept {
-        dept_chip(app, ui, it, c, t);
+    if let Some((c, t)) = chips.dept {
+        let r = chip(ui, ("asm_dept", it.id), c, t, true);
+        egui::Popup::menu(&r).align(egui::RectAlign::TOP_START).show(|ui| {
+            theme::menu(ui, 160.0);
+            dept_items(app, ui, it);
+        });
     }
-    if let Some(c) = chip.filter(|_| !formats.is_empty()) {
-        format_chip(app, ui, it, c, &formats);
+    if let Some((c, t)) = chips.version {
+        let r = chip(ui, ("asm_version", it.id), c, t, true);
+        egui::Popup::menu(&r).align(egui::RectAlign::TOP_START).show(|ui| {
+            theme::menu(ui, 160.0);
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| version_items(app, ui, it));
+        });
+    }
+    if let Some(c) = chips.format {
+        let t = text(&it.format, c.width() - 10.0, theme::TX);
+        let r = chip(ui, ("asm_format", it.id), c, t, formats.len() > 1);
+        if formats.len() > 1 {
+            egui::Popup::menu(&r).align(egui::RectAlign::TOP_END).show(|ui| {
+                theme::menu(ui, 110.0);
+                format_items(app, ui, it, &formats);
+            });
+        }
     }
     if app.asm.drag.is_none() && !dragging(app) {
         let c = app.asm_clip(it.id).map(|c| c.label()).unwrap_or_else(|| it.source.name.clone());
@@ -609,50 +636,53 @@ fn formats(app: &App, it: &Item) -> Vec<String> {
     l
 }
 
-fn format_chip(app: &mut App, ui: &mut egui::Ui, it: &Item, r: Rect, formats: &[String]) {
-    let many = formats.len() > 1;
-    let sense = if many { Sense::click() } else { Sense::hover() };
-    let resp = ui.interact(r, ui.scope_id().with(("asm_format", it.id)), sense);
+/// Room a chip takes around its text, with the arrow of its list.
+const CHIP_PAD: f32 = 25.0;
+
+/// Lists shown on a block.
+#[derive(Default)]
+struct Chips {
+    dept: Option<(Rect, std::sync::Arc<egui::Galley>)>,
+    version: Option<(Rect, std::sync::Arc<egui::Galley>)>,
+    format: Option<Rect>,
+}
+
+/// Small button of a block: what is chosen, with an arrow when it opens a list.
+fn chip(
+    ui: &egui::Ui,
+    id: (&'static str, u64),
+    r: Rect,
+    text: std::sync::Arc<egui::Galley>,
+    list: bool,
+) -> egui::Response {
+    let sense = if list { Sense::click() } else { Sense::hover() };
+    let resp = ui.interact(r, ui.scope_id().with(id), sense);
     let p = ui.painter();
-    p.rect_filled(r, 3.0, if many && resp.hovered() { theme::RAIL } else { theme::WIN });
-    let x = if many { r.center().x - 6.0 } else { r.center().x };
-    p.text(pos2(x, r.center().y), Align2::CENTER_CENTER, &it.format, FontId::proportional(11.5), theme::TX);
-    if !many {
-        return;
+    p.rect_filled(r, 3.0, if list && resp.hovered() { theme::RAIL } else { theme::WIN });
+    let x = if list { r.left() + (r.width() - 13.0 - text.size().x) / 2.0 } else { r.center().x - text.size().x / 2.0 };
+    p.galley(pos2(x, r.center().y - text.size().y / 2.0), text, theme::TX);
+    if list {
+        let caret = Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0));
+        icons::draw_sized(p, caret, "caret-down", 9.0, theme::TX2);
     }
-    icons::draw_sized(
-        p,
-        Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0)),
-        "caret-down",
-        9.0,
-        theme::TX2,
-    );
-    let mut pick = None;
-    egui::Popup::menu(&resp).align(egui::RectAlign::TOP_END).show(|ui| {
-        theme::menu(ui, 110.0);
-        for f in formats {
-            if theme::item_check(ui, *f == it.format, f, "").clicked() {
-                pick = Some(f.clone());
-            }
+    resp
+}
+
+fn format_items(app: &mut App, ui: &mut egui::Ui, it: &Item, formats: &[String]) {
+    for f in formats {
+        if theme::item_check(ui, *f == it.format, f, "").clicked() && *f != it.format {
+            app.asm_set_format(it.id, f.clone());
         }
-    });
-    if let Some(f) = pick.filter(|f| *f != it.format) {
-        app.asm_set_format(it.id, f);
     }
 }
 
-/// Department of a shot, and the list to take its latest version from another one.
-fn dept_chip(app: &mut App, ui: &mut egui::Ui, it: &Item, r: Rect, text: std::sync::Arc<egui::Galley>) {
-    let resp = ui.interact(r, ui.scope_id().with(("asm_dept", it.id)), Sense::click());
-    let p = ui.painter();
-    p.rect_filled(r, 3.0, if resp.hovered() { theme::RAIL } else { theme::WIN });
-    p.galley(pos2(r.left() + 6.0, r.center().y - text.size().y / 2.0), text, theme::TX);
-    let caret = Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0));
-    icons::draw_sized(p, caret, "caret-down", 9.0, theme::TX2);
-    egui::Popup::menu(&resp).align(egui::RectAlign::TOP_START).show(|ui| {
-        theme::menu(ui, 160.0);
-        dept_items(app, ui, it);
-    });
+fn version_items(app: &mut App, ui: &mut egui::Ui, it: &Item) {
+    for v in app.asm_dept_versions(it.id) {
+        let on = v.path == it.source.path;
+        if theme::item_check(ui, on, &v.short(), "").clicked() && !on {
+            app.asm_set_version(it.id, v);
+        }
+    }
 }
 
 fn dept_items(app: &mut App, ui: &mut egui::Ui, it: &Item) {
@@ -677,14 +707,12 @@ fn block_menu(app: &mut App, resp: &egui::Response, it: &Item, formats: &[String
         if !it.source.dept.is_empty() {
             theme::menu_line(ui);
             dept_items(app, ui, it);
+            theme::menu_line(ui);
+            version_items(app, ui, it);
         }
         if formats.len() > 1 {
             theme::menu_line(ui);
-            for f in formats {
-                if theme::item_check(ui, *f == it.format, f, "").clicked() && *f != it.format {
-                    app.asm_set_format(it.id, f.clone());
-                }
-            }
+            format_items(app, ui, it, formats);
         }
         theme::menu_line(ui);
         let ids = if app.asm.selected.contains(&it.id) { app.asm_targets() } else { vec![it.id] };

@@ -727,6 +727,21 @@ impl App {
         }
         shot.departments.iter().filter(|d| !d.versions.is_empty()).map(|d| d.name.clone()).collect()
     }
+    /// Versions of a shot of the edit in its department, latest first; only its own while its folder is being read.
+    pub fn asm_dept_versions(&self, id: u64) -> Vec<Version> {
+        let dept = self.asm.edit.get(id).map(|i| i.source.dept.as_str()).unwrap_or_default();
+        let l = self.asm_shot(id).and_then(|s| s.dept(dept)).map(|d| d.versions.clone()).unwrap_or_default();
+        if l.is_empty() {
+            self.asm_clip(id).map(|c| c.version.clone()).into_iter().collect()
+        } else {
+            l
+        }
+    }
+    /// Other version of a shot, in its place, with its cut and, when it exists, its format.
+    pub fn asm_set_version(&mut self, id: u64, v: Version) {
+        let format = self.asm.edit.get(id).map(|i| i.format.clone());
+        self.asm_add(vec![Media::Version(Box::new(v), format)], Place::Replace(id));
+    }
     /// Latest version of a shot in another department, in its place and with its cut.
     pub fn asm_set_dept(&mut self, id: u64, dept: String) {
         let Some(shot) = self.asm_shot(id).cloned() else { return };
