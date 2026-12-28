@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- New CheckMate icon, flat and drawn in lines like the interface: a screen split between A (green) and B (blue), with a
+  check mark. The icon in the title bar and the taskbar has a light and a dark version and follows the Windows theme
+  chosen when CheckMate starts.
+
 ## [0.9.3]
 
 ### Changed

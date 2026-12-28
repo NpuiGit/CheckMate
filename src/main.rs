@@ -9,6 +9,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod annotations;
 mod app;
+mod app_icon;
 mod attachments;
 mod audio;
 mod cache;
@@ -83,12 +84,6 @@ impl eframe::App for CheckMate {
         self.app.settings.save();
         self.app.cache.shutdown();
     }
-}
-
-fn load_icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(include_bytes!("../assets/checkmate.png")).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    Some(egui::IconData { rgba: img.into_raw(), width: w, height: h })
 }
 
 fn setup_fonts(ctx: &egui::Context) {
@@ -204,9 +199,7 @@ fn main() -> eframe::Result<()> {
             wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
     }
-    if let Some(icon) = load_icon() {
-        viewport = viewport.with_icon(Arc::new(icon));
-    }
+    viewport = viewport.with_icon(Arc::new(app_icon::for_eframe()));
     let options =
         eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, wgpu_options, ..Default::default() };
     eframe::run_native(
@@ -215,6 +208,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             ui::theme::setup(&cc.egui_ctx);
+            app_icon::install(cc);
             cursor::install(cc);
             ui::install_os_windows(cc);
             if let Some(rs) = &cc.wgpu_render_state {

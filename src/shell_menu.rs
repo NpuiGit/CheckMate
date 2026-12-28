@@ -152,7 +152,8 @@ pub fn upgrade() {
 pub(crate) mod reg {
     use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows_sys::Win32::System::Registry::{
-        RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ,
+        RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD,
+        RRF_RT_REG_SZ,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -193,6 +194,24 @@ pub(crate) mod reg {
         }
         let n = (size as usize / 2).min(buf.len());
         Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').to_string())
+    }
+
+    /// Number value `name` of a key, if it exists.
+    pub fn get_dword(key: &str, name: &str) -> Option<u32> {
+        let (k, n) = (wide(key), wide(name));
+        let (mut v, mut size) = (0u32, 4u32);
+        let r = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                k.as_ptr(),
+                n.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut v as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        (r == 0).then_some(v)
     }
 
     /// Writes a string value, creating the key if needed ("" = default value).
