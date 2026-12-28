@@ -120,7 +120,12 @@ fn cut_fields(app: &mut App, ui: &mut egui::Ui, area: Rect, it: &crate::edit::It
             let r = theme::num(
                 ui,
                 62.0,
-                egui::DragValue::new(v).speed(0.2).range(it.first..=it.last).update_while_editing(false),
+                // the cut may go past the media: shown as it is, not brought back (a change nobody made)
+                egui::DragValue::new(v)
+                    .speed(0.2)
+                    .range(it.first..=it.last)
+                    .clamp_existing_to_range(false)
+                    .update_while_editing(false),
             );
             // one step to undo for a whole drag
             (r.clone().tip(tip).changed() && !r.dragged()) || r.drag_stopped()

@@ -142,7 +142,7 @@ shot or for every shot without a cut.
 handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom; the middle mouse button
 moves the timeline, also past its ends. It always counts in frames: the **TC** button only changes the text on the
 picture. Three menus on each block choose its **department** (the latest version is taken), its **version** and its
-**format**; the shot keeps its place. A dot in place of "Cut to be set" means the same on a narrow block. Where
+**format**; the shot keeps its place. A file dropped from the explorer has none of them. A dot in place of "Cut to be set" means the same on a narrow block. Where
 two shots overlap, the later one shows; a gap is black: right-click it to **delete and close** it. Tools:
 
 | Tool | Action |
@@ -156,7 +156,7 @@ two shots overlap, the later one shows; a gap is black: right-click it to **dele
 | Position and scale | drag the picture in the viewer |
 
 The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
-(position, scale, slip, speed): they open just above it and can be moved. Right-click it to open it in Compare, change
+(position, scale, slip, speed): they open just above it and can be moved. Right-click it to open it in Compare, find it in the browser, change
 its department, version or format, remove it (and close the gap) or open its folder.
 
 Notes and drawings stay with the version: those made here also show in Compare. Not available yet: importing an edit

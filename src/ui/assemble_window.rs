@@ -47,7 +47,7 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     let mut held = false;
     ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
     let mut field = |ui: &mut egui::Ui, w: f32, v: egui::DragValue<'_>, tip: &str| {
-        let r = theme::num(ui, w, v.update_while_editing(false));
+        let r = theme::num(ui, w, v.clamp_existing_to_range(false).update_while_editing(false));
         held |= r.dragged();
         r.tip(tip);
     };
@@ -107,7 +107,7 @@ fn body(app: &mut App, ui: &mut egui::Ui, it: &Item) {
     } else if app.asm.drag.as_ref().is_some_and(|d| d.what == crate::app::Dragged::Settings(id)) {
         app.asm_drag_to(set, |_| None);
         app.asm_drag_end();
-    } else {
+    } else if new != *it {
         app.asm_edit(set);
     }
 }

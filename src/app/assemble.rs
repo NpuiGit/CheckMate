@@ -161,6 +161,10 @@ pub const WORKSPACE_KEY: &str = "workspace";
 pub const DEPT_KEY: &str = "assemble/dept";
 
 impl Assemble {
+    #[cfg(test)]
+    pub fn undo_steps(&self) -> usize {
+        self.undo.len()
+    }
     /// `saved`: with the edits of the user (not in the benchmarks and the tests).
     pub(super) fn new(settings: &Settings, saved: bool) -> Self {
         let dir = saved.then(|| crate::annotations::data_dir().join("assemblies"));
@@ -281,6 +285,14 @@ pub fn shot_name(s: &Source) -> &str {
     }
 }
 
+/// A file of a folder is itself, not one of the formats of a version: the rest of its folder isn't offered instead.
+fn only(mut v: Version, seq: Arc<Sequence>) -> (Version, Arc<Sequence>) {
+    if v.loose && v.shot.is_empty() {
+        v.sequences = vec![seq.clone()];
+    }
+    (v, seq)
+}
+
 /// Finds and reads a media: never on the interface thread. The error names it.
 fn find_media(m: Media, favorite: &str, known: &HashMap<String, PrepResult>) -> Result<Found, String> {
     let none = |what: &str| crate::tf!("{what} : aucun média lisible", "{what}: no readable media");
@@ -307,7 +319,10 @@ fn find_media(m: Media, favorite: &str, known: &HashMap<String, PrepResult>) -> 
             let s = pick_seq(&v, format.as_deref()).ok_or_else(|| none(&v.name))?;
             (v, s)
         }
-        Media::File(p) => media_from_path(&p, "JPG").ok_or_else(|| none(&scanner::file_name(&p)))?,
+        Media::File(p) => {
+            let (v, seq) = media_from_path(&p, "JPG").ok_or_else(|| none(&scanner::file_name(&p)))?;
+            only(v, seq)
+        }
         Media::Saved(s, format) => {
             let mut v = Version::new(&s.shot, &s.dept, &s.name, s.path.clone());
             (v.group, v.branch, v.number, v.loose) = (s.group.clone(), s.branch.clone(), s.number, s.loose);
@@ -317,7 +332,7 @@ fn find_media(m: Media, favorite: &str, known: &HashMap<String, PrepResult>) -> 
                 // a single file or a sequence among others
                 None => {
                     let (m, seq) = media_from_path(&s.path, &format).ok_or_else(|| none(&s.name))?;
-                    (Version { sequences: m.sequences, scanned: true, ..v }, seq)
+                    only(Version { sequences: m.sequences, scanned: true, ..v }, seq)
                 }
             }
         }
@@ -623,7 +638,7 @@ impl App {
         if let Place::Replace(id) = place {
             let Some(c) = clips.pop().filter(|_| self.asm.edit.get(id).is_some()) else { return };
             let new = item(&c);
-            self.asm_record();
+            let before = self.asm.edit.clone();
             // the same media opened again keeps its images: in the edit before the former clip is dropped
             let old = self.asm_take(id);
             self.asm.clips.insert(id, c);
@@ -632,6 +647,10 @@ impl App {
             if let Some(i) = self.asm.edit.get_mut(id) {
                 (i.source, i.format) = (new.source, new.format);
                 i.set_media(new.first, new.last);
+            }
+            // the same media again isn't a step to undo
+            if self.asm.edit != before {
+                self.asm_push_undo(before);
             }
             self.asm_changed();
             return;
@@ -715,6 +734,23 @@ impl App {
         let all = || self.browser.shots.iter().chain(&self.browser.kept);
         let mut same = all().filter(|b| b.name == s.shot && s.path.starts_with(&b.path));
         same.clone().find(|b| b.scanned).or_else(|| same.next())
+    }
+    /// Where a shot of the edit is in the browser: sub-folder of the project, shot. None for a media from elsewhere.
+    pub fn asm_in_browser(&self, id: u64) -> Option<(String, String)> {
+        let path = &self.asm.edit.get(id)?.source.path;
+        let p = self.projects.active()?;
+        // the deepest one: a sub-folder can be inside another
+        let dirs = p.folders.iter().map(|f| (f.shots_dir(&p.root_path()), &f.name));
+        let (dir, folder) = dirs.filter(|(d, _)| path.starts_with(d)).max_by_key(|(d, _)| d.components().count())?;
+        let shot = path.strip_prefix(&dir).ok()?.components().next()?;
+        Some((folder.clone(), shot.as_os_str().to_string_lossy().into_owned()))
+    }
+    /// Unfolds the browser down to the version of a shot of the edit, and selects it.
+    pub fn asm_reveal(&mut self, id: u64) {
+        let Some((folder, shot)) = self.asm_in_browser(id) else { return };
+        let Some(s) = self.asm.edit.get(id).map(|i| i.source.clone()) else { return };
+        self.layout.show_browser = true;
+        self.reveal_version(&folder, shot, s.dept, scanner::norm_key(&s.path));
     }
     /// Departments that have versions of a shot of the edit; its own only while its folder is being read.
     pub fn asm_depts(&mut self, id: u64) -> Vec<String> {

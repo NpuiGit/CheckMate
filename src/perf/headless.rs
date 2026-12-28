@@ -426,6 +426,59 @@ mod tests {
         let l = h.app.asm_dept_versions(ids[1]);
         assert!(!l.is_empty() && l.iter().all(|v| v.dept == "lighting"));
         assert_eq!(l[0].number, 7);
+        // shown in the browser: unfolded down to its version, even from another sub-folder
+        h.app.layout.show_browser = false;
+        h.app.show_folder("assets");
+        h.frame();
+        h.app.asm_reveal(ids[1]);
+        let key = l[0].key();
+        let sel = |a: &App| matches!(&a.browser.selected, Some(crate::app::Selection::Version(s, k)) if s == "sh_0020" && *k == key);
+        assert!(h.until(WAIT, sel));
+        assert!(h.app.layout.show_browser && h.app.browser.expanded.contains("sh_0020"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file dropped from the explorer is that file: no list of the other media of its folder, and undo works.
+    #[test]
+    fn assemble_keeps_a_dropped_file() {
+        let (dir, mut h) = assembled("dropped");
+        let d = dir.join("drop");
+        std::fs::create_dir_all(&d).unwrap();
+        image::RgbImage::new(16, 8).save(d.join("still.jpg")).unwrap();
+        for f in 1..=4 {
+            image::RgbImage::new(16, 8).save(d.join(format!("seq.{f:04}.jpg"))).unwrap();
+        }
+        let mov = d.join("clip.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x32:rate=25:duration=0.4", "-y"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return;
+        }
+        h.app.defer(crate::app::Deferred::OpenDropped(vec![mov.clone()]));
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4));
+        let id = h.app.asm.edit.items[3].id;
+        h.app.asm_edit(|e| e.set_cut(id, 3, 9, false));
+        let it = h.app.asm.edit.items[3].clone();
+        assert_eq!(h.app.asm_clip(id).unwrap().version.sequences.len(), 1);
+        assert_eq!(h.app.asm_in_browser(id), None);
+        // another media, shorter than the cut: the fields of the cut leave it as it is, so undo isn't undone
+        h.app.set_pos(it.start);
+        let steps = h.app.asm.undo_steps();
+        let still = crate::app::Media::File(d.join("seq.0001.jpg"));
+        h.app.asm_add(vec![still], crate::app::Place::Replace(id));
+        assert!(h.until(WAIT, |a| a.asm.adding == 0));
+        h.until(Duration::from_millis(300), |_| false);
+        let now = h.app.asm.edit.items[3].clone();
+        assert_eq!((now.format.as_str(), now.src_in(), now.src_out()), ("JPG", 3, 9));
+        assert_eq!(h.app.asm.undo_steps(), steps + 1);
+        h.app.asm_undo();
+        h.until(Duration::from_millis(300), |_| false);
+        assert_eq!(h.app.asm.edit.items[3], it);
+        assert!(h.until(WAIT, |a| a.asm_clip(id).is_some_and(|c| c.seq.label() == "clip.mov")));
+        assert_eq!(h.app.asm_clip(id).unwrap().version.sequences.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

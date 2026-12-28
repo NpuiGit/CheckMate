@@ -63,6 +63,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Le média n'a pas toutes les images du cut", "The media doesn't have every frame of the cut"),
     ("Réglages du shot…", "Shot settings…"),
     ("Ouvrir dans Compare", "Open in Compare"),
+    ("Ouvrir dans le navigateur", "Open in the browser"),
+    ("Montre où se trouve ce shot dans le navigateur", "Shows where this shot is in the browser"),
     ("Retirer du montage", "Remove from the edit"),
     ("Retirer et raccorder", "Remove and close the gap"),
     ("Supprimer et raccorder", "Delete and close the gap"),

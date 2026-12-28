@@ -151,7 +151,7 @@ laisser de chaque côté, pour ce shot ou pour tous ceux sans cut.
 apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment ; le bouton du milieu de la
 souris déplace la timeline, aussi au-delà de ses bords. Elle compte toujours en frames : le bouton **TC** ne change que
 le texte sur l'image. Trois menus sur chaque bloc choisissent son **département** (la dernière version est prise),
-sa **version** et son **format** ; le shot garde sa place. Sur un bloc étroit, un point remplace « Cut à
+sa **version** et son **format** ; le shot garde sa place. Un fichier déposé depuis l'explorateur n'en a pas. Sur un bloc étroit, un point remplace « Cut à
 définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou est noir : clic droit dessus pour
 **supprimer et raccorder**. Outils :
 
@@ -167,7 +167,7 @@ définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou 
 
 L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
 **réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Clic droit pour l'ouvrir
-dans Compare, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
+dans Compare, le retrouver dans le navigateur, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
 
 Les notes et les dessins restent sur la version : ceux faits ici se voient aussi dans Compare. Pas encore disponible :
 importer un montage (XML), l'exporter, les modes de comparaison.
