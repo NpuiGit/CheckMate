@@ -254,6 +254,8 @@ fn slot_color(which: u32, p: vec2<f32>) -> vec4<f32> {
     }
     let uv = (p - s.rect.xy) / s.rect.zw;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0) {
+        // around a shot moved or scaled in Assemble: nothing there, so the checkerboard shows
+        if (P.view_chan == 16u && P.mode == 0u) { return view_channels(vec4<f32>(0.0)); }
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     var raw: vec4<f32>;

@@ -281,13 +281,694 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Three shots of ten frames, each in JPEG and PNG.
+    fn three_shots(tag: &str, w: u32, h: u32) -> (std::path::PathBuf, crate::projects::Store) {
+        use crate::projects::{templates, Project, Store};
+        let dir = std::env::temp_dir().join(format!("checkmate_assemble_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let img = image::RgbImage::new(w, h);
+        for shot in ["sh_0010", "sh_0020", "sh_0030"] {
+            for (dept, v) in [("compositing", 1), ("compositing", 2), ("lighting", 7)] {
+                let name = format!("{shot}-{dept}-work_v{v:03}");
+                let d = dir.join("p/WORK/shots").join(shot).join("images").join(dept).join(&name);
+                for ext in ["jpg", "png"] {
+                    std::fs::create_dir_all(d.join(ext)).unwrap();
+                    for f in 1001..=1010 {
+                        img.save(d.join(ext).join(format!("{name}.{f}.{ext}"))).unwrap();
+                    }
+                }
+            }
+        }
+        let mut store = Store::transient(None);
+        store.add(Project::new("p", &dir.join("p").to_string_lossy(), templates::builtin().folders));
+        let first = store.list[0].id.clone();
+        store.set_active(&first);
+        (dir, store)
+    }
+
+    fn assembled(tag: &str) -> (std::path::PathBuf, Headless) {
+        assembled_at(tag, 16, 8)
+    }
+    fn assembled_at(tag: &str, w: u32, h: u32) -> (std::path::PathBuf, Headless) {
+        let (dir, store) = three_shots(tag, w, h);
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        assert!(h.until(WAIT, |a| a.browser.shots.len() == 3));
+        h.app.set_assemble(true);
+        h.frame();
+        let names: Vec<String> = h.app.browser.shots.iter().map(|s| s.name.clone()).collect();
+        h.app.asm_add_shots(names, crate::app::Place::End);
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 3 && a.a.is_some()));
+        (dir, h)
+    }
+
+    /// Slot A follows the playhead of the edit; Compare comes back as it was.
+    #[test]
+    fn assemble_plays_shots_in_a_row() {
+        let (dir, mut h) = assembled("row");
+        let a = &h.app.asm.edit;
+        assert!(a.items.iter().all(|i| i.format == "JPG" && i.source.dept == "compositing" && i.source.number == 2));
+        assert_eq!(a.items.iter().map(|i| i.start).collect::<Vec<_>>(), [1, 11, 21]);
+        h.app.set_pos(15);
+        assert_eq!((h.app.play.frame, h.app.a.as_ref().unwrap().version.shot.as_str()), (1005, "sh_0020"));
+        // cuts from handles: the shots still touch
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| ids.iter().for_each(|id| e.set_handles(*id, 2)));
+        assert_eq!(h.app.pos_range(), (1, 18));
+        h.app.set_pos(7);
+        assert_eq!(h.app.play.frame, 1003);
+        // every image, across the cuts, without waiting
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 18), "{} images in memory", h.app.asm.cached_count);
+        h.app.play.fps_text = "200".into();
+        h.app.go_to_start();
+        h.app.toggle_play();
+        let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        assert!(h.until(WAIT, |a| {
+            seen.borrow_mut().extend(a.a.as_ref().map(|c| c.version.shot.clone()));
+            seen.borrow().len() == 3 && a.asm.pos < 6
+        }));
+        h.app.stop();
+        // other format, same cut
+        h.app.asm_set_format(ids[1], "PNG".into());
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[1]).unwrap().format == "PNG"));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().len(), 6);
+        // version opened from the browser: takes the place of the one of its shot
+        let v = h.app.asm_clip(ids[2]).unwrap().version.clone();
+        let old = std::path::PathBuf::from(v.path.to_string_lossy().replace("v002", "v001"));
+        let old =
+            crate::scanner::Version { name: v.name.replace("v002", "v001"), number: 1, path: old, scanned: false, ..v };
+        h.app.defer(crate::app::Deferred::LoadA(old, None, true));
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[2]).unwrap().source.number == 1));
+        assert_eq!(h.app.asm.edit.items.len(), 3);
+        h.app.asm_undo();
+        assert!(h.until(WAIT, |a| a.asm_clip(ids[2]).is_some_and(|c| c.version.number == 2)));
+        // a hole is black, a drawing of it doesn't need an image
+        h.app.asm_edit(|e| e.move_to(ids[2], 40));
+        h.app.set_pos(30);
+        assert!(h.app.a.is_none());
+        h.frame();
+        // back to Compare, then to the edit
+        h.app.set_assemble(false);
+        assert!(h.app.a.is_none());
+        h.frame();
+        h.app.asm_open_in_compare(ids[0], false);
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        h.app.set_frame(1006);
+        h.app.set_assemble(true);
+        assert_eq!(h.app.asm.pos, 30);
+        h.frame();
+        h.app.set_assemble(false);
+        assert_eq!((h.app.play.frame, h.app.a.as_ref().unwrap().version.shot.as_str()), (1006, "sh_0010"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A shot in reverse: from its cut out to its cut in, all in memory, and played to the next one.
+    #[test]
+    fn assemble_plays_a_shot_in_reverse() {
+        let (dir, mut h) = assembled("reverse");
+        let id = h.app.asm.edit.items[1].id;
+        h.app.asm_edit(|e| e.set_speed(id, -50.0));
+        h.app.asm_edit(|e| e.move_to(3, 31));
+        for (pos, frame) in [(10, 1010), (11, 1010), (12, 1010), (13, 1009), (30, 1001), (31, 1001)] {
+            h.app.set_pos(pos);
+            assert_eq!(h.app.play.frame, frame, "at {pos}");
+        }
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 40), "{} images in memory", h.app.asm.cached_count);
+        h.app.play.fps_text = "200".into();
+        h.app.set_pos(9);
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos > 31));
+        h.app.stop();
+        h.app.asm_undo();
+        h.app.asm_undo();
+        assert_eq!(h.app.asm.edit.get(id).unwrap().speed, 100.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A movie in reverse, longer than the cache: decoded from its end, it plays to the next shot. Needs ffmpeg.
+    #[test]
+    fn assemble_plays_a_movie_in_reverse() {
+        let (dir, mut h) = assembled("reverse_movie");
+        let mov = dir.join("clip.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=8", "-y"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return;
+        }
+        h.app.asm_add(vec![crate::app::Media::File(mov)], crate::app::Place::At { frame: 1, shift: true });
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4 && a.asm.adding == 0));
+        let id = h.app.asm.edit.items[0].id;
+        assert_eq!(h.app.asm.edit.items[0].len(), 200);
+        h.app.asm_edit(|e| e.set_speed(id, -100.0));
+        h.app.cache.clear();
+        h.app.cache.set_budget_mb(80);
+        h.app.go_to_start();
+        assert_eq!(h.app.play.frame, 200);
+        assert!(h.until(WAIT, |a| a.asm_ready(1) && a.asm_ready(10)), "the end of the movie isn't read first");
+        assert!(!h.app.asm_ready(200), "the whole movie fits, the test proves nothing");
+        h.app.play.fps_text = "100".into();
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos > 202), "stuck at {}", h.app.asm.pos);
+        h.app.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The position and scale tool in the viewer: a corner of the frame scales the picture, its inside moves it.
+    #[test]
+    fn assemble_frame_moves_and_scales_the_picture() {
+        let (dir, mut h) = assembled_at("frame", 160, 90);
+        let id = h.app.asm.cur.unwrap();
+        h.app.asm.tool = crate::app::Tool::Place;
+        assert!(h.until(WAIT, |a| a.view.shown[0].is_some()));
+        // white squares of the handles
+        let handles = |shapes: &[egui::epaint::ClippedShape]| -> Vec<egui::Rect> {
+            let square = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == egui::Color32::WHITE && r.rect.size() == egui::Vec2::splat(10.0) => {
+                    Some(r.rect)
+                }
+                _ => None,
+            };
+            shapes.iter().filter_map(square).collect()
+        };
+        let shapes = drawn(&mut h);
+        let c = handles(&shapes);
+        assert_eq!(c.len(), 4);
+        let center = c[0].center() + (c[2].center() - c[0].center()) / 2.0;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_after(h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+            drawn_after(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)]);
+            drawn_after(h, vec![button(to, false)])
+        };
+        let corner = c[2].center();
+        let shapes = drag(&mut h, corner, center + (corner - center) * 0.5);
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (50.0, [0.0, 0.0]));
+        // the frame follows
+        let half = handles(&shapes);
+        assert!((half[2].center() - center).length() < (corner - center).length() * 0.55);
+        let right = center + egui::vec2(h.app.view.zoom * 20.0, 0.0);
+        drag(&mut h, center, right);
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (50.0, [20.0, 0.0]));
+        h.app.asm_undo();
+        h.app.asm_undo();
+        let i = h.app.asm.edit.get(id).unwrap();
+        assert_eq!((i.scale, i.pos), (100.0, [0.0, 0.0]));
+        // another tool: no frame
+        h.app.asm.tool = crate::app::Tool::Select;
+        assert!(handles(&drawn(&mut h)).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Longer than the cache: the images ahead of the playhead replace those behind it, playback goes to the end.
+    #[test]
+    fn assemble_plays_an_edit_longer_than_the_cache() {
+        let (dir, mut h) = assembled_at("long", 1024, 512);
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30));
+        let mb = (h.app.cache.used_bytes() >> 20) as u64 * 2 / 3;
+        h.app.cache.set_budget_mb(mb);
+        h.app.cache.clear();
+        h.app.go_to_start();
+        h.app.play.fps_text = "50".into();
+        h.app.toggle_play();
+        assert!(h.until(WAIT, |a| a.asm.pos >= 28), "stuck at {}", h.app.asm.pos);
+        assert!(h.app.cache.used_bytes() <= (mb as usize) << 20, "over the budget");
+        h.app.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same version opened again keeps its images (they were read again and again), and another department takes
+    /// the place of a shot. A hole of the edit isn't counted as images to read.
+    #[test]
+    fn assemble_replaces_the_media_of_a_shot() {
+        let (dir, mut h) = assembled("replace");
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| e.push(ids[1], 6));
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30 && a.asm.shown_count == 30));
+        let v = h.app.asm_clip(ids[1]).unwrap().version.clone();
+        h.app.defer(crate::app::Deferred::LoadA(v, None, true));
+        assert!(h.until(WAIT, |a| a.asm.adding == 0));
+        // the count is only made a few times a second
+        h.until(Duration::from_millis(400), |_| false);
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 30), "{} images in memory", h.app.asm.cached_count);
+        h.app.asm_edit(|e| e.set_handles(ids[1], 2));
+        h.app.asm_depts(ids[1]);
+        assert!(h.until(WAIT, |a| a.browser.shots.iter().any(|s| s.name == "sh_0020" && s.scanned)));
+        assert_eq!(h.app.asm_depts(ids[1]), ["compositing", "lighting"]);
+        h.app.asm_set_dept(ids[1], "lighting".into());
+        assert!(h.until(WAIT, |a| a.asm.edit.get(ids[1]).unwrap().source.dept == "lighting"));
+        let i = h.app.asm.edit.get(ids[1]).unwrap();
+        assert_eq!((i.source.number, i.format.as_str(), i.src_in(), i.src_out()), (7, "JPG", 1003, 1008));
+        assert!(h.until(WAIT, |a| a.asm.cached_count == 26));
+        // the versions listed are those of the new department
+        let l = h.app.asm_dept_versions(ids[1]);
+        assert!(!l.is_empty() && l.iter().all(|v| v.dept == "lighting"));
+        assert_eq!(l[0].number, 7);
+        // shown in the browser: unfolded down to its version, even from another sub-folder
+        h.app.layout.show_browser = false;
+        h.app.show_folder("assets");
+        h.frame();
+        h.app.asm_reveal(ids[1]);
+        let key = l[0].key();
+        let sel = |a: &App| matches!(&a.browser.selected, Some(crate::app::Selection::Version(s, k)) if s == "sh_0020" && *k == key);
+        assert!(h.until(WAIT, sel));
+        assert!(h.app.layout.show_browser && h.app.browser.expanded.contains("sh_0020"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file dropped from the explorer is that file: no list of the other media of its folder, and undo works.
+    #[test]
+    fn assemble_keeps_a_dropped_file() {
+        let (dir, mut h) = assembled("dropped");
+        let d = dir.join("drop");
+        std::fs::create_dir_all(&d).unwrap();
+        image::RgbImage::new(16, 8).save(d.join("still.jpg")).unwrap();
+        for f in 1..=4 {
+            image::RgbImage::new(16, 8).save(d.join(format!("seq.{f:04}.jpg"))).unwrap();
+        }
+        let mov = d.join("clip.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x32:rate=25:duration=0.4", "-y"])
+            .arg(&mov)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return;
+        }
+        h.app.defer(crate::app::Deferred::OpenDropped(vec![mov.clone()]));
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4));
+        let id = h.app.asm.edit.items[3].id;
+        h.app.asm_edit(|e| e.set_cut(id, 3, 9, false));
+        let it = h.app.asm.edit.items[3].clone();
+        assert_eq!(h.app.asm_clip(id).unwrap().version.sequences.len(), 1);
+        assert_eq!(h.app.asm_in_browser(id), None);
+        // another media, shorter than the cut: the fields of the cut leave it as it is, so undo isn't undone
+        h.app.set_pos(it.start);
+        let steps = h.app.asm.undo_steps();
+        let still = crate::app::Media::File(d.join("seq.0001.jpg"));
+        h.app.asm_add(vec![still], crate::app::Place::Replace(id));
+        assert!(h.until(WAIT, |a| a.asm.adding == 0));
+        h.until(Duration::from_millis(300), |_| false);
+        let now = h.app.asm.edit.items[3].clone();
+        assert_eq!((now.format.as_str(), now.src_in(), now.src_out()), ("JPG", 3, 9));
+        assert_eq!(h.app.asm.undo_steps(), steps + 1);
+        h.app.asm_undo();
+        h.until(Duration::from_millis(300), |_| false);
+        assert_eq!(h.app.asm.edit.items[3], it);
+        assert!(h.until(WAIT, |a| a.asm_clip(id).is_some_and(|c| c.seq.label() == "clip.mov")));
+        assert_eq!(h.app.asm_clip(id).unwrap().version.sequences.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn assemble_edit_comes_back_at_the_next_launch() {
+        let (dir, mut h) = assembled("saved");
+        let id = h.app.asm.edit.items[1].id;
+        h.app.asm_edit(|e| {
+            e.set_cut(id, 1003, 1005, true);
+            e.set_speed(id, 50.0);
+        });
+        h.app.set_pos(12);
+        h.app.asm_save();
+        let items = h.app.asm.edit.items.clone();
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        h.app.set_assemble(true);
+        assert_eq!(h.app.asm.edit.items, items);
+        assert!(h.until(WAIT, |a| a.a.is_some()));
+        assert_eq!((h.app.asm.pos, h.app.play.frame), (12, 1003));
+        // a file that can't be read is left alone
+        h.app.set_assemble(false);
+        let store = std::mem::take(&mut h.app.projects);
+        drop(h);
+        let file = std::fs::read_dir(dir.join("edits")).unwrap().next().unwrap().unwrap().path();
+        std::fs::write(&file, "{ later").unwrap();
+        let mut h = with_store(&dir, store);
+        h.app.asm.dir = Some(dir.join("edits"));
+        h.app.set_assemble(true);
+        assert!(h.app.asm.edit.is_empty() && h.app.dialog.is_some());
+        h.app.asm_edit(|e| {
+            e.insert(items, 1, false);
+        });
+        h.app.asm_save();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ later");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The timeline with the mouse: a block moved, trimmed, slipped; a shot of the browser dropped between two others.
+    #[test]
+    fn assemble_timeline_follows_the_mouse() {
+        use crate::app::Tool;
+        let (dir, mut h) = assembled("mouse");
+        h.app.asm.two_tracks = true;
+        h.app.asm.snap = false;
+        h.app.asm.window = Some(h.app.asm.edit.items[0].id);
+        drawn(&mut h);
+        h.app.asm.window = None;
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        let shapes = drawn(&mut h);
+        let at = |shapes: &[egui::epaint::ClippedShape], t: &str| -> Vec<egui::Pos2> {
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t => Some(s.pos),
+                _ => None,
+            };
+            shapes.iter().filter_map(text).collect()
+        };
+        // the names in the blocks (the first ones are in the browser)
+        let block = |shapes: &[egui::epaint::ClippedShape], t: &str| {
+            at(shapes, t).into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap() + egui::vec2(20.0, 8.0)
+        };
+        let (b2, b3) = (block(&shapes, "sh_0020"), block(&shapes, "sh_0030"));
+        let ppf = (block(&shapes, "sh_0030").x - block(&shapes, "sh_0010").x) / 20.0;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_after(h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+            drawn_after(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)]);
+            drawn_after(h, vec![button(to, false)]);
+        };
+        drag(&mut h, b3, b3 + egui::vec2(ppf * 5.0, 0.0));
+        assert_eq!(h.app.asm.edit.get(ids[2]).unwrap().start, 26);
+        h.app.asm_undo();
+        // with the one after it
+        h.app.asm.tool = Tool::Push;
+        drag(&mut h, b2, b2 + egui::vec2(ppf * 4.0, 0.0));
+        assert_eq!(h.app.asm.edit.items.iter().map(|i| i.start).collect::<Vec<_>>(), [1, 15, 25]);
+        h.app.asm_undo();
+        h.app.asm.tool = Tool::Trim;
+        drag(&mut h, b2, b2 + egui::vec2(ppf * 2.0, 0.0));
+        let i = h.app.asm.edit.get(ids[1]).unwrap().clone();
+        assert_eq!((i.cut_in, i.start, i.end()), (1003, 13, 21));
+        // the view follows the length of the edit, unchanged here
+        h.app.asm.tool = Tool::Slip;
+        drag(&mut h, b2 + egui::vec2(ppf * 3.0, 0.0), b2 + egui::vec2(ppf * 4.0, 0.0));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().slip, -1);
+        h.app.asm.tool = Tool::Select;
+        // from the browser, on the left half of the second shot
+        let row = at(&shapes, "sh_0010").into_iter().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap() + egui::vec2(8.0, 6.0);
+        let start = h.app.asm.edit.get(ids[1]).unwrap().start;
+        drag(&mut h, row, b2 + egui::vec2(ppf * 2.5, 0.0));
+        assert!(h.until(WAIT, |a| a.asm.edit.items.len() == 4));
+        let new = h.app.asm.edit.items.iter().find(|i| !ids.contains(&i.id)).unwrap();
+        assert_eq!((new.source.shot.as_str(), new.start), ("sh_0010", start));
+        assert_eq!(h.app.asm.edit.get(ids[1]).unwrap().start, start + 10);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Notes of an edit: on one shot, in its version; over several, in the edit, and they follow the shots.
+    #[test]
+    fn assemble_notes_go_over_several_shots() {
+        let (dir, mut h) = assembled("notes");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        let file = |h: &Headless, k: usize| h.app.asm.edit.get(ids[k]).unwrap().source.path.clone();
+        let list = |h: &Headless| -> Vec<(Option<u64>, i64, i64)> {
+            h.app.asm.notes.iter().map(|n| (n.shot, n.from, n.to)).collect()
+        };
+        // a shot that isn't shown has notes of its own, one of them in its handles
+        let (f1, f2) = (file(&h, 0), file(&h, 1));
+        h.app.asm_edit(|e| e.set_cut(ids[1], 1003, 1010, true));
+        for f in [1001, 1005] {
+            let id = h.app.store.notes(&f2).add_empty(f);
+            h.app.store.notes(&f2).set_text(&id, "other");
+            h.app.store.notes(&f2).save();
+        }
+        h.app.refresh_note_marks();
+        let start = h.app.asm.edit.get(ids[1]).unwrap().start;
+        assert_eq!(list(&h), [(Some(ids[1]), start + 2, start + 2)]);
+        // typed on the first shot: there in Compare
+        h.app.set_pos(3);
+        h.app.add_text_note();
+        let id = h.app.notes.selected.clone().unwrap();
+        h.app.set_note_text(&id, "raccord");
+        assert_eq!(list(&h)[0], (Some(ids[0]), 3, 3));
+        h.app.asm_set_note(Some(ids[0]), &id, 2, 5);
+        let n = h.app.store.notes(&f1).notes[0].clone();
+        assert_eq!((n.frame_in, n.frame_out, n.text.as_str()), (1002, 1005, "raccord"));
+        // its bar pulled over the third shot
+        drawn(&mut h);
+        let shapes = drawn(&mut h);
+        let bar = |shapes: &[egui::epaint::ClippedShape]| {
+            let light = egui::Color32::from_rgb(0xff, 0xea, 0xb0);
+            let rect = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == light => Some(r.rect),
+                _ => None,
+            };
+            shapes.iter().find_map(rect).unwrap()
+        };
+        let r = bar(&shapes);
+        let ppf = (r.width() + 1.0) / 4.0;
+        let third = h.app.asm.edit.get(ids[2]).unwrap().start;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let from = r.right_center();
+        let to = egui::pos2(r.left() + ppf * ((third + 1 - 2) as f32 + 0.5), from.y);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(from + (to - from) * 0.5)]);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(to)]);
+        assert!(!h.app.store.notes(&f1).notes.is_empty(), "nothing moves before the release");
+        drawn_after(&mut h, vec![button(to, false)]);
+        assert_eq!(list(&h)[0], (None, 2, third + 1));
+        assert!(h.app.store.notes(&f1).notes.is_empty());
+        assert_eq!((h.app.asm.pos, h.app.notes.selected.as_ref()), (third + 1, Some(&id)));
+        // shown on every shot it covers, with what is drawn on it
+        let s = crate::annotations::Shape {
+            kind: "rect".into(),
+            pts: vec![[2.0, 2.0], [6.0, 6.0]],
+            color: "#ff3b30".into(),
+            width: 3.0,
+            text: None,
+            size: None,
+            side: 0,
+        };
+        h.app.add_shape(s.clone());
+        h.app.set_pos(start);
+        assert_eq!(h.app.shown_shapes(), vec![s]);
+        h.app.asm_edit(|e| e.get_mut(ids[1]).unwrap().scale = 50.0);
+        assert_eq!(h.app.shown_shapes()[0].pts, [[-4.0, 0.0], [4.0, 8.0]], "at the same place of the frame");
+        // the review: every note of the edit, each with the image of its shot, and slot A as it was
+        let (pos, cur) = (h.app.asm.pos, h.app.asm.cur);
+        h.app.preview_review();
+        let r = &h.app.notes.preview.as_ref().unwrap().review;
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.anchors.len(), 2);
+        let texts: Vec<&str> = r
+            .pages
+            .iter()
+            .flatten()
+            .filter_map(|i| match i {
+                crate::pdf::Item::Text { s, .. } => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        for t in ["p", "Edit", "sh_0010 – sh_0030", "sh_0020"] {
+            assert!(texts.contains(&t), "{t} in {texts:?}");
+        }
+        assert_eq!((h.app.asm.pos, h.app.asm.cur, h.app.asm.edit.items.len()), (pos, cur, 3));
+        assert!(ids.iter().all(|id| h.app.asm_clip(*id).is_some()));
+        h.app.notes.preview = None;
+        // follows its shots, and undo brings it back
+        h.app.asm_edit(|e| e.move_to(ids[2], third + 10));
+        assert_eq!(list(&h)[0], (None, 2, third + 11));
+        h.app.asm_remove(&ids[2..], false);
+        h.app.asm_undo();
+        h.app.asm_undo();
+        assert_eq!(list(&h)[0], (None, 2, third + 1));
+        // the text is kept, and the general note of the edit isn't the one of a version
+        h.app.set_note_text(&id, "raccord lumière");
+        h.app.notes.text = "edit".into();
+        h.app.save_note();
+        h.app.set_assemble(false);
+        assert_eq!(h.app.notes.text, "");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        h.app.set_assemble(true);
+        h.frame();
+        assert_eq!(h.app.notes.text, "edit");
+        assert_eq!(h.app.asm.notes[0].body, "raccord lumière");
+        assert_eq!(h.app.store.notes(&f1).note, "");
+        // back on one shot: a note of its version again
+        h.app.asm_set_note(None, &id, start, start + 1);
+        let n = h.app.store.notes(&f2).notes.iter().find(|n| n.id == id).cloned().unwrap();
+        assert_eq!((n.frame_in, n.frame_out, n.on), (1003, 1004, None));
+        assert_eq!(n.shapes[0].pts, [[-4.0, 0.0], [4.0, 8.0]]);
+        // from note to note, over the whole edit
+        h.app.set_pos(1);
+        h.app.jump_annot(1);
+        assert_eq!(h.app.asm.pos, start);
+        h.app.jump_annot(1);
+        assert_eq!(h.app.asm.pos, start + 2);
+        h.app.delete_note(&id);
+        assert_eq!(list(&h), [(Some(ids[1]), start + 2, start + 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// First and last frames of a note, typed or dragged in the panel: anywhere in the edit, past the other notes.
+    #[test]
+    fn assemble_note_frames_reach_the_whole_edit() {
+        let (dir, mut h) = assembled("note_fields");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        h.app.layout.show_notes = true;
+        for f in [4, 9, 15] {
+            h.app.set_pos(f);
+            h.app.add_text_note();
+            let id = h.app.notes.selected.clone().unwrap();
+            h.app.set_note_text(&id, &format!("n{f}"));
+        }
+        let id = h.app.notes.selected.clone().unwrap();
+        h.app.asm_set_note(Some(h.app.asm.edit.items[1].id), &id, 15, 17);
+        h.app.notes.focus_text = false;
+        let field = |h: &mut Headless, t: &str| {
+            drawn(h);
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t && s.pos.x > c.clip_rect.left() => {
+                    Some(s.pos + s.galley.size() / 2.0)
+                }
+                _ => None,
+            };
+            // the panel is on the right
+            let l: Vec<egui::Pos2> = drawn(h).iter().filter_map(text).collect();
+            l.into_iter().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let range = |h: &Headless| h.app.asm_note(&id).map(|n| (n.shot.is_some(), n.from, n.to)).unwrap();
+        let typed = |h: &mut Headless, was: &str, new: &str| {
+            let at = field(h, was);
+            drawn_after(h, vec![egui::Event::PointerMoved(at), button(at, true)]);
+            drawn_after(h, vec![button(at, false)]);
+            drawn(h);
+            for c in new.chars() {
+                drawn_after(h, vec![egui::Event::Text(c.to_string())]);
+            }
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            drawn_after(h, vec![key(true), key(false)]);
+            drawn(h);
+        };
+        typed(&mut h, "17", "26");
+        assert_eq!(range(&h), (false, 15, 26));
+        typed(&mut h, "15", "2");
+        assert_eq!(range(&h), (false, 2, 26), "before the notes that were before it");
+        typed(&mut h, "2", "15");
+        assert_eq!(range(&h), (false, 15, 26));
+        // dragged to the left, over the starts of the other notes, to the first frame
+        let at = field(&mut h, "15");
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(at), button(at, true)]);
+        for k in 1..=20 {
+            drawn_after(&mut h, vec![egui::Event::PointerMoved(at - egui::vec2(5.0 * k as f32, 0.0))]);
+        }
+        drawn_after(&mut h, vec![button(at - egui::vec2(100.0, 0.0), false)]);
+        assert_eq!(range(&h), (false, 1, 26));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several shots selected: rectangle, range, all; then removed together.
+    #[test]
+    fn assemble_selects_several_shots() {
+        let (dir, mut h) = assembled("select");
+        h.app.asm.two_tracks = true;
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        // a hole after the first shot
+        h.app.asm_edit(|e| e.push(2, 10));
+        let shapes = drawn(&mut h);
+        let name = |t: &str| {
+            let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == t => Some(s.pos),
+                _ => None,
+            };
+            shapes.iter().filter_map(text).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap() + egui::vec2(20.0, 8.0)
+        };
+        let (b1, b2, b3) = (name("sh_0010"), name("sh_0020"), name("sh_0030"));
+        let ctrl = egui::Modifiers::COMMAND;
+        let drag = |h: &mut Headless, from: egui::Pos2, to: egui::Pos2, modifiers: egui::Modifiers| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            };
+            let mid = from + (to - from) * 0.5;
+            drawn_with(h, vec![egui::Event::PointerMoved(from), button(from, true)], modifiers);
+            drawn_with(h, vec![egui::Event::PointerMoved(mid), egui::Event::PointerMoved(to)], modifiers);
+            drawn_with(h, vec![button(to, false)], modifiers);
+        };
+        let selected = |h: &Headless| h.app.asm.selected.iter().copied().collect::<Vec<_>>();
+        // from the empty part of the first track, left of the third shot, to the third and second ones
+        let empty = egui::pos2(b2.x, b1.y);
+        drag(&mut h, empty, b3, Default::default());
+        assert_eq!(selected(&h), [ids[2]]);
+        drag(&mut h, empty, egui::pos2(b3.x, b2.y), Default::default());
+        assert_eq!(selected(&h), [ids[1], ids[2]]);
+        assert!(h.app.asm.lasso.is_none());
+        // on a block with Ctrl: adds, and moves nothing
+        let was = h.app.asm.edit.clone();
+        drag(&mut h, b1, b1 + egui::vec2(12.0, 0.0), ctrl);
+        assert_eq!(selected(&h), ids);
+        assert_eq!(h.app.asm.edit, was);
+        // the shots selected move together
+        drag(&mut h, empty, egui::pos2(b3.x, b2.y), Default::default());
+        h.app.asm.snap = false;
+        drag(&mut h, b2, b2 + egui::vec2(60.0, 0.0), Default::default());
+        let d: Vec<i64> = h.app.asm.edit.items.iter().zip(&was.items).map(|(a, b)| a.start - b.start).collect();
+        assert!(d[0] == 0 && d[1] > 0 && d[1] == d[2], "{d:?}");
+        h.app.asm_undo();
+        // click, then Shift + click
+        drag(&mut h, b1, b1, Default::default());
+        assert_eq!(selected(&h), [ids[0]]);
+        drag(&mut h, b3, b3, egui::Modifiers::SHIFT);
+        assert_eq!(selected(&h), ids);
+        drag(&mut h, b2, b2, ctrl);
+        assert_eq!(selected(&h), [ids[0], ids[2]]);
+        (crate::app::HK_SELECT_ALL.run)(&mut h.app, &h.ctx.clone());
+        assert_eq!(selected(&h), ids);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// One frame with these events, then the shapes of the following ones.
     fn drawn_after(h: &mut Headless, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        drawn_with(h, events, Default::default())
+    }
+    /// The same with keys held.
+    fn drawn_with(
+        h: &mut Headless,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> Vec<egui::epaint::ClippedShape> {
         for e in events {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 time: Some(h.t0.elapsed().as_secs_f64()),
-                events: vec![e],
+                events: vec![egui::Event::ModifiersChanged(modifiers), e],
                 ..Default::default()
             };
             let mut out = h.ctx.run_ui(input, |ui| crate::ui::draw(&mut h.app, ui));

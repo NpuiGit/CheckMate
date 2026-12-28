@@ -6,8 +6,8 @@
 use crate::annotations::{color_hex, parse_color, Shape};
 use crate::app::{
     tool_hotkey, App, Group, Marked, Mode, Selection, SlotMenu, APP_NAME, HK_CLEAR_IN_OUT, HK_COPY_FULL,
-    HK_COPY_VIEWPORT, HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_B, HK_PREV_B, HK_PROBE, HK_SETTINGS,
-    HK_SET_IN, HK_SET_OUT, HK_UNDO, MODES, OVERLAY_STYLES,
+    HK_COPY_VIEWPORT, HK_FULL_VIEWER, HK_HUD, HK_LEAVE, HK_MODES, HK_NEXT_ANNOTATED, HK_NEXT_B, HK_PREV_ANNOTATED,
+    HK_PREV_B, HK_PROBE, HK_SETTINGS, HK_SET_IN, HK_SET_OUT, HK_UNDO, MODES, OVERLAY_STYLES,
 };
 use crate::color::config;
 use crate::gpu::{DrawParams, SlotDraw, ViewerCallback};
@@ -18,6 +18,11 @@ use eframe::egui_wgpu;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::sync::Arc;
 
+mod annot_bar;
+mod assemble;
+mod assemble_notes;
+mod assemble_timeline;
+mod assemble_window;
 mod browser;
 mod color_tools;
 mod compare;
@@ -102,6 +107,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     app.update_audio();
     app.refresh_timeline();
+    app.asm_poll();
     app.sync_scenes();
     app.sync_note_selection();
     app.poll_note_images();
@@ -178,6 +184,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     outliner::outliner_window(app, &ui.ctx().clone());
     crate::updater_ui::window(app, &ui.ctx().clone());
     crate::dev_builds_ui::window(app, &ui.ctx().clone());
+    assemble_window::window(app, &ui.ctx().clone());
+    assemble::browser_drag(app, &ui.ctx().clone());
     toast(app, ui.ctx());
     idle_cursor::idle_cursor(app, ui.ctx());
     if app.play.playing || app.play.waiting {
@@ -254,7 +262,12 @@ fn main_window(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     });
     // comparison modes and the play button are centered on the viewer, not on the column
     let cx = view.center().x;
-    block(ui, "header", head, |ui| header(app, ui, head, cx));
+    block(
+        ui,
+        "header",
+        head,
+        |ui| if app.asm.on { assemble::shot_bar(app, ui, head) } else { header(app, ui, head, cx) },
+    );
     block(ui, "transport", bar, |ui| transport(app, ui, bar, cx));
     if let Some(r) = tool_area {
         block(ui, "tools", r, |ui| tools(app, ui, r));

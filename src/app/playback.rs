@@ -57,20 +57,25 @@ impl Playback {
             1
         }
     }
+}
 
+/// In and out points of what plays, for a change.
+struct Points<'a>(&'a mut Option<i64>, &'a mut Option<i64>);
+
+impl Points<'_> {
     /// In point (an out point before it is dropped).
-    fn set_in(&mut self, f: Option<i64>) {
-        self.inp = f;
-        if self.out.zip(f).is_some_and(|(o, i)| o < i) {
-            self.out = None;
+    fn set_in(self, f: Option<i64>) {
+        *self.0 = f;
+        if self.1.zip(f).is_some_and(|(o, i)| o < i) {
+            *self.1 = None;
         }
     }
 
     /// Out point (an in point after it is dropped).
-    fn set_out(&mut self, f: Option<i64>) {
-        self.out = f;
-        if self.inp.zip(f).is_some_and(|(i, o)| i > o) {
-            self.inp = None;
+    fn set_out(self, f: Option<i64>) {
+        *self.1 = f;
+        if self.0.zip(f).is_some_and(|(i, o)| i > o) {
+            *self.0 = None;
         }
     }
 }
@@ -85,11 +90,66 @@ impl App {
             _ => 0,
         }
     }
+    // Playhead of the timeline: the frame of A, or in Assemble the frame of the edit.
+    pub fn pos(&self) -> i64 {
+        if self.asm.on {
+            self.asm.pos
+        } else {
+            self.play.frame
+        }
+    }
+    /// First and last positions of the timeline.
+    pub fn pos_range(&self) -> (i64, i64) {
+        if self.asm.on {
+            (1, self.asm.edit.last())
+        } else {
+            (self.play.first, self.play.last)
+        }
+    }
+    /// In and out points of the timeline.
+    pub fn points(&self) -> (Option<i64>, Option<i64>) {
+        if self.asm.on {
+            (self.asm.inp, self.asm.out)
+        } else {
+            (self.play.inp, self.play.out)
+        }
+    }
+    fn points_mut(&mut self) -> Points<'_> {
+        if self.asm.on {
+            Points(&mut self.asm.inp, &mut self.asm.out)
+        } else {
+            Points(&mut self.play.inp, &mut self.play.out)
+        }
+    }
+    /// Something to play: a media in A, or an edit.
+    pub fn has_media(&self) -> bool {
+        if self.asm.on {
+            !self.asm.edit.is_empty()
+        } else {
+            self.a.is_some()
+        }
+    }
     pub fn lo(&self) -> i64 {
-        self.play.inp.unwrap_or(self.play.first)
+        self.points().0.unwrap_or(self.pos_range().0)
     }
     pub fn hi(&self) -> i64 {
-        self.play.out.unwrap_or(self.play.last)
+        self.points().1.unwrap_or(self.pos_range().1)
+    }
+    /// Shows a position, without asking for its images.
+    fn show_at(&mut self, p: i64) {
+        if self.asm.on {
+            self.asm_goto(p);
+        } else {
+            self.play.frame = p;
+        }
+    }
+    /// The images of a position are in memory (or missing for good).
+    fn ready_at(&self, p: i64) -> bool {
+        if self.asm.on {
+            return self.asm_ready(p);
+        }
+        self.a.as_ref().is_none_or(|a| self.ready(a, p))
+            && (!self.b_active() || self.b.as_ref().is_none_or(|b| self.ready(b, p + self.b_offset())))
     }
 
     pub fn b_active(&self) -> bool {
@@ -97,6 +157,9 @@ impl App {
     }
 
     pub fn request(&mut self) {
+        if self.asm.on {
+            return self.asm_request();
+        }
         // one movie shared by A and B, too far apart for one decode to feed both: B gets its own
         let (lo, hi, off) = (self.lo(), self.hi(), self.b_offset());
         if self.b_active() && off != 0 && self.ab_shared() && !self.play.rushing {
@@ -148,7 +211,7 @@ impl App {
         }
     }
 
-    fn end_rush(&mut self) {
+    pub(super) fn end_rush(&mut self) {
         if std::mem::take(&mut self.play.rushing) {
             for c in [&self.a, &self.b].into_iter().flatten() {
                 self.cache.stop_peek(&c.shared);
@@ -172,12 +235,19 @@ impl App {
         self.request();
     }
 
+    /// Goes to a frame of A (in Assemble, of the current shot: where the edit shows it).
     pub fn set_frame(&mut self, f: i64) {
-        if self.a.is_none() {
+        self.set_pos(if self.asm.on { self.asm_from_source(f) } else { f });
+    }
+
+    /// Moves the playhead of the timeline.
+    pub fn set_pos(&mut self, p: i64) {
+        if !self.has_media() {
             return;
         }
-        let from = std::mem::replace(&mut self.play.frame, f.clamp(self.play.first, self.play.last));
-        self.rush(self.play.frame - from);
+        let (from, (first, last)) = (self.pos(), self.pos_range());
+        self.show_at(p.clamp(first, last));
+        self.rush(self.pos() - from);
         // also while playing: playback only requests every 12 frames shown, and waits on a frame not cached yet,
         // so a jump would wait forever on the old decode window
         self.request();
@@ -188,14 +258,14 @@ impl App {
             self.stop();
         }
         let (lo, hi) = (self.lo(), self.hi());
-        let mut f = self.play.frame + d;
+        let mut f = self.pos() + d;
         if f > hi {
             f = if self.play.loop_mode == 1 { lo } else { hi };
         }
         if f < lo {
             f = if self.play.loop_mode == 1 { hi } else { lo };
         }
-        self.set_frame(f);
+        self.set_pos(f);
     }
 
     /// HH:MM:SS:FF timecode of A's frame `f`: the metadata's if any, otherwise 0 at the start of the shot.
@@ -284,12 +354,12 @@ impl App {
     pub fn toggle_play(&mut self) {
         if self.play.playing {
             self.stop();
-        } else if self.a.is_some() {
+        } else if self.has_media() {
             self.play.playing = true;
             self.play.dir = self.play.start_dir();
             // reverse without a loop, from the first frame (where a media opens): from the end, not stopped at once
-            if self.play.reverse && self.play.loop_mode == 0 && self.play.frame <= self.lo() {
-                self.play.frame = self.hi();
+            if self.play.reverse && self.play.loop_mode == 0 && self.pos() <= self.lo() {
+                self.show_at(self.hi());
             }
             self.play.clock = Instant::now();
             self.play.shown = 0;
@@ -312,43 +382,46 @@ impl App {
     pub fn go_to_start(&mut self) {
         self.stop();
         let lo = self.lo();
-        self.set_frame(lo);
+        self.set_pos(lo);
     }
 
     /// Stops and goes to the last frame of the range (out point if set).
     pub fn go_to_end(&mut self) {
         self.stop();
         let hi = self.hi();
-        self.set_frame(hi);
+        self.set_pos(hi);
     }
 
     /// In point on the current frame (an out point before it is dropped).
     pub fn set_in_point(&mut self) {
-        self.play.set_in(Some(self.play.frame));
+        let p = self.pos();
+        self.points_mut().set_in(Some(p));
         self.request();
     }
 
     /// Out point on the current frame (an in point after it is dropped).
     pub fn set_out_point(&mut self) {
-        self.play.set_out(Some(self.play.frame));
+        let p = self.pos();
+        self.points_mut().set_out(Some(p));
         self.request();
     }
 
     /// In (`false`) or out (`true`) point typed or dragged in the playback bar, brought back into the media. The first
     /// or last frame is no point at all.
     pub fn edit_range(&mut self, out: bool, f: i64) {
-        let f = f.clamp(self.play.first, self.play.last);
+        let (first, last) = self.pos_range();
+        let f = f.clamp(first, last);
         if out {
-            self.play.set_out((f != self.play.last).then_some(f));
+            self.points_mut().set_out((f != last).then_some(f));
         } else {
-            self.play.set_in((f != self.play.first).then_some(f));
+            self.points_mut().set_in((f != first).then_some(f));
         }
         self.request();
     }
 
     pub fn clear_in_out(&mut self) {
-        self.play.inp = None;
-        self.play.out = None;
+        let p = self.points_mut();
+        (*p.0, *p.1) = (None, None);
         self.request();
     }
 
@@ -363,7 +436,7 @@ impl App {
     /// Advances playback according to the clock (called on every interface frame).
     pub fn tick(&mut self) {
         self.settle();
-        if !self.play.playing || self.a.is_none() {
+        if !self.play.playing || !self.has_media() {
             return;
         }
         let fps = self.play_rate();
@@ -394,14 +467,11 @@ impl App {
             }
             Some((n, dir))
         };
-        let Some((nxt, _)) = advance(self.play.frame, self.play.dir, self.play.loop_mode) else {
+        let Some((nxt, _)) = advance(self.pos(), self.play.dir, self.play.loop_mode) else {
             self.stop();
             return;
         };
-        let a = self.a.as_ref().unwrap();
-        let off = self.b_offset();
-        let ready = self.ready(a, nxt) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), nxt + off));
-        if !ready && self.play.wait_cache {
+        if !self.ready_at(nxt) && self.play.wait_cache {
             // starts waiting: make sure the cache works on this frame (not only every 12 frames shown)
             if !self.play.waiting {
                 self.play.waiting = true;
@@ -413,7 +483,7 @@ impl App {
         }
         self.play.waiting = false;
         let step = |steps: i64| {
-            let (mut f, mut dir) = (self.play.frame, self.play.dir);
+            let (mut f, mut dir) = (self.pos(), self.play.dir);
             for _ in 0..steps {
                 match advance(f, dir, self.play.loop_mode) {
                     Some((n, d)) => {
@@ -432,7 +502,7 @@ impl App {
         // leave the image one frame further behind the sound each time, until the sound jumps back.
         if self.play.wait_cache && late > 1 && self.sound_leads() {
             let (g, d) = step(late);
-            if self.ready(a, g) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), g + off)) {
+            if self.ready_at(g) {
                 (f, dir) = (g, d);
             }
         }
@@ -442,7 +512,7 @@ impl App {
         if self.play.wait_cache && late > 1 && self.play.speed > 100.0 {
             while played < late.min(hi - lo + 1) {
                 let Some((g, d)) = advance(f, dir, self.play.loop_mode) else { break };
-                if !(self.ready(a, g) && (!self.b_active() || self.ready(self.b.as_ref().unwrap(), g + off))) {
+                if !self.ready_at(g) {
                     break;
                 }
                 (f, dir) = (g, d);
@@ -450,7 +520,7 @@ impl App {
             }
         }
         self.play.dir = dir;
-        self.play.frame = f;
+        self.show_at(f);
         self.play.shown = due;
         self.play.fps_count += played as u32;
         self.play.since_request += played;
@@ -491,6 +561,9 @@ impl App {
     }
 
     pub fn refresh_timeline(&mut self) {
+        if self.asm.on {
+            return self.asm_refresh_timeline();
+        }
         self.timeline.first = self.play.first;
         self.timeline.last = self.play.last;
         self.timeline.frame = self.play.frame;

@@ -11,11 +11,39 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- **Assemble**, a second workspace next to Compare (#168, first version): plays the shots of a project one after the
+  other, with their cut in, cut out and handles. The menu at the top right switches between the two; CheckMate reopens
+  on the last one used.
+  - Shots come from the browser (drag, right-click, or all at once), between two shots too. A shot takes its JPEG
+    sequence by default, then its MOV or MP4, then the other formats; menus on its block change the
+    department, the version and the format.
+  - Timeline on one or two tracks (the second one shows the handles), zoom, magnet, and tools: move, move with the
+    following, trim, roll, slip, speed, position and scale. Right-click a gap to close it.
+  - Several shots selected at once: rectangle, Ctrl + click, Shift + click, Ctrl+A.
+  - Double-click a shot for its settings (position, scale, slip, speed). With the checkerboard on, it shows around a shot
+    moved or scaled.
+  - A negative speed plays a shot in reverse, also from its right-click menu. The position and scale tool shows a frame
+    around the picture: drag it to move the picture, drag a corner to scale it.
+  - Notes: a yellow bar above the shots for each one, and a panel that lists those of the whole edit. A note can cover
+    several shots: pull the end of its bar, or type its frames. On a single shot, it is also shown in Compare.
+    The review PDF takes the notes of the whole edit.
+  - The edit is saved by itself, one per project. Not there yet: importing an XML, exporting the edit.
+
 ### Changed
 
+- Shorter annotation bar, so that the tools fit in one column on a Full HD screen with a two-track timeline: the width of
+  the stroke is now with its color, in a palette of 35 colors, and a **…** menu holds the rest (undo, hide, previous /
+  next annotated frame, delete).
 - New CheckMate icon, flat and drawn in lines like the interface: a screen split between A (green) and B (blue), with a
   check mark. The icon in the title bar and the taskbar has a light and a dark version and follows the Windows theme
   chosen when CheckMate starts.
+
+### Fixed
+
+- Typing the first or last frame of a note in the panel: the frame is read once typed, its first digit no longer moves
+  the other end.
 
 ## [0.9.3]
 

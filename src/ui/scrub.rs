@@ -14,7 +14,8 @@ pub(super) fn bar_rect(screen: Rect) -> Rect {
 
 /// Frames moved per point of horizontal mouse travel.
 pub(super) fn frames_per_point(app: &App, screen: Rect) -> f64 {
-    let n = (app.play.last - app.play.first).max(0) as f64;
+    let (first, last) = app.pos_range();
+    let n = (last - first).max(0) as f64;
     n / bar_rect(screen).width().max(1.0) as f64
 }
 
@@ -34,8 +35,9 @@ pub(super) fn mini_timeline(app: &App, ctx: &egui::Context) {
     let a = |c: Color32| c.gamma_multiply(t);
     p.rect_filled(bar.expand2(vec2(14.0, 12.0)), 8.0, a(Color32::from_black_alpha(150)));
     p.rect_filled(bar, 2.0, a(Color32::from_gray(110)));
-    let span = (app.play.last - app.play.first).max(1) as f32;
-    let k = ((app.play.frame - app.play.first) as f32 / span).clamp(0.0, 1.0);
+    let (first, last) = app.pos_range();
+    let span = (last - first).max(1) as f32;
+    let k = ((app.pos() - first) as f32 / span).clamp(0.0, 1.0);
     let x = bar.left() + k * bar.width();
     p.line_segment([pos2(x, bar.center().y - 8.0), pos2(x, bar.center().y + 8.0)], Stroke::new(2.0, a(Color32::WHITE)));
 }

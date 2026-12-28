@@ -76,16 +76,26 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
             let t = format!("{} · {}{}", res(w), c.label(), par_suffix(Some(c)));
             right.push(Line {
                 runs: vec![cut(t, small.clone(), theme::TX2, rect.width() * 0.45 - TAG_W)],
-                tag: Some(w),
+                tag: (!app.asm.on).then_some(w),
             });
         }
     }
     let right_w = right.iter().map(|l| l.size().x).fold(0.0, f32::max);
     // left: frame, position in the shot, state, missing frames
-    let big = if app.view.show_tc { app.timecode(f) } else { format!("{f}") };
+    let big = match (app.view.show_tc, app.asm.on) {
+        (true, true) => crate::app::asm_timecode(app.asm.pos, app.fps()),
+        (true, false) => app.timecode(f),
+        _ => format!("{f}"),
+    };
     let n = f - app.play.first + 1;
     let tot = app.play.last - app.play.first + 1;
     let mut sub = format!("{n} / {tot}");
+    if app.asm.on {
+        sub = crate::tf!("montage {} / {}", "edit {} / {}", app.asm.pos, app.asm.edit.last());
+        if app.view.show_tc {
+            sub = format!("frame {f} · {sub}");
+        }
+    }
     if app.b.is_some() && app.b_offset() != 0 {
         let fb = f + app.b_offset();
         sub += &format!(" · B : {}", app.b.as_ref().map(|b| b.shared.map(fb)).unwrap_or(fb));

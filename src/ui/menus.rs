@@ -22,6 +22,7 @@ pub(super) fn menu_bar(app: &mut App, ui: &mut egui::Ui) {
             crate::updater_ui::menu_bar_button(app, ui);
         });
     });
+    assemble::workspace_menu(app, ui, r);
 }
 
 fn file_menu(app: &mut App, ui: &mut egui::Ui) {

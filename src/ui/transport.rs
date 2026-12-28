@@ -20,27 +20,30 @@ const PAD_TOP: f32 = 9.0;
 /// Height of the playback panel (taller when notes overlap).
 pub(super) fn transport_height(app: &App) -> f32 {
     // 3: the timeline already leaves room under its track, out of the 6 points before the row
-    PAD_TOP + app.timeline.height() + 3.0 + ROW_H + PAD_BOTTOM
+    let track = if app.asm.on { assemble_timeline::height(app) } else { app.timeline.height() };
+    PAD_TOP + track + 3.0 + ROW_H + PAD_BOTTOM
 }
 
 // ====================================================================== playback bar
 /// `center`: middle of the viewer, where the play button goes.
 pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
     ui.painter().rect_filled(rect, theme::PANEL_R, theme::PANEL);
+    if app.asm.on {
+        let track = Rect::from_min_size(
+            rect.min + vec2(PAD_X, PAD_TOP),
+            vec2(rect.width() - 2.0 * PAD_X, assemble_timeline::height(app)),
+        );
+        block(ui, "assemble_timeline", track, |ui| assemble_timeline::show(app, ui, track));
+        return controls(app, ui, rect, center);
+    }
     let track = Rect::from_min_size(
         rect.min + vec2(PAD_X - crate::timeline::SIDE, PAD_TOP),
         vec2(rect.width() - 2.0 * (PAD_X - crate::timeline::SIDE), app.timeline.height()),
     );
-    let loaded = app.a.is_some();
-    let row = Rect::from_min_max(
-        pos2(rect.left() + PAD_X, rect.bottom() - PAD_BOTTOM - ROW_H),
-        pos2(rect.right() - PAD_X, rect.bottom() - PAD_BOTTOM),
-    );
-    if !loaded {
-        let r = Rect::from_min_max(pos2(row.left(), rect.top() + 16.0), pos2(row.right(), rect.top() + 46.0));
+    if app.a.is_none() {
+        let r = Rect::from_min_size(rect.min + vec2(PAD_X, 16.0), vec2(rect.width() - 2.0 * PAD_X, 30.0));
         ui.painter().rect_filled(r, 0.0, theme::FIELD);
-        buttons(app, ui, pos2(center.round(), row.center().y), false);
-        return;
+        return controls(app, ui, rect, center);
     }
     let hit =
         ui.scope_builder(egui::UiBuilder::new().id_salt("timeline").max_rect(track), |ui| app.timeline.ui(ui)).inner;
@@ -60,6 +63,18 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f3
         ) => app.scenes_edit(&hit),
         _ => {}
     }
+    controls(app, ui, rect, center);
+}
+
+/// Row under the timeline.
+fn controls(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f32) {
+    let row = Rect::from_min_max(
+        pos2(rect.left() + PAD_X, rect.bottom() - PAD_BOTTOM - ROW_H),
+        pos2(rect.right() - PAD_X, rect.bottom() - PAD_BOTTOM),
+    );
+    if !app.has_media() {
+        return buttons(app, ui, pos2(center.round(), row.center().y), false);
+    }
     // left: frame rate, in / out range, scene detection
     let group = |ui: &mut egui::Ui, id: &str, r: Rect, layout: egui::Layout, add: &mut dyn FnMut(&mut egui::Ui)| {
         let b = egui::UiBuilder::new().id_salt(id).max_rect(r).layout(layout.with_cross_align(egui::Align::Center));
@@ -74,20 +89,23 @@ pub(super) fn transport(app: &mut App, ui: &mut egui::Ui, rect: Rect, center: f3
         fps_field(app, ui);
         speed_field(app, ui);
         range_fields(app, ui);
-        scenes_button(app, ui);
+        if !app.asm.on {
+            scenes_button(app, ui);
+        }
     });
     // middle: the buttons, centered under the picture unless the left group needs the room; the frame right against them
     let half = (4.0 * (BTN + BTN_GAP) + PLAY) / 2.0;
-    let digits = app.play.first.to_string().len().max(app.play.last.to_string().len()).max(3) as f32;
+    let (first, last) = app.pos_range();
+    let digits = first.to_string().len().max(last.to_string().len()).max(3) as f32;
     let frame_w = digits * 8.3 + 28.0;
     let cx = center.max(left.right() + GAP + frame_w + GAP + half).round();
     let fr = Rect::from_center_size(pos2(cx - half - GAP - frame_w / 2.0, row.center().y), vec2(frame_w, theme::H));
     ui.scope_builder(egui::UiBuilder::new().id_salt("frame").max_rect(fr), |ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
-        let mut f = app.play.frame;
+        let mut f = app.pos();
         let r = theme::num(ui, frame_w, egui::DragValue::new(&mut f).speed(0.3));
         if r.tip(crate::i18n::tr("Numéro de frame")).changed() {
-            app.set_frame(f);
+            app.set_pos(f);
         }
     });
     buttons(app, ui, pos2(cx, row.center().y), true);
@@ -154,7 +172,7 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
             0 => {
                 app.stop();
                 let lo = app.lo();
-                app.set_frame(lo);
+                app.set_pos(lo);
             }
             1 => app.step(-1),
             2 => app.toggle_play(),
@@ -162,7 +180,7 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, c: Pos2, enabled: bool) {
             _ => {
                 app.stop();
                 let hi = app.hi();
-                app.set_frame(hi);
+                app.set_pos(hi);
             }
         }
     }
@@ -234,17 +252,18 @@ fn speed_field(app: &mut App, ui: &mut egui::Ui) {
 
 /// In and out points, shown once a range is set (keys I and O): two numbers to type or drag, and a cross to clear.
 fn range_fields(app: &mut App, ui: &mut egui::Ui) {
-    if app.play.inp.is_none() && app.play.out.is_none() {
+    let (inp, outp) = app.points();
+    if inp.is_none() && outp.is_none() {
         return;
     }
-    let (first, last) = (app.play.first, app.play.last);
+    let (first, last) = app.pos_range();
     let frame = egui::Frame::NONE.fill(theme::RAISE).corner_radius(theme::R as u8);
     frame.inner_margin(egui::Margin { left: 9, right: 3, top: 0, bottom: 0 }).show(ui, |ui| {
         ui.set_height(theme::H);
         ui.spacing_mut().item_spacing.x = 5.0;
         for out in [false, true] {
             let (label, point, all, key) =
-                if out { ("Out", app.play.out, last, &HK_SET_OUT) } else { ("In", app.play.inp, first, &HK_SET_IN) };
+                if out { ("Out", outp, last, &HK_SET_OUT) } else { ("In", inp, first, &HK_SET_IN) };
             if out {
                 ui.add_space(4.0);
             }
@@ -391,6 +410,10 @@ fn status(app: &App, ui: &mut egui::Ui, room: f32) {
         return;
     }
     let (extra, main, tip) = status_text(app);
+    if app.cache.throughput().is_some() {
+        // the loading speed goes away by itself once everything is read
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    }
     let line = |ui: &egui::Ui, t: &str, size: f32, w: f32| {
         let mut job = egui::text::LayoutJob::simple_singleline(t.into(), FontId::proportional(size), theme::TX3);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
@@ -415,12 +438,18 @@ fn status(app: &App, ui: &mut egui::Ui, room: f32) {
 }
 
 pub(super) fn status_text(app: &App) -> (String, String, String) {
-    if app.a.is_none() {
+    if !app.has_media() {
         return (String::new(), String::new(), String::new());
     }
     let used = app.cache.used_bytes() as f64 / (1u64 << 30) as f64;
     let tot = app.cache.budget_mb() as f64 / 1024.0;
-    let n = app.timeline.cached_count;
+    // Assemble: the holes of the edit have nothing to read
+    let (first, last) = app.pos_range();
+    let (n, of) = if app.asm.on {
+        (app.asm.cached_count, app.asm.shown_count)
+    } else {
+        (app.timeline.cached_count, (last - first + 1).max(0) as usize)
+    };
     // memory always stays on the far right: variable info (loading, missing) comes before
     let mut parts: Vec<String> = Vec::new();
     let mut tip = String::new();
@@ -436,14 +465,10 @@ pub(super) fn status_text(app: &App) -> (String, String, String) {
             "cache limited to {limit:.1} GB (machine memory, sound)"
         ));
     }
-    let miss = app.a.as_ref().unwrap().shared.bad_frames();
+    let miss = app.a.as_ref().map(|a| a.shared.bad_frames()).unwrap_or_default();
     if !miss.is_empty() {
         parts.push(crate::tf!("⚠ {} manquante(s)", "⚠ {} missing", miss.len()));
     }
-    let right = crate::tf!(
-        "cache {n}/{} · {used:.1}/{tot:.0} Go",
-        "cache {n}/{} · {used:.1}/{tot:.0} GB",
-        app.play.last - app.play.first + 1
-    );
+    let right = crate::tf!("cache {n}/{of} · {used:.1}/{tot:.0} Go", "cache {n}/{of} · {used:.1}/{tot:.0} GB");
     (parts.join(" · "), right, tip)
 }

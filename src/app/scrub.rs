@@ -21,14 +21,14 @@ impl App {
     pub fn scrub_start(&mut self) {
         self.stop();
         self.play.scrub.active = true;
-        self.play.scrub.pos = self.play.frame as f64;
+        self.play.scrub.pos = self.pos() as f64;
         self.play.scrub.last = Some(Instant::now());
     }
 
     /// Moves by `frames` (may be fractional); stops at the first and last frames, no loop.
     /// Ends the scrub if playback was resumed meanwhile.
     pub fn scrub_by(&mut self, frames: f64) {
-        if !self.play.scrub.active || self.a.is_none() {
+        if !self.play.scrub.active || !self.has_media() {
             return;
         }
         if self.play.playing {
@@ -38,12 +38,12 @@ impl App {
         if frames == 0.0 {
             return;
         }
-        let (lo, hi) = (self.play.first as f64, self.play.last as f64);
-        self.play.scrub.pos = (self.play.scrub.pos + frames).clamp(lo, hi);
+        let (lo, hi) = self.pos_range();
+        self.play.scrub.pos = (self.play.scrub.pos + frames).clamp(lo as f64, hi as f64);
         self.play.scrub.last = Some(Instant::now());
         let f = self.play.scrub.pos.round() as i64;
-        if f != self.play.frame {
-            self.set_frame(f);
+        if f != self.pos() {
+            self.set_pos(f);
         }
     }
 
@@ -53,7 +53,7 @@ impl App {
 
     /// Time left before the mini timeline starts to fade out (None: hidden).
     pub fn scrub_shown_for(&self) -> Option<f32> {
-        if !self.layout.viewer_full || self.play.playing || self.a.is_none() {
+        if !self.layout.viewer_full || self.play.playing || !self.has_media() {
             return None;
         }
         let left = SCRUB_IDLE_S - self.play.scrub.last?.elapsed().as_secs_f32();

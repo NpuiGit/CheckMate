@@ -77,6 +77,9 @@ pub struct Note {
     pub modified: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<serde_json::Value>,
+    /// note of an edit (Assemble): images its first and last frames stand on, which it follows
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<[Option<crate::edit::Anchor>; 2]>,
 }
 
 impl Note {
@@ -94,6 +97,7 @@ impl Note {
             created: now.clone(),
             modified: now,
             replies: vec![],
+            on: None,
         }
     }
     pub fn covers(&self, frame: i64) -> bool {
@@ -109,7 +113,11 @@ impl Note {
         } else {
             self.frame_in.to_string()
         };
-        let body = if !self.text.trim().is_empty() {
+        format!("{range} : {}", self.body())
+    }
+    /// Its text on one line, otherwise the drawn texts or the shape count.
+    pub fn body(&self) -> String {
+        if !self.text.trim().is_empty() {
             self.text.trim().replace('\n', " ")
         } else {
             let texts: Vec<String> =
@@ -119,8 +127,7 @@ impl Note {
             } else {
                 texts.join("; ")
             }
-        };
-        format!("{range} : {body}")
+        }
     }
     fn touch(&mut self) {
         self.modified = now_stamp();
@@ -174,6 +181,7 @@ impl FileData {
                 created: self.saved.clone(),
                 modified: self.saved.clone(),
                 replies: vec![],
+                on: None,
             });
         }
         true
@@ -216,7 +224,7 @@ impl VersionNotes {
         }
         n
     }
-    fn sort(&mut self) {
+    pub fn sort(&mut self) {
         self.notes.sort_by(|a, b| (a.frame_in, &a.created).cmp(&(b.frame_in, &b.created)));
     }
     /// Shapes of every note shown on `frame`.
@@ -457,6 +465,10 @@ pub struct AnnotationStore {
 impl AnnotationStore {
     pub fn new() -> Self {
         AnnotationStore { base: data_dir().join("annotations"), cache: HashMap::new() }
+    }
+    #[cfg(test)]
+    pub fn at(base: PathBuf) -> Self {
+        AnnotationStore { base, cache: HashMap::new() }
     }
     pub fn key(path: &Path) -> String {
         norm_case(&path.to_string_lossy())

@@ -21,6 +21,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod annot;
+mod assemble;
+mod assemble_notes;
 mod bookmarks;
 mod browser;
 pub mod clipboard;
@@ -51,6 +53,8 @@ mod view;
 
 pub use crate::render::{Mode, MODES};
 pub use annot::*;
+pub use assemble::*;
+pub use assemble_notes::*;
 pub use bookmarks::*;
 pub use browser::*;
 pub use colors::*;
@@ -180,6 +184,10 @@ pub enum BgMsg {
     Session(Vec<Shot>),
     /// project id, its root answered
     Reachable(String, bool),
+    /// media of a shot of the edit: its id, version path, format
+    AsmMedia(u64, PathBuf, String, Result<Box<Found>, String>),
+    /// media to add to the edit, where, how many were asked
+    AsmAdd(Vec<Result<Found, String>>, Place, usize),
     /// full metadata of a file
     Meta(PathBuf, Arc<Vec<(String, String)>>),
 }
@@ -265,6 +273,8 @@ pub struct App {
     pub hotkeys: Hotkeys,
     /// Scene detection: shot-change notches of the movie.
     pub scenes: Scenes,
+    /// Assemble workspace: the edit, its shots, its tools.
+    pub asm: Assemble,
     /// command-line and Explorer launches to open (`launch.rs`)
     launch: launch::LaunchQueue,
 }
@@ -299,6 +309,8 @@ impl App {
         if cfg.display(&display).is_none() {
             display = cfg.default_display.clone();
         }
+        // benchmarks and tests: nothing of the user's
+        let user = projects.is_none();
         let (projects, projects_msg) = projects.map(|p| (p, None)).unwrap_or_else(|| Store::load(&settings));
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
@@ -340,7 +352,9 @@ impl App {
         let l_volume = settings.get_f64("audio/volume", 0.8) as f32;
         let l_fps_text = settings.get_str("fps", "25");
         let l_show_annot_bar = settings.get_bool("view/annot_bar", true);
+        let asm = Assemble::new(&settings, user);
         let mut app = App {
+            asm,
             settings,
             projects,
             cache,
@@ -496,7 +510,9 @@ impl App {
                 selected: None,
                 reveal: false,
                 focus_text: false,
-                notes_dirty: false,
+                notes_dirty: None,
+                text_of: None,
+                order: vec![],
                 images: NoteImages::default(),
                 preview: None,
                 last_frame: None,
@@ -538,7 +554,12 @@ impl App {
         crate::updater_ui::check_at_startup(&app, &app.ctx);
         if app.projects.active().is_some() {
             app.scan_root();
-            if launch.paths.is_empty() {
+        }
+        if launch.paths.is_empty() {
+            // on the workspace of the last launch; the session of Compare is then read when going back to it
+            if user && app.settings.get_str(WORKSPACE_KEY, "") == "assemble" {
+                app.set_assemble(true);
+            } else if app.projects.active().is_some() {
                 app.read_session();
             }
         }
@@ -579,6 +600,8 @@ impl App {
                 BgMsg::Kept(gen, s, exists) => self.on_kept(gen, s, exists),
                 BgMsg::MediaChecked(path, there) => self.on_media_checked(path, there),
                 BgMsg::MediaFound(id, marks, bad) => self.on_media_found(&id, marks, bad),
+                BgMsg::AsmMedia(id, path, format, r) => self.asm_media(id, path, format, r),
+                BgMsg::AsmAdd(l, place, n) => self.asm_added(l, place, n),
                 BgMsg::Session(shots) => self.restore_session(shots),
                 BgMsg::Reachable(id, ok) => {
                     self.browser.reachable.insert(id, ok);

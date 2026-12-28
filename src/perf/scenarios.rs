@@ -61,6 +61,12 @@ pub const TABLE: &[Scenario] = &[
     s("ui/frame-clip", 0.20, "interface frame, EXR clip shown, paused"),
     s("ui/step", 0.20, "next frame (cached): the frame after the step"),
     s("ui/playback", 0.20, "interface frame while playing a cached clip"),
+    s(
+        "ui/assemble-step",
+        0.20,
+        "Assemble, edit of 40 shots: 7 frames forward, often across a cut, and the frame after",
+    ),
+    s("ui/assemble-playback", 0.20, "Assemble: interface frame while playing across the cuts of that edit"),
 ];
 
 pub fn find(name: &str) -> &'static Scenario {
@@ -384,6 +390,35 @@ fn ui(r: &mut Runner, fx: &Fixtures) {
             },
             none,
         );
+    }
+    if ["ui/assemble-step", "ui/assemble-playback"].iter().any(|n| r.wants(n)) {
+        let mut h = Headless::new(None);
+        h.app.set_assemble(true);
+        let shots = vec![crate::app::Media::File(first.clone()); 40];
+        h.app.asm_add(shots, crate::app::Place::End);
+        // cuts of 4 frames: each step crosses one, and the whole edit fits in the cache
+        assert!(h.until(Duration::from_secs(120), |a| a.a.is_some()), "perf: edit not opened");
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| ids.iter().for_each(|id| e.set_handles(*id, (SEQ_FRAMES - 4) / 2)));
+        assert!(h.until(Duration::from_secs(120), |a| a.asm.cached_count >= 160), "perf: edit not cached");
+        if r.wants("ui/assemble-step") {
+            r.measure(
+                find("ui/assemble-step"),
+                SHORT,
+                || {
+                    timed(|| {
+                        h.app.step(7);
+                        h.frame();
+                    })
+                },
+                none,
+            );
+        }
+        if r.wants("ui/assemble-playback") {
+            h.app.toggle_play();
+            steady(r, "ui/assemble-playback", &mut h);
+            h.app.stop();
+        }
     }
     if ["ui/frame-clip", "ui/step", "ui/playback"].iter().any(|n| r.wants(n)) {
         let mut h = Headless::new(None);

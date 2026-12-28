@@ -2,6 +2,7 @@
 //! A new string goes in the table of the area that shows it; `general` gathers strings shared by
 //! several areas.
 
+mod assemble;
 mod browser;
 mod dev_builds;
 mod export;
@@ -17,6 +18,7 @@ mod viewer;
 /// All tables, merged on the first call to `tr`.
 pub const TABLES: &[&[(&str, &str)]] = &[
     general::PAIRS,
+    assemble::PAIRS,
     browser::PAIRS,
     header::PAIRS,
     playback::PAIRS,

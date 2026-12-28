@@ -204,7 +204,8 @@ impl App {
     pub fn scan_root(&mut self) {
         // the shots of A and B, for their version menus, the default B…; the bookmarked ones until they are read again
         let mut kept: Vec<Shot> = vec![];
-        let ab = [&self.a, &self.b].into_iter().flatten().filter_map(|c| self.shot_of(&c.version));
+        let ab = [&self.a, &self.b].into_iter().flatten().map(|c| &c.version);
+        let ab = ab.chain(self.asm_versions()).filter_map(|v| self.shot_of(v));
         let marked = self.bookmark_paths();
         for s in ab.chain(marked.iter().filter_map(|p| self.shot_at(p))) {
             if s.scanned && !kept.iter().any(|k| k.path == s.path) {
@@ -301,7 +302,7 @@ impl App {
     }
 
     /// Reads a shot of the tree in the background, once.
-    fn scan_shot_bg(&mut self, name: &str) {
+    pub(super) fn scan_shot_bg(&mut self, name: &str) {
         let Some(s) = self.shot(name) else { return };
         if s.scanned || self.browser.scanning_shots.contains(name) {
             return;

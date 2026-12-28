@@ -109,7 +109,7 @@ ce choix restent en français.
   ![Correction couleur : saturation, contraste, gamma, gain, offset, teinte, appliqués à A et / ou B](images/color-correction.png)
 
 - Formats d'image : EXR, TIFF (8/16 bits, flottant), JPEG, PNG, WebP, HDR (Radiance, lu comme du linéaire Rec.709).
-- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; gomme (X) en dessous : glisser sur des tracés les efface entièrement, Annuler les rétablit ; couleur dans une palette ; corbeille : clic = cette frame, clic droit = toutes les annotations de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review en PDF (voir plus bas). Dans la timeline, chaque note est une barre jaune sur ses frames (les notes qui se chevauchent s'empilent) ; le survol montre son texte, le clic va à la note et la sélectionne dans le panneau. Le panneau des notes a une carte par note : première et dernière frames (clic sur un champ pour taper une frame, ou glisser), champ de commentaire, bouton de suppression. Dessiner une nouvelle note met le clavier dans son champ de commentaire (Échap ou un clic ailleurs pour en sortir) ; **+ Note** ajoute un commentaire sans dessin sur la frame courante. Une note est désélectionnée dès que la frame courante sort de sa plage ; panneau Notes affiché, aller sur une frame d'une note la sélectionne. Images de référence : l'icône trombone sur la ligne de titre de la note, à gauche de la case de suppression (X) (ou glisser-déposer des images sur sa carte) ; miniatures sur la carte, clic pour agrandir, clic droit pour retirer. Elles sont copiées dans le dossier utilisateur (réduites à 2048 px). Pendant le dessin, le curseur est une croix blanche cernée de sombre avec un point de la couleur du trait, visible sur une image sombre comme claire. Pour qu'une note dure plusieurs frames, étirer le bord gauche ou droit de sa barre dans la timeline (le curseur devient une double flèche) ; ses dessins s'affichent sur toutes les frames de la plage. Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
+- Annotations par frame (main levée ; rectangle, ellipse, flèche et texte réunis dans un bouton : clic long ou clic droit pour choisir ; gomme (X) en dessous : glisser sur des tracés les efface entièrement, Annuler les rétablit ; pastille : couleur et épaisseur du trait ; bouton **…** : annuler, masquer les annotations, frame annotée précédente / suivante, effacer celles de cette frame ou toutes celles de la version, après confirmation), les dessins d'une frame forment une note de review, note générale par version, export de la review en PDF (voir plus bas). Dans la timeline, chaque note est une barre jaune sur ses frames (les notes qui se chevauchent s'empilent) ; le survol montre son texte, le clic va à la note et la sélectionne dans le panneau. Le panneau des notes a une carte par note : première et dernière frames (clic sur un champ pour taper une frame, ou glisser), champ de commentaire, bouton de suppression. Dessiner une nouvelle note met le clavier dans son champ de commentaire (Échap ou un clic ailleurs pour en sortir) ; **+ Note** ajoute un commentaire sans dessin sur la frame courante. Une note est désélectionnée dès que la frame courante sort de sa plage ; panneau Notes affiché, aller sur une frame d'une note la sélectionne. Images de référence : l'icône trombone sur la ligne de titre de la note, à gauche de la case de suppression (X) (ou glisser-déposer des images sur sa carte) ; miniatures sur la carte, clic pour agrandir, clic droit pour retirer. Elles sont copiées dans le dossier utilisateur (réduites à 2048 px). Pendant le dessin, le curseur est une croix blanche cernée de sombre avec un point de la couleur du trait, visible sur une image sombre comme claire. Pour qu'une note dure plusieurs frames, étirer le bord gauche ou droit de sa barre dans la timeline (le curseur devient une double flèche) ; ses dessins s'affichent sur toutes les frames de la plage. Un fichier ouvert hors du navigateur (glisser-déposer, Fichier > Ouvrir) a ses propres annotations, même s'il est rangé dans le même dossier qu'un autre. En côte à côte, chaque moitié a ses propres annotations : ce qui est dessiné sur B reste sur B (et ne s'affiche qu'en côte à côte).
 
   ![Annotations sur la frame 1009 et note de la version ; notes listées à droite](images/annotations.png)
 
@@ -128,6 +128,62 @@ ce choix restent en français.
 - Cache > Diagnostic de vitesse : mesure réseau / décodage pour trouver ce qui limite.
 - Mises à jour : voir ci-dessous.
 - Config couleur : voir ci-dessous.
+
+## Assemble
+
+Le menu en haut à droite passe de **Compare** (A / B) à **Assemble**, qui lit des shots les uns après les autres.
+Chacun garde ce qu'il avait d'ouvert ; CheckMate démarre sur le dernier utilisé. Il y a un montage par projet,
+enregistré tout seul.
+
+**Ajouter des shots.** Glissez un shot ou une version du navigateur dans la timeline (Ctrl + clic ou Maj + clic pour
+choisir plusieurs shots) : un trait montre où il se place. Entre deux shots, les suivants se décalent ; tenez Ctrl pour
+les laisser en place. Le clic droit du navigateur fait la même chose (après ou avant le shot actuel, à la fin), et un
+montage vide propose d'assembler tous les shots de la liste. Un shot est ajouté dans sa dernière version de compositing
+s'il en a une, sinon de lighting, sinon d'un autre département. Son format est la séquence JPEG, sinon le MOV ou le MP4,
+sinon les autres (PNG, EXR…).
+
+**Cuts.** La barre au-dessus de l'image montre le shot sous la tête de lecture : sa version, sa première et sa dernière
+image, son **cut in** et son **cut out**. Sans cut, tout le média est utilisé et le shot affiche **Cut à définir**.
+Tapez les frames, ou utilisez **Poignées** pour donner un nombre d'images à
+laisser de chaque côté, pour ce shot ou pour tous ceux de la timeline.
+
+**Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les poignées
+apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment ; le bouton du milieu de la
+souris déplace la timeline, aussi au-delà de ses bords. Elle compte toujours en frames : le bouton **TC** ne change que
+le texte sur l'image. Trois menus sur chaque bloc choisissent son **département** (la dernière version est prise),
+sa **version** et son **format** ; le shot garde sa place. Un fichier déposé depuis l'explorateur n'en a pas. Sur un bloc étroit, un point remplace « Cut à
+définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou est noir : clic droit dessus pour
+**supprimer et raccorder**. Outils :
+
+| Outil | Action |
+|---|---|
+| Sélection | déplacer les shots sélectionnés, étirer leurs bords |
+| Déplacer avec les suivants | déplacer un shot et tous ceux qui suivent |
+| Trim | changer le cut in ou le cut out ; un second clic choisit si les shots suivants se décalent |
+| Roll | déplacer la coupe entre deux shots |
+| Slip | montrer d'autres images du média, à la même place et pour la même durée |
+| Vitesse | étirer le shot : il garde son début et change de durée, les autres ne bougent pas ; une vitesse négative le lit à l'envers |
+| Position et échelle | un cadre entoure l'image dans le viewer : glisser dedans la déplace, glisser un coin change son échelle |
+
+**Plusieurs shots** se sélectionnent en traçant un rectangle depuis un endroit vide (ou de n'importe où, avec Ctrl ou Maj
+enfoncé), par Ctrl + clic un par un, par Maj + clic jusqu'à un shot, ou par Ctrl+A. Ils se déplacent ensemble ; les retirer
+ou les lire à l'envers vaut pour tous.
+
+L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. Double-cliquez sur un shot pour ses
+**réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Un shot se lit **à l'envers**, sans son, avec une vitesse négative (-100 %), tapée là ou par **Lire à l'envers** dans son menu du clic droit. Clic droit pour l'ouvrir
+dans Compare, le retrouver dans le navigateur, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
+
+**Notes** : le panneau liste celles de tout le montage, dans son ordre et en frames de la timeline, avec le shot de
+chacune. Dans la timeline, chaque note est une barre jaune au-dessus des shots ; le clic va à la note. Une note sur un seul
+shot est une note de sa version, visible aussi dans Compare. Pour qu'elle couvre **plusieurs shots**, étirer un bord de sa
+barre ou taper ses frames dans le panneau : elle appartient alors au montage, s'affiche avec ses dessins sur tous ces shots,
+et ses bords suivent les images où ils ont été posés quand le montage change. Ramenée sur un seul shot, elle redevient une
+note de sa version. Les remarques générales en haut du panneau sont celles du montage. L'**export PDF** prend toutes les notes du
+montage, dans l'ordre de la timeline : pour chacune, ses frames et son timecode dans le montage, ses shots, et sa première
+image avec ses dessins (l'image du shot, sans sa position ni son échelle).
+
+Pas encore disponible :
+importer un montage (XML), l'exporter, les modes de comparaison.
 
 ## Config couleur
 
@@ -251,6 +307,12 @@ profils des modèles. Un profil « CheckMate » modifié est gardé comme modèl
 | A | canaux : RVB → A → damier pour visualiser A → RVB |
 | M | masque de recadrage : afficher / masquer (Maj+glisser : déplacer le cadre, Maj+molette : le zoomer, Maj+double-clic : recentrer) |
 | Ctrl+Z | annuler la dernière annotation |
+| **Assemble** : ↑ / ↓ | shot précédent / suivant |
+| Alt+1…7 | outils : sélection, déplacer avec les suivants, trim, roll, slip, vitesse, position et échelle |
+| N | aimant |
+| Ctrl+A | sélectionner tous les shots |
+| Suppr | retirer les shots sélectionnés |
+| Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z | annuler (quand aucun outil de dessin n'est actif), rétablir un changement du montage |
 | Ctrl+C | copier le viewport tel qu'affiché, zoom et cadrage compris, dans le presse-papiers (pas dans un champ texte) |
 | Ctrl+Maj+C | copier l'image affichée à 100 %, entière, sans tenir compte du zoom (annotations, n° de frame, mode de comparaison) |
 | [ / ] | frame annotée précédente / suivante |
@@ -273,6 +335,7 @@ Tout est dans `%APPDATA%\CheckMate\`, sauf les builds de dev téléchargés (rie
 | Réglages, disposition, session | `settings.json` |
 | Annotations, notes, encoches de changement de plan et images de référence | `annotations\` (images dans `annotations\attachments\`) |
 | Projets, leurs réglages et leurs bookmarks | `projects.json` |
+| Montages d'Assemble, un par projet | `assemblies\` |
 | Modèles de projet | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 | Builds de dev téléchargés | `%LOCALAPPDATA%\CheckMate\dev\` |

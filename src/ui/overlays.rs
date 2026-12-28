@@ -273,23 +273,23 @@ pub(super) fn info_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         });
     });
 }
-/// Colors offered for annotations (5 rows of 6).
-const ANNOT_PALETTE: [u32; 30] = [
-    0x000000, 0xFFFFFF, 0xD1D3D4, 0xA7A9AC, 0x808285, 0x58595B, //
-    0xB31564, 0xE61B1B, 0xFF5500, 0xFFAA00, 0xFFCE00, 0xFFE600, //
-    0xA2E61B, 0x26E600, 0x008055, 0x00AACC, 0x004DE6, 0x3D00B8, //
-    0x6600CC, 0x600080, 0xF7D7C4, 0xBB9167, 0x8E562E, 0x613D30, //
-    0xFF80FF, 0xFFC680, 0xFFFF80, 0x80FF9E, 0x80D4FF, 0xB8B0FF,
+/// Colors offered for annotations (5 rows of 7).
+const ANNOT_PALETTE: [u32; 35] = [
+    0x000000, 0xFFFFFF, 0xD1D3D4, 0xA7A9AC, 0x808285, 0x58595B, 0x303133, //
+    0xB31564, 0xE61B1B, 0xFF5500, 0xFFAA00, 0xFFCE00, 0xFFE600, 0xD4F500, //
+    0xA2E61B, 0x26E600, 0x008055, 0x00E6B8, 0x00AACC, 0x004DE6, 0x3D00B8, //
+    0x6600CC, 0x600080, 0xE600AC, 0xF7D7C4, 0xBB9167, 0x8E562E, 0x613D30, //
+    0xFF80FF, 0xFF8A8A, 0xFFC680, 0xFFFF80, 0x80FF9E, 0x80D4FF, 0xB8B0FF,
 ];
 
 fn rgb_hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// Annotation color swatch: a click opens a palette of preset colors.
-pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
+/// Stroke of the annotations: a click on the color swatch opens a palette of preset colors and the width.
+pub(super) fn stroke_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let resp = resp.tip(crate::i18n::tr("Couleur des annotations"));
+    let resp = resp.tip(crate::i18n::tr("Couleur et épaisseur du trait"));
     if resp.hovered() {
         ui.painter().rect_filled(rect, theme::R, theme::HOVER);
     }
@@ -303,7 +303,7 @@ pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui, size: Vec2)
             theme::title(ui, crate::i18n::tr("Couleurs"));
             ui.spacing_mut().item_spacing.y = 4.0;
             let cell = 26.0;
-            for row in ANNOT_PALETTE.chunks(6) {
+            for row in ANNOT_PALETTE.chunks(7) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for &v in row {
@@ -325,6 +325,19 @@ pub(super) fn color_palette_button(app: &mut App, ui: &mut egui::Ui, size: Vec2)
                     }
                 });
             }
+            ui.add_space(2.0);
+            // one row as wide as the palette: its field ends under the last column
+            let row = 7.0 * cell + 6.0 * 4.0;
+            ui.allocate_ui_with_layout(vec2(row, 26.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let v = egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0);
+                theme::num(ui, 50.0, v.suffix(" px"));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    theme::dim(ui, crate::i18n::tr("Épaisseur"));
+                    let w = ui.available_width();
+                    theme::slider(ui, &mut app.annot.pen_width, 1.0..=30.0, w, None);
+                });
+            });
         });
 }
 

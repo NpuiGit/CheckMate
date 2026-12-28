@@ -81,18 +81,21 @@ pub(super) fn bar_sep(ui: &mut egui::Ui) {
 const BLOCK_W: f32 = 42.0;
 /// Heights of the blocks for buttons of side `s`: full screen, annotation tools, then channels, analysis and output.
 fn block_heights(s: f32) -> [f32; 3] {
-    [12.0 + s, 70.0 + 8.0 * s, 49.0 + 10.0 * s]
+    [12.0 + s, annot_bar::height(s), 49.0 + 10.0 * s]
 }
 
 /// Tools column for an area `h` high: the blocks one above the other, or in two columns when they don't fit; the
 /// buttons shrink on very low windows. Returns (column width, two columns, button side).
 pub(super) fn tools_layout(h: f32) -> (f32, bool, f32) {
     const SIDE: f32 = 34.0;
-    if block_heights(SIDE).iter().sum::<f32>() + 2.0 * theme::GAP <= h {
-        return (BLOCK_W, false, SIDE);
+    // slightly smaller buttons rather than a second column
+    for s in [SIDE, 32.0, 30.0] {
+        if block_heights(s).iter().sum::<f32>() + 2.0 * theme::GAP <= h {
+            return (BLOCK_W, false, s);
+        }
     }
-    // full screen and annotation tools in the first column, the third block alone in the second one
-    let s = ((h - 82.0 - theme::GAP) / 9.0).min((h - 49.0) / 10.0).floor().clamp(22.0, SIDE);
+    // full screen and annotation tools in the first column, the third block, the highest, alone in the second one
+    let s = ((h - 49.0) / 10.0).floor().clamp(22.0, SIDE);
     (2.0 * BLOCK_W + theme::GAP, true, s)
 }
 
@@ -106,7 +109,7 @@ pub(super) fn tools(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     let b = if side { pos2(a.right() + theme::GAP, area.top()) } else { pos2(a.left(), a.bottom() + theme::GAP) };
     let (s, loaded) = (vec2(s, s), app.a.is_some());
     tool_block(ui, "full", full, |ui| full_button(app, ui, s));
-    tool_block(ui, "annot", a, |ui| annot_tools(app, ui, s, loaded));
+    tool_block(ui, "annot", a, |ui| annot_bar::show(app, ui, s, loaded));
     tool_block(ui, "analysis", block(b, hb), |ui| {
         channels_button(app, ui, s);
         bar_sep(ui);
@@ -124,110 +127,6 @@ fn tool_block(ui: &mut egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut egui::
         ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
         add(ui);
     });
-}
-
-fn annot_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
-    let tip = app.hotkeys.tip(crate::i18n::tr("Naviguer"), &HK_LEAVE);
-    if icons::button(ui, "hand", s, app.annot.tool.is_none(), &tip).clicked() {
-        app.annot.tool = None;
-    }
-    if !loaded {
-        ui.disable();
-    }
-    // tool button tip: label and shortcut, both from the tool's action
-    let tool_tip = |t: &str| tool_hotkey(t).map(|a| app.hotkeys.tip(crate::i18n::tr(a.label), a)).unwrap_or_default();
-    let free_tip = tool_tip("free");
-    let erase_tip = tool_tip("erase");
-    for (k, tip) in [("free", free_tip.as_str()), ("shape", ""), ("erase", erase_tip.as_str())] {
-        if k == "shape" {
-            // square / ellipse / arrow / text in a single button: long press (or right-click) to choose
-            let sk = app.annot.shape_kind;
-            let tips = ["rect", "ellipse", "arrow", "text"].map(|t| (t, tool_tip(t)));
-            let items = tips.each_ref().map(|(t, tip)| (*t, tip.as_str()));
-            let cur = items.iter().position(|it| it.0 == sk).unwrap_or(0);
-            let all = items.map(|it| it.1).join(", ");
-            let tip = crate::tf!(
-                "{} — maintenir le clic (ou clic droit) pour choisir {}",
-                "{} — hold the click (or right-click) to choose {}",
-                items[cur].1,
-                all
-            );
-            let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("shape_menu", "open")))).unwrap_or(false);
-            let r = tool(sk, s).on(app.annot.tool == Some(sk)).menu(true).tip(if busy { "" } else { &tip }).show(ui);
-            let (clicked, open) = hold_menu(ui, &r, "shape_menu");
-            if clicked {
-                app.annot.tool = Some(sk);
-            }
-            if open {
-                if let Some(i) = popup_menu(ui, "shape_menu", r.rect, &items, cur) {
-                    app.annot.shape_kind = items[i].0;
-                    app.annot.tool = Some(items[i].0);
-                    app.settings.set("view/shape", items[i].0);
-                }
-            }
-            continue;
-        }
-        if icons::button(ui, k, s, app.annot.tool == Some(k), tip).clicked() {
-            app.annot.tool = Some(k);
-        }
-    }
-    color_palette_button(app, ui, vec2(s.x, s.y - 6.0));
-    ui.scope(|ui| {
-        // plain text until pointed at
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        ui.visuals_mut().widgets.inactive.fg_stroke.color = theme::TX2;
-        ui.spacing_mut().button_padding = Vec2::ZERO;
-        ui.spacing_mut().interact_size = vec2(s.x, 22.0);
-        let dv = egui::DragValue::new(&mut app.annot.pen_width).range(1.0..=30.0).speed(0.1).max_decimals(0);
-        ui.add_sized(vec2(s.x, 22.0), dv.suffix(" px")).tip(crate::i18n::tr("Épaisseur du trait"));
-    });
-    bar_sep(ui);
-    // the crossed-out eye tells they are hidden: nothing lit when they show, as usual
-    let eye = if app.annot.show { "eye" } else { "eye-slash" };
-    if icons::button(ui, eye, s, !app.annot.show, crate::i18n::tr("Afficher / masquer les annotations")).clicked() {
-        app.annot.show = !app.annot.show;
-    }
-    let tip = app.hotkeys.tip(crate::i18n::tr(HK_UNDO.label), &HK_UNDO);
-    if icons::button(ui, "undo", s, false, &tip).clicked() {
-        app.undo_shape();
-    }
-    let busy = ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("trash_menu", "open")))).unwrap_or(false);
-    let tip = crate::i18n::tr("Effacer les annotations de cette frame — maintenir le clic (ou clic droit) pour effacer toutes les annotations");
-    let r = tool("trash", s).menu(true).tip(if busy { "" } else { tip }).show(ui);
-    let (clicked, open) = hold_menu(ui, &r, "trash_menu");
-    if clicked {
-        app.clear_shapes();
-    }
-    if open {
-        let items = [
-            ("trash", crate::i18n::tr("Effacer cette frame")),
-            ("trash_all", crate::i18n::tr("Effacer toutes les annotations")),
-        ];
-        if let Some(i) = popup_menu(ui, "trash_menu", r.rect, &items, usize::MAX) {
-            if i == 0 {
-                app.clear_shapes();
-            } else {
-                app.annot.confirm_clear_all = true;
-            }
-        }
-    }
-    if app.annot.confirm_clear_all {
-        confirm_clear_all(app, ui.ctx(), r.rect);
-    }
-    // previous / next on one row
-    let (row, _) = ui.allocate_exact_size(vec2(38.0, 19.0), Sense::hover());
-    for (i, (d, icon, tip)) in [
-        (-1i64, "prev", crate::i18n::tr("Frame annotée précédente ([)")),
-        (1, "next", crate::i18n::tr("Frame annotée suivante (])")),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let half = Rect::from_min_size(row.min + vec2(i as f32 * 19.0, 0.0), vec2(19.0, 19.0));
-        if ui.put(half, icons::Button::new(icon, half.size(), 13.0).tip(tip)).clicked() {
-            app.jump_annot(d);
-        }
-    }
 }
 
 /// General infos or metadata; also without media (it says so).
@@ -379,6 +278,8 @@ fn analysis_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
         if icons::button(ui, "export", s, open, tip).clicked() {
             if open {
                 app.export_win = None;
+            } else if app.asm.on {
+                app.warn(crate::i18n::tr("L'export du montage arrivera dans une prochaine version. Pour exporter un shot seul : clic droit sur lui dans la timeline, Ouvrir dans Compare."));
             } else {
                 app.export_win = Some(crate::export_ui::ExportWin::open(app));
             }
@@ -387,7 +288,7 @@ fn analysis_tools(app: &mut App, ui: &mut egui::Ui, s: Vec2, loaded: bool) {
 }
 
 /// Button of the tools column; its icon follows the button on low windows.
-fn tool(kind: &str, s: Vec2) -> icons::Button<'_> {
+pub(super) fn tool(kind: &str, s: Vec2) -> icons::Button<'_> {
     icons::Button::new(kind, s, if s.y >= 32.0 { 20.0 } else { (s.y * 0.66).round() })
 }
 
@@ -693,6 +594,8 @@ mod tests {
             assert!(used <= h, "{used} in {h}");
             assert_eq!(w > BLOCK_W, side);
         }
-        assert!(tools_layout(709.0).1 && !tools_layout(800.0).1);
+        // one column on a Full HD screen with a timeline of two tracks (674)
+        assert_eq!(tools_layout(674.0), (BLOCK_W, false, 34.0));
+        assert!(tools_layout(590.0).1 && !tools_layout(600.0).1);
     }
 }

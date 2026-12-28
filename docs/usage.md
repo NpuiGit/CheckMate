@@ -102,7 +102,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
   ![Color correction: saturation, contrast, gamma, gain, offset, tint, applied to A and / or B](images/color-correction.png)
 
 - Image formats: EXR, TIFF (8/16-bit, float), JPEG, PNG, WebP, HDR (Radiance, read as linear Rec.709).
-- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; eraser (X) below them: drag over drawings to erase them whole, Undo brings them back; color from a palette; trash: click = this frame, right-click = all annotations of the version, after confirmation), each frame's drawings form a review note, general note per version, review export as a PDF (see below). In the timeline, each note is a yellow bar over its frames (overlapping notes stack); hover shows its text, click goes to the note and selects it in the panel. The notes panel has one card per note: first and last frames (click a field to type a frame, or drag it), comment field, delete button. Drawing a new note puts the keyboard in its comment field (Esc or a click elsewhere to leave it); **+ Note** adds a comment without drawing on the current frame. A note is deselected as soon as the current frame leaves its range; with the Notes panel shown, moving to a frame inside a note selects it. Reference images: the paperclip icon on the note's title line, left of the delete box (X) (or drop image files on its card); thumbnails on the card, click to enlarge, right-click to remove. They are copied into the user folder (shrunk to 2048 px). While drawing, the cursor is a white crosshair with a dark outline and a dot of the pen color, visible on dark as on light images. To make a note last several frames, drag the left or right edge of its bar in the timeline (the cursor becomes a double arrow); its drawings show on every frame of the range. A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
+- Annotations per frame (freehand; rectangle, ellipse, arrow and text grouped in one button: long click or right-click to choose; eraser (X) below them: drag over drawings to erase them whole, Undo brings them back; swatch: color and width of the stroke; **…** button: undo, hide the annotations, previous / next annotated frame, delete those of this frame or all those of the version, after confirmation), each frame's drawings form a review note, general note per version, review export as a PDF (see below). In the timeline, each note is a yellow bar over its frames (overlapping notes stack); hover shows its text, click goes to the note and selects it in the panel. The notes panel has one card per note: first and last frames (click a field to type a frame, or drag it), comment field, delete button. Drawing a new note puts the keyboard in its comment field (Esc or a click elsewhere to leave it); **+ Note** adds a comment without drawing on the current frame. A note is deselected as soon as the current frame leaves its range; with the Notes panel shown, moving to a frame inside a note selects it. Reference images: the paperclip icon on the note's title line, left of the delete box (X) (or drop image files on its card); thumbnails on the card, click to enlarge, right-click to remove. They are copied into the user folder (shrunk to 2048 px). While drawing, the cursor is a white crosshair with a dark outline and a dot of the pen color, visible on dark as on light images. To make a note last several frames, drag the left or right edge of its bar in the timeline (the cursor becomes a double arrow); its drawings show on every frame of the range. A file opened outside the browser (drag and drop, File > Open) has its own annotations, even if it sits in the same folder as another one. Side by side, each half has its own annotations: what is drawn on B stays on B (and is shown only in side by side).
 
   ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
@@ -121,6 +121,59 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Cache > Speed diagnostic: measures network / decoding to find the bottleneck.
 - Updates: see below.
 - Color config: see below.
+
+## Assemble
+
+The menu at the top right switches between **Compare** (A / B) and **Assemble**, which plays shots one after the other.
+Each keeps what it had open; CheckMate starts on the last one used. There is one edit per project, saved by itself.
+
+**Adding shots.** Drag a shot or a version from the browser to the timeline (Ctrl + click or Shift + click picks
+several shots): a line shows where it goes. Between two shots, the following ones shift; hold Ctrl to leave them in
+place. The right-click menu of the browser does the same (after or before the current shot, at the end), and an empty
+edit offers to assemble every shot of the list. A shot is added in its latest compositing version if it has one, else
+lighting, else another department. Its format is the JPEG sequence, else MOV or MP4, else the others (PNG, EXR…).
+
+**Cuts.** The bar above the picture shows the shot under the playhead: its version, its first and last frames, its
+**cut in** and **cut out**. Without a cut, the whole media is used and the shot says **Cut to be set**. Type the
+frames, or use **Handles** to give a number of frames to leave on each side, for this
+shot or for all the shots of the timeline.
+
+**Timeline.** The triangle on its left goes from one track to two: every other shot moves to the second one and the
+handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom; the middle mouse button
+moves the timeline, also past its ends. It always counts in frames: the **TC** button only changes the text on the
+picture. Three menus on each block choose its **department** (the latest version is taken), its **version** and its
+**format**; the shot keeps its place. A file dropped from the explorer has none of them. A dot in place of "Cut to be set" means the same on a narrow block. Where
+two shots overlap, the later one shows; a gap is black: right-click it to **delete and close** it. Tools:
+
+| Tool | Action |
+|---|---|
+| Select | move the selected shots, drag their ends |
+| Move with the following | move a shot and all those after it |
+| Trim | change the cut in or cut out; click it again to choose whether the following shots shift |
+| Roll | move the cut between two shots |
+| Slip | show other frames of the media, at the same place and for the same length |
+| Speed | stretch the shot: it keeps its start and changes length, the others don't move; a negative speed plays it in reverse |
+| Position and scale | a frame shows around the picture in the viewer: drag inside to move it, drag a corner to scale it |
+
+**Several shots** are selected by drawing a rectangle from an empty place (or anywhere, with Ctrl or Shift held), with
+Ctrl + click one by one, with Shift + click up to a shot, or with Ctrl+A. They move together; removing them and playing them
+in reverse apply to all of them.
+
+The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double-click a shot for its **settings**
+(position, scale, slip, speed): they open just above it and can be moved. A shot plays **in reverse**, without sound, at a
+negative speed (-100 %), typed there or set with **Play in reverse** in its right-click menu. Right-click it to open it in Compare, find it in the browser, change
+its department, version or format, remove it (and close the gap) or open its folder.
+
+**Notes**: the panel lists those of the whole edit, in its order and in frames of the timeline, with the shot each one is
+on. On the timeline, each note is a yellow bar above the shots; clicking it goes to the note. A note on a single shot is a
+note of its version, also shown in Compare. To make it cover **several shots**, pull an end of its bar or type its frames in
+the panel: it then belongs to the edit, is shown with its drawings over all these shots, and its ends follow the images they
+were put on when the edit changes. Back on a single shot, it is a note of its version again. The general remarks at the top
+of the panel are those of the edit. The **PDF export** takes every note of the edit, in the order of the timeline: for each
+one, its frames and timecode in the edit, its shots, and its first image with its drawings (the image of the shot, without
+its position and scale).
+
+Not available yet: importing an edit (XML), exporting it, comparison modes.
 
 ## Color config
 
@@ -240,6 +293,12 @@ become templates. A modified "CheckMate" profile is kept as the "CheckMate (modi
 | A | channels: RGB → A → checkerboard to view A → RGB |
 | M | crop mask: show / hide (Shift+drag: move the frame, Shift+wheel: zoom it, Shift+double-click: recenter) |
 | Ctrl+Z | undo the last annotation |
+| **Assemble**: ↑ / ↓ | previous / next shot |
+| Alt+1…7 | tools: select, move with the following, trim, roll, slip, speed, position and scale |
+| N | magnet |
+| Ctrl+A | select all the shots |
+| Delete | remove the selected shots |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo (when no drawing tool is on), redo a change to the edit |
 | Ctrl+C | copy the viewport as displayed, zoom and pan included, to the clipboard (not in a text field) |
 | Ctrl+Shift+C | copy the displayed image at 100 %, whole, whatever the zoom (annotations, frame number, comparison mode) |
 | [ / ] | previous / next annotated frame |
@@ -262,6 +321,7 @@ Everything is in `%APPDATA%\CheckMate\`, except the downloaded dev builds (nothi
 | Settings, layout, session | `settings.json` |
 | Annotations, notes, shot-change notches and reference images | `annotations\` (images in `annotations\attachments\`) |
 | Projects, their settings and bookmarks | `projects.json` |
+| Edits of Assemble, one per project | `assemblies\` |
 | Project templates | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 | Downloaded dev builds | `%LOCALAPPDATA%\CheckMate\dev\` |

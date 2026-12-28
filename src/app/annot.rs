@@ -30,8 +30,12 @@ pub struct NotesState {
     pub reveal: bool,
     /// give the keyboard to the selected note's text (note just created)
     pub focus_text: bool,
-    /// a note's text was typed and is not saved yet (saved with the general note)
-    pub notes_dirty: bool,
+    /// notes of the panel in the order shown
+    pub order: Vec<String>,
+    /// version whose general note is `text`
+    pub text_of: Option<PathBuf>,
+    /// version with a note typed and not saved yet (saved with the general note)
+    pub notes_dirty: Option<PathBuf>,
     /// reference images: textures, imports, enlarged view
     pub images: NoteImages,
     /// review PDF shown before its export
@@ -45,6 +49,7 @@ impl App {
     pub fn load_notes_ui(&mut self, path: &Path) {
         let n = self.store.notes(path);
         self.notes.text = n.note.clone();
+        self.notes.text_of = Some(path.to_path_buf());
         self.notes.dirty = None;
         self.notes.selected = None;
         self.refresh_note_marks();
@@ -52,6 +57,9 @@ impl App {
 
     /// Timeline bars from the notes of the version in A.
     pub fn refresh_note_marks(&mut self) {
+        if self.asm.on {
+            return self.asm_list_notes();
+        }
         self.timeline.notes = match self.notes_path() {
             Some(p) => crate::timeline::note_marks(&self.store.notes(&p).notes),
             None => vec![],
@@ -64,12 +72,12 @@ impl App {
         self.timeline.selected = self.notes.selected.clone();
     }
 
-    /// Selects a note and goes to its first frame.
+    /// Selects a note and goes to its first frame (of the timeline).
     pub fn go_to_note(&mut self, id: &str, frame: i64) {
         self.stop();
         self.notes.selected = Some(id.to_string());
         self.timeline.selected = self.notes.selected.clone();
-        self.set_frame(frame);
+        self.set_pos(frame);
     }
     pub fn deselect_note(&mut self) {
         self.notes.selected = None;
@@ -80,9 +88,13 @@ impl App {
     /// When the frame changes and the notes panel is shown, the note on the new frame is selected
     /// (the one starting latest when several overlap).
     pub fn sync_note_selection(&mut self) {
-        let f = self.play.frame;
+        let f = self.pos();
         if let Some(id) = &self.notes.selected {
-            let inside = self.timeline.notes.iter().any(|m| &m.id == id && m.frame_in <= f && f <= m.frame_out);
+            let inside = if self.asm.on {
+                self.asm.note_drag.is_some() || self.asm.notes.iter().any(|n| &n.id == id && n.covers(f))
+            } else {
+                self.timeline.notes.iter().any(|m| &m.id == id && m.frame_in <= f && f <= m.frame_out)
+            };
             if !inside {
                 self.deselect_note();
             }
@@ -92,13 +104,12 @@ impl App {
         if !moved || self.notes.selected.is_some() || !self.layout.show_notes || self.layout.viewer_full {
             return;
         }
-        let pick = self
-            .timeline
-            .notes
-            .iter()
-            .filter(|m| m.frame_in <= f && f <= m.frame_out)
-            .max_by_key(|m| m.frame_in)
-            .map(|m| m.id.clone());
+        let pick = if self.asm.on {
+            self.asm.notes.iter().filter(|n| n.covers(f)).max_by_key(|n| n.from).map(|n| n.id.clone())
+        } else {
+            let on = self.timeline.notes.iter().filter(|m| m.frame_in <= f && f <= m.frame_out);
+            on.max_by_key(|m| m.frame_in).map(|m| m.id.clone())
+        };
         if let Some(id) = pick {
             self.select_note(&id, false);
         }
@@ -109,10 +120,10 @@ impl App {
     }
 
     pub fn add_shape(&mut self, s: Shape) {
-        let Some(p) = self.notes_path() else { return };
+        let Some((p, f)) = self.draw_target() else { return };
+        let s = self.shape_for(s, &p);
         // a new drawing comes after the erasings: undo removes it first, the erasings stay
         self.annot.erase_undo.clear();
-        let f = self.play.frame;
         let (id, created) = self.store.notes(&p).add(f, s);
         self.select_note(&id, created);
         self.refresh_note_marks();
@@ -126,17 +137,26 @@ impl App {
     }
     /// New text-only note on the current frame, selected, its text field ready to type in.
     pub fn add_text_note(&mut self) {
-        let Some(p) = self.notes_path() else { return };
-        let f = self.play.frame;
+        let Some((p, f)) = self.draw_target() else { return };
         let id = self.store.notes(&p).add_empty(f);
         self.select_note(&id, true);
         self.refresh_note_marks();
     }
+    /// Version a note of the panel is saved with.
+    pub fn note_file(&self, id: &str) -> Option<PathBuf> {
+        match self.asm_note(id).filter(|_| self.asm.on) {
+            Some(n) => self.asm_note_file(n.shot),
+            None => self.notes_path(),
+        }
+    }
     /// Text typed in a note of the panel.
     pub fn set_note_text(&mut self, id: &str, text: &str) {
-        let Some(p) = self.notes_path() else { return };
+        let Some(p) = self.note_file(id) else { return };
+        if self.notes.notes_dirty.as_ref().is_some_and(|q| *q != p) {
+            self.save_note();
+        }
         self.store.notes(&p).set_text(id, text);
-        self.notes.notes_dirty = true;
+        self.notes.notes_dirty = Some(p);
         self.notes.dirty = Some(Instant::now());
         self.refresh_note_marks();
     }
@@ -166,7 +186,7 @@ impl App {
         self.refresh_note_marks();
     }
     pub fn delete_note(&mut self, id: &str) {
-        let Some(p) = self.notes_path() else { return };
+        let Some(p) = self.note_file(id) else { return };
         self.store.notes(&p).remove(id);
         self.refresh_note_marks();
     }
@@ -178,12 +198,14 @@ impl App {
     }
     /// Eraser at `ip` (image pixels), radius `r`: removes the touched drawings of the current frame.
     pub fn erase_at(&mut self, side: u8, ip: [f32; 2], r: f32) {
-        let Some(p) = self.notes_path() else { return };
-        let f = self.play.frame;
-        let before = self.store.notes(&p).erase_at(f, side, ip, r);
-        if before.is_empty() {
-            return;
+        for (p, f, ip, r) in self.erase_targets(ip, r) {
+            let before = self.store.notes(&p).erase_at(f, side, ip, r);
+            if !before.is_empty() {
+                self.erased(p, before);
+            }
         }
+    }
+    fn erased(&mut self, p: PathBuf, before: Vec<crate::annotations::Note>) {
         if !matches!(self.annot.erase_undo.last(), Some((q, _)) if *q == p) {
             self.annot.erase_undo.push((p.clone(), vec![]));
         }
@@ -204,22 +226,22 @@ impl App {
         }
     }
     pub fn undo_shape(&mut self) {
-        let Some(p) = self.notes_path() else { return };
         // the last eraser stroke first: its drawings come back
-        if let Some(i) = self.annot.erase_undo.iter().rposition(|(q, b)| *q == p && !b.is_empty()) {
-            let (_, notes) = self.annot.erase_undo.remove(i);
+        let files: Vec<PathBuf> = self.erase_targets([0.0; 2], 0.0).into_iter().map(|t| t.0).collect();
+        if let Some(i) = self.annot.erase_undo.iter().rposition(|(q, b)| files.contains(q) && !b.is_empty()) {
+            let (p, notes) = self.annot.erase_undo.remove(i);
             self.store.notes(&p).restore(notes);
             self.refresh_note_marks();
             return;
         }
-        let f = self.play.frame;
+        let Some((p, f)) = self.draw_target() else { return };
         self.store.notes(&p).undo(f);
         self.refresh_note_marks();
     }
     pub fn clear_shapes(&mut self) {
-        let Some(p) = self.notes_path() else { return };
-        let f = self.play.frame;
-        self.store.notes(&p).clear(f);
+        for (p, f, ..) in self.erase_targets([0.0; 2], 0.0) {
+            self.store.notes(&p).clear(f);
+        }
         self.refresh_note_marks();
     }
     /// Deletes every note of the version (the general note stays).
@@ -229,6 +251,20 @@ impl App {
         self.refresh_note_marks();
     }
     pub fn jump_annot(&mut self, d: i64) {
+        if self.asm.on {
+            // every note of the edit, round and round
+            let (l, pos) = (&self.asm.notes, self.asm.pos);
+            let to = if d > 0 {
+                l.iter().find(|n| n.from > pos).or(l.first())
+            } else {
+                l.iter().rev().find(|n| n.from < pos).or(l.last())
+            };
+            if let Some((id, from)) = to.map(|n| (n.id.clone(), n.from)) {
+                self.go_to_note(&id, from);
+                self.notes.reveal = true;
+            }
+            return;
+        }
         let Some(p) = self.notes_path() else { return };
         let fr: Vec<i64> = self.store.notes(&p).note_starts();
         if fr.is_empty() {
@@ -248,16 +284,19 @@ impl App {
         self.set_frame(t);
     }
     pub fn save_note(&mut self) {
-        if let Some(p) = self.notes_path() {
+        let typed = self.notes.notes_dirty.take();
+        if let Some(p) = self.notes.text_of.clone() {
             let t = self.notes.text.clone();
             let n = self.store.notes(&p);
-            if n.note != t || self.notes.notes_dirty {
+            if n.note != t {
                 n.note = t;
                 n.save();
             }
         }
+        if let Some(p) = typed {
+            self.store.notes(&p).save();
+        }
         self.notes.dirty = None;
-        self.notes.notes_dirty = false;
     }
     /// Deletes the annotation files of `plan` (Settings > Annotation); returns how many could not be deleted.
     /// The eraser's undo is dropped (it would write deleted notes back); when the version in A loses its notes,
@@ -265,9 +304,12 @@ impl App {
     pub fn clear_annotation_files(&mut self, plan: &crate::annotations::ClearPlan) -> usize {
         let failed = self.store.clear(plan);
         self.annot.erase_undo.clear();
-        if plan.keep_file.is_none() {
+        if self.asm.on {
+            self.notes.notes_dirty = None;
+            self.asm_open_notes();
+        } else if plan.keep_file.is_none() {
             self.notes.preview = None;
-            self.notes.notes_dirty = false;
+            self.notes.notes_dirty = None;
             match self.notes_path() {
                 Some(p) => self.load_notes_ui(&p),
                 None => self.refresh_note_marks(),
@@ -305,7 +347,12 @@ pub const HK_TOOL_ERASE: Action =
     Action::new("annot.erase", Group::Annotations, "Gomme", &[plain(Key::X)], |app, _| app.select_tool("erase"));
 pub const HK_UNDO: Action =
     Action::new("annot.undo", Group::Annotations, "Annuler la dernière annotation", &[ctrl(Key::Z)], |app, _| {
-        app.undo_shape()
+        // Assemble: the edit, unless an annotation tool is in hand
+        if app.asm.on && app.annot.tool.is_none() {
+            app.asm_undo()
+        } else {
+            app.undo_shape()
+        }
     });
 pub const HK_PREV_ANNOTATED: Action = Action::new(
     "annot.prev_frame",

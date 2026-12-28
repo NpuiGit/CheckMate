@@ -63,6 +63,9 @@ impl App {
     }
     /// Viewer reference size (A desqueezed).
     pub fn base_size(&self) -> (f32, f32) {
+        if self.asm.on {
+            return self.asm.base_size();
+        }
         self.disp_size(0).or_else(|| self.disp_size(1)).unwrap_or((1920.0, 1080.0))
     }
     /// Place of a slot in the display space [x, y, w, h]: A fills it; B too if it has the same
@@ -71,7 +74,7 @@ impl App {
         let (bw, bh) = self.base_size();
         let full = [0.0, 0.0, bw, bh];
         if which == 0 {
-            return full;
+            return if self.asm.on { self.asm_rect() } else { full };
         }
         let Some((w, h)) = self.disp_size(1) else { return full };
         let (ra, rb) = (bw / bh, w / h);

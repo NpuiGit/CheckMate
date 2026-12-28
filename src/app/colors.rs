@@ -64,6 +64,7 @@ impl App {
             self.apply_color(&mut b);
             self.b = Some(b);
         }
+        self.asm_each_clip(|app, c| app.apply_color(c));
         self.request();
     }
 
@@ -163,6 +164,7 @@ impl App {
                 self.b = c
             }
         }
+        self.asm_each_clip(|app, c| app.apply_color(c));
     }
 
     pub(super) fn after_color(&mut self) {

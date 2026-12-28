@@ -174,6 +174,13 @@ impl App {
         self.apply_reveal();
     }
 
+    /// Shows a version in the tree, in its sub-folder, and selects it; its shot when the tree doesn't have it.
+    pub(super) fn reveal_version(&mut self, folder: &str, shot: String, dept: String, key: String) {
+        self.show_folder(folder);
+        self.browser.reveal = Some(Reveal { shot, dept, group: String::new(), key: Some(key), unfilter: true });
+        self.apply_reveal();
+    }
+
     /// Expands the tree down to the element to show and selects it; waits if it isn't read yet.
     pub(super) fn apply_reveal(&mut self) {
         let Some(r) = self.browser.reveal.clone() else { return };

@@ -152,6 +152,16 @@ pub struct Request {
     pub offset: i64,
 }
 
+/// Images of a clip wanted one after the other, in playing order (`FrameCache::request_spans`).
+pub struct Span {
+    pub clip: Arc<ClipShared>,
+    pub var: Variant,
+    /// for a movie, every image from the first to the last, whatever the speed: they are all decoded
+    pub frames: Vec<i64>,
+    /// `frames` go down: playback in reverse, or a shot in reverse
+    pub back: bool,
+}
+
 #[derive(Clone)]
 struct Job {
     clip: Arc<ClipShared>,
@@ -185,6 +195,9 @@ struct Store {
     frame_bytes: HashMap<(u64, LayerKey), usize>,
     /// movies: wanted images around the playhead (evicted last)
     want: HashMap<u64, MovieWindow>,
+    /// images wanted one shot after the other (`request_spans`), with their distance from the playhead: the others are
+    /// evicted first, then the farthest
+    wanted: Option<HashMap<Key, u32>>,
     /// last request was for reverse playback
     rev: bool,
     /// working memory of decodes in progress (file read + planes + image), estimated
@@ -246,6 +259,15 @@ impl Rate {
 
 /// Waiting this long (s) for the running decode to reach an image is no worse than starting ffmpeg there.
 const SOON_S: f64 = 0.35;
+
+/// Movies of an edit decoded at the same time (`request_spans`): the current one and the next one.
+const MOVIES_AT_ONCE: usize = 2;
+
+/// Images of a movie the cache can keep: an equal share of the budget, or a number already counted.
+enum Room {
+    Share(usize),
+    Images(i64),
+}
 
 /// Cached images in a row worth a seek rather than decoding them again.
 const MIN_HOLE: i64 = 48;
@@ -379,6 +401,7 @@ impl FrameCache {
                 protect: HashSet::new(),
                 frame_bytes: HashMap::new(),
                 want: HashMap::new(),
+                wanted: None,
                 rev: false,
                 reserved: 0,
                 stats: VecDeque::new(),
@@ -474,6 +497,7 @@ impl FrameCache {
         {
             let mut s = self.inner.store.lock();
             refresh_limit(&mut s);
+            s.wanted = None;
             s.protect = reqs.iter().map(|r| r.clip.uid).collect();
             let order: Vec<i64> = if rev {
                 (lo..=start).rev().chain((start + 1..=hi).rev()).collect()
@@ -536,8 +560,86 @@ impl FrameCache {
             // one decode per movie: with A and B on the same one, its range covers both
             let offs = || reqs.iter().filter(|o| o.clip.uid == r.clip.uid).map(|o| o.offset);
             let (a, b) = (offs().min().unwrap_or(0), offs().max().unwrap_or(0));
-            self.ensure_movie(r, start + if rev { b } else { a }, (lo + a, hi + b), rev, nclips);
+            self.ensure_movie(&r.clip, start + if rev { b } else { a }, (lo + a, hi + b), rev, Room::Share(nclips));
         }
+    }
+
+    /// Replaces the queue by the images of several clips played one after the other (Assemble), nearest first, as many
+    /// as the budget holds. Movies: at most `MOVIES_AT_ONCE` decode at a time, the nearest ones; call again for the
+    /// next ones. `movies`: as in `request`. True when images of movies are still to be read (the others are queued).
+    pub fn request_spans(&self, spans: &[Span], rev: bool, movies: bool) -> bool {
+        // movies with images missing, in playing order: clip, first image wanted, range, images that fit
+        let mut films: Vec<(&Span, i64, (i64, i64), i64, bool)> = vec![];
+        let mut missing = false;
+        {
+            let mut s = self.inner.store.lock();
+            refresh_limit(&mut s);
+            s.protect = spans.iter().map(|p| p.clip.uid).collect();
+            // asked for: its images are kept again
+            s.dropped.retain(|uid| !spans.iter().any(|p| p.clip.uid == *uid));
+            s.want.clear();
+            s.rev = rev;
+            // size of the images of a clip not read yet: like the others
+            let guess = s.frame_bytes.values().copied().max().unwrap_or(8 << 20);
+            let mut left = (s.limit as f64 * 0.9) as i64;
+            let mut wanted: HashMap<Key, u32> = HashMap::new();
+            let mut q = VecDeque::new();
+            'fill: for p in spans {
+                let info = p.clip.movie.as_ref();
+                let lk = if info.is_some() { 0 } else { p.var.key() };
+                let fb = s.image_bytes(p.clip.uid, lk).or(info.map(movie_frame_bytes)).unwrap_or(guess) as i64;
+                let errors = p.clip.errors.lock();
+                if info.is_some() && !errors.is_empty() {
+                    continue;
+                }
+                for &f in &p.frames {
+                    let f = p.clip.map(f);
+                    let k = (p.clip.uid, lk, f);
+                    if !p.clip.has(f) || errors.contains_key(&f) || wanted.contains_key(&k) {
+                        continue;
+                    }
+                    left -= fb;
+                    if left < 0 && wanted.len() >= 8 {
+                        break 'fill;
+                    }
+                    let d = wanted.len() as u32;
+                    wanted.insert(k, d);
+                    let there = s.map.contains_key(&k);
+                    missing |= !there && info.is_some();
+                    if info.is_some() {
+                        match films.iter_mut().find(|m| m.0.clip.uid == p.clip.uid) {
+                            Some(m) => {
+                                m.2 = (m.2 .0.min(f), m.2 .1.max(f));
+                                m.3 += 1;
+                                m.4 |= !there;
+                            }
+                            None => films.push((p, f, (f, f), 1, !there)),
+                        }
+                    } else if !there && !s.inflight.contains(&k) {
+                        q.push_back(Job { clip: p.clip.clone(), var: p.var.clone(), frame: f });
+                    }
+                }
+            }
+            s.wanted = Some(wanted);
+            s.queue = q;
+        }
+        self.inner.cv.notify_all();
+        if !movies {
+            return missing;
+        }
+        films.retain(|m| m.4);
+        films.truncate(MOVIES_AT_ONCE);
+        self.inner.movies.lock().retain(|k, job| {
+            let keep = films.iter().any(|m| m.0.clip.uid == k.0);
+            if !keep {
+                job.stop.stop();
+            }
+            keep
+        });
+        for (p, from, range, n, _) in films {
+            self.ensure_movie(&p.clip, from, range, p.back, Room::Images(n));
+        }
+        missing
     }
 
     /// Number of distinct sets of images requested: the same media in A and in B counts once.
@@ -724,8 +826,8 @@ impl FrameCache {
     /// going on from the in point after the out point, like looped playback: nothing is decoded past the out point,
     /// and the loop finds its first images in memory. For reverse playback (`rev`), the same the other way, in short
     /// parts (`reverse_parts`) since ffmpeg only decodes forward.
-    fn ensure_movie(&self, r: &Request, from: i64, range: (i64, i64), rev: bool, nclips: usize) {
-        let clip = r.clip.clone();
+    fn ensure_movie(&self, clip: &Arc<ClipShared>, from: i64, range: (i64, i64), rev: bool, room: Room) {
+        let clip = clip.clone();
         let Some(info) = clip.movie.clone() else { return };
         let mkey = (clip.uid, 0);
         let (first, last) = (clip.first(), clip.last());
@@ -736,13 +838,14 @@ impl FrameCache {
             (lo, hi) = (first, last);
         }
         // number of images the budget allows to keep for this clip
-        let fb = {
-            let s = self.inner.store.lock();
-            s.image_bytes(clip.uid, 0)
-        }
-        .unwrap_or_else(|| movie_frame_bytes(&info));
-        let budget = self.inner.store.lock().limit;
-        let cap = (((budget as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64;
+        let cap = match room {
+            Room::Images(n) => n.max(8),
+            Room::Share(nclips) => {
+                let s = self.inner.store.lock();
+                let fb = s.image_bytes(clip.uid, 0).unwrap_or_else(|| movie_frame_bytes(&info));
+                (((s.limit as f64 * 0.9) as usize / fb.max(1)) / nclips).max(8) as i64
+            }
+        };
         let n = hi - lo + 1;
         let fits = cap >= n;
         // variable frame rate: when everything fits, decoded in order from the start, the only way to number its
@@ -1028,6 +1131,12 @@ fn evict(s: &mut Store) -> Vec<Arc<Frame>> {
         .map
         .iter()
         .map(|(k, v)| {
+            if let Some(w) = &s.wanted {
+                return match w.get(k) {
+                    Some(d) => (true, true, u64::MAX - *d as u64, *k),
+                    None => (s.protect.contains(&k.0), false, v.1, *k),
+                };
+            }
             let (inside, r) = rank(k, v.1);
             (s.protect.contains(&k.0), inside, r, *k)
         })

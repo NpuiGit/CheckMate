@@ -50,6 +50,10 @@ impl App {
     }
 
     pub fn save_session(&mut self) {
+        // Assemble: the session of Compare was saved when leaving it
+        if self.asm.on {
+            return;
+        }
         let Some(a) = &self.a else { return };
         if a.version.shot.is_empty() {
             return;

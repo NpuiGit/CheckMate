@@ -20,6 +20,22 @@ pub(super) fn drop_pos(ctx: &egui::Context) -> Option<Pos2> {
     ctx.input(|i| i.pointer.latest_pos())
 }
 
+/// Files dropped in Assemble: at the end of the edit.
+fn dropped_in_edit(app: &mut App, ui: &egui::Ui, files: Vec<std::path::PathBuf>) {
+    if !files.is_empty() {
+        return app.defer(crate::app::Deferred::OpenDropped(files));
+    }
+    if ui.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let ctx = ui.ctx();
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_hint")));
+    p.rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(153));
+    let c = app.view.rect.center();
+    p.text(c, Align2::CENTER_CENTER, crate::i18n::tr("Ajouter à la fin du montage"), bold(20.0), Color32::WHITE);
+    ctx.request_repaint_after(std::time::Duration::from_millis(30));
+}
+
 pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // "B" drop zone: the header's B frame (and the B button), only if A is loaded
@@ -41,6 +57,9 @@ pub(super) fn dropped_files(app: &mut App, ui: &mut egui::Ui) {
     if !files.is_empty() && marks.zip(drop_pos(&ctx)).is_some_and(|(z, p)| z.contains(p)) {
         app.bookmark_media(files);
         return;
+    }
+    if app.asm.on {
+        return dropped_in_edit(app, ui, files);
     }
     if !files.is_empty() {
         let pos = drop_pos(&ctx);

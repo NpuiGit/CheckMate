@@ -344,6 +344,9 @@ impl App {
     /// Starts an open: what must be read from the server (version scan, EXR header, ffprobe)
     /// is read in the background, then the action is done. If everything is known, it's done right away.
     pub fn defer(&mut self, d: Deferred) {
+        if self.asm.on {
+            return self.asm_defer(d);
+        }
         let prefer = self.settings.get_str("prefer", "EXR");
         // (shot, key, path, already scanned, forced or chosen sequence)
         let mut needs: Vec<(String, String, PathBuf, bool, Option<Arc<Sequence>>)> = vec![];

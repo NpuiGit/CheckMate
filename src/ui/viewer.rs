@@ -29,6 +29,72 @@ pub(super) fn to_image(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
     [v.x, v.y]
 }
 
+/// Screen to the space of the annotations: the display space, or in Assemble the current shot, moved and scaled in it.
+fn to_note(app: &App, vp: Rect, c: Vec2, s: Pos2) -> [f32; 2] {
+    let p = to_image(app, vp, c, s);
+    let (o, k) = app.note_space();
+    [(p[0] - o[0]) / k[0], (p[1] - o[1]) / k[1]]
+}
+/// Eraser radius in that space.
+fn eraser_r(app: &App) -> f32 {
+    ERASER_R / (app.view.zoom * app.note_space().1[0]).max(1e-3)
+}
+
+// ---------------------------------------------------------------------- position and scale (Assemble)
+/// The current shot can be moved and scaled with the mouse: its frame shows. Not during playback.
+fn placing(app: &App) -> bool {
+    app.asm.on
+        && app.asm.tool == crate::app::Tool::Place
+        && app.asm.cur.is_some()
+        && app.annot.tool.is_none()
+        && !app.play.playing
+}
+/// The picture of the current shot on screen.
+fn place_frame(app: &App, vp: Rect, c: Vec2) -> Rect {
+    let r = app.slot_rect(0);
+    Rect::from_min_max(to_screen(app, vp, c, [r[0], r[1]]), to_screen(app, vp, c, [r[0] + r[2], r[1] + r[3]]))
+}
+/// Its corner handles, brought back inside the viewer when the picture is larger.
+fn place_corners(app: &App, vp: Rect, c: Vec2) -> Vec<Pos2> {
+    let (r, inside) = (place_frame(app, vp, c), vp.shrink(HANDLE));
+    if !r.intersects(inside) {
+        return vec![];
+    }
+    [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| inside.clamp(p)).to_vec()
+}
+/// Half the side of a handle, in points.
+const HANDLE: f32 = 5.0;
+fn place_corner(app: &App, vp: Rect, c: Vec2, at: Pos2) -> Option<Pos2> {
+    place_corners(app, vp, c).into_iter().find(|p| (at - *p).abs().max_elem() <= HANDLE + 5.0)
+}
+fn draw_place(app: &App, p: &egui::Painter, vp: Rect, c: Vec2, pointer: Option<Pos2>) {
+    let r = place_frame(app, vp, c);
+    // white over a dark line: seen on any picture
+    p.rect_stroke(r, 0.0, Stroke::new(3.0, Color32::from_black_alpha(130)), egui::StrokeKind::Middle);
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Middle);
+    let m = r.center();
+    for d in [vec2(7.0, 0.0), vec2(0.0, 7.0)] {
+        p.line_segment([m - d, m + d], Stroke::new(3.0, Color32::from_black_alpha(130)));
+        p.line_segment([m - d, m + d], Stroke::new(1.0, Color32::WHITE));
+    }
+    for q in place_corners(app, vp, c) {
+        let h = Rect::from_center_size(q, Vec2::splat(2.0 * HANDLE));
+        p.rect(h, 1.0, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
+    }
+    let Some(i) = app.asm.cur.and_then(|id| app.asm.edit.get(id)) else { return };
+    let text = match app.view.drag {
+        Some("scale") => format!("{} %", i.scale),
+        Some("place") => format!("{:+}, {:+}", i.pos[0], i.pos[1]),
+        _ => return,
+    };
+    if let Some(at) = pointer {
+        let g = p.layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
+        let b = Rect::from_min_size(at + vec2(16.0, 16.0), g.size() + vec2(16.0, 8.0));
+        p.rect_filled(b, theme::R, Color32::from_black_alpha(220));
+        p.galley(b.min + vec2(8.0, 4.0), g, Color32::WHITE);
+    }
+}
+
 pub(super) fn fit_zoom(vp: Rect, c: Vec2) -> f32 {
     ((vp.width() - 2.0) / c.x).min((vp.height() - 2.0) / c.y).max(0.01)
 }
@@ -65,6 +131,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     app.view.size = rect.size();
     app.view.rect = rect;
     let painter = ui.painter_at(rect);
+    if app.asm.on && app.a.is_none() {
+        return assemble::no_image(app, ui, rect);
+    }
     if app.a.is_none() {
         let c = rect.center();
         let icon = Rect::from_center_size(c - vec2(0.0, 46.0), vec2(46.0, 46.0));
@@ -186,15 +255,18 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             app.scrub_start();
         } else if middle_down || mods.alt || !resp.dragged_by(egui::PointerButton::Primary) {
             app.view.drag = Some("pan");
+        } else if let Some(id) = app.asm.cur.filter(|_| placing(app)) {
+            app.asm_drag_start(crate::app::Dragged::Place(id), 0.0, (0.0, 0.0));
+            app.view.drag = Some(if place_corner(app, vp, c, pos).is_some() { "scale" } else { "place" });
         } else if app.annot.tool == Some("erase") {
             app.annot.draft_vp = vi;
             app.view.drag = Some("erase");
             app.erase_begin();
             let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
-            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_at(side, to_note(app, vp, c, pos), eraser_r(app));
         } else if let Some(t) = app.annot.tool {
             if t != "text" {
-                let ip = to_image(app, vp, c, pos);
+                let ip = to_note(app, vp, c, pos);
                 app.annot.draft = Some(Shape {
                     kind: t.into(),
                     pts: vec![ip, ip],
@@ -257,7 +329,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     if moves.last() != Some(&pos) {
                         moves.push(pos);
                     }
-                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_image(app, vp, c, *p)).collect();
+                    let ips: Vec<[f32; 2]> = moves.iter().map(|p| to_note(app, vp, c, *p)).collect();
                     if let Some(d) = app.annot.draft.as_mut() {
                         if d.kind == "free" {
                             d.pts.extend(ips);
@@ -270,7 +342,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                     let vi = app.annot.draft_vp;
                     let vp = vps.get(vi).copied().unwrap_or(vp);
                     let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
-                    let r = ERASER_R / app.view.zoom.max(1e-3);
+                    let r = eraser_r(app);
                     // along the whole move, so a fast swipe doesn't jump over a thin line
                     let mut moves: Vec<Pos2> = ctx.input(|i| {
                         i.events
@@ -289,10 +361,39 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                         let steps = ((m - last).length() / ERASER_R).ceil().max(1.0) as usize;
                         for k in 1..=steps {
                             let q = last + (m - last) * (k as f32 / steps as f32);
-                            app.erase_at(side, to_image(app, vp, c, q), r);
+                            app.erase_at(side, to_note(app, vp, c, q), r);
                         }
                         last = m;
                     }
+                }
+                Some("place") => {
+                    let from = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    let d = (pos - from) / app.view.zoom.max(1e-3);
+                    let id = app.asm.cur.unwrap_or_default();
+                    app.asm_drag_to(
+                        |e| {
+                            if let Some(i) = e.get_mut(id) {
+                                i.pos = [(i.pos[0] + d.x).round(), (i.pos[1] + d.y).round()];
+                            }
+                        },
+                        |_| None,
+                    );
+                }
+                Some("scale") => {
+                    // around the center of the picture: as far from it as the mouse is, compared with the start
+                    let from = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    let center = place_frame(app, vp, c).center();
+                    let k = (pos - center).length() / (from - center).length().max(1.0);
+                    let id = app.asm.cur.unwrap_or_default();
+                    app.asm_drag_to(
+                        |e| {
+                            if let Some(i) = e.get_mut(id) {
+                                let s = (i.scale * k * 10.0).round() / 10.0;
+                                i.scale = s.clamp(*crate::edit::SCALES.start(), *crate::edit::SCALES.end());
+                            }
+                        },
+                        |_| None,
+                    );
                 }
                 Some("scrub") => {
                     let k = super::scrub::frames_per_point(app, ctx.content_rect());
@@ -331,6 +432,9 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
+        if matches!(app.view.drag, Some("place" | "scale")) {
+            app.asm_drag_end();
+        }
         if app.view.drag == Some("scrub") {
             app.scrub_end();
         }
@@ -344,7 +448,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
             let (vi, vp) = vp_at(pos);
             let side = if app.cmp.mode == Mode::Side { vi.min(1) as u8 } else { 0 };
             app.erase_begin();
-            app.erase_at(side, to_image(app, vp, c, pos), ERASER_R / app.view.zoom.max(1e-3));
+            app.erase_at(side, to_note(app, vp, c, pos), eraser_r(app));
             app.erase_end();
         }
     }
@@ -352,7 +456,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         if let Some(pos) = pointer {
             let (vi, vp) = vp_at(pos);
             app.annot.draft_vp = if app.cmp.mode == Mode::Side { vi.min(1) } else { 0 };
-            app.annot.text_prompt = Some((to_image(app, vp, c, pos), String::new()));
+            app.annot.text_prompt = Some((to_note(app, vp, c, pos), String::new()));
         }
     }
     if resp.double_clicked() && mods.shift && app.crop_frame().is_some() {
@@ -365,6 +469,20 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         ctx.set_cursor_icon(egui::CursorIcon::Move);
     }
     let _ = primary_pressed;
+    if placing(app) {
+        if app.view.drag == Some("place") {
+            ctx.set_cursor_icon(egui::CursorIcon::Move);
+        } else if let Some(p) = resp.hover_pos().or(pointer.filter(|_| app.view.drag == Some("scale"))) {
+            let corner = place_corner(app, vps[0], c, p);
+            if app.view.drag == Some("scale") || (app.view.drag.is_none() && corner.is_some()) {
+                let v = p - place_frame(app, vps[0], c).center();
+                let down = (v.x > 0.0) == (v.y > 0.0);
+                ctx.set_cursor_icon(if down { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw });
+            } else if app.view.drag.is_none() && place_frame(app, vps[0], c).contains(p) {
+                ctx.set_cursor_icon(egui::CursorIcon::Move);
+            }
+        }
+    }
     if app.cmp.mode == Mode::Wipe && app.annot.tool.is_none() {
         if let Some(hp) = resp.hover_pos() {
             let cs = to_screen(app, vps[0], c, wipe_c);
@@ -523,7 +641,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // ---------------------------------------------------------------- overlays
     let shapes: Vec<Shape> = if app.annot.show {
-        let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f)).unwrap_or_default();
+        let mut v = app.shown_shapes();
         if let Some(d) = &app.annot.draft {
             v.push(d.clone());
         }
@@ -606,8 +724,12 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
         }
         // side by side: each half shows the shapes drawn on it; the other modes show the A ones
         let half: Vec<Shape> = shapes.iter().filter(|s| s.side as usize == i).cloned().collect();
-        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, q), 1.0);
+        let (o, k) = app.note_space();
+        draw_shapes(&p, &half, |q| to_screen(app, *vp, c, [o[0] + q[0] * k[0], o[1] + q[1] * k[1]]), 1.0);
         images.push(img_rect.intersect(*vp));
+    }
+    if placing(app) {
+        draw_place(app, &painter.with_clip_rect(vps[0]), vps[0], c, pointer);
     }
     if app.cmp.mode == Mode::Side && vps.len() > 1 {
         let sep = Rect::from_min_max(pos2(vps[0].right(), rect.top()), pos2(vps[1].left(), rect.bottom()));

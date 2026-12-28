@@ -34,7 +34,8 @@ impl App {
             ],
             grade: [self.grade_for(0), self.grade_for(1)],
             mode,
-            base: self.base_size(),
+            // Assemble: the image of the shot itself, not placed in the frame of the edit
+            base: self.disp_size(0).filter(|_| self.asm.on).unwrap_or_else(|| self.base_size()),
             slot_b: self.slot_rect(1),
             mask: (0..4).filter(|i| self.cmp.matte_channels[*i]).fold(0u32, |m, i| m | (1 << i)),
             from_b: self.matte_from_b(),
@@ -126,10 +127,8 @@ impl App {
         };
         let fnt = font_pub();
         if self.annot.show {
-            if let Some(path) = self.notes_path() {
-                let shapes = self.store.notes(&path).shapes(f);
-                draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
-            }
+            let shapes = self.shown_shapes();
+            draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
         }
         if let Some(fo) = fnt {
             let (big, small) = self.frame_labels(f);
@@ -170,11 +169,11 @@ impl App {
     /// frame with its drawings, frames, timecode, comment, reference images), plus the captures as image files if
     /// chosen in the settings.
     pub fn export_review(&mut self, dir: &Path) {
-        let Some(a) = &self.a else {
+        let Some(name) = self.reviewed().map(|r| r.title) else {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));
             return;
         };
-        let name = a.version.name.clone();
+        let name: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
         let opt = ReviewExport::from_settings(&self.settings);
         let out = dir.join(format!("review_{name}"));
         if let Err(e) = std::fs::create_dir_all(&out) {
@@ -196,18 +195,55 @@ impl App {
         self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
     }
 
-    /// The review PDF of the version in A, in memory. `files`: folder where the captures are also written as image
+    /// What the review is about: the version in A, or the whole edit.
+    fn reviewed(&mut self) -> Option<Reviewed> {
+        if self.asm.on {
+            return self.asm_reviewed();
+        }
+        let a = self.a.as_ref()?;
+        let v = &a.version;
+        let mut info = vec![
+            (crate::i18n::tr("Chemin"), v.path.display().to_string()),
+            (crate::i18n::tr("Séquence"), source_line(a)),
+        ];
+        let bad = a.shared.bad_frames();
+        if !bad.is_empty() {
+            info.push((crate::i18n::tr("Frames manquantes / vides"), scanner::ranges(&bad)));
+        }
+        if let Some(b) = self.b.as_ref().filter(|_| self.cmp.mode != Mode::A) {
+            info.push((crate::i18n::tr("Comparée à"), format!("{} (mode {})", b.label(), self.cmp.mode.label())));
+        }
+        let subtitle: Vec<&str> = [v.shot.as_str(), v.dept.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+        let (title, subtitle, path) = (v.name.clone(), subtitle.join("  ·  "), v.path.clone());
+        let n = self.store.notes(&path);
+        let (list, note) = (n.notes.clone(), n.note.clone());
+        let entry = |note: crate::annotations::Note| ReviewNote {
+            place: String::new(),
+            tc: self.timecode(note.frame_in),
+            image: Some(NoteImage { shot: None, placed: false, frame: note.frame_in, name: title.clone() }),
+            note,
+        };
+        let notes = list.into_iter().map(entry).collect();
+        Some(Reviewed { title, subtitle, info, note, notes })
+    }
+
+    /// First frame of a note as shown (current view), with its drawings.
+    pub(super) fn note_capture(&self, f: i64, shapes: &[Shape], crop: bool) -> Option<image::RgbImage> {
+        let (w, h, rgba) = self.render_frame(f, crop)?;
+        let mut pix = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)?;
+        // same place as in the viewer: B alone is reframed, side by side draws on both halves
+        let maps = self.snap(self.cmp.mode).shape_maps(w, h);
+        let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
+        draw_annotations(&mut pix, shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font_pub());
+        let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec())?;
+        Some(image::DynamicImage::ImageRgba8(img).to_rgb8())
+    }
+
+    /// The review PDF of the version in A, or of the edit, in memory. `files`: folder where the captures are also written as image
     /// files. `preview`: keep what the pages draw, with small copies of their images, to show them on screen.
     pub(crate) fn build_review(&mut self, files: Option<&Path>, preview: bool) -> Option<BuiltReview> {
-        let a = self.a.as_ref()?;
-        let v = a.version.clone();
-        let path = v.path.clone();
+        let Reviewed { title, subtitle, info, note, notes: list } = self.reviewed()?;
         let opt = ReviewExport::from_settings(&self.settings);
-        let (notes, note) = {
-            let n = self.store.notes(&path);
-            (n.notes.clone(), n.note.clone())
-        };
-        let font = font_pub();
         let mut built = BuiltReview::default();
         let mut names = std::collections::HashSet::new();
         let mut pdf = crate::pdf::Pdf::new();
@@ -220,27 +256,23 @@ impl App {
             }
             img
         };
-        for nt in &notes {
-            let f = nt.frame_in;
-            // capture: the frame as shown (current view), with the note's drawings
-            let capture = self.render_frame(f, opt.crop_mask).and_then(|(w, h, rgba)| {
-                let mut pix = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)?;
-                // same place as in the viewer: B alone is reframed, side by side draws on both halves
-                let maps = self.snap(self.cmp.mode).shape_maps(w, h);
-                let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
-                draw_annotations(&mut pix, &nt.shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font);
-                let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec())?;
-                Some(image::DynamicImage::ImageRgba8(img).to_rgb8())
+        let mut notes = Vec::with_capacity(list.len());
+        for ReviewNote { note: nt, place, tc, image } in list {
+            let capture = image.as_ref().and_then(|i| match i.shot {
+                Some(_) => self.asm_capture(i, &nt.shapes, opt.crop_mask),
+                None => self.note_capture(i.frame, &nt.shapes, opt.crop_mask),
             });
-            if capture.is_none() {
+            // in a hole of the edit there is none to show
+            let f = image.as_ref().map_or(nt.frame_in, |i| i.frame);
+            if capture.is_none() && image.is_some() {
                 built.errors.push(crate::tf!("{f} : image illisible", "{f}: unreadable image"));
             }
-            if let (Some(out), Some(rgb)) = (files, &capture) {
+            if let (Some(out), Some(rgb), Some(i)) = (files, &capture, &image) {
                 // one image per note, on its first frame; a second note on the same frame gets a suffix
-                let mut name = format!("{}.{:04}.{ext}", v.name, f);
+                let mut name = format!("{}.{:04}.{ext}", i.name, f);
                 let mut k = 2;
                 while !names.insert(name.clone()) {
-                    name = format!("{}.{:04}_{k}.{ext}", v.name, f);
+                    name = format!("{}.{:04}_{k}.{ext}", i.name, f);
                     k += 1;
                 }
                 match write_image(&out.join(name), rgb, opt) {
@@ -263,31 +295,15 @@ impl App {
                     keep(img, &rgb, &mut built)
                 })
                 .collect();
-            shots.push(NoteShot { tc: self.timecode(f), cap, refs });
+            shots.push(NoteShot { tc, place, cap, refs });
+            notes.push(nt);
         }
-        // summary page
-        let a = self.a.as_ref()?;
-        let mut info = vec![
-            ("Date".into(), date.clone()),
-            (crate::i18n::tr("Chemin").to_string(), v.path.display().to_string()),
-            (crate::i18n::tr("Séquence").to_string(), source_line(a)),
-            (crate::i18n::tr("Notes").to_string(), notes.len().to_string()),
-        ];
-        let bad = a.shared.bad_frames();
-        if !bad.is_empty() {
-            info.push((crate::i18n::tr("Frames manquantes / vides").to_string(), scanner::ranges(&bad)));
-        }
-        if let Some(b) = &self.b {
-            if self.cmp.mode != Mode::A {
-                info.push((
-                    crate::i18n::tr("Comparée à").to_string(),
-                    format!("{} (mode {})", b.label(), self.cmp.mode.label()),
-                ));
-            }
-        }
-        let subtitle: Vec<&str> = [v.shot.as_str(), v.dept.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+        // summary page: the date, two lines on what is reviewed, the number of notes, the rest
+        let mut info: Vec<(String, String)> = info.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        info.insert(0, ("Date".into(), date.clone()));
+        info.insert(3.min(info.len()), (crate::i18n::tr("Notes").to_string(), notes.len().to_string()));
         let theme = if opt.dark { &DARK } else { &LIGHT };
-        let doc = Doc { title: &v.name, subtitle: &subtitle.join("  ·  "), date: &date, theme };
+        let doc = Doc { title: &title, subtitle: &subtitle, date: &date, theme };
         // one flow: the notes follow the summary on its page
         let mut flow = Flow::new(&doc);
         summary(&mut flow, &info, &note, &notes, &shots);
@@ -359,6 +375,36 @@ fn source_depth(c: &ClipState) -> Option<String> {
     } else {
         crate::tf!("{bits} bits", "{bits}-bit")
     })
+}
+
+/// What a review shows, before its images are read.
+pub(super) struct Reviewed {
+    pub title: String,
+    pub subtitle: String,
+    /// lines of the summary, but the date and the number of notes
+    pub info: Vec<(&'static str, String)>,
+    /// general note
+    pub note: String,
+    pub notes: Vec<ReviewNote>,
+}
+pub(super) struct ReviewNote {
+    /// its frames as they are written
+    pub note: crate::annotations::Note,
+    /// shots it is on (edit)
+    pub place: String,
+    pub tc: String,
+    /// None: nothing to show (hole of the edit)
+    pub image: Option<NoteImage>,
+}
+pub(super) struct NoteImage {
+    /// shot of the edit; None: slot A
+    pub shot: Option<u64>,
+    /// drawn in the frame of the edit, not on the picture of the shot
+    pub placed: bool,
+    /// source frame
+    pub frame: i64,
+    /// start of the name of its image file
+    pub name: String,
 }
 
 /// A review PDF built in memory (see `App::build_review`).
@@ -456,6 +502,8 @@ const COL_W: f32 = crate::pdf::PAGE_W - 2.0 * MARGIN;
 /// What a note's page shows besides the note itself.
 struct NoteShot {
     tc: String,
+    /// shots of the edit
+    place: String,
     cap: Option<crate::pdf::Img>,
     refs: Vec<crate::pdf::Img>,
 }
@@ -602,6 +650,9 @@ fn summary(
         }
         p.text(c_range, y + 2.0, 10.0, false, doc.theme.ink, &range_text(nt));
         p.text(c_range, y + 16.0, 9.0, false, doc.theme.grey, &shot.tc);
+        if !shot.place.is_empty() {
+            p.text(c_range, y + 29.0, 8.0, false, doc.theme.grey, &clip_text(&shot.place, c_text - c_range - 8.0, 8.0));
+        }
         let tw = MARGIN + COL_W - c_text;
         // a note without text shows nothing there
         if first.is_some() {
@@ -647,7 +698,12 @@ fn note_pages(f: &mut Flow, notes: &[crate::annotations::Note], shots: &[NoteSho
         // the note's number first, then its frames and timecode
         let tag = crate::tf!("Note {} / {n}", "Note {} / {n}", i + 1);
         let p = f.page();
-        p.text(MARGIN, note_top, 13.0, true, t.ink, &format!("{tag}   ·   {}   ·   {}", range_text(nt), shot.tc));
+        let mut head = format!("{tag}   ·   {}   ·   {}", range_text(nt), shot.tc);
+        if !shot.place.is_empty() {
+            head += &format!("   ·   {}", shot.place);
+        }
+        // bold letters are a little wider than measured
+        p.text(MARGIN, note_top, 13.0, true, t.ink, &clip_text(&head, COL_W / 1.08, 13.0));
         let top = note_top + 22.0;
         match shot.cap {
             Some(img) => p.image(img, MARGIN, top, cap_size.0, cap_size.1),
