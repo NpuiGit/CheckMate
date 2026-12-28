@@ -9,8 +9,8 @@ use crate::i18n::tr;
 
 const TOOLS_H: f32 = 28.0;
 const RULER_H: f32 = 22.0;
-const ONE_H: f32 = 48.0;
-const TWO_H: f32 = 44.0;
+const ONE_H: f32 = 52.0;
+const TWO_H: f32 = 50.0;
 const TRACK_GAP: f32 = 4.0;
 const BAR_H: f32 = 10.0;
 /// Room of the triangle, left of the tracks.
@@ -483,10 +483,10 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
         r.y_range(),
     );
     let mut x = seen.left() + 8.0;
-    let (y1, y2) = (r.top() + 14.0, r.top() + 33.0);
+    let (y1, y2) = (r.top() + 13.0, r.top() + 36.0);
     let formats = formats(app, it);
     let src = &it.source;
-    let small = FontId::proportional(11.5);
+    let small = FontId::proportional(10.5);
     let text = |t: &str, w: f32, c: Color32| {
         let mut job = egui::text::LayoutJob::simple_singleline(t.into(), small.clone(), c);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
@@ -515,7 +515,7 @@ fn block_ui(app: &mut App, ui: &mut egui::Ui, it: &Item, track: Rect, s: Scale, 
         let with_version = has_dept && room >= DEPT_MIN + GAP + vw;
         let mut cx = seen.left() + 8.0;
         let mut place = |w: f32| {
-            let c = Rect::from_min_size(pos2(cx, y2 - 9.0), vec2(w, 18.0));
+            let c = Rect::from_min_size(pos2(cx, y2 - CHIP_H / 2.0), vec2(w, CHIP_H));
             cx += w + GAP;
             c
         };
@@ -674,6 +674,7 @@ fn formats(app: &App, it: &Item) -> Vec<String> {
 
 /// Room a chip takes around its text, with the arrow of its list.
 const CHIP_PAD: f32 = 25.0;
+const CHIP_H: f32 = 16.0;
 
 /// Lists shown on a block.
 #[derive(Default)]
@@ -694,7 +695,8 @@ fn chip(
     let sense = if list { Sense::click() } else { Sense::hover() };
     let resp = ui.interact(r, ui.scope_id().with(id), sense);
     let p = ui.painter();
-    p.rect_filled(r, 3.0, if list && resp.hovered() { theme::RAIL } else { theme::WIN });
+    // a darker shade of the block, whatever its color: quieter than the name
+    p.rect_filled(r, 3.0, Color32::from_black_alpha(if list && resp.hovered() { 140 } else { 85 }));
     let x = if list { r.left() + (r.width() - 13.0 - text.size().x) / 2.0 } else { r.center().x - text.size().x / 2.0 };
     p.galley(pos2(x, r.center().y - text.size().y / 2.0), text, theme::TX);
     if list {
