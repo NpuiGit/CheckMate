@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.10.0]
+
 ### Added
 
 - **Assemble**, a second workspace next to Compare (#168, first version): plays the shots of a project one after the
