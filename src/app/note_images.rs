@@ -46,7 +46,7 @@ impl App {
         }
     }
     pub fn remove_note_image(&mut self, id: &str, name: &str) {
-        let Some(p) = self.notes_path() else { return };
+        let Some(p) = self.note_file(id) else { return };
         self.store.notes(&p).remove_image(id, name);
         if self.notes.images.viewing.as_deref() == Some(name) {
             self.notes.images.viewing = None;
@@ -77,7 +77,7 @@ impl App {
                 }
                 Msg::Loaded(_, None) => {}
                 Msg::Imported(id, Ok(name)) => {
-                    if let Some(p) = self.notes_path() {
+                    if let Some(p) = self.note_file(&id) {
                         self.store.notes(&p).add_image(&id, &name);
                     }
                 }

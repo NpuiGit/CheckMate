@@ -90,6 +90,15 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Vers la droite, en pixels du montage", "To the right, in pixels of the edit"),
     ("Vers le bas, en pixels du montage", "Down, in pixels of the edit"),
     ("100 % : aussi grand que possible dans l'image du montage", "100 %: as large as fits in the frame of the edit"),
+    // notes
+    ("Les notes du montage s'affichent ici.", "The notes of the edit are shown here."),
+    ("Montage", "Edit"),
+    ("Notes du montage", "Notes of the edit"),
+    ("Remarques générales sur ce montage…", "General remarks about this edit…"),
+    (
+        "Voir le PDF des notes du shot affiché, puis l'exporter",
+        "See the PDF of the notes of the shot shown, then export it",
+    ),
     // browser
     ("Ajouter à la fin du montage", "Add at the end of the edit"),
     ("Aller au shot dans la timeline", "Go to the shot in the timeline"),

@@ -12,7 +12,12 @@ pub(super) fn notes_panel(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn notes_content(app: &mut App, ui: &mut egui::Ui) {
-    let Some(path) = app.notes_path() else {
+    if app.asm.on && app.asm.edit.is_empty() {
+        theme::title(ui, crate::i18n::tr("Notes de review"));
+        theme::hint(ui, crate::i18n::tr("Les notes du montage s'affichent ici."));
+        return;
+    }
+    let Some(path) = app.notes.text_of.clone().filter(|_| app.asm.on || app.a.is_some()) else {
         theme::title(ui, crate::i18n::tr("Notes de review"));
         theme::hint(ui, crate::i18n::tr("Les notes du média ouvert en A s'affichent ici."));
         return;
@@ -20,6 +25,10 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     let name = app.a.as_ref().map(|a| a.version.name.clone()).unwrap_or_default();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
+        if app.asm.on {
+            theme::title(ui, crate::i18n::tr("Notes du montage"));
+            return;
+        }
         theme::title(ui, crate::i18n::tr("Notes de review"));
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 18.0),
@@ -37,7 +46,11 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
             .min_size(vec2(0.0, 46.0))
             .margin(egui::Margin::symmetric(9, 6))
             .desired_width(f32::INFINITY)
-            .hint_text(crate::i18n::tr("Remarques générales sur cette version…")),
+            .hint_text(if app.asm.on {
+                crate::i18n::tr("Remarques générales sur ce montage…")
+            } else {
+                crate::i18n::tr("Remarques générales sur cette version…")
+            }),
     );
     if r.changed() {
         app.notes.dirty = Some(std::time::Instant::now());
@@ -45,7 +58,8 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     if r.lost_focus() {
         app.save_note();
     }
-    let has_notes = !app.store.notes(&path).notes.is_empty();
+    // Assemble: the PDF is still the one of a version, the shot shown
+    let has_notes = app.notes_path().is_some_and(|p| !app.store.notes(&p).notes.is_empty());
     let mut preview = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
@@ -55,7 +69,11 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
         }
         // above the list: always visible, however long the list; the export happens from the preview
         if has_notes {
-            let tip = crate::i18n::tr("Voir le PDF de la review, puis l'exporter");
+            let tip = if app.asm.on {
+                crate::i18n::tr("Voir le PDF des notes du shot affiché, puis l'exporter")
+            } else {
+                crate::i18n::tr("Voir le PDF de la review, puis l'exporter")
+            };
             // narrow panel: a shorter label
             let label = if ui.available_width() > 190.0 { crate::i18n::tr("Visualiser / Exporter PDF") } else { "PDF" };
             preview = theme::icon_text(ui, "file-pdf", label).tip(tip).clicked();
@@ -64,13 +82,7 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     if preview {
         app.preview_review();
     }
-    let notes: Vec<(String, i64, i64, String, Vec<String>)> = app
-        .store
-        .notes(&path)
-        .notes
-        .iter()
-        .map(|n| (n.id.clone(), n.frame_in, n.frame_out, n.text.clone(), n.images.clone()))
-        .collect();
+    let cards = if app.asm.on { edit_cards(app) } else { version_cards(app, &path) };
     app.notes.images.card_rects.clear();
     let mut view: Option<String> = None;
     let mut unlink: Option<(String, String)> = None;
@@ -80,121 +92,138 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     let mut delete: Option<String> = None;
     let mut typed: Option<(String, String)> = None;
     let mut range: Option<(String, i64, i64)> = None;
-    let bounds = app.a.as_ref().map(|c| (c.first(), c.last())).unwrap_or((i64::MIN, i64::MAX));
+    let mut range_of: Option<u64> = None;
+    let bounds = match &app.a {
+        _ if app.asm.on => (1, app.asm.edit.last()),
+        Some(c) => (c.first(), c.last()),
+        None => (i64::MIN, i64::MAX),
+    };
     egui::ScrollArea::vertical().id_salt("annlist").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
-        for (id, a, b, mut text, images) in notes {
+        for Card { id, shot, a, b, mut text, images, place } in cards {
             let sel = app.notes.selected.as_deref() == Some(id.as_str());
             // flat card: one uniform background, no outline; the selected one is lighter, with an amber bar
             // on the left (the color of the notes' bars on the timeline)
             let frame = egui::Frame::NONE
                 .inner_margin(egui::Margin { left: 13, right: 12, top: 9, bottom: 10 })
                 .fill(if sel { theme::SEL } else { theme::CARD });
-            let card = frame.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let head = ui.horizontal(|ui| {
-                    // first and last frames: typed (click) or dragged
-                    // compact: the fields, the timecode and the two icons fit a narrow panel
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.spacing_mut().interact_size = vec2(16.0, 22.0);
-                    ui.spacing_mut().button_padding = vec2(0.0, 1.0);
-                    ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-                    ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
-                    let (mut na, mut nb) = (a, b);
-                    let r_in = ui
-                        .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
-                        .tip(crate::i18n::tr("Première frame de la note (clic : taper)"));
-                    ui.label(RichText::new("–").color(theme::TX3));
-                    let r_out = ui
-                        .add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
-                        .tip(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
-                    // typing or dragging a frame field of another note selects it
-                    if !sel && [&r_in, &r_out].iter().any(|r| r.gained_focus() || r.drag_started()) {
-                        go = Some((id.clone(), a));
-                    }
-                    if (na, nb) != (a, b) {
-                        // the edited end pushes the other one
-                        if na > nb {
-                            if r_in.changed() {
-                                nb = na;
-                            } else {
-                                na = nb;
+            // its own ids: the list changes under a field being dragged, when the note goes over other shots
+            let card = ui
+                .push_id(&id, |ui| {
+                    frame.show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let head = ui.horizontal(|ui| {
+                            // first and last frames: typed (click) or dragged
+                            // compact: the fields, the timecode and the two icons fit a narrow panel
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.spacing_mut().interact_size = vec2(16.0, 22.0);
+                            ui.spacing_mut().button_padding = vec2(0.0, 1.0);
+                            ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                            ui.style_mut().text_styles.insert(egui::TextStyle::Button, bold(13.0));
+                            let (mut na, mut nb) = (a, b);
+                            let r_in = ui
+                                .add(egui::DragValue::new(&mut na).speed(0.2).range(bounds.0..=bounds.1))
+                                .tip(crate::i18n::tr("Première frame de la note (clic : taper)"));
+                            ui.label(RichText::new("–").color(theme::TX3));
+                            let r_out = ui
+                                .add(egui::DragValue::new(&mut nb).speed(0.2).range(bounds.0..=bounds.1))
+                                .tip(crate::i18n::tr("Dernière frame de la note (clic : taper)"));
+                            // typing or dragging a frame field of another note selects it
+                            if !sel && [&r_in, &r_out].iter().any(|r| r.gained_focus() || r.drag_started()) {
+                                go = Some((id.clone(), a));
                             }
-                        }
-                        range = Some((id.clone(), na, nb));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::Button::new("x", [22.0, 22.0], 13.0)
-                            .fg(theme::TX2)
-                            .tip(crate::i18n::tr("Supprimer la note"))
-                            .show(ui)
-                            .clicked()
-                        {
-                            delete = Some(id.clone());
-                        }
-                        // file picker (Windows); files can also be dropped on the card
-                        if cfg!(windows)
-                            && icons::Button::new("paperclip", [22.0, 22.0], 14.0)
-                                .fg(theme::TX2)
-                                .tip(crate::i18n::tr(
-                                    "Joindre une image de référence (ou la glisser-déposer sur la note)",
-                                ))
-                                .show(ui)
-                                .clicked()
-                        {
-                            pick = Some(id.clone());
-                        }
-                    });
-                });
-                // a click anywhere on the card's title line (fields and icons included) selects the note
-                if !sel && ui.rect_contains_pointer(head.response.rect) && ui.input(|i| i.pointer.primary_clicked()) {
-                    go = Some((id.clone(), a));
-                }
-                // the comment is part of the card: no field of its own, same background
-                let te = ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .frame(egui::Frame::NONE)
-                        .background_color(Color32::TRANSPARENT)
-                        .margin(egui::Margin::ZERO)
-                        .desired_rows(1)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(crate::i18n::tr("Commentaire…")),
-                );
-                if sel && app.notes.focus_text {
-                    te.request_focus();
-                    app.notes.focus_text = false;
-                }
-                if te.changed() {
-                    typed = Some((id.clone(), text.clone()));
-                }
-                if te.gained_focus() && !sel {
-                    go = Some((id.clone(), a));
-                }
-                if te.lost_focus() {
-                    app.notes.dirty = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-                }
-                // reference images: thumbnails (click: enlarge, right-click: remove)
-                if !images.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        for name in &images {
-                            let r = match app.note_texture(name) {
-                                Some(t) => {
-                                    let s = t.resolution_vec2();
-                                    let size = vec2(s.x * THUMB_H / s.y.max(1.0), THUMB_H);
-                                    ui.add(egui::Image::new((t.id(), size)).sense(Sense::click()))
+                            if (na, nb) != (a, b) {
+                                // the edited end pushes the other one
+                                if na > nb {
+                                    if r_in.changed() {
+                                        nb = na;
+                                    } else {
+                                        na = nb;
+                                    }
                                 }
-                                None => ui.add(egui::Spinner::new().size(THUMB_H * 0.6)),
-                            };
-                            let r = r.tip(crate::i18n::tr("Clic : agrandir — clic droit : retirer l'image"));
-                            if r.clicked() {
-                                view = Some(name.clone());
+                                range = Some((id.clone(), na, nb));
+                                range_of = shot;
                             }
-                            if r.secondary_clicked() {
-                                unlink = Some((id.clone(), name.clone()));
-                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if icons::Button::new("x", [22.0, 22.0], 13.0)
+                                    .fg(theme::TX2)
+                                    .tip(crate::i18n::tr("Supprimer la note"))
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    delete = Some(id.clone());
+                                }
+                                // file picker (Windows); files can also be dropped on the card
+                                if cfg!(windows)
+                                    && icons::Button::new("paperclip", [22.0, 22.0], 14.0)
+                                        .fg(theme::TX2)
+                                        .tip(crate::i18n::tr(
+                                            "Joindre une image de référence (ou la glisser-déposer sur la note)",
+                                        ))
+                                        .show(ui)
+                                        .clicked()
+                                {
+                                    pick = Some(id.clone());
+                                }
+                            });
+                        });
+                        // a click anywhere on the card's title line (fields and icons included) selects the note
+                        if !sel
+                            && ui.rect_contains_pointer(head.response.rect)
+                            && ui.input(|i| i.pointer.primary_clicked())
+                        {
+                            go = Some((id.clone(), a));
                         }
-                    });
-                }
-            });
+                        if let Some(place) = place {
+                            ui.add(egui::Label::new(RichText::new(place).size(11.5).color(theme::TX3)).truncate());
+                        }
+                        // the comment is part of the card: no field of its own, same background
+                        let te = ui.add(
+                            egui::TextEdit::multiline(&mut text)
+                                .frame(egui::Frame::NONE)
+                                .background_color(Color32::TRANSPARENT)
+                                .margin(egui::Margin::ZERO)
+                                .desired_rows(1)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(crate::i18n::tr("Commentaire…")),
+                        );
+                        if sel && app.notes.focus_text {
+                            te.request_focus();
+                            app.notes.focus_text = false;
+                        }
+                        if te.changed() {
+                            typed = Some((id.clone(), text.clone()));
+                        }
+                        if te.gained_focus() && !sel {
+                            go = Some((id.clone(), a));
+                        }
+                        if te.lost_focus() {
+                            app.notes.dirty = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+                        }
+                        // reference images: thumbnails (click: enlarge, right-click: remove)
+                        if !images.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                for name in &images {
+                                    let r = match app.note_texture(name) {
+                                        Some(t) => {
+                                            let s = t.resolution_vec2();
+                                            let size = vec2(s.x * THUMB_H / s.y.max(1.0), THUMB_H);
+                                            ui.add(egui::Image::new((t.id(), size)).sense(Sense::click()))
+                                        }
+                                        None => ui.add(egui::Spinner::new().size(THUMB_H * 0.6)),
+                                    };
+                                    let r = r.tip(crate::i18n::tr("Clic : agrandir — clic droit : retirer l'image"));
+                                    if r.clicked() {
+                                        view = Some(name.clone());
+                                    }
+                                    if r.secondary_clicked() {
+                                        unlink = Some((id.clone(), name.clone()));
+                                    }
+                                }
+                            });
+                        }
+                    })
+                })
+                .inner;
             if sel {
                 let r = card.response.rect;
                 ui.painter().rect_filled(
@@ -214,7 +243,11 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
         app.set_note_text(&id, &t);
     }
     if let Some((id, a, b)) = range {
-        app.set_note_range(&id, a, b, true);
+        if app.asm.on {
+            app.asm_set_note(range_of, &id, a, b);
+        } else {
+            app.set_note_range(&id, a, b, true);
+        }
     }
     if let Some((id, f)) = go {
         app.go_to_note(&id, f);
@@ -233,6 +266,53 @@ fn notes_content(app: &mut App, ui: &mut egui::Ui) {
     }
     image_window(app, ui.ctx());
     review_preview_window(app, ui.ctx());
+}
+
+/// One note of the list; frames of the version, or of the edit.
+struct Card {
+    id: String,
+    /// shot whose version has it (Assemble)
+    shot: Option<u64>,
+    a: i64,
+    b: i64,
+    text: String,
+    images: Vec<String>,
+    /// shots it is on (Assemble)
+    place: Option<String>,
+}
+
+fn version_cards(app: &mut App, path: &std::path::Path) -> Vec<Card> {
+    let card = |n: &crate::annotations::Note| Card {
+        id: n.id.clone(),
+        shot: None,
+        a: n.frame_in,
+        b: n.frame_out,
+        text: n.text.clone(),
+        images: n.images.clone(),
+        place: None,
+    };
+    app.store.notes(path).notes.iter().map(card).collect()
+}
+
+/// Notes of the whole edit, in its order; one of a version that is there twice is listed once.
+fn edit_cards(app: &mut App) -> Vec<Card> {
+    let mut seen = std::collections::HashSet::new();
+    let list: Vec<_> = app.asm.notes.iter().filter(|n| seen.insert(n.id.clone())).cloned().collect();
+    let mut cards = vec![];
+    for n in list {
+        let at = |f| app.asm.edit.at(f).map(|i| crate::app::shot_name(&i.source).to_string());
+        let place = match (at(n.from), at(n.to)) {
+            (Some(a), Some(b)) if a != b => format!("{a} → {b}"),
+            (Some(a), _) | (None, Some(a)) => a,
+            (None, None) => crate::i18n::tr("Montage").to_string(),
+        };
+        let Some(file) = app.note_file(&n.id) else { continue };
+        if let Some(x) = app.store.notes(&file).notes.iter().find(|x| x.id == n.id) {
+            let (text, images) = (x.text.clone(), x.images.clone());
+            cards.push(Card { id: n.id, shot: n.shot, a: n.from, b: n.to, text, images, place: Some(place) });
+        }
+    }
+    cards
 }
 
 /// Height of the reference image thumbnails in a note card.

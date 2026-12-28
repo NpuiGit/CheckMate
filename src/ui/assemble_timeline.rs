@@ -8,7 +8,8 @@ use crate::edit::{Edit, Item};
 use crate::i18n::tr;
 
 const TOOLS_H: f32 = 28.0;
-const RULER_H: f32 = 22.0;
+/// Ruler, above the bars of the notes.
+const RULER_H: f32 = 20.0;
 const ONE_H: f32 = 52.0;
 const TWO_H: f32 = 50.0;
 const TRACK_GAP: f32 = 4.0;
@@ -32,7 +33,12 @@ const BLOCK_TX: Color32 = Color32::from_gray(0xc8);
 
 pub(super) fn height(app: &App) -> f32 {
     let tracks = if app.asm.two_tracks { 2.0 * TWO_H + TRACK_GAP } else { ONE_H };
-    TOOLS_H + RULER_H + tracks + BAR_H
+    TOOLS_H + ruler_h(app) + tracks + BAR_H
+}
+
+/// Ruler and bars of the notes, above the blocks.
+fn ruler_h(app: &App) -> f32 {
+    RULER_H + assemble_notes::height(app)
 }
 
 /// HH:MM:SS:FF of a frame of the edit, from 00:00:00:00.
@@ -42,17 +48,17 @@ pub(super) fn timecode(pos: i64, fps: f64) -> String {
 }
 /// Frames to points.
 #[derive(Clone, Copy)]
-struct Scale {
+pub(super) struct Scale {
     /// edit frame at the left edge
     v0: f64,
-    ppf: f64,
+    pub(super) ppf: f64,
     left: f32,
 }
 impl Scale {
-    fn x(&self, f: f64) -> f32 {
+    pub(super) fn x(&self, f: f64) -> f32 {
         self.left + ((f - self.v0) * self.ppf) as f32
     }
-    fn frame(&self, x: f32) -> f64 {
+    pub(super) fn frame(&self, x: f32) -> f64 {
         self.v0 + (x - self.left) as f64 / self.ppf
     }
 }
@@ -107,7 +113,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     tool_row(app, ui, top, area, s);
     app.asm.drop_at = None;
-    let tracks = Rect::from_min_max(pos2(area.left(), area.top() + RULER_H), area.max);
+    let tracks = Rect::from_min_max(pos2(area.left(), area.top() + ruler_h(app)), area.max);
     let n = if app.asm.two_tracks { 2 } else { 1 };
     let h = if n == 2 { TWO_H } else { ONE_H };
     let track = |k: usize| {
@@ -139,7 +145,8 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     let clip = ui.clip_rect();
     ui.set_clip_rect(area.expand2(vec2(1.0, 2.0)).intersect(clip));
-    ruler(app, ui, Rect::from_min_size(area.min, vec2(area.width(), RULER_H)), s);
+    ruler(app, ui, Rect::from_min_size(area.min, vec2(area.width(), ruler_h(app))), s);
+    assemble_notes::bars(app, ui, area.top() + RULER_H, area.x_range(), s);
     let items = app.asm.edit.items.clone();
     // the next shot is on top where two overlap
     for (i, it) in items.iter().enumerate() {
@@ -404,7 +411,11 @@ fn ruler(app: &mut App, ui: &mut egui::Ui, r: Rect, s: Scale) {
     // in and out points
     if app.asm.inp.is_some() || app.asm.out.is_some() {
         let (a, b) = (s.x(app.lo() as f64), s.x(app.hi() as f64 + 1.0));
-        p.rect_filled(Rect::from_min_max(pos2(a, r.bottom() - 5.0), pos2(b, r.bottom() - 2.0)), 0.0, theme::AMBER);
+        p.rect_filled(
+            Rect::from_min_max(pos2(a, r.top() + RULER_H - 4.0), pos2(b, r.top() + RULER_H - 1.0)),
+            0.0,
+            theme::AMBER,
+        );
     }
     // round numbers, after 1
     let at = |k: i64| (k * step).max(1);
@@ -426,7 +437,7 @@ fn playhead(app: &App, ui: &egui::Ui, area: Rect, s: Scale) {
     let p = ui.painter();
     if b - a > 3.0 {
         p.rect_filled(
-            Rect::from_x_y_ranges(a..=b, area.top() + RULER_H..=area.bottom()),
+            Rect::from_x_y_ranges(a..=b, area.top() + ruler_h(app)..=area.bottom()),
             0.0,
             Color32::from_white_alpha(26),
         );

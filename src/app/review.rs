@@ -127,10 +127,8 @@ impl App {
         };
         let fnt = font_pub();
         if self.annot.show {
-            if let Some(path) = self.notes_path() {
-                let shapes = self.store.notes(&path).shapes(f);
-                draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
-            }
+            let shapes = self.shown_shapes();
+            draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
         }
         if let Some(fo) = fnt {
             let (big, small) = self.frame_labels(f);

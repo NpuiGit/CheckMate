@@ -19,6 +19,7 @@ use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Ric
 use std::sync::Arc;
 
 mod assemble;
+mod assemble_notes;
 mod assemble_timeline;
 mod assemble_window;
 mod browser;

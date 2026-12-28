@@ -111,6 +111,7 @@ defined alongside the `App` methods that handle it:
 | `meta.rs` | `meta: MediaInfo` | info and metadata windows |
 | `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, speed, direction, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
 | `assemble.rs` | `asm: Assemble` | Assemble workspace: the edit, its media prepared in the background, undo, drags, file. The clip under the playhead is `a`; Compare's clips are set aside (`Parked`). `asm_request` gives the cache the parts to load (`FrameCache::request_spans`), from the playhead on; `playback.rs` counts in positions of the edit (`pos`, `lo`, `hi`) |
+| `assemble_notes.rs` | in `asm` | Notes of the edit, in its frames: those of the version of each shot, and those over several shots, in an annotation file named after the edit's; the ends of these follow their images (`edit::Anchor`) |
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |
@@ -182,7 +183,7 @@ own file:
 | `header.rs` | A / B header (slot blocks) |
 | `slot_bar.rs` | Settings > Slot A-B tab: header menus shown, Cryptomatte |
 | `compare.rs` | windows under the mode buttons (alignment of B, settings of the mode); full screen button and channels list, shown with the tools |
-| `assemble.rs`, `assemble_timeline.rs`, `assemble_window.rs` | Assemble: workspace menu, shot bar, shots dragged from the browser; timeline (tools, blocks, handles, magnet); shot settings window |
+| `assemble.rs`, `assemble_timeline.rs`, `assemble_notes.rs`, `assemble_window.rs` | Assemble: workspace menu, shot bar, shots dragged from the browser; timeline (tools, blocks, handles, magnet); bars of the notes; shot settings window |
 | `transport.rs` | playback bar, sound, status text |
 | `scenes.rs` | scene detection button (state, progress, right-click menu) |
 | `toolbar.rs` | right-hand toolbar and its menus |

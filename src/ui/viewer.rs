@@ -641,7 +641,7 @@ pub(super) fn viewer(app: &mut App, ui: &mut egui::Ui) {
     }
     // ---------------------------------------------------------------- overlays
     let shapes: Vec<Shape> = if app.annot.show {
-        let mut v = app.notes_path().map(|p| app.store.notes(&p).shapes(f)).unwrap_or_default();
+        let mut v = app.shown_shapes();
         if let Some(d) = &app.annot.draft {
             v.push(d.clone());
         }

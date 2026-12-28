@@ -26,6 +26,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
     moved or scaled.
   - A negative speed plays a shot in reverse, also from its right-click menu. The position and scale tool shows a frame
     around the picture: drag it to move the picture, drag a corner to scale it.
+  - Notes: a yellow bar above the shots for each one, and a panel that lists those of the whole edit. A note can cover
+    several shots: pull the end of its bar, or type its frames. On a single shot, it is also shown in Compare.
   - The edit is saved by itself, one per project. Not there yet: importing an XML, exporting the edit.
 
 ### Changed

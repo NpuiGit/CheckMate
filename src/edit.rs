@@ -127,6 +127,22 @@ impl Item {
         let d = d as f64 * 100.0 / self.speed.abs();
         self.start + ((d - 1e-6).ceil() as i64).clamp(0, self.len() - 1)
     }
+    /// Edit frames showing the source frames `a..=b`; None: outside the cut.
+    pub fn edit_range(&self, a: i64, b: i64) -> Option<(i64, i64)> {
+        if b < self.src_in() || a > self.src_out() {
+            return None;
+        }
+        let (a, b) = (a.max(self.src_in()), b.min(self.src_out()));
+        let (first, last) = if self.reversed() { (b, a) } else { (a, b) };
+        let from = self.edit_at(first);
+        // up to the next source frame: a slow shot shows each one several times
+        let to = match self.reversed() {
+            false if last < self.src_out() => self.edit_at(last + 1) - 1,
+            true if last > self.src_in() => self.edit_at(last - 1) - 1,
+            _ => self.end() - 1,
+        };
+        Some((from, to.max(from)))
+    }
     /// Source frames available before the cut in and after the cut out.
     pub fn handles(&self) -> (i64, i64) {
         ((self.src_in() - self.first).max(0), (self.last - self.src_out()).max(0))
@@ -197,6 +213,14 @@ impl Default for Edit {
     }
 }
 
+/// Image of a shot: what is attached to it follows the shot when the edit changes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub shot: u64,
+    /// source frame
+    pub frame: i64,
+}
+
 /// Part of the edit showing one shot (or none: a hole), edit frames `from..=to`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
@@ -222,6 +246,28 @@ impl Edit {
     /// Shot shown at an edit frame: the last to start.
     pub fn at(&self, e: i64) -> Option<&Item> {
         self.items.iter().filter(|i| i.covers(e)).max_by_key(|i| (i.start, i.id))
+    }
+    /// Image shown at an edit frame; None in a hole.
+    pub fn anchor(&self, e: i64) -> Option<Anchor> {
+        self.at(e).map(|i| Anchor { shot: i.id, frame: i.source_at(e) })
+    }
+    /// First and last edit frames of an image; None once its shot is out of the edit. Cut away, the nearest one left.
+    pub fn anchored(&self, a: Anchor) -> Option<(i64, i64)> {
+        let i = self.get(a.shot)?;
+        let f = a.frame.clamp(i.src_in(), i.src_out());
+        i.edit_range(f, f)
+    }
+    /// Edit frames where the frames `a..=b` of a shot are seen, without what the next shots hide.
+    pub fn seen(&self, it: &Item, a: i64, b: i64) -> Option<(i64, i64)> {
+        let (mut from, mut to) = it.edit_range(a, b)?;
+        for k in self.items.iter().filter(|k| (k.start, k.id) > (it.start, it.id)) {
+            if k.covers(from) {
+                from = k.end();
+            } else if k.start > from && k.start <= to {
+                to = k.start - 1;
+            }
+        }
+        (from <= to).then_some((from, to))
     }
     /// Shot before (`d` < 0) or after the one shown at `e`.
     pub fn neighbour(&self, e: i64, d: i64) -> Option<&Item> {
@@ -475,6 +521,39 @@ mod tests {
     }
     fn at(e: &Edit, f: i64) -> (String, i64) {
         e.at(f).map(|i| (i.source.shot.clone(), i.source_at(f))).unwrap_or_default()
+    }
+
+    #[test]
+    fn source_frames_have_their_place_in_the_edit() {
+        let mut i = Item { start: 11, cut_in: 5, cut_out: 14, first: 1, last: 20, ..Default::default() };
+        assert_eq!(
+            (i.edit_range(5, 5), i.edit_range(1, 7), i.edit_range(14, 20)),
+            (Some((11, 11)), Some((11, 13)), Some((20, 20)))
+        );
+        assert_eq!((i.edit_range(1, 4), i.edit_range(15, 15)), (None, None));
+        i.speed = -100.0;
+        assert_eq!((i.edit_range(5, 6), i.edit_range(14, 14)), (Some((19, 20)), Some((11, 11))));
+        i.speed = 50.0;
+        assert_eq!((i.edit_range(5, 5), i.edit_range(6, 14)), (Some((11, 12)), Some((13, 30))));
+        i.speed = 200.0;
+        assert_eq!((i.edit_range(5, 6), i.edit_range(7, 14)), (Some((11, 11)), Some((12, 15))));
+    }
+
+    #[test]
+    fn what_the_next_shot_hides_has_no_place() {
+        let mut e = Edit::default();
+        let shot = || Item::new(Source::default(), "JPG", 1, 10);
+        let ids = e.insert(vec![shot(), shot()], 1, false);
+        e.move_to(ids[1], 8);
+        let i = e.get(ids[0]).unwrap().clone();
+        assert_eq!((e.seen(&i, 5, 10), e.seen(&i, 8, 10)), (Some((5, 7)), None));
+        // an image keeps its place in its shot; gone with it
+        let a = e.anchor(9).unwrap();
+        assert_eq!((a, e.anchored(a)), (Anchor { shot: ids[1], frame: 2 }, Some((9, 9))));
+        e.move_to(ids[1], 21);
+        assert_eq!((e.anchored(a), e.anchor(15)), (Some((22, 22)), None));
+        e.remove(&ids[1..], false);
+        assert_eq!(e.anchored(a), None);
     }
 
     #[test]

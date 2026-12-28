@@ -22,6 +22,7 @@ use std::time::Instant;
 
 mod annot;
 mod assemble;
+mod assemble_notes;
 mod bookmarks;
 mod browser;
 pub mod clipboard;
@@ -53,6 +54,7 @@ mod view;
 pub use crate::render::{Mode, MODES};
 pub use annot::*;
 pub use assemble::*;
+pub use assemble_notes::*;
 pub use bookmarks::*;
 pub use browser::*;
 pub use colors::*;
@@ -508,7 +510,8 @@ impl App {
                 selected: None,
                 reveal: false,
                 focus_text: false,
-                notes_dirty: false,
+                notes_dirty: None,
+                text_of: None,
                 images: NoteImages::default(),
                 preview: None,
                 last_frame: None,

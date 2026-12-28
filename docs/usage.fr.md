@@ -173,7 +173,15 @@ L'**aimant** (N) cale sur les coupes ; Alt fait l'inverse le temps d'un geste. D
 **réglages** (position, échelle, slip, vitesse) : ils s'ouvrent juste au-dessus et se déplacent. Un shot se lit **à l'envers**, sans son, avec une vitesse négative (-100 %), tapée là ou par **Lire à l'envers** dans son menu du clic droit. Clic droit pour l'ouvrir
 dans Compare, le retrouver dans le navigateur, changer son département, sa version ou son format, le retirer (et refermer le trou) ou ouvrir son dossier.
 
-Les notes et les dessins restent sur la version : ceux faits ici se voient aussi dans Compare. Pas encore disponible :
+**Notes** : le panneau liste celles de tout le montage, dans son ordre et en frames de la timeline, avec le shot de
+chacune. Dans la timeline, chaque note est une barre jaune au-dessus des shots ; le clic va à la note. Une note sur un seul
+shot est une note de sa version, visible aussi dans Compare. Pour qu'elle couvre **plusieurs shots**, étirer un bord de sa
+barre ou taper ses frames dans le panneau : elle appartient alors au montage, s'affiche avec ses dessins sur tous ces shots,
+et ses bords suivent les images où ils ont été posés quand le montage change. Ramenée sur un seul shot, elle redevient une
+note de sa version. Les remarques générales en haut du panneau sont celles du montage ; le PDF est celui des notes du shot
+affiché.
+
+Pas encore disponible :
 importer un montage (XML), l'exporter, les modes de comparaison.
 
 ## Config couleur

@@ -152,6 +152,12 @@ pub struct Assemble {
     pub window_at: Option<(egui::Pos2, u64)>,
     /// just opened: its place isn't known yet
     pub window_ask: bool,
+    /// notes seen on the timeline, by first frame, and the end of one being dragged
+    pub notes: Vec<EditNote>,
+    pub note_drag: Option<NoteDrag>,
+    /// versions whose notes are read; every shot's is
+    pub(super) noted: HashSet<PathBuf>,
+    pub(super) notes_read: bool,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     parked: Option<Parked>,
@@ -210,6 +216,10 @@ impl Assemble {
             panning: false,
             window_at: None,
             window_ask: false,
+            notes: vec![],
+            note_drag: None,
+            noted: HashSet::new(),
+            notes_read: false,
             undo: vec![],
             redo: vec![],
             parked: None,
@@ -404,6 +414,7 @@ impl App {
             }
             self.view.need_fit = true;
             self.asm_project();
+            self.asm_open_notes();
             self.asm_changed();
         } else {
             self.asm_save();
@@ -412,6 +423,7 @@ impl App {
                 self.asm.clips.insert(id, a);
             }
             self.asm.window = None;
+            self.asm.note_drag = None;
             self.asm.on = false;
             if let Some(p) = self.asm.parked.take() {
                 (self.a, self.b) = (p.a, p.b);
@@ -448,9 +460,12 @@ impl App {
         self.view.shown = [None, None];
         self.missing = [None, None];
         match self.notes_path() {
+            // the panel shows the notes of the whole edit
+            _ if self.asm.on => {}
             Some(p) => self.load_notes_ui(&p),
             None => {
                 self.notes.text.clear();
+                self.notes.text_of = None;
                 self.notes.selected = None;
                 self.refresh_note_marks();
             }
@@ -472,6 +487,7 @@ impl App {
             return;
         }
         self.asm_project();
+        self.asm_read_notes();
         if self.asm.incomplete && !self.play.playing && !self.play.rushing {
             // the next movies wait for the first ones to be decoded
             const EVERY: std::time::Duration = std::time::Duration::from_millis(500);
@@ -919,6 +935,7 @@ impl App {
             self.asm_drop(id);
         }
         self.asm.dirty = Some(Instant::now());
+        self.asm.notes_read = false;
         self.asm_load();
         self.asm_refresh();
     }
@@ -939,6 +956,7 @@ impl App {
             self.asm.base = base;
             self.view.need_fit |= self.view.fit_auto;
         }
+        self.asm_list_notes();
         self.asm_sync();
         self.request();
     }
@@ -946,8 +964,12 @@ impl App {
     /// Place of the current shot in the frame of the edit [x, y, w, h]: as large as it fits, then moved and scaled.
     pub(super) fn asm_rect(&self) -> [f32; 4] {
         let (bw, bh) = self.asm.base_size();
-        let Some((w, h)) = self.disp_size(0) else { return [0.0, 0.0, bw, bh] };
-        let item = self.asm.cur.and_then(|id| self.asm.edit.get(id));
+        self.disp_size(0).map_or([0.0, 0.0, bw, bh], |size| self.asm_rect_of(self.asm.cur, size))
+    }
+    /// The same for any shot, whose picture is `w` × `h`.
+    fn asm_rect_of(&self, id: Option<u64>, (w, h): (f32, f32)) -> [f32; 4] {
+        let (bw, bh) = self.asm.base_size();
+        let item = id.and_then(|id| self.asm.edit.get(id));
         let (pos, scale) = item.map_or(([0.0; 2], 100.0), |i| (i.pos, i.scale));
         // hardly another ratio (2048×858 beside 1920×804): fills it, as B over A
         let fills = ((w / h) / (bw / bh) - 1.0).abs() < 0.01;
@@ -960,12 +982,13 @@ impl App {
     /// Frame of the edit to pixels of the current shot, where its annotations are: offset, then scale.
     pub fn note_space(&self) -> ([f32; 2], [f32; 2]) {
         match self.disp_size(0).filter(|_| self.asm.on) {
-            Some((w, h)) => {
-                let r = self.asm_rect();
-                ([r[0], r[1]], [(r[2] / w).max(1e-6), (r[3] / h).max(1e-6)])
-            }
+            Some(size) => self.asm_space_of(self.asm.cur, size),
             None => ([0.0; 2], [1.0; 2]),
         }
+    }
+    pub(super) fn asm_space_of(&self, id: Option<u64>, (w, h): (f32, f32)) -> ([f32; 2], [f32; 2]) {
+        let r = self.asm_rect_of(id, (w, h));
+        ([r[0], r[1]], [(r[2] / w).max(1e-6), (r[3] / h).max(1e-6)])
     }
 
     // ============================================================ playhead
@@ -1101,6 +1124,8 @@ impl App {
             return;
         }
         self.asm_save();
+        self.save_note();
+        self.asm.note_drag = None;
         self.asm.project = Some(id);
         let ids: Vec<u64> = self.asm.clips.keys().copied().chain(self.asm.cur).collect();
         ids.into_iter().for_each(|id| self.asm_drop(id));
@@ -1130,11 +1155,14 @@ impl App {
         if self.asm.on && !self.asm.edit.fps.is_empty() {
             self.play.fps_text = self.asm.edit.fps.clone();
         }
+        if self.asm.on {
+            self.asm_open_notes();
+        }
         self.asm_changed();
         self.asm.dirty = None;
     }
 
-    fn asm_file(&self) -> Option<PathBuf> {
+    pub(super) fn asm_file(&self) -> Option<PathBuf> {
         let id = self.asm.project.as_deref()?;
         let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
         Some(self.asm.dir.as_ref()?.join(format!("{}.json", if name.is_empty() { "no_project" } else { &name })))

@@ -164,8 +164,14 @@ The **magnet** (N) snaps to the cuts; Alt does the opposite for one move. Double
 negative speed (-100 %), typed there or set with **Play in reverse** in its right-click menu. Right-click it to open it in Compare, find it in the browser, change
 its department, version or format, remove it (and close the gap) or open its folder.
 
-Notes and drawings stay with the version: those made here also show in Compare. Not available yet: importing an edit
-(XML), exporting it, comparison modes.
+**Notes**: the panel lists those of the whole edit, in its order and in frames of the timeline, with the shot each one is
+on. On the timeline, each note is a yellow bar above the shots; clicking it goes to the note. A note on a single shot is a
+note of its version, also shown in Compare. To make it cover **several shots**, pull an end of its bar or type its frames in
+the panel: it then belongs to the edit, is shown with its drawings over all these shots, and its ends follow the images they
+were put on when the edit changes. Back on a single shot, it is a note of its version again. The general remarks at the top
+of the panel are those of the edit; the PDF is the one of the notes of the shot shown.
+
+Not available yet: importing an edit (XML), exporting it, comparison modes.
 
 ## Color config
 

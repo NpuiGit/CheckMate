@@ -692,6 +692,116 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Notes of an edit: on one shot, in its version; over several, in the edit, and they follow the shots.
+    #[test]
+    fn assemble_notes_go_over_several_shots() {
+        let (dir, mut h) = assembled("notes");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        let file = |h: &Headless, k: usize| h.app.asm.edit.get(ids[k]).unwrap().source.path.clone();
+        let list = |h: &Headless| -> Vec<(Option<u64>, i64, i64)> {
+            h.app.asm.notes.iter().map(|n| (n.shot, n.from, n.to)).collect()
+        };
+        // a shot that isn't shown has notes of its own, one of them in its handles
+        let (f1, f2) = (file(&h, 0), file(&h, 1));
+        h.app.asm_edit(|e| e.set_cut(ids[1], 1003, 1010, true));
+        for f in [1001, 1005] {
+            let id = h.app.store.notes(&f2).add_empty(f);
+            h.app.store.notes(&f2).set_text(&id, "other");
+            h.app.store.notes(&f2).save();
+        }
+        h.app.refresh_note_marks();
+        let start = h.app.asm.edit.get(ids[1]).unwrap().start;
+        assert_eq!(list(&h), [(Some(ids[1]), start + 2, start + 2)]);
+        // typed on the first shot: there in Compare
+        h.app.set_pos(3);
+        h.app.add_text_note();
+        let id = h.app.notes.selected.clone().unwrap();
+        h.app.set_note_text(&id, "raccord");
+        assert_eq!(list(&h)[0], (Some(ids[0]), 3, 3));
+        h.app.asm_set_note(Some(ids[0]), &id, 2, 5);
+        let n = h.app.store.notes(&f1).notes[0].clone();
+        assert_eq!((n.frame_in, n.frame_out, n.text.as_str()), (1002, 1005, "raccord"));
+        // its bar pulled over the third shot
+        drawn(&mut h);
+        let shapes = drawn(&mut h);
+        let bar = |shapes: &[egui::epaint::ClippedShape]| {
+            let light = egui::Color32::from_rgb(0xff, 0xea, 0xb0);
+            let rect = |c: &egui::epaint::ClippedShape| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == light => Some(r.rect),
+                _ => None,
+            };
+            shapes.iter().find_map(rect).unwrap()
+        };
+        let r = bar(&shapes);
+        let ppf = (r.width() + 1.0) / 4.0;
+        let third = h.app.asm.edit.get(ids[2]).unwrap().start;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let from = r.right_center();
+        let to = egui::pos2(r.left() + ppf * ((third + 1 - 2) as f32 + 0.5), from.y);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(from), button(from, true)]);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(from + (to - from) * 0.5)]);
+        drawn_after(&mut h, vec![egui::Event::PointerMoved(to)]);
+        assert!(!h.app.store.notes(&f1).notes.is_empty(), "nothing moves before the release");
+        drawn_after(&mut h, vec![button(to, false)]);
+        assert_eq!(list(&h)[0], (None, 2, third + 1));
+        assert!(h.app.store.notes(&f1).notes.is_empty());
+        assert_eq!((h.app.asm.pos, h.app.notes.selected.as_ref()), (third + 1, Some(&id)));
+        // shown on every shot it covers, with what is drawn on it
+        let s = crate::annotations::Shape {
+            kind: "rect".into(),
+            pts: vec![[2.0, 2.0], [6.0, 6.0]],
+            color: "#ff3b30".into(),
+            width: 3.0,
+            text: None,
+            size: None,
+            side: 0,
+        };
+        h.app.add_shape(s.clone());
+        h.app.set_pos(start);
+        assert_eq!(h.app.shown_shapes(), vec![s]);
+        h.app.asm_edit(|e| e.get_mut(ids[1]).unwrap().scale = 50.0);
+        assert_eq!(h.app.shown_shapes()[0].pts, [[-4.0, 0.0], [4.0, 8.0]], "at the same place of the frame");
+        // follows its shots, and undo brings it back
+        h.app.asm_edit(|e| e.move_to(ids[2], third + 10));
+        assert_eq!(list(&h)[0], (None, 2, third + 11));
+        h.app.asm_remove(&ids[2..], false);
+        h.app.asm_undo();
+        h.app.asm_undo();
+        assert_eq!(list(&h)[0], (None, 2, third + 1));
+        // the text is kept, and the general note of the edit isn't the one of a version
+        h.app.set_note_text(&id, "raccord lumière");
+        h.app.notes.text = "edit".into();
+        h.app.save_note();
+        h.app.set_assemble(false);
+        assert_eq!(h.app.notes.text, "");
+        h.app.store = crate::annotations::AnnotationStore::at(dir.join("notes"));
+        h.app.set_assemble(true);
+        h.frame();
+        assert_eq!(h.app.notes.text, "edit");
+        assert_eq!(h.app.asm.notes[0].body, "raccord lumière");
+        assert_eq!(h.app.store.notes(&f1).note, "");
+        // back on one shot: a note of its version again
+        h.app.asm_set_note(None, &id, start, start + 1);
+        let n = h.app.store.notes(&f2).notes.iter().find(|n| n.id == id).cloned().unwrap();
+        assert_eq!((n.frame_in, n.frame_out, n.on), (1003, 1004, None));
+        assert_eq!(n.shapes[0].pts, [[-4.0, 0.0], [4.0, 8.0]]);
+        // from note to note, over the whole edit
+        h.app.set_pos(1);
+        h.app.jump_annot(1);
+        assert_eq!(h.app.asm.pos, start);
+        h.app.jump_annot(1);
+        assert_eq!(h.app.asm.pos, start + 2);
+        h.app.delete_note(&id);
+        assert_eq!(list(&h), [(Some(ids[1]), start + 2, start + 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Several shots selected: rectangle, range, all; then removed together.
     #[test]
     fn assemble_selects_several_shots() {
