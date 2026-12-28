@@ -415,6 +415,11 @@ impl Edit {
         let n = n.clamp(0, (i.last - i.first) / 2);
         self.set_cut(id, i.first + n, i.last - n, true);
     }
+    /// The same for every shot, whatever its cut; shots that touch still do.
+    pub fn set_all_handles(&mut self, n: i64) {
+        let ids: Vec<u64> = self.items.iter().map(|i| i.id).collect();
+        ids.into_iter().for_each(|id| self.set_handles(id, n));
+    }
     /// The whole media again, its cut to be set.
     pub fn clear_cut(&mut self, id: u64) {
         let Some(i) = self.get(id) else { return };
@@ -478,6 +483,22 @@ mod tests {
         assert_eq!(starts(&e), [("a".into(), 1, 85), ("b".into(), 85, 169), ("c".into(), 169, 253)]);
         assert_eq!((at(&e, 1), at(&e, 84), at(&e, 85)), (("a".into(), 1009), ("a".into(), 1092), ("b".into(), 1009)));
         assert_eq!((e.last(), e.items[0].handles()), (252, (8, 8)));
+    }
+
+    #[test]
+    fn handles_apply_to_every_shot_again() {
+        let mut e = three();
+        // a cut typed, a slip, a hole before the last shot
+        e.set_cut(2, 1020, 1059, true);
+        e.get_mut(1).unwrap().set_slip(3);
+        e.push(3, 5);
+        for n in [3, 12, 0] {
+            e.set_all_handles(n);
+            assert!(e.items.iter().all(|i| i.cut_set && i.handles() == (n, n)), "{n}");
+            let len = 100 - 2 * n;
+            let starts: Vec<i64> = e.items.iter().map(|i| i.start).collect();
+            assert_eq!(starts, [1, 1 + len, 1 + 2 * len + 5], "{n}");
+        }
     }
 
     #[test]

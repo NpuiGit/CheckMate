@@ -172,14 +172,12 @@ fn handles_menu(app: &mut App, ui: &mut egui::Ui, it: &crate::edit::Item) {
         ui.close();
         app.asm_edit(|e| e.set_handles(it.id, n));
     }
-    let todo: Vec<u64> = app.asm.edit.items.iter().filter(|i| !i.cut_set).map(|i| i.id).collect();
-    ui.add_enabled_ui(!todo.is_empty(), |ui| {
-        let t = crate::tf!("Appliquer aux shots sans cut ({})", "Apply to shots without a cut ({})", todo.len());
-        if theme::item(ui, "", &t, "").clicked() {
-            ui.close();
-            app.asm_edit(|e| todo.iter().for_each(|id| e.set_handles(*id, n)));
-        }
-    });
+    let count = app.asm.edit.items.len();
+    let t = crate::tf!("Appliquer à tous les shots ({count})", "Apply to all the shots ({count})");
+    if theme::item(ui, "", &t, "").clicked() {
+        ui.close();
+        app.asm_edit(|e| e.set_all_handles(n));
+    }
     theme::menu_line(ui);
     ui.add_enabled_ui(it.cut_set, |ui| {
         if theme::item(ui, "", tr("Shot entier, cut à définir"), "").clicked() {

@@ -136,7 +136,7 @@ lighting, else another department. Its format is the JPEG sequence, else MOV or 
 **Cuts.** The bar above the picture shows the shot under the playhead: its version, its first and last frames, its
 **cut in** and **cut out**. Without a cut, the whole media is used and the shot says **Cut to be set**. Type the
 frames, or use **Handles** to give a number of frames to leave on each side, for this
-shot or for every shot without a cut.
+shot or for all the shots of the timeline.
 
 **Timeline.** The triangle on its left goes from one track to two: every other shot moves to the second one and the
 handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom; the middle mouse button
