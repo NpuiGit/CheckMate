@@ -159,7 +159,9 @@ impl ClipShared {
     }
     /// Image `f` failed, and it isn't time to read it again.
     fn given_up(&self, f: i64) -> bool {
-        self.errors.lock().contains_key(&f) && self.retries.lock().at.get(&f).is_none_or(|(_, at)| *at > Instant::now())
+        // one lock at a time: `fail` takes them in the other order
+        let failed = self.errors.lock().contains_key(&f);
+        failed && self.retries.lock().at.get(&f).is_none_or(|(_, at)| *at > Instant::now())
     }
     /// Time before images that couldn't be read are to be asked for again (`FrameCache::request`), zero: now. None:
     /// no such image.
