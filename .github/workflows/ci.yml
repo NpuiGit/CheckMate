@@ -45,6 +45,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          # checked here because a version PR skips the build: the Release (--locked) would fail on a forgotten
+          # Cargo.lock
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          L=$(grep -A1 '^name = "checkmate"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          if [ "$V" != "$L" ]; then
+            echo "::error::Cargo.toml says $V but Cargo.lock says $L: run cargo build and commit Cargo.lock"; exit 1
+          fi
           FILES=$(git diff --name-only "$BASE"...HEAD)
           echo "$FILES"
           OTHERS=$(echo "$FILES" | grep -vE '\.md$|^docs/|^LICENSE|^Cargo\.(toml|lock)$' || true)
@@ -107,8 +114,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
             binutils-mingw-w64-x86-64 nsis
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
-          rustup default stable
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST_VERSION"
           echo "CHECKMATE_OCIO_CACHE=$HOME/.cache/checkmate-ocio" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:

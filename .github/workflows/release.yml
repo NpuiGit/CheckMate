@@ -19,9 +19,15 @@ permissions:
   contents: write
 
 env:
-  # FFmpeg GPL shared build (with libx264) from FFmpeg-Builds (formerly BtbN/FFmpeg-Builds). Its "latest"
-  # release can disappear (repository moved in 2026-12): the newest dated autobuild is used instead.
+  # pinned, same as ci.yml (bump both by hand): the published exe is built with the Rust that ran the tests
+  RUST_VERSION: "1.100.1"
+  # FFmpeg GPL shared build (with libx264) from FFmpeg-Builds (formerly BtbN/FFmpeg-Builds), pinned and checked:
+  # two versions of CheckMate ship the same ffmpeg until it is bumped by hand (see docs/releasing.md). Only the
+  # last autobuild of a month is kept for two years: never pin another day's.
   FFMPEG_REPO: FFmpeg-Builds/FFmpeg-Builds
+  FFMPEG_TAG: autobuild-2026-11-30-12-45
+  FFMPEG_ZIP: ffmpeg-N-129410-g7deb6639f9-win64-gpl-shared.zip
+  FFMPEG_SHA256: 0cad1b18be7c4b2f33bca6f64d2218259a04758fce08b0f7ca590b128176000e
 
 jobs:
   release:
@@ -59,7 +65,8 @@ jobs:
           # docs/ci-cd.md
           sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
             binutils-mingw-w64-x86-64 nsis
-          rustup target add x86_64-pc-windows-gnu
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST_VERSION"
 
       - uses: actions/cache@v6
         with:
@@ -67,22 +74,21 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-win-${{ hashFiles('Cargo.lock') }}
+          key: cargo-win-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
 
       - name: Build CheckMate.exe
         env:
           WINDRES: x86_64-w64-mingw32-windres
-        run: cargo build --release --target x86_64-pc-windows-gnu
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu
 
-      - name: ffmpeg (FFmpeg-Builds, newest autobuild)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: ffmpeg (FFmpeg-Builds, pinned build)
         run: |
-          URL=$(gh api "repos/$FFMPEG_REPO/releases?per_page=20" --jq '[.[] | select(.draft | not) | .assets[]
-            | select(.name | test("^ffmpeg-(master-latest|N-.+)-win64-gpl-shared\\.zip$")) | .browser_download_url][0] // empty')
-          [ -n "$URL" ] || { echo "::error::No win64-gpl-shared build found in $FFMPEG_REPO releases"; exit 1; }
+          URL="https://github.com/$FFMPEG_REPO/releases/download/$FFMPEG_TAG/$FFMPEG_ZIP"
           echo "ffmpeg: $URL"
-          curl -fsSL -o ffmpeg.zip "$URL"
+          curl -fsSL --retry 3 -o ffmpeg.zip "$URL" || {
+            echo "::error::ffmpeg build not found: pin another one (docs/releasing.md, \"Bumping ffmpeg\")"; exit 1; }
+          echo "$FFMPEG_SHA256  ffmpeg.zip" | sha256sum -c - || {
+            echo "::error::The ffmpeg download doesn't match FFMPEG_SHA256"; exit 1; }
           unzip -q ffmpeg.zip -d ffmpeg_x
           F=$(find ffmpeg_x -maxdepth 1 -mindepth 1 -type d | head -1)
           cp "$F"/LICENSE.txt "$F"/bin/ 2>/dev/null || true

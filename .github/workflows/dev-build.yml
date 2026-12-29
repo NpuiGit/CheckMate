@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 env:
-  # pinned, same as ci.yml (bump both by hand): the Rust cache key contains the compiler version, so a floating
-  # "stable" would invalidate the cache written by main every time the runner image moves
+  # pinned, same as ci.yml (bump by hand, in the four workflows): the Rust cache key contains the compiler
+  # version, so a floating "stable" would invalidate the cache written by main every time the runner image moves
   RUST_VERSION: "1.100.1"
   # build name: file checkmate-dev-<DEV_ID>.zip of the release
   DEV_ID: ${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || 'main' }}

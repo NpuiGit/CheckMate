@@ -42,9 +42,11 @@ notes just say "Version X.Y.Z-beta.N").
 The `.github/workflows/release.yml` workflow:
 
 - checks that the commit is on `main` and that the `Cargo.toml` version matches the tag;
-- builds `CheckMate.exe` for Windows (`x86_64-pc-windows-gnu`, embedded icon);
-- downloads ffmpeg (**GPL shared** build with libx264, newest autobuild of
-  [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), formerly BtbN/FFmpeg-Builds);
+- builds `CheckMate.exe` for Windows (`x86_64-pc-windows-gnu`, embedded icon) with the Rust version of the CI and the
+  exact dependencies of `Cargo.lock` (`--locked`);
+- downloads ffmpeg (**GPL shared** build with libx264 from
+  [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), formerly BtbN/FFmpeg-Builds), always the same
+  build until it is bumped (below), and stops if its SHA-256 is not the expected one;
 - assembles the installer with `packaging/assemble.sh` (NSIS) and publishes the `CheckMate X.Y.Z` Release, with
   the `## [X.Y.Z]` section of `CHANGELOG.md` as notes. Re-run on an existing tag, it replaces the installer and
   the notes. A tag with a suffix (`vX.Y.Z-beta.N`) is published as a *pre-release*.
@@ -53,6 +55,17 @@ CheckMate reads these Releases for its updates (`src/updater.rs`): the Release m
 the SHA-256 digest given by GitHub is checked after download.
 
 GitHub attaches each version's sources to the Release automatically ("Source code").
+
+## Bumping ffmpeg
+
+The build is pinned at the top of `release.yml`: `FFMPEG_TAG`, `FFMPEG_ZIP` and `FFMPEG_SHA256`. Take the **last
+autobuild of a month** (`autobuild-YYYY-MM-<last day>-…`): FFmpeg-Builds keeps those for two years and deletes the
+other days' after two weeks. The current one, from 2026-11-30, must be replaced before the end of November 2028.
+
+1. In that [release](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases), take the name of the
+   `ffmpeg-N-…-win64-gpl-shared.zip` file and its line in `checksums.sha256`.
+2. Change the three values in a `chore/` PR.
+3. On Windows, with this ffmpeg in the `ffmpeg\` folder of an installation: open a movie, export H.264 and ProRes.
 
 ## The installer
 
