@@ -311,7 +311,7 @@ impl App {
         Some(Reviewed { title, subtitle, info, note: self.store.notes(&key).note.clone(), notes })
     }
     /// First image of a note of the edit: slot A is lent to its shot meanwhile.
-    pub(super) fn asm_capture(&mut self, i: &NoteImage, shapes: &[Shape], crop: bool) -> Option<image::RgbImage> {
+    pub(super) fn asm_capture(&mut self, i: &NoteImage, shapes: &[Shape], crop: bool) -> Option<Capture> {
         let id = i.shot?;
         let back = (self.asm.cur, self.view.shown.clone());
         if back.0 != Some(id) {
@@ -328,7 +328,7 @@ impl App {
             let space = self.note_space();
             shapes.iter_mut().for_each(|s| to_shot(s, space));
         }
-        let img = self.note_capture(i.frame, &shapes, crop);
+        let capture = self.note_capture(i.frame, shapes, crop);
         if back.0 != Some(id) {
             if let Some(a) = self.a.take() {
                 self.asm.clips.insert(id, a);
@@ -336,7 +336,7 @@ impl App {
             self.a = back.0.and_then(|c| self.asm.clips.remove(&c));
             (self.asm.cur, self.view.shown) = back;
         }
-        img
+        Some(capture)
     }
 
     // ============================================================ drawings

@@ -5,22 +5,20 @@ use super::*;
 use crate::render::{draw_annotations, draw_frame_info, font_pub};
 
 impl App {
-    /// Frame of a clip: from the cache, otherwise read from disk (or decoded from the QuickTime).
-    fn load_frame(&self, c: &ClipState, f: i64) -> Option<Arc<Frame>> {
+    /// Frame of a clip: in the cache, otherwise to read from disk (or to decode from the QuickTime).
+    fn frame_source(&self, c: &ClipState, f: i64) -> FrameSource {
         if !c.shared.has(f) {
-            return None;
+            return FrameSource::Nothing;
         }
         if let Some(fr) = self.cache.get(&c.shared, &c.var(), f) {
-            return Some(fr);
+            return FrameSource::Here(fr);
         }
         if c.seq.kind == SeqKind::Images {
-            let p = c.seq.frames.get(&f)?;
-            return readers::read_image(p, c.layer.as_deref(), true).ok().map(Arc::new);
+            let Some(p) = c.seq.frames.get(&f) else { return FrameSource::Nothing };
+            return FrameSource::Image { path: p.clone(), layer: c.layer.clone() };
         }
-        let info = c.shared.movie.clone()?;
-        let target = (f - 1).max(0) as usize;
-        let pixels = crate::movie::image_at(&c.seq.movie_path, &info, target)?;
-        Some(Arc::new(Frame { w: info.width, h: info.height, pixels, alpha_varies: false, baked: false }))
+        let Some(info) = c.shared.movie.clone() else { return FrameSource::Nothing };
+        FrameSource::Movie { path: c.seq.movie_path.clone(), info: Box::new(info), index: (f - 1).max(0) as usize }
     }
 
     /// Current player view, in the requested mode (A, B or a comparison mode).
@@ -50,22 +48,18 @@ impl App {
         }
     }
 
-    /// A and B images for the player's frame `f` (cache, otherwise disk).
-    pub fn frames_at(&self, f: i64) -> (Option<Arc<Frame>>, Option<Arc<Frame>>) {
-        let fa = self.a.as_ref().and_then(|a| self.load_frame(a, a.shared.map(f)));
-        let fb = self.b.as_ref().and_then(|b| self.load_frame(b, b.shared.map(f + self.b_offset())));
-        (fa, fb)
+    /// A and B images for the player's frame `f`.
+    fn sources_at(&self, f: i64) -> [FrameSource; 2] {
+        let of = |c: Option<&ClipState>, off: i64| {
+            c.map_or(FrameSource::Nothing, |c| self.frame_source(c, c.shared.map(f + off)))
+        };
+        [of(self.a.as_ref(), 0), of(self.b.as_ref(), self.b_offset())]
     }
 
-    /// Renders frame `f` in the current comparison mode, at the original size (`crop`: with the crop mask if shown).
-    fn render_frame(&self, f: i64, crop: bool) -> Option<(u32, u32, Vec<u8>)> {
-        let mut snap = self.snap(self.cmp.mode);
-        if !crop {
-            snap.crop = None;
-        }
-        let (fa, fb) = self.frames_at(f);
-        let (w, h) = snap.native_size();
-        snap.render(fa.as_deref(), fb.as_deref(), w, h)
+    /// Same, read now (cache, otherwise disk).
+    pub fn frames_at(&self, f: i64) -> (Option<Arc<Frame>>, Option<Arc<Frame>>) {
+        let [a, b] = self.sources_at(f);
+        (a.read(), b.read())
     }
 
     /// Copies the viewer as it is on screen (zoom, pan, overlays): asks egui for a screenshot of the window,
@@ -107,68 +101,95 @@ impl App {
         if w == 0 || h == 0 {
             return;
         }
-        self.put_in_clipboard(ctx, img, false);
+        self.copy_in_background(ctx, false, move || Some(img));
     }
 
     /// Copies the displayed image at 100 % (whole image whatever the zoom; comparison mode, annotations,
-    /// frame number) to the clipboard.
+    /// frame number) to the clipboard. Rendered in the background: 4K takes a few tenths of a second.
     pub fn copy_view(&mut self, ctx: &egui::Context) {
         let Some(_) = &self.a else { return };
         let f = self.play.frame;
         let snap = self.snap(if self.b.is_some() && self.b_active() { self.cmp.mode } else { Mode::A });
-        let (fa, fb) = self.frames_at(f);
-        let (w, h) = snap.native_size();
-        let Some((w, h, rgba)) = snap.render(fa.as_deref(), fb.as_deref(), w, h) else {
-            self.warn(crate::i18n::tr("Image indisponible pour cette frame."));
-            return;
-        };
-        let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
-            return;
-        };
-        let fnt = font_pub();
-        if self.annot.show {
-            let shapes = self.shown_shapes();
+        let images = self.sources_at(f);
+        let shapes = if self.annot.show { self.shown_shapes() } else { vec![] };
+        let (big, small) = self.frame_labels(f);
+        self.copy_in_background(ctx, true, move || {
+            let [fa, fb] = images.map(FrameSource::read);
+            let (w, h) = snap.native_size();
+            let (w, h, rgba) = snap.render(fa.as_deref(), fb.as_deref(), w, h)?;
+            let mut pix = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)?;
+            let fnt = font_pub();
             draw_annotations(&mut pix, &shapes, &snap.shape_maps(w, h), None, fnt);
-        }
-        if let Some(fo) = fnt {
-            let (big, small) = self.frame_labels(f);
-            draw_frame_info(&mut pix, fo, &big, &small);
-        }
-        let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], pix.data());
-        self.put_in_clipboard(ctx, img, true);
+            if let Some(fo) = fnt {
+                draw_frame_info(&mut pix, fo, &big, &small);
+            }
+            Some(egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], pix.data()))
+        });
     }
 
-    /// Puts an image in the clipboard as an 8-bit PNG within the limits of Settings > Annotation (5 MB by
-    /// default, so that it can be pasted into Discord & co; shrunk if needed) and says so.
-    fn put_in_clipboard(&mut self, ctx: &egui::Context, img: egui::ColorImage, full: bool) {
-        let [w0, h0] = img.resolution();
+    /// Prepares an image for the clipboard in the background: an 8-bit PNG within the limits of Settings > Annotation
+    /// (5 MB by default, so that it can be pasted into Discord & co; shrunk if needed). `image`: None if it can't be
+    /// read. A copy still being prepared is given up.
+    fn copy_in_background(
+        &mut self,
+        ctx: &egui::Context,
+        full: bool,
+        image: impl FnOnce() -> Option<egui::ColorImage> + Send + 'static,
+    ) {
         let lim = super::clipboard::Limits::from_settings(&self.settings);
-        let (img, shrunk) = super::clipboard::fit(img, lim);
-        let why = match lim.max_bytes {
-            Some(b) => crate::tf!("pour rester sous {} Mo", "to stay under {} MB", mb_text(b)),
-            None => crate::i18n::tr("taille maximale des réglages").to_string(),
-        };
-        let [w, h] = img.resolution();
-        ctx.copy_image(img);
-        let msg = match (full, shrunk) {
-            (false, false) => crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"),
-            (true, false) => crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"),
-            (false, true) => crate::tf!(
-                "Viewport copié en {w} × {h} (réduit de {w0} × {h0} : {why})",
-                "Viewport copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
-            ),
-            (true, true) => crate::tf!(
-                "Image copiée en {w} × {h} (réduite de {w0} × {h0} : {why})",
-                "Image copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
-            ),
-        };
-        self.toast = Some((msg, std::time::Instant::now()));
+        self.toast = Some((crate::i18n::tr("Copie de l'image…").into(), Instant::now()));
+        self.view.copying = Some(Task::spawn(ctx, 1, move |p| {
+            let img = image()?;
+            let [w0, h0] = img.resolution();
+            if p.cancelled() {
+                return None;
+            }
+            let (img, shrunk) = super::clipboard::fit(img, lim);
+            let why = match lim.max_bytes {
+                Some(b) => crate::tf!("pour rester sous {} Mo", "to stay under {} MB", mb_text(b)),
+                None => crate::i18n::tr("taille maximale des réglages").to_string(),
+            };
+            let [w, h] = img.resolution();
+            let msg = match (full, shrunk) {
+                (false, false) => crate::tf!("Viewport copié ({w} × {h})", "Viewport copied ({w} × {h})"),
+                (true, false) => crate::tf!("Image copiée ({w} × {h})", "Image copied ({w} × {h})"),
+                (false, true) => crate::tf!(
+                    "Viewport copié en {w} × {h} (réduit de {w0} × {h0} : {why})",
+                    "Viewport copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
+                ),
+                (true, true) => crate::tf!(
+                    "Image copiée en {w} × {h} (réduite de {w0} × {h0} : {why})",
+                    "Image copied at {w} × {h} (shrunk from {w0} × {h0}: {why})"
+                ),
+            };
+            Some((img, msg))
+        }));
+    }
+
+    /// Puts the image in the clipboard once it is ready, and says so.
+    pub fn poll_copy(&mut self, ctx: &egui::Context) {
+        let Some(done) = self.view.copying.as_ref().and_then(|t| t.poll()) else { return };
+        self.view.copying = None;
+        match done.flatten() {
+            Some((img, msg)) => {
+                ctx.copy_image(img);
+                self.toast = Some((msg, Instant::now()));
+            }
+            None => {
+                self.toast = None;
+                self.warn(crate::i18n::tr("Image indisponible pour cette frame."));
+            }
+        }
     }
 
     /// Review export: an A4 portrait PDF (summary page, then at least one page per note: capture of its first
     /// frame with its drawings, frames, timecode, comment, reference images), plus the captures as image files if
-    /// chosen in the settings.
+    /// chosen in the settings. Written in the background (`poll_review`).
     pub fn export_review(&mut self, dir: &Path) {
+        if self.notes.exporting.is_some() {
+            self.warn(crate::i18n::tr("Un export de la review est déjà en cours."));
+            return;
+        }
         let Some(name) = self.reviewed().map(|r| r.title) else {
             self.warn(crate::i18n::tr("Chargez d'abord une version."));
             return;
@@ -180,19 +201,59 @@ impl App {
             self.warn(crate::tf!("Impossible de créer\n{}\n{e}", "Cannot create\n{}\n{e}", out.display()));
             return;
         }
-        let Some(r) = self.build_review(opt.images.then_some(out.as_path()), false) else { return };
+        let Some(plan) = self.plan_review() else { return };
         let pdf_path = out.join(format!("{name}_review.pdf"));
-        let mut msg = match std::fs::write(&pdf_path, &r.pdf) {
-            Ok(_) => crate::tf!("Review exportée :\n{}", "Review exported:\n{}", pdf_path.display()),
-            Err(e) => crate::tf!("Impossible d'écrire\n{}\n{e}", "Cannot write\n{}\n{e}", pdf_path.display()),
-        };
-        if opt.images {
-            msg += &crate::tf!("\n+ {} image(s)", "\n+ {} image(s)", r.saved);
+        let ctx = self.ctx.clone();
+        let task = Task::spawn(&ctx, plan.notes.len(), move |p| {
+            // never cancelled: the task is kept until its end
+            let r = plan.build(opt.images.then_some(out.as_path()), false, p).unwrap_or_default();
+            let mut msg = match std::fs::write(&pdf_path, &r.pdf) {
+                Ok(_) => crate::tf!("Review exportée :\n{}", "Review exported:\n{}", pdf_path.display()),
+                Err(e) => crate::tf!("Impossible d'écrire\n{}\n{e}", "Cannot write\n{}\n{e}", pdf_path.display()),
+            };
+            if opt.images {
+                msg += &crate::tf!("\n+ {} image(s)", "\n+ {} image(s)", r.saved);
+            }
+            if !r.errors.is_empty() {
+                msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", r.errors.join("\n"));
+            }
+            msg
+        });
+        self.notes.exporting = Some(ReviewExporting { task, shown: String::new() });
+    }
+
+    /// Progress of the review export, then its result.
+    fn poll_review_export(&mut self) {
+        let Some(e) = &mut self.notes.exporting else { return };
+        if let Some(end) = e.task.poll() {
+            self.toast.take_if(|(t, _)| *t == e.shown);
+            self.notes.exporting = None;
+            let body = end.unwrap_or_else(|| crate::i18n::tr("L'export de la review a échoué.").into());
+            self.dialog = Some(Dialog { title: APP_NAME.into(), body });
+            return;
         }
-        if !r.errors.is_empty() {
-            msg += &crate::tf!("\n\nNon exportées :\n{}", "\n\nNot exported:\n{}", r.errors.join("\n"));
+        let (done, total) = (e.task.progress.done(), e.task.progress.total);
+        let text = crate::tf!("Export de la review… {done} / {total}", "Exporting the review… {done} / {total}");
+        // once per note: the other messages stay readable
+        if e.shown != text {
+            e.shown = text.clone();
+            self.toast = Some((text, Instant::now()));
         }
-        self.dialog = Some(Dialog { title: APP_NAME.into(), body: msg });
+    }
+
+    /// Images and pages of the review prepared in the background.
+    pub fn poll_review(&mut self) {
+        self.poll_review_export();
+        if let Some(p) = &mut self.notes.preview {
+            p.poll();
+        }
+    }
+
+    /// The application closes: a review being exported is written to its end.
+    pub fn finish_review_export(&mut self) {
+        if let Some(e) = self.notes.exporting.take() {
+            e.task.wait();
+        }
     }
 
     /// What the review is about: the version in A, or the whole edit.
@@ -228,22 +289,57 @@ impl App {
     }
 
     /// First frame of a note as shown (current view), with its drawings.
-    pub(super) fn note_capture(&self, f: i64, shapes: &[Shape], crop: bool) -> Option<image::RgbImage> {
-        let (w, h, rgba) = self.render_frame(f, crop)?;
-        let mut pix = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)?;
-        // same place as in the viewer: B alone is reframed, side by side draws on both halves
-        let maps = self.snap(self.cmp.mode).shape_maps(w, h);
-        let panel_w = if self.cmp.mode == Mode::Side { w / 2 } else { w };
-        draw_annotations(&mut pix, shapes, &maps, Some((panel_w as f32 / 1600.0).max(1.0)), font_pub());
-        let img = image::RgbaImage::from_raw(w, h, pix.data().to_vec())?;
-        Some(image::DynamicImage::ImageRgba8(img).to_rgb8())
+    pub(super) fn note_capture(&self, f: i64, shapes: Vec<Shape>, crop: bool) -> Capture {
+        let mut snap = self.snap(self.cmp.mode);
+        if !crop {
+            snap.crop = None;
+        }
+        Capture { snap, images: self.sources_at(f), shapes }
     }
 
-    /// The review PDF of the version in A, or of the edit, in memory. `files`: folder where the captures are also written as image
-    /// files. `preview`: keep what the pages draw, with small copies of their images, to show them on screen.
-    pub(crate) fn build_review(&mut self, files: Option<&Path>, preview: bool) -> Option<BuiltReview> {
-        let Reviewed { title, subtitle, info, note, notes: list } = self.reviewed()?;
+    /// Everything the review PDF of the version in A, or of the edit, needs: the rest is done away from the interface.
+    pub(super) fn plan_review(&mut self) -> Option<ReviewPlan> {
+        let Reviewed { title, subtitle, info, note, notes } = self.reviewed()?;
         let opt = ReviewExport::from_settings(&self.settings);
+        let mut capture = |i: &NoteImage, n: &crate::annotations::Note| match i.shot {
+            Some(_) => self.asm_capture(i, &n.shapes, opt.crop_mask),
+            None => Some(self.note_capture(i.frame, n.shapes.clone(), opt.crop_mask)),
+        };
+        let notes = notes
+            .into_iter()
+            .map(|n| {
+                let c = n.image.as_ref().and_then(|i| capture(i, &n.note));
+                (n, c)
+            })
+            .collect();
+        Some(ReviewPlan { title, subtitle, info, note, notes, opt })
+    }
+}
+
+/// Review PDF being written.
+pub struct ReviewExporting {
+    /// gives the message for the end
+    task: Task<String>,
+    /// last progress message
+    shown: String,
+}
+
+/// A review about to be built.
+pub(super) struct ReviewPlan {
+    title: String,
+    subtitle: String,
+    info: Vec<(&'static str, String)>,
+    note: String,
+    /// each note, and the image to render for it
+    pub notes: Vec<(ReviewNote, Option<Capture>)>,
+    opt: ReviewExport,
+}
+
+impl ReviewPlan {
+    /// The review PDF, in memory; None if cancelled. `files`: folder where the captures are also written as image
+    /// files. `preview`: keep what the pages draw, with small copies of their images, to show them on screen.
+    pub fn build(self, files: Option<&Path>, preview: bool, progress: &Progress) -> Option<BuiltReview> {
+        let ReviewPlan { title, subtitle, info, note, notes: list, opt } = self;
         let mut built = BuiltReview::default();
         let mut names = std::collections::HashSet::new();
         let mut pdf = crate::pdf::Pdf::new();
@@ -257,11 +353,13 @@ impl App {
             img
         };
         let mut notes = Vec::with_capacity(list.len());
-        for ReviewNote { note: nt, place, tc, image } in list {
-            let capture = image.as_ref().and_then(|i| match i.shot {
-                Some(_) => self.asm_capture(i, &nt.shapes, opt.crop_mask),
-                None => self.note_capture(i.frame, &nt.shapes, opt.crop_mask),
-            });
+        for (ReviewNote { note: nt, place, tc, image }, capture) in list {
+            if progress.cancelled() {
+                return None;
+            }
+            // the image files keep the original size
+            let max = files.is_none().then_some(PDF_CAPTURE_SIDE);
+            let capture = capture.and_then(|c| c.render(max));
             // in a hole of the edit there is none to show
             let f = image.as_ref().map_or(nt.frame_in, |i| i.frame);
             if capture.is_none() && image.is_some() {
@@ -297,6 +395,7 @@ impl App {
                 .collect();
             shots.push(NoteShot { tc, place, cap, refs });
             notes.push(nt);
+            progress.step();
         }
         // summary page: the date, two lines on what is reviewed, the number of notes, the rest
         let mut info: Vec<(String, String)> = info.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
@@ -407,7 +506,7 @@ pub(super) struct NoteImage {
     pub name: String,
 }
 
-/// A review PDF built in memory (see `App::build_review`).
+/// A review PDF built in memory (see `ReviewPlan::build`).
 #[derive(Default)]
 pub struct BuiltReview {
     pub pdf: Vec<u8>,

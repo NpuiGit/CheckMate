@@ -27,7 +27,11 @@ pub(super) fn review_preview_window(app: &mut App, ctx: &egui::Context) {
         let Some(pv) = app.notes.preview.as_mut() else { return };
         let bar = ui.horizontal(|ui| {
             let n = pv.review.pages.len();
-            theme::dim(ui, crate::tf!("{n} page(s)", "{n} page(s)"));
+            let text = match pv.building.as_ref().map(|t| (t.progress.done(), t.progress.total)) {
+                Some((done, total)) => crate::tf!("Préparation… {done} / {total}", "Preparing… {done} / {total}"),
+                None => crate::tf!("{n} page(s)", "{n} page(s)"),
+            };
+            theme::dim(ui, text);
             // right, from left to right: background, Export (added in reverse order)
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 export = theme::primary(ui, "", crate::i18n::tr("Exporter"))

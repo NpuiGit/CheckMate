@@ -108,6 +108,75 @@ pub fn child(args: &[String]) -> i32 {
 mod tests {
     use super::*;
 
+    fn review_ready(app: &App) -> bool {
+        app.notes.preview.as_ref().is_some_and(|p| p.building.is_none())
+    }
+
+    /// Review and copy: prepared away from the interface, which is told of the end.
+    #[test]
+    fn review_and_copy_run_in_the_background() {
+        let d = std::env::temp_dir().join(format!("checkmate_review_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        for f in 1..=3u8 {
+            let img = image::RgbImage::from_pixel(2400, 1200, image::Rgb([f * 60, 100, 50]));
+            img.save(d.join(format!("p.{f:04}.png"))).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.open_file(d.join("p.0001.png"));
+        assert!(h.until(Duration::from_secs(20), Headless::a_cached));
+        for f in 1..=3 {
+            h.app.set_frame(f);
+            h.app.add_text_note();
+        }
+        // preview: the pages, with the captures at most as large as in the PDF
+        h.app.preview_review();
+        let p = h.app.notes.preview.as_ref().unwrap();
+        assert!(p.building.is_some() && p.review.pages.is_empty());
+        assert!(h.until(Duration::from_secs(20), review_ready));
+        let r = &h.app.notes.preview.as_ref().unwrap().review;
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!((r.anchors.len(), r.images.len()), (3, 3));
+        let mut reds: Vec<u8> = r.images.values().map(|i| i.get_pixel(20, 20).0[0]).collect();
+        reds.sort_unstable();
+        assert!(reds.iter().zip([60, 120, 180]).all(|(a, b)| a.abs_diff(b) <= 2), "{reds:?}");
+        // built again (background changed): the former pages stay meanwhile; closed: given up
+        h.app.preview_review();
+        let p = h.app.notes.preview.take().unwrap();
+        assert!(p.building.is_some() && !p.review.pages.is_empty());
+        let progress = p.building.as_ref().unwrap().progress.clone();
+        drop(p);
+        assert!(progress.cancelled());
+        // export: a file once finished, and the images at their original size
+        h.app.settings.set("review/images", true);
+        h.app.export_review(&d.join("out"));
+        assert!(h.app.notes.exporting.is_some() && h.app.dialog.is_none());
+        h.app.export_review(&d.join("out"));
+        assert!(h.app.dialog.take().is_some(), "one at a time");
+        assert!(h.until(Duration::from_secs(20), |a| a.notes.exporting.is_none()));
+        assert!(h.app.dialog.take().is_some());
+        let files: Vec<_> = std::fs::read_dir(d.join("out"))
+            .unwrap()
+            .flatten()
+            .flat_map(|e| std::fs::read_dir(e.path()).unwrap())
+            .collect();
+        let pdf = files.iter().flatten().find(|e| e.path().extension().is_some_and(|x| x == "pdf")).unwrap();
+        assert!(std::fs::read(pdf.path()).unwrap().starts_with(b"%PDF"));
+        // the application closes during an export: it goes to its end
+        std::fs::remove_file(pdf.path()).unwrap();
+        h.app.export_review(&d.join("out"));
+        h.app.finish_review_export();
+        assert!(pdf.path().exists());
+        // copy at 100 %
+        let ctx = h.ctx.clone();
+        h.app.copy_view(&ctx);
+        assert!(h.app.view.copying.is_some());
+        assert!(h.until(Duration::from_secs(20), |a| a.view.copying.is_none()));
+        let toast = h.app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+        assert!(toast.contains("2400 × 1200"), "{toast}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A light system theme (Windows 10 default) must not light the interface up, nor make the browser panel
     /// grow at each frame.
     #[test]
@@ -853,6 +922,8 @@ mod tests {
         // the review: every note of the edit, each with the image of its shot, and slot A as it was
         let (pos, cur) = (h.app.asm.pos, h.app.asm.cur);
         h.app.preview_review();
+        assert_eq!((h.app.asm.pos, h.app.asm.cur), (pos, cur), "at once, before the images are read");
+        assert!(h.until(Duration::from_secs(20), review_ready));
         let r = &h.app.notes.preview.as_ref().unwrap().review;
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(r.anchors.len(), 2);

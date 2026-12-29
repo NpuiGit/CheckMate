@@ -18,6 +18,10 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - ProRes exports keep the precision of 16-bit and EXR images: dark gradients no longer show the steps of 8-bit colors.
 - Exports and captures smaller than the images (half size, custom size, B larger than A) average all the pixels, like the
   viewer when it is zoomed out: no more jagged edges nor flickering details.
+- CheckMate opens faster: the color configuration is analysed while the window is being created.
+- The review preview, the review export and the copy of an image (Ctrl+C, whole image) no longer freeze the window: they
+  are prepared in the background, with their progress. The review PDF itself is ready about twice as fast.
+- 16-bit TIFF and PNG images are read faster and take less memory in the cache.
 
 ### Fixed
 

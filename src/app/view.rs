@@ -41,6 +41,8 @@ pub struct ViewState {
     pub shot: Option<(egui::Rect, Arc<std::sync::Mutex<Option<Arc<egui::ColorImage>>>>)>,
     /// viewport copy asked over an approximate image: done once the exact one is there
     pub shot_late: bool,
+    /// image being prepared for the clipboard, with the message to show then
+    pub copying: Option<Task<Option<(egui::ColorImage, String)>>>,
     /// copy button: false viewport as displayed (Ctrl+C), true image at 100 % (Ctrl+Shift+C)
     pub copy_full: bool,
 }
