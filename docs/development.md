@@ -80,8 +80,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range), shot-change notches (snapping, drag, add, delete) |
 | `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks |
 | `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
-| `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
-| `export_ui.rs` | video export (window and ffmpeg encoding) |
+| `render.rs` | CPU rendering of the view (A / B modes, overlay) in 8 or 16 bits, row by row, with the color tables of `color::Baker`; a smaller output averages the pixels it covers; annotations and frame number drawn on the image: copy, review export, video export |
+| `export_ui.rs` | video export: window, then reading, rendering and ffmpeg encoding at the same time (`encode`), on threads of its own |
 | `dragout.rs` | dragging a media file to Windows Explorer |
 | `shell_menu.rs` | "Open with CheckMate" (and "Open as A / B" on media files) in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
 | `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |

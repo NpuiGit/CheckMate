@@ -718,6 +718,8 @@ pub struct Baker {
     lin: Vec<f32>,
     /// f16 bits -> ACEScct (mode 3)
     cct: Vec<f32>,
+    /// ACEScct at each step of the f32's 16 high bits (mode 3): interpolated, for the 16-bit exports
+    cct_steps: Vec<f32>,
     /// 3D LUT in f32
     lut: Vec<[f32; 3]>,
     lut_n: usize,
@@ -767,6 +769,15 @@ impl Baker {
         } else {
             vec![]
         };
+        let cct_steps: Vec<f32> = if t.mode == 3 {
+            // the step after the last one is read too; infinite: the largest value
+            (0..=u16::MAX as u32 + 1)
+                .map(|b| f32::from_bits(b.min(u16::MAX as u32) << 16))
+                .map(|x| if x.is_nan() { 0.0 } else { acescct(x.clamp(f32::MIN, f32::MAX)) })
+                .collect()
+        } else {
+            vec![]
+        };
         let (lut, lut_n) = match t.lut {
             Some(i) if t.mode == 3 => {
                 let l = cfg.lut(i);
@@ -794,7 +805,7 @@ impl Baker {
             vec![]
         };
         let alpha = f16s().map(|a| if a.is_nan() { 0 } else { (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }).collect();
-        Baker { id, t: t.clone(), lin, cct, lut, lut_n, disp, alpha }
+        Baker { id, t: t.clone(), lin, cct, cct_steps, lut, lut_n, disp, alpha }
     }
 
     #[inline]
@@ -857,6 +868,36 @@ impl Baker {
                 let r = mv(&t.m1, lin);
                 self.lut_eval(r.map(|v| self.cct[(v.to_bits() >> 16) as usize]))
             }
+        }
+    }
+
+    /// Half-float bits -> value after the input curve.
+    #[inline]
+    pub fn linear(&self, p: [u16; 3]) -> [f32; 3] {
+        p.map(|b| self.lin[b as usize])
+    }
+
+    /// Same, from any value (8-bit images, video).
+    pub fn input(&self, x: f32) -> f32 {
+        if self.t.mode == 0 || self.t.in_curve < 0 {
+            return x;
+        }
+        config().curve_eval(self.t.in_curve, self.t.in_lo, self.t.in_hi, x)
+    }
+
+    /// Value after the input curve (and the color correction) -> display 0..1, like `ColorConfig::apply` and precise
+    /// enough for 16 bits (the 8-bit cache's `eval` rounds ACEScct to about 11 bits).
+    #[inline]
+    pub fn display(&self, v: [f32; 3]) -> [f32; 3] {
+        match self.t.mode {
+            0 => v,
+            1 => self.disp_eval(mv(&self.t.m1, v)),
+            _ => self.lut_eval(mv(&self.t.m1, v).map(|x| {
+                let b = x.to_bits();
+                let (i, f) = ((b >> 16) as usize, (b & 0xffff) as f32 / 65536.0);
+                let (lo, hi) = (self.cct_steps[i], self.cct_steps[i + 1]);
+                lo + (hi - lo) * f
+            })),
         }
     }
 

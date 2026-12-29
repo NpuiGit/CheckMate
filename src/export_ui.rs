@@ -1,12 +1,13 @@
 //! Video export: settings window (source, size, frame rate, format, range, sound) with preview,
-//! then ffmpeg encoding in the background (MP4 H.264, ProRes 422 HQ, ProRes 4444).
+//! then ffmpeg encoding in the background (MP4 H.264, ProRes 422 HQ, ProRes 4444). Reading, rendering and
+//! encoding run at the same time, on a few images only (`encode`).
 
 use crate::annotations::Shape;
 use crate::app::{App, Mode};
 use crate::cache::ClipShared;
 use crate::movie::MovieInfo;
 use crate::readers::{self, Frame};
-use crate::render::{draw_annotations, draw_frame_info, Snap};
+use crate::render::{draw_annotations, draw_frame_info, Depth, Snap, FULL};
 use crate::scanner::{SeqKind, Sequence};
 use crate::settings_ui::{row, status};
 use crate::ui::theme::{self, Controls as _, Tip as _};
@@ -16,6 +17,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 const PRESETS: [&str; 9] =
@@ -43,17 +45,16 @@ fn copy_ok(format: u8, codec: &str) -> bool {
     }
 }
 
-/// Final render of a frame: view, annotations, frame number.
-fn compose(
+/// Final render of a frame: view, annotations, frame number. `cap`: see `Snap::render_as`.
+fn compose<T: Depth>(
     snap: &Snap,
-    fa: Option<&Frame>,
-    fb: Option<&Frame>,
-    ow: u32,
-    oh: u32,
+    [fa, fb]: [Option<&Frame>; 2],
+    (ow, oh): (u32, u32),
+    cap: f32,
     shapes: &[Shape],
     labels: Option<&(String, String)>,
-) -> Option<(u32, u32, Vec<u8>)> {
-    let (w, h, px) = snap.render(fa, fb, ow, oh)?;
+) -> Option<(u32, u32, Vec<T>)> {
+    let (w, h, px) = snap.render_as(fa, fb, ow, oh, cap)?;
     Some((w, h, burn(snap, w, h, px, shapes, labels)))
 }
 
@@ -137,6 +138,8 @@ pub struct ExportWin {
     audio_from: Option<usize>,
     acodec: usize,
     abitrate: u32,
+    /// folder of the default output file (looked up on disk: not at every interface frame)
+    dir: PathBuf,
     out: String,
     preview: Option<egui::TextureHandle>,
     preview_key: String,
@@ -204,6 +207,7 @@ impl ExportWin {
             audio_from: None,
             acodec: 0,
             abitrate: 192,
+            dir: default_dir(app),
             out: String::new(),
             preview: None,
             preview_key: String::new(),
@@ -274,7 +278,7 @@ impl ExportWin {
             _ => self.cmp.key().to_string(),
         };
         let name = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(name);
-        default_dir(app).join(format!("{name}_{tag}.{}", self.ext()))
+        self.dir.join(format!("{name}_{tag}.{}", self.ext()))
     }
 
     /// "Original" size: the player's.
@@ -680,7 +684,7 @@ fn format_setting(w: &mut ExportWin, ui: &mut Ui) {
             theme::hint(ui, tr("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD"));
         }
         _ => {
-            theme::hint(ui, tr("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD"));
+            theme::hint(ui, tr("ProRes 4444, 4:4:4 10 bits, ~330 Mb/s en HD"));
         }
     }
 }
@@ -793,7 +797,10 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
             vec![]
         };
         let labels = w.burn_frame.then(|| app.frame_labels(w.preview_f));
-        if let Some((iw, ih, img)) = compose(&snap, fa.as_deref(), fb.as_deref(), tw, th, &shapes, labels.as_ref()) {
+        // on the interface thread: a few samples per pixel are enough
+        if let Some((iw, ih, img)) =
+            compose::<u8>(&snap, [fa.as_deref(), fb.as_deref()], (tw, th), 2.0, &shapes, labels.as_ref())
+        {
             let ci = egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], &img);
             match &mut w.preview {
                 Some(t) => t.set(ci, egui::TextureOptions::LINEAR),
@@ -829,11 +836,20 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
 }
 
 /// Annotations and label burned into a rendered image.
-fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Option<&(String, String)>) -> Vec<u8> {
+fn burn<T: Depth>(
+    snap: &Snap,
+    w: u32,
+    h: u32,
+    mut px: Vec<T>,
+    shapes: &[Shape],
+    labels: Option<&(String, String)>,
+) -> Vec<T> {
     if shapes.is_empty() && labels.is_none() {
-        return rgba;
+        return px;
     }
-    let Some(mut pix) = tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
+    // drawn in 8 bits
+    let plain: Vec<u8> = px.par_iter().map(|v| v.to8()).collect();
+    let Some(mut pix) = tiny_skia::Pixmap::from_vec(plain, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
         return vec![];
     };
     let font = crate::render::font_pub();
@@ -843,7 +859,13 @@ fn burn(snap: &Snap, w: u32, h: u32, rgba: Vec<u8>, shapes: &[Shape], labels: Op
     if let (Some((big, small)), Some(f)) = (labels, font) {
         draw_frame_info(&mut pix, f, big, small);
     }
-    pix.take()
+    // only the pixels drawn on change: the others keep their precision
+    px.par_iter_mut().zip(pix.data()).for_each(|(v, drawn)| {
+        if v.to8() != *drawn {
+            *v = T::from8(*drawn);
+        }
+    });
+    px
 }
 
 /// Mini-timeline: start and end handles to drag, click to pick the preview frame.
@@ -964,7 +986,7 @@ enum Feed {
     Movie {
         shared: Arc<ClipShared>,
         off: i64,
-        rx: std::sync::mpsc::Receiver<(usize, readers::Pixels)>,
+        rx: Receiver<(usize, readers::Pixels)>,
         info: MovieInfo,
         last: Option<(usize, Arc<Frame>)>,
         ended: bool,
@@ -980,7 +1002,7 @@ impl Feed {
         // the movie is decoded only once, in order, by a dedicated thread
         let lo = (c.shared.map(first + off) - 1).max(0) as usize;
         let hi = (c.shared.map(last + off) - 1).max(0) as usize;
-        let (tx, rx) = std::sync::mpsc::sync_channel(12);
+        let (tx, rx) = sync_channel(12);
         let path = c.seq.movie_path.clone();
         let inf = info.clone();
         std::thread::spawn(move || {
@@ -997,8 +1019,26 @@ impl Feed {
         Feed::Movie { shared: c.shared.clone(), off, rx, info, last: None, ended: false }
     }
 
-    fn is_movie(&self) -> bool {
-        matches!(self, Feed::Movie { .. })
+    /// Starts reading frame `f` (frames requested in order): a movie is already being decoded, an image is read by `pool`.
+    fn request(&mut self, f: i64, w: &Work, pool: &rayon::ThreadPool) -> Coming {
+        if matches!(self, Feed::Movie { .. }) {
+            let got = self.next(f);
+            if self.lost(f, got.is_some()) {
+                w.lost(f);
+            }
+            return Coming::Here(got);
+        }
+        let expected = self.lost(f, false);
+        let (tx, rx) = sync_channel(1);
+        if let Feed::Images { seq, shared, layer, off } = self {
+            if let Some(path) = seq.frames.get(&shared.map(f + *off)).cloned() {
+                let layer = layer.clone();
+                pool.spawn(move || {
+                    let _ = tx.send(readers::read_image(&path, layer.as_deref(), false).ok().map(Arc::new));
+                });
+            }
+        }
+        Coming::Reading(rx, expected)
     }
 
     /// After reading frame `f` (`got`: an image came): should it have had one of its own? A frame outside the media
@@ -1013,14 +1053,10 @@ impl Feed {
         }
     }
 
-    /// Image of the player's frame `f` (frames requested in order for a movie).
-    fn get(&mut self, f: i64) -> Option<Arc<Frame>> {
+    /// Image of a movie for the player's frame `f`.
+    fn next(&mut self, f: i64) -> Option<Arc<Frame>> {
         match self {
-            Feed::Images { seq, shared, layer, off } => {
-                let ff = shared.map(f + *off);
-                let p = seq.frames.get(&ff)?;
-                readers::read_image(p, layer.as_deref(), false).ok().map(Arc::new)
-            }
+            Feed::Images { .. } => None,
             Feed::Movie { shared, off, rx, info, last, ended } => {
                 let ff = shared.map(f + *off);
                 if ff < shared.first() || ff > shared.last() {
@@ -1071,6 +1107,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
             return;
         }
         app.settings.set("export/dir", d.to_string_lossy().to_string());
+        w.dir = default_dir(app);
     }
     for (k, v) in [
         ("export/format", w.format as i64),
@@ -1103,8 +1140,11 @@ fn start(app: &mut App, w: &mut ExportWin) {
     let labels: HashMap<i64, (String, String)> =
         if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
     // ---- ffmpeg command line
+    // ProRes keeps 10 bits: 8-bit images would show steps in dark gradients
+    let deep = w.format != 0;
+    let pix_fmt = if deep { "rgba64le" } else { "rgba" };
     let mut args: Vec<String> =
-        ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"]
+        ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix_fmt, "-s"]
             .map(String::from)
             .to_vec();
     args.push(format!("{ow}x{oh}"));
@@ -1196,7 +1236,8 @@ fn start(app: &mut App, w: &mut ExportWin) {
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
-        let r = encode(&job, args, feeds, &snap, &frames, ow, oh, &shapes, &labels);
+        let work = Work { job: &job, snap: &snap, frames: &frames, size: (ow, oh), shapes: &shapes, labels: &labels };
+        let r = if deep { encode::<u16>(work, args, feeds) } else { encode::<u8>(work, args, feeds) };
         if let Err(e) = job.conclude(r) {
             *job.error.lock().unwrap() = Some(e);
         }
@@ -1205,19 +1246,85 @@ fn start(app: &mut App, w: &mut ExportWin) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn encode(
-    job: &Job,
-    args: Vec<String>,
-    mut feeds: [Option<Feed>; 2],
-    snap: &Snap,
-    frames: &[i64],
-    ow: u32,
-    oh: u32,
-    shapes: &HashMap<i64, Vec<Shape>>,
-    labels: &HashMap<i64, (String, String)>,
-) -> Result<(), String> {
+/// Exports the media in A without the window, until the file is written (benchmarks, tests).
+pub fn export_now(app: &mut App, format: u8, range: (i64, i64), out: &std::path::Path) -> Result<Vec<i64>, String> {
+    let mut w = ExportWin::open(app);
+    w.format = format;
+    (w.r_in, w.r_out) = range;
+    w.out = out.to_string_lossy().to_string();
+    start(app, &mut w);
+    let job = w.job.clone().ok_or(w.msg)?;
+    while !job.finished.load(Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let bad = job.bad.lock().unwrap().clone();
+    let error = job.error.lock().unwrap().clone();
+    error.map_or(Ok(bad), Err)
+}
+
+/// What an export has to render.
+struct Work<'a> {
+    job: &'a Job,
+    snap: &'a Snap,
+    /// frames of the player, in order
+    frames: &'a [i64],
+    size: (u32, u32),
+    shapes: &'a HashMap<i64, Vec<Shape>>,
+    labels: &'a HashMap<i64, (String, String)>,
+}
+
+impl Work<'_> {
+    fn cancelled(&self) -> bool {
+        self.job.cancel.load(Ordering::SeqCst)
+    }
+    /// Frame `f` had an image but couldn't be read.
+    fn lost(&self, f: i64) {
+        let mut bad = self.job.bad.lock().unwrap();
+        if !bad.contains(&f) {
+            bad.push(f);
+        }
+    }
+}
+
+/// Image of a slot, on its way.
+enum Coming {
+    Here(Option<Arc<Frame>>),
+    /// being read (nothing comes if it can't be); `true`: the media should have it
+    Reading(Receiver<Option<Arc<Frame>>>, bool),
+}
+
+impl Coming {
+    fn wait(self, w: &Work, f: i64) -> Option<Arc<Frame>> {
+        match self {
+            Coming::Here(x) => x,
+            Coming::Reading(rx, expected) => {
+                let x = rx.recv().ok().flatten();
+                if x.is_none() && expected {
+                    w.lost(f);
+                }
+                x
+            }
+        }
+    }
+}
+
+/// Images read ahead of the rendering: enough to keep every core busy, within about 512 MB (`px`: pixels of an image).
+fn read_ahead(px: usize, slots: usize, threads: usize) -> usize {
+    (512_000_000 / (px * 8 * slots).max(1)).clamp(2, 16).min(threads + 2)
+}
+
+/// Reads, renders and sends the images to ffmpeg, three steps that run at the same time: each waits for the next one
+/// when it is a few images ahead.
+fn encode<T: Depth>(w: Work, args: Vec<String>, mut feeds: [Option<Feed>; 2]) -> Result<(), String> {
     use std::process::Stdio;
+    let job = w.job;
+    // its own threads: the player keeps the shared ones
+    let pool = rayon::ThreadPoolBuilder::new()
+        .thread_name(|i| format!("export-{i}"))
+        // a reader that panics: its image never comes
+        .panic_handler(|_| ())
+        .build()
+        .map_err(|e| crate::tf!("Échec de l'encodage : {}", "Encoding failed: {}", e))?;
     let mut child = crate::movie::command_pub("ffmpeg")
         .args(&args)
         .stdin(Stdio::piped())
@@ -1234,63 +1341,57 @@ fn encode(
         let _ = std::io::Read::read_to_string(&mut stderr, &mut s);
         *et.lock().unwrap() = s;
     });
-    const CHUNK: usize = 8;
-    let mut broken = None;
-    'outer: for chunk in frames.chunks(CHUNK) {
-        if job.cancel.load(Ordering::SeqCst) {
-            break;
-        }
-        // source images: movies in order, image sequences in parallel
-        let mut got: Vec<[Option<Arc<Frame>>; 2]> = vec![[None, None]; chunk.len()];
-        for (k, feed) in feeds.iter_mut().enumerate() {
-            let Some(feed) = feed else { continue };
-            if feed.is_movie() {
-                for (i, f) in chunk.iter().enumerate() {
-                    got[i][k] = feed.get(*f);
-                    if feed.lost(*f, got[i][k].is_some()) {
-                        job.bad.lock().unwrap().push(*f);
-                    }
-                }
-            } else if let Feed::Images { seq, shared, layer, off } = feed {
-                let r: Vec<Option<Arc<Frame>>> = chunk
-                    .par_iter()
-                    .map(|f| {
-                        let ff = shared.map(*f + *off);
-                        seq.frames
-                            .get(&ff)
-                            .and_then(|p| readers::read_image(p, layer.as_deref(), false).ok())
-                            .map(Arc::new)
-                    })
-                    .collect();
-                for (i, x) in r.into_iter().enumerate() {
-                    if feed.lost(chunk[i], x.is_some()) {
-                        job.bad.lock().unwrap().push(chunk[i]);
-                    }
-                    got[i][k] = x;
+    let (ow, oh) = w.size;
+    let base = (w.snap.base.0 * w.snap.base.1) as usize;
+    let ahead = read_ahead(base, feeds.iter().flatten().count(), pool.current_num_threads());
+    let broken = std::thread::scope(|s| {
+        let (read, images) = sync_channel::<[Coming; 2]>(ahead);
+        let (render, rendered) = sync_channel::<Vec<T>>(2);
+        let (w, pool) = (&w, &pool);
+        s.spawn(move || {
+            for f in w.frames {
+                let got = feeds.each_mut().map(|feed| match feed {
+                    Some(feed) => feed.request(*f, w, pool),
+                    None => Coming::Here(None),
+                });
+                if w.cancelled() || read.send(got).is_err() {
+                    break;
                 }
             }
-        }
-        let rendered: Vec<Vec<u8>> = chunk
-            .par_iter()
-            .zip(got.par_iter())
-            .map(|(f, g)| {
-                let sh = shapes.get(f).map(|v| v.as_slice()).unwrap_or(&[]);
-                let img = compose(snap, g[0].as_deref(), g[1].as_deref(), ow, oh, sh, labels.get(f)).map(|r| r.2);
-                match img {
-                    Some(px) if px.len() == (ow * oh * 4) as usize => px,
-                    _ => [0u8, 0, 0, 255].repeat((ow * oh) as usize),
+        });
+        let writer = s.spawn(move || {
+            for px in rendered {
+                if w.cancelled() {
+                    break;
                 }
-            })
-            .collect();
-        for px in rendered {
-            if let Err(e) = stdin.write_all(&px) {
-                broken = Some(e.to_string());
-                break 'outer;
+                if let Err(e) = stdin.write_all(bytemuck::cast_slice(&px)) {
+                    return Some(e.to_string());
+                }
+                job.done.fetch_add(1, Ordering::SeqCst);
             }
-            job.done.fetch_add(1, Ordering::SeqCst);
+            // closes ffmpeg's input: the movie is complete
+            None
+        });
+        for (f, got) in w.frames.iter().zip(images) {
+            if w.cancelled() {
+                break;
+            }
+            let [fa, fb] = got.map(|c| c.wait(w, *f));
+            let sh = w.shapes.get(f).map(|v| v.as_slice()).unwrap_or(&[]);
+            let img = pool.install(|| {
+                compose(w.snap, [fa.as_deref(), fb.as_deref()], w.size, FULL, sh, w.labels.get(f)).map(|r| r.2)
+            });
+            let px = match img {
+                Some(px) if px.len() == (ow * oh * 4) as usize => px,
+                _ => [T::zeroed(), T::zeroed(), T::zeroed(), T::WHITE].repeat((ow * oh) as usize),
+            };
+            if render.send(px).is_err() {
+                break;
+            }
         }
-    }
-    drop(stdin);
+        drop(render);
+        writer.join().unwrap_or(None)
+    });
     if job.cancel.load(Ordering::SeqCst) {
         let _ = child.kill();
         let _ = child.wait();
@@ -1336,7 +1437,7 @@ fn rate_arg(fps: f64) -> String {
 mod tests {
     use super::*;
     use crate::perf::headless::Headless;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// Four small images 1001 to 1004 in a new folder, opened in A.
     fn opened(tag: &str) -> (Headless, PathBuf) {
@@ -1350,19 +1451,6 @@ mod tests {
         h.app.open_file(d.join("p.1001.png"));
         assert!(h.until(Duration::from_secs(20), Headless::a_ready));
         (h, d)
-    }
-
-    fn export(h: &mut Headless, out: &std::path::Path) -> Arc<Job> {
-        let mut w = ExportWin::open(&h.app);
-        w.out = out.to_string_lossy().to_string();
-        start(&mut h.app, &mut w);
-        let j = w.job.clone().unwrap_or_else(|| panic!("{}", w.msg));
-        let t = Instant::now();
-        while !j.finished.load(Ordering::SeqCst) {
-            assert!(t.elapsed() < Duration::from_secs(30), "export stuck");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        j
     }
 
     /// A failed export leaves the file of a former one alone, and nothing else in the folder.
@@ -1407,13 +1495,94 @@ mod tests {
         }
         let (mut h, d) = opened("bad");
         let out = d.join("out.mp4");
-        let j = export(&mut h, &out);
-        assert_eq!((j.error.lock().unwrap().clone(), j.bad.lock().unwrap().len()), (None, 0));
+        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok(vec![]));
         assert!(out.exists());
         std::fs::remove_file(d.join("p.1003.png")).unwrap();
-        let j = export(&mut h, &out);
-        assert_eq!((j.error.lock().unwrap().clone(), j.bad.lock().unwrap().clone()), (None, vec![1003]));
+        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok(vec![1003]));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ProRes from an EXR: more levels than 8 bits hold, in order, and annotations only change what they cover.
+    #[test]
+    fn prores_keeps_the_precision_of_an_exr() {
+        if crate::movie::tool("ffmpeg").is_none() {
+            return;
+        }
+        use rusty_exr::{encode, Compression, EncodeOptions, Image, Samples};
+        let d = std::env::temp_dir().join(format!("checkmate_export_deep_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (w, h) = (1024u32, 64u32);
+        for f in 1..=20u32 {
+            // a dark ramp, each frame a little brighter
+            let at = |x: u32| half::f16::from_f32(0.002 * f as f32 + 0.05 * x as f32 / w as f32).to_bits();
+            let ramp: Vec<u16> = (0..h).flat_map(|_| (0..w).map(at)).collect();
+            let img =
+                ["R", "G", "B"].iter().fold(Image::new(w, h), |i, c| i.with_channel(*c, Samples::F16(ramp.clone())));
+            let bytes = encode(&img, &EncodeOptions::new(Compression::Zip)).unwrap();
+            std::fs::write(d.join(format!("r.{f:04}.exr")), bytes).unwrap();
+        }
+        let mut hl = Headless::new(None);
+        hl.app.open_file(d.join("r.0001.exr"));
+        assert!(hl.until(Duration::from_secs(20), Headless::a_ready));
+        let out = d.join("out.mov");
+        assert_eq!(export_now(&mut hl.app, 1, (1, 20), &out), Ok(vec![]));
+        let luma = std::process::Command::new(crate::movie::tool("ffmpeg").unwrap())
+            .args(["-v", "error", "-i"])
+            .arg(&out)
+            .args(["-f", "rawvideo", "-pix_fmt", "gray16le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let frame = (w * h * 2) as usize;
+        assert_eq!(luma.len(), frame * 20);
+        let row = |f: usize| -> Vec<u16> {
+            let at = f * frame + (h / 2 * w * 2) as usize;
+            luma[at..at + w as usize * 2].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]]) >> 6).collect()
+        };
+        let levels = row(0).into_iter().collect::<std::collections::BTreeSet<_>>().len();
+        // 8 bits: about 60 levels in this range
+        assert!(levels > 120, "{levels} levels");
+        // the images follow each other in order
+        let means: Vec<f64> = (0..20).map(|f| row(f).iter().map(|v| *v as f64).sum::<f64>() / w as f64).collect();
+        assert!(means.windows(2).all(|m| m[1] > m[0]), "{means:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Drawings on a 16-bit image: only the pixels they cover change.
+    #[test]
+    fn annotations_leave_the_other_pixels_alone() {
+        let (w, h) = (64u32, 32u32);
+        let px: Vec<u16> = (0..w * h * 4).map(|i| if i % 4 == 3 { u16::MAX } else { (i * 5) as u16 }).collect();
+        let shape = Shape {
+            kind: "rect".into(),
+            pts: vec![[8.0, 8.0], [24.0, 24.0]],
+            color: "#ff0000".into(),
+            width: 2.0,
+            text: None,
+            size: None,
+            side: 0,
+        };
+        let (hl, d) = opened("burn");
+        let mut snap = hl.app.snap(Mode::A);
+        snap.base = (w as f32, h as f32);
+        let out = burn(&snap, w, h, px.clone(), &[shape], None);
+        let at = |v: &[u16], x: u32, y: u32| v[((y * w + x) * 4) as usize..][..4].to_vec();
+        assert_eq!(at(&out, 8, 16)[0], u16::MAX, "on the line");
+        for (x, y) in [(0, 0), (16, 16), (40, 5), (63, 31)] {
+            assert_eq!(at(&out, x, y), at(&px, x, y));
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn images_read_ahead_fit_in_memory() {
+        assert_eq!(read_ahead(1920 * 1080, 1, 4), 6);
+        assert_eq!(read_ahead(1920 * 1080, 1, 32), 16);
+        assert_eq!(read_ahead(3840 * 2160, 1, 32), 7);
+        assert_eq!(read_ahead(3840 * 2160, 2, 32), 3);
+        assert_eq!(read_ahead(16384 * 8192, 2, 32), 2);
+        assert_eq!(read_ahead(0, 1, 1), 3);
     }
 
     #[test]

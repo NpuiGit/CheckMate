@@ -3,46 +3,199 @@
 //! Doesn't depend on the interface: the view to render is described by a `Snap`.
 
 use crate::annotations::{parse_color, Shape};
-use crate::color::{config, ColorTransform, Grade};
-use crate::readers::Frame;
+use crate::color::{Baker, ColorTransform, Grade};
+use crate::readers::{Frame, Pixels};
+use crate::tone::Tone;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-/// Image converted for the display: float RGBA 0..1 (source alpha kept), resized to w×h,
-/// placed in `rect` [x, y, width, height] (black around it).
-fn display_rgba(
-    t: &Arc<ColorTransform>,
-    grade: Option<&Grade>,
-    fr: &Frame,
-    w: u32,
-    h: u32,
-    rect: [f32; 4],
-) -> Vec<[f32; 4]> {
-    let cfg = config();
-    let mut out = vec![[0f32, 0.0, 0.0, 1.0]; (w * h) as usize];
-    out.par_chunks_mut(w as usize).enumerate().for_each(|(y, row)| {
-        let v = (y as f32 + 0.5 - rect[1]) / rect[3];
-        if !(0.0..1.0).contains(&v) {
+/// Component of a rendered image: 8 bits (copy, review, H.264) or 16 bits (ProRes).
+pub trait Depth: bytemuck::Pod + Send + Sync {
+    const WHITE: Self;
+    /// from 0..1 (clamped, NaN = 0)
+    fn quant(v: f32) -> Self;
+    fn from8(v: u8) -> Self;
+    fn to8(self) -> u8;
+    /// back to 0..255
+    fn value(self) -> f32;
+}
+impl Depth for u8 {
+    const WHITE: u8 = u8::MAX;
+    #[inline]
+    fn quant(v: f32) -> u8 {
+        (v * 255.0 + 0.5) as u8
+    }
+    fn from8(v: u8) -> u8 {
+        v
+    }
+    fn to8(self) -> u8 {
+        self
+    }
+    fn value(self) -> f32 {
+        self as f32
+    }
+}
+impl Depth for u16 {
+    const WHITE: u16 = u16::MAX;
+    #[inline]
+    fn quant(v: f32) -> u16 {
+        (v * 65535.0 + 0.5) as u16
+    }
+    fn from8(v: u8) -> u16 {
+        v as u16 * 257
+    }
+    fn to8(self) -> u8 {
+        ((self as u32 * 255 + 32767) / 65535) as u8
+    }
+    fn value(self) -> f32 {
+        self as f32 / 257.0
+    }
+}
+
+/// Column or row of the source shown by none of its pixels (black around the image).
+const NONE: u32 = u32::MAX;
+
+/// Source pixel (nearest) under each of the `g` steps that split `n` output pixels, for `size` source pixels
+/// placed at `start`, `len` wide, on the output.
+fn source_map(g: u32, n: u32, start: f32, len: f32, size: u32) -> Vec<u32> {
+    let (k, start, len) = (n as f64 / g as f64, start as f64, len as f64);
+    (0..g)
+        .map(|i| {
+            let u = ((i as f64 + 0.5) * k - start) / len;
+            if (0.0..1.0).contains(&u) {
+                ((u * size as f64) as u32).min(size - 1)
+            } else {
+                NONE
+            }
+        })
+        .collect()
+}
+
+/// One axis of the output: `n` pixels, each the average of the steps it covers on a grid of `g` >= `n` steps.
+struct Axis {
+    g: u32,
+    n: u32,
+}
+
+impl Axis {
+    /// `density`: source pixels per output pixel; `cap`: most steps per output pixel.
+    fn new(n: u32, density: f32, cap: f32) -> Axis {
+        let d = density.min(cap);
+        // enlarged or same size: one source pixel per output pixel
+        Axis { g: if d > 1.001 { (n as f32 * d).round() as u32 } else { n }, n }
+    }
+    /// Steps covered by output pixel `i` and the weight of each (their sum is 1).
+    fn steps(&self, i: u32) -> impl Iterator<Item = (u32, f32)> {
+        let r = self.g as f64 / self.n as f64;
+        let (a, b) = (i as f64 * r, (i + 1) as f64 * r);
+        (a as u32..(b.ceil() as u32).min(self.g)).filter_map(move |s| {
+            let w = (b.min(s as f64 + 1.0) - a.max(s as f64)) / r;
+            (w > 1e-6).then_some((s, w as f32))
+        })
+    }
+}
+
+/// Image of a slot, ready to be converted for the display row by row.
+struct Layer<'a> {
+    fr: &'a Frame,
+    baker: Arc<Baker>,
+    /// the correction's sliders, when they do something
+    sliders: Option<&'a Grade>,
+    tone: Option<&'a Tone>,
+    /// 8-bit source: value of each code after the input curve
+    codes: Vec<f32>,
+    /// source column / row under each step of the grid
+    cols: Vec<u32>,
+    rows: Vec<u32>,
+}
+
+impl<'a> Layer<'a> {
+    /// `rect`: place [x, y, width, height] of the image on the output.
+    fn new(
+        t: &Arc<ColorTransform>,
+        grade: Option<&'a Grade>,
+        fr: &'a Frame,
+        ax: &Axis,
+        ay: &Axis,
+        rect: [f32; 4],
+    ) -> Self {
+        let baker = Baker::get(t);
+        let codes = if matches!(fr.pixels, Pixels::U8(_)) {
+            (0..256).map(|v| v as f32 / 255.0).map(|v| if fr.baked { v } else { baker.input(v) }).collect()
+        } else {
+            vec![]
+        };
+        Layer {
+            fr,
+            baker,
+            sliders: grade.filter(|g| !g.sliders_identity()),
+            tone: grade.map(|g| &g.tone).filter(|t| !t.is_identity()),
+            codes,
+            cols: source_map(ax.g, ax.n, rect[0], rect[2], fr.w),
+            rows: source_map(ay.g, ay.n, rect[1], rect[3], fr.h),
+        }
+    }
+
+    /// Row `gy` of the grid converted for the display, 0..1 (black outside the image).
+    fn color_row(&self, gy: usize, out: &mut [[f32; 3]]) {
+        let y = self.rows[gy];
+        if y == NONE {
+            out.fill([0.0; 3]);
             return;
         }
-        let sy = ((v * fr.h as f32) as u32).min(fr.h - 1);
-        for (x, o) in row.iter_mut().enumerate() {
-            let u = (x as f32 + 0.5 - rect[0]) / rect[2];
-            if !(0.0..1.0).contains(&u) {
-                continue;
+        let row = (y * self.fr.w) as usize;
+        match &self.fr.pixels {
+            Pixels::F16(v) => {
+                let v = &v[row * 4..];
+                self.fill(out, |x| self.baker.linear([v[x * 4], v[x * 4 + 1], v[x * 4 + 2]]))
             }
-            let sx = ((u * fr.w as f32) as u32).min(fr.w - 1);
-            let p = fr.pixel(sx, sy);
-            let d = if fr.baked {
-                // 8-bit cache: already converted; levels and curves still apply (displayed values)
-                grade.map(|g| g.tone.apply([p[0], p[1], p[2]])).unwrap_or([p[0], p[1], p[2]])
-            } else {
-                cfg.apply_graded(t, [p[0], p[1], p[2]], grade)
-            };
-            *o = [d[0].clamp(0.0, 1.0), d[1].clamp(0.0, 1.0), d[2].clamp(0.0, 1.0), p[3].clamp(0.0, 1.0)];
+            Pixels::Rgb16(v) => {
+                let v = &v[row * 3..];
+                self.fill(out, |x| self.baker.linear([v[x * 3], v[x * 3 + 1], v[x * 3 + 2]]))
+            }
+            Pixels::U8(v) => {
+                let v = &v[row * 4..];
+                self.fill(out, |x| [0, 1, 2].map(|k| self.codes[v[x * 4 + k] as usize]))
+            }
+            Pixels::Yuv(yuv) => {
+                let v = yuv.row(self.fr.w, self.fr.h, y);
+                self.fill(out, |x| v[x].map(|v| self.baker.input(v)))
+            }
         }
-    });
-    out
+    }
+
+    /// `src`: value of a source column, after the input curve.
+    #[inline]
+    fn fill(&self, out: &mut [[f32; 3]], src: impl Fn(usize) -> [f32; 3]) {
+        // a source pixel can be read several times in a row
+        let mut last = (NONE, [0f32; 3]);
+        for (o, &x) in out.iter_mut().zip(&self.cols) {
+            if x != last.0 {
+                last = (x, if x == NONE { [0.0; 3] } else { self.convert(src(x as usize)) });
+            }
+            *o = last.1;
+        }
+    }
+
+    #[inline]
+    fn convert(&self, v: [f32; 3]) -> [f32; 3] {
+        // 8-bit cache: already converted; levels and curves still apply (displayed values)
+        let d = if self.fr.baked { v } else { self.baker.display(self.sliders.map(|g| g.apply(v)).unwrap_or(v)) };
+        let d = self.tone.map(|t| t.apply(d)).unwrap_or(d);
+        // NaN = 0
+        #[allow(clippy::manual_clamp)]
+        d.map(|v| v.max(0.0).min(1.0))
+    }
+
+    /// Matte of row `gy`, 0..1: like in the viewer, the file's own values (a roto is data, not a color).
+    fn matte_row(&self, gy: usize, mask: u32, varies: bool, out: &mut [f32]) {
+        let y = self.rows[gy];
+        for (o, &x) in out.iter_mut().zip(&self.cols) {
+            #[allow(clippy::manual_clamp)]
+            let raw = |x| self.fr.pixel(x, y).map(|v| v.max(0.0).min(1.0));
+            *o = if x == NONE || y == NONE { 0.0 } else { matte(&raw(x), mask, varies) };
+        }
+    }
 }
 
 /// Display mode: a single source or an A / B comparison.
@@ -167,6 +320,19 @@ impl Snap {
         out_w: u32,
         out_h: u32,
     ) -> Option<(u32, u32, Vec<u8>)> {
+        self.render_as(fa, fb, out_w, out_h, FULL)
+    }
+
+    /// Same, in 8 or 16 bits per component. When the output is smaller than the images, each of its pixels averages
+    /// the displayed pixels it covers (like the zoomed out viewer), `cap` × `cap` samples at most.
+    pub fn render_as<T: Depth>(
+        &self,
+        fa: Option<&Frame>,
+        fb: Option<&Frame>,
+        out_w: u32,
+        out_h: u32,
+        cap: f32,
+    ) -> Option<(u32, u32, Vec<T>)> {
         let fa = fa.filter(|_| self.tr[0].is_some());
         let fb = fb.filter(|_| self.tr[1].is_some());
         if fa.is_none() && fb.is_none() {
@@ -174,154 +340,264 @@ impl Snap {
         }
         let side = self.mode == Mode::Side;
         let (w, h) = (if side { (out_w / 2).max(1) } else { out_w.max(1) }, out_h.max(1));
-        let n = (w * h) as usize;
         let (bw, bh) = self.base;
         // reference space -> output pixels (B alone fills the output: its place in the reference)
         let b_alone = self.mode == Mode::B || fa.is_none();
         let o = if side { [0.0, 0.0, bw, bh] } else { self.region(b_alone) };
         let (kx, ky) = (w as f32 / o[2].max(1e-3), h as f32 / o[3].max(1e-3));
         let to_out = |r: [f32; 4]| [(r[0] - o[0]) * kx, (r[1] - o[1]) * ky, r[2] * kx, r[3] * ky];
-        let full = to_out([0.0, 0.0, bw, bh]);
-        let rb = if side && b_alone { [0.0, 0.0, w as f32, h as f32] } else { to_out(self.slot_b) };
-        let pa = fa.map(|fr| display_rgba(self.tr[0].as_ref().unwrap(), self.grade[0].as_ref(), fr, w, h, full));
-        let pb = fb.map(|fr| display_rgba(self.tr[1].as_ref().unwrap(), self.grade[1].as_ref(), fr, w, h, rb));
-        let black = [0f32, 0.0, 0.0, 1.0];
-        let get = |v: &Option<Vec<[f32; 4]>>, i: usize| v.as_ref().map(|x| x[i]).unwrap_or(black);
-        let mask = self.mask;
-        let from_b = self.from_b;
-        let varies = if from_b {
-            fb.map(|f| f.alpha_varies).unwrap_or(false)
-        } else {
-            fa.map(|f| f.alpha_varies).unwrap_or(false)
+        let rects = [
+            to_out([0.0, 0.0, bw, bh]),
+            if side && b_alone { [0.0, 0.0, w as f32, h as f32] } else { to_out(self.slot_b) },
+        ];
+        // what each panel shows (side by side: A on the left, B on the right, same place as in the viewer)
+        let panels = match self.mode {
+            Mode::Side => vec![Mode::A, Mode::B],
+            Mode::B => vec![Mode::B],
+            _ if fb.is_none() => vec![Mode::A],
+            _ if fa.is_none() => vec![Mode::B],
+            m => vec![m],
         };
-        let tint = self.tint.map(|v| v as f32 / 255.0);
-        let wipe_c = self
-            .wipe_pos
-            .map(|p| [(p[0] - o[0]) * kx, (p[1] - o[1]) * ky])
-            .unwrap_or([(bw / 2.0 - o[0]) * kx, (bh / 2.0 - o[1]) * ky]);
-        let ang = self.wipe_angle.to_radians();
-        let nrm = [-ang.sin(), ang.cos()];
-        let mode = if pb.is_none() && self.mode != Mode::B {
-            Mode::A
-        } else if pa.is_none() && self.mode != Mode::Side {
-            Mode::B
-        } else {
-            self.mode
-        };
-        let (opacity, ov_style, diff_gain) = (self.opacity, self.ov_style, self.diff_gain);
-        let mut rgb = vec![0u8; n * 4];
-        rgb.par_chunks_mut(4).enumerate().for_each(|(i, o)| {
-            let x = (i as u32 % w) as f32 + 0.5;
-            let y = (i as u32 / w) as f32 + 0.5;
-            let c: [f32; 3] = match mode {
-                Mode::A | Mode::Side => {
-                    let p = get(&pa, i);
-                    [p[0], p[1], p[2]]
-                }
-                Mode::B => {
-                    let p = get(&pb, i);
-                    [p[0], p[1], p[2]]
-                }
-                Mode::Wipe => {
-                    let p = if (x - wipe_c[0]) * nrm[0] + (y - wipe_c[1]) * nrm[1] > 0.0 {
-                        get(&pa, i)
-                    } else {
-                        get(&pb, i)
-                    };
-                    [p[0], p[1], p[2]]
-                }
-                Mode::Diff => {
-                    let (p, q) = (get(&pa, i), get(&pb, i));
-                    [0, 1, 2].map(|k| ((p[k] - q[k]).abs() * diff_gain).min(1.0))
-                }
-                Mode::Overlay => {
-                    let (p, q) = (get(&pa, i), get(&pb, i));
-                    if ov_style == 5 {
-                        [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * opacity)
-                    } else {
-                        let (mc, plate) = if from_b { (q, p) } else { (p, q) };
-                        let m = matte(&mc, mask, varies);
-                        match ov_style {
-                            4 => [m, m, m],
-                            3 => {
-                                let cell = ((x / 16.0).floor() as i64 + (y / 16.0).floor() as i64).rem_euclid(2);
-                                let chk = if cell == 0 { 90.0 / 255.0 } else { 60.0 / 255.0 };
-                                [0, 1, 2].map(|k| plate[k] * m + chk * (1.0 - m))
-                            }
-                            2 => [plate[0], plate[1], plate[2]],
-                            _ => {
-                                let al = opacity * m;
-                                [0, 1, 2].map(|k| plate[k] * (1.0 - al) + tint[k] * al)
-                            }
-                        }
-                    }
-                }
+        // grid the images are sampled on: as fine as the finest of them when the output is smaller
+        let used = [fa.filter(|_| panels != [Mode::B]), fb.filter(|_| panels != [Mode::A])];
+        let density = |axis: usize| {
+            let one = |i: usize| {
+                let size = |f: &Frame| if axis == 0 { f.w } else { f.h } as f32;
+                used[i].map(|f| size(f) / rects[i][2 + axis].max(1e-3)).unwrap_or(0.0)
             };
-            for k in 0..3 {
-                o[k] = (c[k] * 255.0).round() as u8;
+            one(0).max(one(1))
+        };
+        let (ax, ay) = (Axis::new(w, density(0), cap), Axis::new(h, density(1), cap));
+        let layer = |i: usize| {
+            let t = self.tr[i].as_ref()?;
+            Some(Layer::new(t, self.grade[i].as_ref(), used[i]?, &ax, &ay, rects[i]))
+        };
+        let view = View {
+            snap: self,
+            layers: [layer(0), layer(1)],
+            varies: if self.from_b { fb } else { fa }.map(|f| f.alpha_varies).unwrap_or(false),
+            wipe_c: match self.wipe_pos {
+                Some(p) => [(p[0] - o[0]) * kx, (p[1] - o[1]) * ky],
+                None => [(bw / 2.0 - o[0]) * kx, (bh / 2.0 - o[1]) * ky],
+            },
+            // enlarged or same size: nothing to average
+            spans: (ax.g != ax.n || ay.g != ay.n).then(|| (0..ax.n).map(|x| ax.steps(x).collect()).collect()),
+            ax,
+            ay,
+        };
+        let ow = w * panels.len() as u32;
+        let mut out = vec![T::zeroed(); (ow * h * 4) as usize];
+        let row = ow as usize * 4;
+        const ROWS: usize = 8;
+        out.par_chunks_mut(row * ROWS).enumerate().for_each(|(i, rows)| {
+            for (p, mode) in panels.iter().enumerate() {
+                view.rows(*mode, (i * ROWS) as u32, rows, row, p * w as usize * 4);
             }
-            o[3] = 255;
         });
         // matte outline ("+ outline" and "outline only" styles)
-        if mode == Mode::Overlay && (ov_style == 1 || ov_style == 2) {
-            let src = if from_b { &pb } else { &pa };
-            if let Some(src) = src {
-                let hard: Vec<bool> = src.par_iter().map(|p| matte(p, mask, varies) > 0.5).collect();
-                let col = if ov_style == 1 { [255u8, 255, 0] } else { self.tint };
-                let (wi, hi) = (w as i64, h as i64);
-                let at = |x: i64, y: i64| x >= 0 && y >= 0 && x < wi && y < hi && hard[(y * wi + x) as usize];
-                for y in 0..hi {
-                    for x in 0..wi {
-                        if at(x, y) && !(at(x + 1, y) && at(x - 1, y) && at(x, y + 1) && at(x, y - 1)) {
-                            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                                let (xx, yy) = (x + dx, y + dy);
-                                if xx < wi && yy < hi {
-                                    let j = ((yy * wi + xx) * 4) as usize;
-                                    rgb[j..j + 3].copy_from_slice(&col);
-                                }
-                            }
-                        }
-                    }
+        if panels == [Mode::Overlay] && (self.ov_style == 1 || self.ov_style == 2) {
+            draw_outline(&mut out, w, h, if self.ov_style == 1 { [255, 255, 0] } else { self.tint });
+        }
+        if side {
+            // thin separator between the two images
+            for y in 0..h as usize {
+                for dx in [w as usize - 1, w as usize] {
+                    let j = (y * ow as usize + dx) * 4;
+                    out[j..j + 3].fill(T::from8(20));
                 }
             }
-        }
-        if !side {
-            if let Some((r, op, col)) = self.crop {
-                burn_crop(&mut rgb, w, h, to_out(r), op, col);
-            }
-            return Some((w, h, rgb));
-        }
-        // side by side: A on the left, B on the right (same place as in the viewer)
-        let pb2: Vec<u8> = match &pb {
-            Some(v) => v
-                .iter()
-                .flat_map(|p| {
-                    [(p[0] * 255.0).round() as u8, (p[1] * 255.0).round() as u8, (p[2] * 255.0).round() as u8, 255]
-                })
-                .collect(),
-            None => [0u8, 0, 0, 255].repeat(n),
-        };
-        let ow = w * 2;
-        let mut out = vec![0u8; (ow * h * 4) as usize];
-        for y in 0..h as usize {
-            let row = &mut out[y * ow as usize * 4..(y + 1) * ow as usize * 4];
-            row[..w as usize * 4].copy_from_slice(&rgb[y * w as usize * 4..(y + 1) * w as usize * 4]);
-            row[w as usize * 4..].copy_from_slice(&pb2[y * w as usize * 4..(y + 1) * w as usize * 4]);
-        }
-        // thin separator between the two images
-        for y in 0..h as usize {
-            for dx in [w as usize - 1, w as usize] {
-                let j = (y * ow as usize + dx) * 4;
-                out[j..j + 3].copy_from_slice(&[20, 20, 20]);
-            }
+        } else if let Some((r, op, col)) = self.crop {
+            burn_crop(&mut out, w, h, to_out(r), op, col);
         }
         Some((ow, h, out))
     }
 }
 
+/// Most samples per side averaged in an output pixel: every pixel of the source down to an eighth of its size.
+pub const FULL: f32 = 8.0;
+
+/// A view being rendered.
+struct View<'a> {
+    snap: &'a Snap,
+    layers: [Option<Layer<'a>>; 2],
+    /// the alpha of the image that carries the matte varies
+    varies: bool,
+    /// wipe center, in output pixels
+    wipe_c: [f32; 2],
+    ax: Axis,
+    ay: Axis,
+    /// output smaller than the images: grid steps averaged in each output column, with their weights
+    spans: Option<Vec<Vec<(u32, f32)>>>,
+}
+
+/// Rows of the grid being computed.
+#[derive(Default)]
+struct Scratch {
+    a: Vec<[f32; 3]>,
+    b: Vec<[f32; 3]>,
+    matte: Vec<f32>,
+    row: Vec<[f32; 4]>,
+}
+
+impl View<'_> {
+    /// Renders output rows from `y0` on into `out` (rows of `stride` components, written from `at`).
+    fn rows<T: Depth>(&self, mode: Mode, y0: u32, out: &mut [T], stride: usize, at: usize) {
+        let w = self.ax.n as usize;
+        let mut tmp = Scratch::default();
+        let n = out.len() / stride;
+        let mut put = |y: usize, row: &[[f32; 4]]| {
+            let o = &mut out[y * stride + at..][..w * 4];
+            for (o, c) in o.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                *o = c.map(T::quant);
+            }
+        };
+        let Some(spans) = &self.spans else {
+            for y in 0..n {
+                self.shade(mode, y0 + y as u32, &mut tmp);
+                put(y, &tmp.row);
+            }
+            return;
+        };
+        // average of the covered pixels, horizontally then vertically
+        // last grid row, already reduced in width: two output rows can share it
+        let (mut have, mut thin) = (NONE, vec![[0f32; 4]; w]);
+        for y in 0..n {
+            let mut acc = vec![[0f32; 4]; w];
+            for (gy, wy) in self.ay.steps(y0 + y as u32) {
+                if gy != have {
+                    self.shade(mode, gy, &mut tmp);
+                    for (t, span) in thin.iter_mut().zip(spans) {
+                        *t = [0.0; 4];
+                        for (gx, wx) in span {
+                            let c = &tmp.row[*gx as usize];
+                            for k in 0..4 {
+                                t[k] += c[k] * wx;
+                            }
+                        }
+                    }
+                    have = gy;
+                }
+                for (a, t) in acc.iter_mut().zip(&thin) {
+                    for k in 0..4 {
+                        a[k] += t[k] * wy;
+                    }
+                }
+            }
+            put(y, &acc);
+        }
+    }
+
+    /// Row `gy` of the grid into `tmp.row`: displayed color 0..1, then the matte (styles with an outline) or 1.
+    fn shade(&self, mode: Mode, gy: u32, tmp: &mut Scratch) {
+        let s = self.snap;
+        let n = self.ax.g as usize;
+        let color = |i: usize, out: &mut Vec<[f32; 3]>| {
+            out.resize(n, [0.0; 3]);
+            match &self.layers[i] {
+                Some(l) => l.color_row(gy as usize, out),
+                None => out.fill([0.0; 3]),
+            }
+        };
+        let Scratch { a, b, matte, row } = tmp;
+        row.clear();
+        // center of a step, in output pixels
+        let (kx, y) = (self.ax.n as f32 / self.ax.g as f32, (gy as f32 + 0.5) * self.ay.n as f32 / self.ay.g as f32);
+        let x_of = |i: usize| (i as f32 + 0.5) * kx;
+        let opaque = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
+        match mode {
+            Mode::A | Mode::Side => {
+                color(0, a);
+                row.extend(a.iter().map(|c| opaque(*c)));
+            }
+            Mode::B => {
+                color(1, b);
+                row.extend(b.iter().map(|c| opaque(*c)));
+            }
+            Mode::Wipe => {
+                color(0, a);
+                color(1, b);
+                let ang = s.wipe_angle.to_radians();
+                let nrm = [-ang.sin(), ang.cos()];
+                let dy = (y - self.wipe_c[1]) * nrm[1];
+                row.extend(
+                    a.iter().zip(b.iter()).enumerate().map(|(i, (a, b))| {
+                        opaque(if (x_of(i) - self.wipe_c[0]) * nrm[0] + dy > 0.0 { *a } else { *b })
+                    }),
+                );
+            }
+            Mode::Diff => {
+                color(0, a);
+                color(1, b);
+                let diff = |p: &[f32; 3], q: &[f32; 3], k: usize| ((p[k] - q[k]).abs() * s.diff_gain).min(1.0);
+                row.extend(a.iter().zip(b.iter()).map(|(p, q)| opaque([0, 1, 2].map(|k| diff(p, q, k)))));
+            }
+            Mode::Overlay if s.ov_style == 5 => {
+                color(0, a);
+                color(1, b);
+                let mix = |p: &[f32; 3], q: &[f32; 3], k: usize| q[k] + (p[k] - q[k]) * s.opacity;
+                row.extend(a.iter().zip(b.iter()).map(|(p, q)| opaque([0, 1, 2].map(|k| mix(p, q, k)))));
+            }
+            Mode::Overlay => {
+                matte.resize(n, 0.0);
+                match &self.layers[s.from_b as usize] {
+                    Some(l) => l.matte_row(gy as usize, s.mask, self.varies, matte),
+                    None => matte.fill(0.0),
+                }
+                if s.ov_style == 4 {
+                    row.extend(matte.iter().map(|m| [*m, *m, *m, 1.0]));
+                    return;
+                }
+                color(!s.from_b as usize, a);
+                let tint = s.tint.map(|v| v as f32 / 255.0);
+                row.extend(a.iter().zip(matte.iter()).enumerate().map(|(i, (p, m))| match s.ov_style {
+                    3 => {
+                        let cell = ((x_of(i) / 16.0).floor() as i64 + (y / 16.0).floor() as i64).rem_euclid(2);
+                        let chk = if cell == 0 { 90.0 / 255.0 } else { 60.0 / 255.0 };
+                        opaque(p.map(|v| v * m + chk * (1.0 - m)))
+                    }
+                    2 => [p[0], p[1], p[2], *m],
+                    st => {
+                        let al = s.opacity * m;
+                        let c = |k: usize| p[k] * (1.0 - al) + tint[k] * al;
+                        [c(0), c(1), c(2), if st == 1 { *m } else { 1.0 }]
+                    }
+                }));
+            }
+        }
+    }
+}
+
+/// 2 px outline of the matte, on its inner edge. The alpha of `out` carries the matte, and is opaque afterwards.
+fn draw_outline<T: Depth>(out: &mut [T], w: u32, h: u32, color: [u8; 3]) {
+    let hard: Vec<bool> = out
+        .par_chunks_exact_mut(4)
+        .map(|o| {
+            let m = o[3].value();
+            o[3] = T::WHITE;
+            m > 127.5
+        })
+        .collect();
+    let (wi, hi) = (w as i64, h as i64);
+    let col = color.map(T::from8);
+    let at = |x: i64, y: i64| x >= 0 && y >= 0 && x < wi && y < hi && hard[(y * wi + x) as usize];
+    for y in 0..hi {
+        for x in 0..wi {
+            if at(x, y) && !(at(x + 1, y) && at(x - 1, y) && at(x, y + 1) && at(x, y - 1)) {
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (xx, yy) = (x + dx, y + dy);
+                    if xx < wi && yy < hi {
+                        let j = ((yy * wi + xx) * 4) as usize;
+                        out[j..j + 3].copy_from_slice(&col);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Covers what lies outside the crop frame `r` ([x, y, w, h] in output pixels) with `color` at `opacity`, with a thin
 /// light line around the frame (visible even at 0 %). The inside is left untouched.
-pub fn burn_crop(rgba: &mut [u8], w: u32, h: u32, r: [f32; 4], opacity: f32, color: [u8; 3]) {
+pub fn burn_crop<T: Depth>(rgba: &mut [T], w: u32, h: u32, r: [f32; 4], opacity: f32, color: [u8; 3]) {
     let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
     let op = opacity.clamp(0.0, 1.0);
     let keep = 1.0 - op;
@@ -335,9 +611,9 @@ pub fn burn_crop(rgba: &mut [u8], w: u32, h: u32, r: [f32; 4], opacity: f32, col
         }
         let near = x >= x0 - lw && x < x1 + lw && y >= y0 - lw && y < y1 + lw;
         for (c, m) in o.iter_mut().take(3).zip(color) {
-            let v = *c as f32 * keep + m as f32 * op;
+            let v = c.value() * keep + m as f32 * op;
             // line: 60 % white over the darkened pixel
-            *c = if near { (v * 0.4 + 255.0 * 0.6).round() as u8 } else { v.round() as u8 };
+            *c = T::quant(if near { v * 0.4 + 255.0 * 0.6 } else { v } / 255.0);
         }
     });
 }
@@ -585,7 +861,7 @@ mod crop_tests {
     }
 
     fn snap(mode: Mode, window: Option<[f32; 4]>) -> Snap {
-        let t = config().transform("ACEScg", "sRGB - Display", "Un-tone-mapped");
+        let t = crate::color::config().transform("ACEScg", "sRGB - Display", "Un-tone-mapped");
         Snap {
             tr: [Some(t.clone()), Some(t)],
             grade: [None, None],
@@ -648,5 +924,160 @@ mod crop_tests {
         burn_crop(&mut px, w, h, [25.0, 0.0, 50.0, 50.0], 0.5, [0, 0, 255]);
         let j = ((25 * w + 5) * 4) as usize;
         assert_eq!(&px[j..j + 3], &[100, 100, 228]);
+    }
+}
+
+#[cfg(test)]
+mod depth_tests {
+    use super::*;
+
+    const ACES: &str = "ACES 2.0 - SDR 100 nits (Rec.709)";
+
+    fn snap(view: &str, mode: Mode, w: u32, h: u32) -> Snap {
+        let t = crate::color::config().transform("ACEScg", "sRGB - Display", view);
+        Snap {
+            tr: [Some(t.clone()), Some(t)],
+            grade: [None, None],
+            mode,
+            base: (w as f32, h as f32),
+            slot_b: [0.0, 0.0, w as f32, h as f32],
+            mask: 0,
+            from_b: false,
+            tint: [255, 0, 0],
+            wipe_pos: None,
+            wipe_angle: 0.0,
+            opacity: 0.5,
+            ov_style: 0,
+            diff_gain: 1.0,
+            crop: None,
+            window: None,
+        }
+    }
+    /// 8-bit frame already converted for the display, from the gray of each pixel.
+    fn gray(w: u32, h: u32, f: impl Fn(u32, u32) -> u8) -> Frame {
+        let px = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| [f(x, y), f(x, y), f(x, y), 255]);
+        Frame { w, h, pixels: Pixels::U8(px.collect()), alpha_varies: false, baked: true }
+    }
+    /// Half-float frame, gray ramp 0..`max` from left to right; the alpha is a ramp from 0 to 1.
+    fn ramp(w: u32, h: u32, max: f32) -> Frame {
+        let px = (0..h).flat_map(|_| 0..w).flat_map(|x| {
+            let v = x as f32 / (w - 1) as f32;
+            [v * max, v * max, v * max, v].map(|v| half::f16::from_f32(v).to_bits())
+        });
+        Frame { w, h, pixels: Pixels::F16(px.collect()), alpha_varies: true, baked: false }
+    }
+
+    /// A smaller output averages the pixels it covers, whatever the ratio.
+    #[test]
+    fn reduction_averages_the_covered_pixels() {
+        let (w, h) = (240u32, 120u32);
+        let fr = gray(w, h, |x, y| if (x + y) % 2 == 0 { 255 } else { 0 });
+        let s = snap("Raw", Mode::A, w, h);
+        for (ow, oh) in [(120, 60), (160, 80), (101, 53), (30, 15), (240, 60)] {
+            let (_, _, px) = s.render(Some(&fr), None, ow, oh).unwrap();
+            let l: Vec<f64> = px.chunks(4).map(|p| p[0] as f64).collect();
+            let mean = l.iter().sum::<f64>() / l.len() as f64;
+            assert!((mean - 127.5).abs() < 1.5, "{ow}x{oh}: mean {mean}");
+        }
+        // exact ratio: every pixel
+        let (_, _, px) = s.render(Some(&fr), None, 120, 60).unwrap();
+        assert!(px.chunks(4).all(|p| p == [128, 128, 128, 255]));
+        // an even image stays even, and is not darkened at its edges
+        let even = gray(w, h, |_, _| 200);
+        for (ow, oh) in [(120, 60), (101, 53), (7, 5), (480, 240)] {
+            let (_, _, px) = s.render(Some(&even), None, ow, oh).unwrap();
+            assert!(px.chunks(4).all(|p| p == [200, 200, 200, 255]), "{ow}x{oh}");
+        }
+        // B finer than A: averaged too
+        let small = gray(w / 2, h / 2, |_, _| 0);
+        let (_, _, px) = snap("Raw", Mode::B, w / 2, h / 2).render(Some(&small), Some(&fr), 120, 60).unwrap();
+        assert!(px.chunks(4).all(|p| p[0] == 128));
+    }
+
+    /// 16 bits: the same picture, with the steps an 8-bit one loses.
+    #[test]
+    fn sixteen_bits_keep_the_dark_gradients() {
+        let (w, h) = (2048u32, 2u32);
+        let fr = ramp(w, h, 0.05);
+        for view in [ACES, "Un-tone-mapped"] {
+            let s = snap(view, Mode::A, w, h);
+            let (_, _, a) = s.render(Some(&fr), None, w, h).unwrap();
+            let (_, _, b) = s.render_as::<u16>(Some(&fr), None, w, h, FULL).unwrap();
+            assert!(a.iter().zip(&b).all(|(a, b)| *a as i32 - b.to8() as i32 == 0));
+            let levels = |v: Vec<u16>| v.into_iter().collect::<std::collections::BTreeSet<_>>().len();
+            let deep = levels(b.chunks(4).map(|p| p[0] >> 6).collect());
+            let flat = levels(a.chunks(4).map(|p| p[0] as u16).collect());
+            assert!(deep > flat * 3, "{view}: {deep} levels of 10 bits, {flat} of 8");
+            // no step back in the gradient
+            let row: Vec<u16> = b[..w as usize * 4].chunks(4).map(|p| p[1]).collect();
+            assert!(row.windows(2).all(|p| p[1] + 2 >= p[0]), "{view}");
+        }
+        for v in 0..=255u8 {
+            assert_eq!(u16::from8(v).to8(), v);
+        }
+    }
+
+    /// The tables give the colors of the reference math, closely enough for 12 bits.
+    #[test]
+    fn tables_match_the_reference_math() {
+        let c = crate::color::config();
+        let grade = Grade { gain: 1.4, contrast: 1.1, saturation: 1.2, ..Default::default() };
+        let mut seed = 7u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for (cs, view) in
+            [("ACEScg", ACES), ("ACEScg", "Un-tone-mapped"), ("ARRI LogC3 (EI800)", ACES), ("ACEScg", "Raw")]
+        {
+            let t = c.transform(cs, "sRGB - Display", view);
+            let b = Baker::get(&t);
+            for i in 0..20_000 {
+                let p = [0; 3].map(|_| half::f16::from_f32((rnd() * 18.0 - 12.0).exp2() - 0.002));
+                let v = p.map(|x| x.to_f32());
+                let g = (i % 2 == 0).then_some(&grade);
+                let want = c.apply_graded(&t, v, g);
+                let lin = b.linear(p.map(|x| x.to_bits()));
+                let got = b.display(g.map(|g| g.apply(lin)).unwrap_or(lin));
+                for k in 0..3 {
+                    let e = (want[k].clamp(0.0, 1.0) - got[k].clamp(0.0, 1.0)).abs();
+                    assert!(e < 1.0 / 4096.0, "{cs}, {view}, {v:?}: {want:?} != {got:?}");
+                }
+                assert!((b.input(v[0]) - lin[0]).abs() < 1e-6);
+            }
+            // out of range or not numbers: no panic
+            for x in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 0.0, -0.0, f32::MAX, f32::MIN] {
+                b.display([x; 3]);
+            }
+        }
+    }
+
+    /// The matte of an overlay is the file's alpha, untouched by the color conversion; side by side keeps its halves.
+    #[test]
+    fn overlay_uses_the_raw_matte() {
+        let (w, h) = (256u32, 4u32);
+        let matte = ramp(w, h, 1.0);
+        let mut s = snap(ACES, Mode::Overlay, w, h);
+        s.ov_style = 4;
+        s.mask = 1;
+        let plate = gray(w, h, |_, _| 100);
+        let (_, _, px) = s.render(Some(&matte), Some(&plate), w, h).unwrap();
+        for (x, p) in px[..w as usize * 4].chunks(4).enumerate() {
+            assert!((p[0] as i32 - x as i32).abs() <= 1, "column {x}: {p:?}");
+        }
+        // outline: at half the matte
+        (s.ov_style, s.tint) = (2, [0, 255, 0]);
+        let (_, _, px) = s.render(Some(&matte), Some(&plate), w, h).unwrap();
+        let green: Vec<usize> = px[w as usize * 4..w as usize * 8]
+            .chunks(4)
+            .enumerate()
+            .filter(|(_, p)| p[..3] == [0, 255, 0])
+            .map(|(x, _)| x)
+            .collect();
+        assert!(green.iter().any(|x| (127..=130).contains(x)), "{green:?}");
+        assert!(px.chunks(4).all(|p| p[3] == 255));
+        let side = snap("Raw", Mode::Side, w, h);
+        let (ow, _, px) = side.render(Some(&gray(w, h, |_, _| 50)), Some(&plate), w * 2, h).unwrap();
+        assert_eq!((ow, px[4 * 10], px[4 * (w as usize + 10)]), (w * 2, 50, 100));
     }
 }
