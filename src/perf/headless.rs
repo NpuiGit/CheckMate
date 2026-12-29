@@ -108,6 +108,75 @@ pub fn child(args: &[String]) -> i32 {
 mod tests {
     use super::*;
 
+    fn review_ready(app: &App) -> bool {
+        app.notes.preview.as_ref().is_some_and(|p| p.building.is_none())
+    }
+
+    /// Review and copy: prepared away from the interface, which is told of the end.
+    #[test]
+    fn review_and_copy_run_in_the_background() {
+        let d = std::env::temp_dir().join(format!("checkmate_review_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        for f in 1..=3u8 {
+            let img = image::RgbImage::from_pixel(2400, 1200, image::Rgb([f * 60, 100, 50]));
+            img.save(d.join(format!("p.{f:04}.png"))).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.open_file(d.join("p.0001.png"));
+        assert!(h.until(Duration::from_secs(20), Headless::a_cached));
+        for f in 1..=3 {
+            h.app.set_frame(f);
+            h.app.add_text_note();
+        }
+        // preview: the pages, with the captures at most as large as in the PDF
+        h.app.preview_review();
+        let p = h.app.notes.preview.as_ref().unwrap();
+        assert!(p.building.is_some() && p.review.pages.is_empty());
+        assert!(h.until(Duration::from_secs(20), review_ready));
+        let r = &h.app.notes.preview.as_ref().unwrap().review;
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!((r.anchors.len(), r.images.len()), (3, 3));
+        let mut reds: Vec<u8> = r.images.values().map(|i| i.get_pixel(20, 20).0[0]).collect();
+        reds.sort_unstable();
+        assert!(reds.iter().zip([60, 120, 180]).all(|(a, b)| a.abs_diff(b) <= 2), "{reds:?}");
+        // built again (background changed): the former pages stay meanwhile; closed: given up
+        h.app.preview_review();
+        let p = h.app.notes.preview.take().unwrap();
+        assert!(p.building.is_some() && !p.review.pages.is_empty());
+        let progress = p.building.as_ref().unwrap().progress.clone();
+        drop(p);
+        assert!(progress.cancelled());
+        // export: a file once finished, and the images at their original size
+        h.app.settings.set("review/images", true);
+        h.app.export_review(&d.join("out"));
+        assert!(h.app.notes.exporting.is_some() && h.app.dialog.is_none());
+        h.app.export_review(&d.join("out"));
+        assert!(h.app.dialog.take().is_some(), "one at a time");
+        assert!(h.until(Duration::from_secs(20), |a| a.notes.exporting.is_none()));
+        assert!(h.app.dialog.take().is_some());
+        let files: Vec<_> = std::fs::read_dir(d.join("out"))
+            .unwrap()
+            .flatten()
+            .flat_map(|e| std::fs::read_dir(e.path()).unwrap())
+            .collect();
+        let pdf = files.iter().flatten().find(|e| e.path().extension().is_some_and(|x| x == "pdf")).unwrap();
+        assert!(std::fs::read(pdf.path()).unwrap().starts_with(b"%PDF"));
+        // the application closes during an export: it goes to its end
+        std::fs::remove_file(pdf.path()).unwrap();
+        h.app.export_review(&d.join("out"));
+        h.app.finish_review_export();
+        assert!(pdf.path().exists());
+        // copy at 100 %
+        let ctx = h.ctx.clone();
+        h.app.copy_view(&ctx);
+        assert!(h.app.view.copying.is_some());
+        assert!(h.until(Duration::from_secs(20), |a| a.view.copying.is_none()));
+        let toast = h.app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+        assert!(toast.contains("2400 × 1200"), "{toast}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A light system theme (Windows 10 default) must not light the interface up, nor make the browser panel
     /// grow at each frame.
     #[test]
@@ -590,6 +659,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The one saved edit of a test project.
+    fn edit_file(dir: &std::path::Path) -> std::path::PathBuf {
+        let l = std::fs::read_dir(dir.join("edits")).unwrap().flatten().map(|e| e.path());
+        l.into_iter().find(|p| p.extension().is_some_and(|e| e == "json")).unwrap()
+    }
+
     #[test]
     fn assemble_edit_comes_back_at_the_next_launch() {
         let (dir, mut h) = assembled("saved");
@@ -613,7 +688,7 @@ mod tests {
         h.app.set_assemble(false);
         let store = std::mem::take(&mut h.app.projects);
         drop(h);
-        let file = std::fs::read_dir(dir.join("edits")).unwrap().next().unwrap().unwrap().path();
+        let file = edit_file(&dir);
         std::fs::write(&file, "{ later").unwrap();
         let mut h = with_store(&dir, store);
         h.app.asm.dir = Some(dir.join("edits"));
@@ -624,6 +699,28 @@ mod tests {
         });
         h.app.asm_save();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ later");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same edit in two windows: looking at it never writes over the other's, changing it keeps the other's aside.
+    #[test]
+    fn assemble_edit_of_another_window_is_kept() {
+        let (dir, mut h) = assembled("two_windows");
+        h.app.asm_edit(|e| e.set_speed(1, 50.0));
+        h.app.asm_save();
+        let file = edit_file(&dir);
+        let other = std::fs::read_to_string(&file).unwrap().replace("50.0", "75.0");
+        std::fs::write(&file, &other).unwrap();
+        // only the playhead moved here
+        h.app.set_pos(h.app.asm.pos + 3);
+        h.app.asm_save();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), other);
+        assert!(h.app.dialog.is_none());
+        h.app.asm_edit(|e| e.set_speed(1, 25.0));
+        h.app.asm_save();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("25.0"));
+        assert_eq!(std::fs::read_to_string(file.with_extension("other.json.bak")).unwrap(), other);
+        assert!(h.app.dialog.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -825,6 +922,8 @@ mod tests {
         // the review: every note of the edit, each with the image of its shot, and slot A as it was
         let (pos, cur) = (h.app.asm.pos, h.app.asm.cur);
         h.app.preview_review();
+        assert_eq!((h.app.asm.pos, h.app.asm.cur), (pos, cur), "at once, before the images are read");
+        assert!(h.until(Duration::from_secs(20), review_ready));
         let r = &h.app.notes.preview.as_ref().unwrap().review;
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(r.anchors.len(), 2);
@@ -1396,6 +1495,64 @@ mod tests {
             .is_ok_and(|s| s.success());
         assert!(ok, "test movie not written");
         Some(mov)
+    }
+
+    /// A movie cut short, or without any readable image, says so instead of just stopping. Needs ffmpeg.
+    #[test]
+    fn damaged_movies_say_so() {
+        let Some(mov) = long_gop("damaged", 500) else { return };
+        // index first, so that a cut file still opens
+        let whole = mov.with_extension("start.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(&mov)
+            .args(["-c", "copy", "-movflags", "+faststart"])
+            .arg(&whole)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "test movie not written");
+        let bytes = std::fs::read(&whole).unwrap();
+        let done = |a: &App| a.a.as_ref().is_some_and(|c| c.shared.damaged.lock().is_some());
+
+        let mut h = Headless::new(None);
+        h.app.open_file(whole.clone());
+        assert!(h.until(Duration::from_secs(30), |a| cached(a, 0) == 500), "movie not cached");
+        assert!(!done(&h.app), "nothing wrong with this one");
+
+        std::fs::write(&whole, &bytes[..bytes.len() / 2]).unwrap();
+        h.app.open_file(whole.clone());
+        assert!(h.until(Duration::from_secs(30), done), "cut movie: nothing said");
+        assert!(h.app.image_for(0, 1).0.is_some(), "its first images are there");
+
+        let data = bytes.windows(4).position(|w| w == b"mdat").unwrap() + 4;
+        let mut empty = bytes.clone();
+        empty[data..].fill(0);
+        std::fs::write(&whole, &empty).unwrap();
+        h.app.open_file(whole.clone());
+        let said = |a: &App| a.image_for(0, 100).1.is_some();
+        assert!(h.until(Duration::from_secs(30), said), "unreadable movie: nothing said");
+        let _ = (std::fs::remove_file(mov), std::fs::remove_file(whole));
+    }
+
+    /// Two images with very distant numbers open as fast as any other sequence.
+    #[test]
+    fn distant_frame_numbers() {
+        let d = std::env::temp_dir().join(format!("checkmate_distant_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["00000001", "60000000"] {
+            image::RgbImage::new(32, 18).save(d.join(format!("p.{f}.png"))).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.open_file(d.join("p.00000001.png"));
+        assert!(h.until(Duration::from_secs(5), Headless::a_ready));
+        assert_eq!(h.app.a.as_ref().unwrap().seq.missing_count(), 59_999_998);
+        for _ in 0..3 {
+            h.frame();
+        }
+        let best = (0..5).map(|_| h.frame()).min().unwrap();
+        assert!(best < Duration::from_millis(100), "{best:?} per interface frame");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn pixels(f: &crate::readers::Frame) -> Vec<[f32; 4]> {

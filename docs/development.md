@@ -59,6 +59,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
+| `userfile.rs` | JSON files of the user folder shared by every open window: lock, atomic write, three-way merge on save, damaged file set aside |
 | `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
 | `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
 | `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
@@ -71,7 +72,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `edit.rs` | the edit of Assemble, without interface nor media: shots with their place, cut, slip, speed, scale; what plays at each frame (`Part`), trim, roll, insertion |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
-| `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
+| `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs; the config is analysed on its own thread while the window opens (`color::init`), `config()` waits for it |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export); levels and curves after the view (`tone`, curves table in `Params.crv` so the per-pixel `Slot` copy stays small) |
@@ -79,8 +80,8 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `timeline.rs` | timeline: cache, missing frames, note bars (lanes, hover, click, edge drag to change the range), shot-change notches (snapping, drag, add, delete) |
 | `scenes.rs` | scene detection: ffmpeg scene score of each image of a movie (separate low-priority process, scaled down, background thread), cuts picked from the score peaks |
 | `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
-| `render.rs` | CPU rendering of the view (A / B modes, overlay), annotations and frame number drawn on the image: copy, review export, video export |
-| `export_ui.rs` | video export (window and ffmpeg encoding) |
+| `render.rs` | CPU rendering of the view (A / B modes, overlay) in 8 or 16 bits, row by row, with the color tables of `color::Baker`; a smaller output averages the pixels it covers; annotations and frame number drawn on the image: copy, review export, video export |
+| `export_ui.rs` | video export: window, then reading, rendering and ffmpeg encoding at the same time (`encode`), on threads of its own |
 | `dragout.rs` | dragging a media file to Windows Explorer |
 | `shell_menu.rs` | "Open with CheckMate" (and "Open as A / B" on media files) in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
 | `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |
@@ -121,7 +122,8 @@ defined alongside the `App` methods that handle it:
 | `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
 | `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner and selection: listed layer, filter, sorted manifest names, IDs under the picker, selected IDs per layer and display mode, synced into each clip's cache variant (`ClipState::crypto_look`) |
-| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF built in memory, `ReviewExport` settings) |
+| `capture.rs` | — | work done away from the interface thread: `Capture` describes a frame of the player there (view, images to read, drawings) and is rendered by a `Task` (progress, cancelled when dropped) |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (`ReviewPlan`, then the PDF built in memory by a `Task`; `ReviewExport` settings) |
 | `review_preview.rs` | (in `notes.preview`) | review PDF preview before export (window in `ui/review_preview.rs`) |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
@@ -238,6 +240,10 @@ launch by `updater::forget_legacy_token`. The annotation files are in
 format 2 (notes over frame ranges, since 0.7.0); those of CheckMate 0.1 to 0.6 are converted when opened, the old
 file kept as `.v1.json.bak`. Don't break the format without a migration.
 
+Several windows can write these files. Save through `userfile.rs`: read the file again under its `write.lock`, `merge` the
+changes made since this window last read or wrote it, then write. A new list whose items should be merged one by one goes
+in `userfile::LISTS`, or gives its items an `id`.
+
 ## Documentation screenshots
 
 Screenshots for `README.md` and `docs/usage.md` are in `docs/images/`, taken in the English interface, window
@@ -276,8 +282,8 @@ OCIO doesn't run while displaying: `color_ocio.rs` reduces each input to "1D cur
 `scene_linear` role (otherwise a full 3D LUT per view), each view to "matrix then display curve" (shader mode 1,
 exact) or to a 65³ 3D LUT indexed in ACEScct (mode 3). A non-separable input (HLG, ACEScc, ADX, 3D LUT) has a full
 LUT per view, shaped by its neutral response. Each slot's `m_ref` matrix gives the linear reference value; the zebras
-don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`), the others on first
-use; OCIO's processor cache is cleared afterwards.
+don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`, after
+the analysis), the others on first use; OCIO's processor cache is cleared afterwards.
 
 The built-in config adds two views, as Nuke users expect: "ACES 1.0 - SDR Video" on SDR displays, taken from
 OCIO's ACES 1.3 studio config (`ocio://studio-config-v2.2.0_aces-v1.3_ocio-v2.4`, same ACES2065-1 reference and

@@ -264,6 +264,8 @@ fn yuv_target(pix_fmt: &str) -> Option<&'static str> {
 pub struct Stop {
     flag: AtomicBool,
     child: parking_lot::Mutex<Option<Child>>,
+    /// last error ffmpeg wrote before the end of the file
+    message: parking_lot::Mutex<String>,
 }
 
 impl Stop {
@@ -275,6 +277,10 @@ impl Stop {
     }
     pub fn stopped(&self) -> bool {
         self.flag.load(Ordering::SeqCst)
+    }
+    /// Why ffmpeg ended early, if it said so (once the decode is over).
+    pub fn message(&self) -> String {
+        self.message.lock().clone()
     }
     fn attach(&self, child: Child) {
         let mut c = self.child.lock();
@@ -415,13 +421,15 @@ fn run(
         }
     };
     let full = info.pix_fmt.starts_with("yuvj") || info.color_range == "pc";
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
         crate::tf!(
             "ffmpeg introuvable ({e}) : le dossier ffmpeg doit être à côté de CheckMate.exe",
             "ffmpeg not found ({e}): the ffmpeg folder must be next to CheckMate.exe"
         )
     })?;
     let mut out = child.stdout.take().unwrap();
+    // read all along: a damaged file gives thousands of lines, and ffmpeg would wait for room
+    let errors = child.stderr.take().map(|e| std::thread::spawn(move || last_error(e)));
     stop.attach(child);
     let mut i = start;
     loop {
@@ -452,8 +460,29 @@ fn run(
         }
         i += 1;
     }
+    // end of the images: ffmpeg is about to exit, its last message with it
+    if let Some(m) = errors.and_then(|t| t.join().ok()) {
+        *stop.message.lock() = m;
+    }
     stop.finish();
     Ok(i)
+}
+
+/// Last line ffmpeg writes on its error output, without the address of the part that wrote it
+/// ("[mov,mp4 @ 0x55d…] ").
+fn last_error(err: impl Read) -> String {
+    use std::io::BufRead;
+    let mut last = String::new();
+    let (mut r, mut line) = (std::io::BufReader::new(err), vec![]);
+    while matches!(r.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+        let l = String::from_utf8_lossy(&line);
+        let l = l.trim();
+        if !l.is_empty() {
+            last = l.rsplit_once("] ").map_or(l, |(_, m)| m).chars().take(200).collect();
+        }
+        line.clear();
+    }
+    last
 }
 
 fn seek_rate(info: &MovieInfo) -> f64 {

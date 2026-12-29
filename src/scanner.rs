@@ -57,11 +57,16 @@ pub struct Sequence {
     pub frames: BTreeMap<i64, PathBuf>,
     pub sizes: BTreeMap<i64, u64>,
     pub movie_path: PathBuf,
-    pub missing: Vec<i64>,
+    /// missing frames: [first, last] of each hole. Ranges, not one entry per frame: two images with distant numbers
+    /// (1 and 60,000,000) would fill the memory
+    pub gaps: Vec<(i64, i64)>,
     pub empty_files: Vec<i64>,
     /// paths, sizes and dates of the files when they were listed (`disk_stamp`); 0 = unknown
     pub stamp: u64,
 }
+
+/// Most missing frames listed one by one.
+const BAD_MAX: usize = 20_000;
 
 impl Sequence {
     pub fn images(directory: PathBuf, prefix: String, ext: String, padding: usize) -> Self {
@@ -74,7 +79,7 @@ impl Sequence {
             frames: BTreeMap::new(),
             sizes: BTreeMap::new(),
             movie_path: PathBuf::new(),
-            missing: vec![],
+            gaps: vec![],
             empty_files: vec![],
             stamp: 0,
         }
@@ -109,13 +114,13 @@ impl Sequence {
     }
     /// Computes missing frames and empty / truncated files.
     pub fn finalize(&mut self) {
-        self.missing.clear();
+        self.gaps.clear();
         self.empty_files.clear();
         if self.kind != SeqKind::Images || self.frames.is_empty() {
             return;
         }
-        let (a, b) = (self.first(), self.last());
-        self.missing = (a..=b).filter(|f| !self.frames.contains_key(f)).collect();
+        let nums = self.frames.keys().copied();
+        self.gaps = nums.clone().zip(nums.skip(1)).filter(|(a, b)| b - a > 1).map(|(a, b)| (a + 1, b - 1)).collect();
         if !self.sizes.is_empty() {
             let mut vals: Vec<u64> = self.sizes.values().copied().collect();
             vals.sort_unstable();
@@ -148,14 +153,22 @@ impl Sequence {
     pub fn last(&self) -> i64 {
         self.frames.keys().next_back().copied().unwrap_or(0)
     }
+    /// Missing and empty frames one by one, for the timeline: the first `BAD_MAX` ones.
     pub fn bad_frames(&self) -> Vec<i64> {
-        let mut v: Vec<i64> = self.missing.iter().chain(self.empty_files.iter()).copied().collect();
+        let missing = self.gaps.iter().flat_map(|&(a, b)| a..=b).take(BAD_MAX);
+        let mut v: Vec<i64> = missing.chain(self.empty_files.iter().copied()).collect();
         v.sort_unstable();
-        v.dedup();
         v
     }
+    pub fn missing_count(&self) -> usize {
+        self.gaps.iter().map(|(a, b)| (b - a + 1) as usize).sum()
+    }
+    /// Number of missing and empty frames.
+    pub fn bad_count(&self) -> usize {
+        self.missing_count() + self.empty_files.len()
+    }
     pub fn has_bad(&self) -> bool {
-        !self.missing.is_empty() || !self.empty_files.is_empty()
+        !self.gaps.is_empty() || !self.empty_files.is_empty()
     }
     pub fn summary(&self) -> String {
         if self.kind == SeqKind::Movie {
@@ -169,8 +182,8 @@ impl Sequence {
             self.last(),
             self.frames.len()
         );
-        if !self.missing.is_empty() {
-            s += &crate::tf!("  —  {} manquante(s)", "  —  {} missing", self.missing.len());
+        if !self.gaps.is_empty() {
+            s += &crate::tf!("  —  {} manquante(s)", "  —  {} missing", self.missing_count());
         }
         if !self.empty_files.is_empty() {
             s += &crate::tf!("  —  {} vide(s)/corrompue(s)", "  —  {} empty/corrupt", self.empty_files.len());
@@ -908,10 +921,16 @@ pub fn ranges(frames: &[i64]) -> String {
         while j + 1 < f.len() && f[j + 1] == f[j] + 1 {
             j += 1;
         }
-        out.push(if i == j { f[i].to_string() } else { format!("{}-{}", f[i], f[j]) });
+        out.push((f[i], f[j]));
         i = j + 1;
     }
-    out.join(", ")
+    ranges_text(&out)
+}
+
+/// "[(1, 3), (7, 7)]" -> "1-3, 7"
+pub fn ranges_text(ranges: &[(i64, i64)]) -> String {
+    let l: Vec<String> = ranges.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect();
+    l.join(", ")
 }
 
 /// Shot filter. A number ("20") targets the shot number: 0020, 0120… (end of the number, zeros ignored),
@@ -1002,7 +1021,7 @@ mod tests {
             ("stills", "sh_0020", "images"),
         ];
         assert_eq!(got, want);
-        assert_eq!(d.versions[2].sequences[0].missing, [1003]);
+        assert_eq!(d.versions[2].sequences[0].gaps, [(1003, 1003)]);
         assert_eq!(d.versions[2].short(), "EXR/ACES/v001/comp");
         assert!(d.versions.iter().all(|v| v.in_free_tree() && v.scanned));
         pipe.free.depth = 2;

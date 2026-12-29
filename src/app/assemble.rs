@@ -7,6 +7,7 @@
 use super::*;
 use crate::cache::Span;
 use crate::edit::{Edit, Item, Source};
+use crate::userfile::{self, Disk};
 use std::collections::BTreeSet;
 
 /// Editing tools, in the order of their buttons.
@@ -164,6 +165,10 @@ pub struct Assemble {
     /// project the edit belongs to
     project: Option<String>,
     dirty: Option<Instant>,
+    /// content of the edit's file as last read or written; different when another window saved since
+    disk: String,
+    /// the user was told that another window edits the same project
+    shared: bool,
     /// images still to be read, last request
     incomplete: bool,
     asked: Instant,
@@ -225,6 +230,8 @@ impl Assemble {
             parked: None,
             project: None,
             dirty: None,
+            disk: String::new(),
+            shared: false,
             incomplete: false,
             asked: Instant::now(),
             dir,
@@ -1141,21 +1148,20 @@ impl App {
         self.asm.loading.clear();
         (self.asm.inp, self.asm.out, self.asm.zoom, self.asm.base) = (None, None, None, None);
         self.asm.edit = Edit::default();
-        if let Some(text) = self.asm_file().and_then(|p| std::fs::read_to_string(p).ok()) {
-            match Edit::from_json(&text) {
-                Ok(e) => self.asm.edit = e,
-                Err(e) => {
-                    log::warn!("montage illisible : {e}");
-                    // never written over
-                    self.asm.project = Some(String::from("?"));
-                    self.asm.dir = None;
-                    self.warn(crate::tf!(
-                        "Le montage de ce projet n'a pas pu être lu ({e}). Son fichier est laissé tel quel, et les montages ne seront pas enregistrés jusqu'au prochain lancement.",
-                        "The edit of this project could not be read ({e}). Its file is left as it is, and edits won't be saved until the next launch."
-                    ));
-                    self.asm.project = Some(self.projects.active().map(|p| p.id.clone()).unwrap_or_default());
-                }
-            }
+        (self.asm.disk, self.asm.shared) = (String::new(), false);
+        let loaded = match self.asm_file().map(|p| userfile::read(&p)) {
+            Some(Disk::Text(text)) => Edit::from_json(&text).map(|e| (self.asm.edit, self.asm.disk) = (e, text)),
+            Some(Disk::Unreadable(e)) => Err(e.to_string()),
+            Some(Disk::Missing) | None => Ok(()),
+        };
+        if let Err(e) = loaded {
+            log::warn!("Assemble: edit unreadable: {e}");
+            // never written over
+            self.asm.dir = None;
+            self.warn(crate::tf!(
+                "Le montage de ce projet n'a pas pu être lu ({e}). Son fichier est laissé tel quel, et les montages ne seront pas enregistrés jusqu'au prochain lancement.",
+                "The edit of this project could not be read ({e}). Its file is left as it is, and edits won't be saved until the next launch."
+            ));
         }
         self.asm.pos = self.asm.edit.frame;
         if self.asm.on && !self.asm.edit.fps.is_empty() {
@@ -1176,7 +1182,8 @@ impl App {
 
     pub fn asm_save(&mut self) {
         let moved = self.asm.on && !self.asm.edit.is_empty() && self.asm.edit.frame != self.asm.pos;
-        if self.asm.dirty.take().is_none() && !moved {
+        let edited = self.asm.dirty.take().is_some();
+        if !edited && !moved {
             return;
         }
         let Some(file) = self.asm_file() else { return };
@@ -1184,16 +1191,41 @@ impl App {
         if self.asm.on {
             self.asm.edit.fps = self.play.fps_text.clone();
         }
-        let write = || -> std::io::Result<()> {
-            if let Some(d) = file.parent() {
-                std::fs::create_dir_all(d)?;
+        let Ok(text) = serde_json::to_string_pretty(&self.asm.edit) else { return };
+        let _lock = userfile::lock(&file);
+        let other = match userfile::read(&file) {
+            Disk::Text(t) if t != self.asm.disk => Some(t),
+            Disk::Unreadable(e) => {
+                log::warn!("Assemble: edit not saved: {e}");
+                // tried again later
+                self.asm.dirty = edited.then(Instant::now);
+                return;
             }
-            let tmp = file.with_extension("json.tmp");
-            std::fs::write(&tmp, serde_json::to_string_pretty(&self.asm.edit)?)?;
-            std::fs::rename(&tmp, &file)
+            _ => None,
         };
-        if let Err(e) = write() {
-            log::warn!("montage non enregistré : {e}");
+        if let Some(t) = other {
+            // another window saved this edit: two edits can't be merged. Nothing changed here: the other one stays;
+            // otherwise it is kept next to the file
+            if !edited {
+                return;
+            }
+            let kept = file.with_extension("other.json.bak");
+            if let Err(e) = userfile::write(&kept, &t) {
+                log::warn!("Assemble: edit not saved: {e}");
+                self.asm.dirty = Some(Instant::now());
+                return;
+            }
+            if !std::mem::replace(&mut self.asm.shared, true) {
+                self.warn(crate::tf!(
+                    "Le montage de ce projet a aussi été modifié dans une autre fenêtre de CheckMate. Le montage affiché ici est enregistré, l'autre est gardé dans :\n{}",
+                    "The edit of this project was also changed in another CheckMate window. The edit shown here is saved, the other one is kept in:\n{}",
+                    kept.display()
+                ));
+            }
+        }
+        match userfile::write(&file, &text) {
+            Ok(()) => self.asm.disk = text,
+            Err(e) => log::warn!("Assemble: edit not saved: {e}"),
         }
     }
 }

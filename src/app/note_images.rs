@@ -39,9 +39,10 @@ impl App {
     /// Imports image files into a note (in the background).
     pub fn import_note_images(&mut self, id: &str, paths: Vec<PathBuf>) {
         for p in paths {
-            let (tx, id) = (self.notes.images.tx.clone(), id.to_string());
+            let (tx, id, ctx) = (self.notes.images.tx.clone(), id.to_string(), self.ctx.clone());
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Imported(id, crate::attachments::import_file(&p)));
+                ctx.request_repaint();
             });
         }
     }

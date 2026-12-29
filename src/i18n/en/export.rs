@@ -39,7 +39,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Personnalisée", "Custom"),
     ("Plus petit = meilleure qualité, fichier plus gros. 18 : quasi sans perte visible ; 23 : défaut ; 28 : léger.", "Lower = better quality, bigger file. 18: visually near lossless; 23: default; 28: light."),
     ("ProRes 422 HQ, 10 bits, ~220 Mb/s en HD", "ProRes 422 HQ, 10 bit, ~220 Mb/s in HD"),
-    ("ProRes 4444, 4:4:4 12 bits, ~330 Mb/s en HD", "ProRes 4444, 4:4:4 12 bit, ~330 Mb/s in HD"),
+    ("ProRes 4444, 4:4:4 10 bits, ~330 Mb/s en HD", "ProRes 4444, 4:4:4 10 bit, ~330 Mb/s in HD"),
     ("Préréglage", "Preset"),
     ("Qualité (CRF)", "Quality (CRF)"),
     ("Source", "Source"),

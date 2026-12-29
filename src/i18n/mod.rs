@@ -26,9 +26,14 @@ pub fn init(settings: &mut crate::settings::Settings) {
 /// The `lang` setting, picked and saved first if missing (see `init`).
 fn saved_lang(settings: &mut crate::settings::Settings) -> String {
     if settings.get_value("lang").and_then(|v| v.as_str()).is_none() {
-        let code = if settings.existed() { "fr" } else { lang_for_locale(sys_locale::get_locale().as_deref()) };
+        // damaged settings: not saved yet, the file stays as it is until the user has seen the message about it
+        let damaged = settings.problem().is_some();
+        let known = settings.existed() && !damaged;
+        let code = if known { "fr" } else { lang_for_locale(sys_locale::get_locale().as_deref()) };
         settings.set("lang", code);
-        settings.save();
+        if !damaged {
+            settings.save();
+        }
     }
     settings.get_str("lang", "en")
 }

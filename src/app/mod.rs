@@ -25,6 +25,7 @@ mod assemble;
 mod assemble_notes;
 mod bookmarks;
 mod browser;
+mod capture;
 pub mod clipboard;
 pub mod color_tools;
 mod colors;
@@ -57,6 +58,7 @@ pub use assemble::*;
 pub use assemble_notes::*;
 pub use bookmarks::*;
 pub use browser::*;
+pub use capture::*;
 pub use colors::*;
 pub use compare::*;
 pub use crop_mask::*;
@@ -312,6 +314,8 @@ impl App {
         // benchmarks and tests: nothing of the user's
         let user = projects.is_none();
         let (projects, projects_msg) = projects.map(|p| (p, None)).unwrap_or_else(|| Store::load(&settings));
+        let msgs: Vec<String> = settings.problem().filter(|_| user).into_iter().chain(projects_msg).collect();
+        let startup_msg = (!msgs.is_empty()).then(|| msgs.join("\n\n"));
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
@@ -374,7 +378,7 @@ impl App {
             defer_gen: 0,
             display,
             timeline: Timeline::default(),
-            dialog: projects_msg.map(|body| Dialog { title: APP_NAME.into(), body }),
+            dialog: startup_msg.map(|body| Dialog { title: APP_NAME.into(), body }),
             cache_dialog: None,
             show_help: false,
             last_title: String::new(),
@@ -474,6 +478,7 @@ impl App {
                 shown: [None, None],
                 approx: [None, None],
                 shot_late: false,
+                copying: None,
                 rect: egui::Rect::NOTHING,
                 shot: None,
                 copy_full: l_copy_full,
@@ -515,6 +520,7 @@ impl App {
                 order: vec![],
                 images: NoteImages::default(),
                 preview: None,
+                exporting: None,
                 last_frame: None,
             },
             meta: MediaInfo {

@@ -10,6 +10,7 @@
 use half::f16;
 use rayon::prelude::*;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[path = "color_ocio.rs"]
@@ -106,19 +107,56 @@ pub struct Status {
     pub error: Option<String>,
 }
 
-static CONFIG: OnceLock<ColorConfig> = OnceLock::new();
-static STATUS: OnceLock<Status> = OnceLock::new();
+/// Config chosen at launch, known before it is loaded.
+static SOURCE: OnceLock<Source> = OnceLock::new();
+static CONFIG: OnceLock<(ColorConfig, Status)> = OnceLock::new();
 
 fn builtin() -> ColorConfig {
     ocio_config::load(BUILTIN_CONFIG).expect("built-in OCIO config unreadable")
 }
 
-/// Loads the requested color config, once, at launch (before the first call to `config()`).
-/// On error, the built-in config is used and the error is kept in `status()`.
-pub fn init(source: Source) {
-    if CONFIG.get().is_some() {
-        return;
+/// Chooses the color config, once, at launch (before the first call to `config()`), and loads it in the background:
+/// analysing it takes a few tenths of a second, during which the window opens. The first `config()` waits for it.
+/// To be kept until the end of the program.
+#[must_use]
+pub fn init(source: Source) -> Loading {
+    let first = SOURCE.set(source).is_ok();
+    Loading(first.then(|| {
+        std::thread::spawn(|| {
+            loaded();
+            ocio_config::warm_up(&STOP);
+        })
+    }))
+}
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// The thread that loads the config, then the view LUTs. Dropped: waits for it, as it can't be using OpenColorIO while
+/// the program ends (crash). At most one LUT, a few hundredths of a second.
+pub struct Loading(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        STOP.store(true, Ordering::Relaxed);
+        if let Some(t) = self.0.take() {
+            let _ = t.join();
+        }
     }
+}
+
+fn loaded() -> &'static (ColorConfig, Status) {
+    CONFIG.get_or_init(|| {
+        let read = || load(SOURCE.get().cloned().unwrap_or(Source::Builtin));
+        // its own threads: the shared ones may be waiting for the config
+        match rayon::ThreadPoolBuilder::new().build() {
+            Ok(pool) => pool.install(read),
+            Err(_) => read(),
+        }
+    })
+}
+
+/// Reads the requested config. On error, the built-in one is used and the error is kept in the status.
+fn load(source: Source) -> (ColorConfig, Status) {
     let mut status = Status { source: source.clone(), path: String::new(), error: None };
     let path = match &source {
         Source::Builtin => None,
@@ -156,10 +194,7 @@ pub fn init(source: Source) {
             }
         }
     };
-    if CONFIG.set(cfg).is_ok() {
-        let _ = STATUS.set(status);
-        ocio_config::warm_up();
-    }
+    (cfg, status)
 }
 
 /// Built-in OpenColorIO version.
@@ -169,11 +204,11 @@ pub fn ocio_version() -> String {
 
 /// Config loaded at launch and possible error.
 pub fn status() -> &'static Status {
-    STATUS.get_or_init(|| Status { source: Source::Builtin, path: BUILTIN_CONFIG.into(), error: None })
+    &loaded().1
 }
 
 pub fn config() -> &'static ColorConfig {
-    CONFIG.get_or_init(builtin)
+    &loaded().0
 }
 
 pub fn mat_mul(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
@@ -718,6 +753,8 @@ pub struct Baker {
     lin: Vec<f32>,
     /// f16 bits -> ACEScct (mode 3)
     cct: Vec<f32>,
+    /// ACEScct at each step of the f32's 16 high bits (mode 3): interpolated, for the 16-bit exports
+    cct_steps: Vec<f32>,
     /// 3D LUT in f32
     lut: Vec<[f32; 3]>,
     lut_n: usize,
@@ -767,6 +804,15 @@ impl Baker {
         } else {
             vec![]
         };
+        let cct_steps: Vec<f32> = if t.mode == 3 {
+            // the step after the last one is read too; infinite: the largest value
+            (0..=u16::MAX as u32 + 1)
+                .map(|b| f32::from_bits(b.min(u16::MAX as u32) << 16))
+                .map(|x| if x.is_nan() { 0.0 } else { acescct(x.clamp(f32::MIN, f32::MAX)) })
+                .collect()
+        } else {
+            vec![]
+        };
         let (lut, lut_n) = match t.lut {
             Some(i) if t.mode == 3 => {
                 let l = cfg.lut(i);
@@ -794,7 +840,7 @@ impl Baker {
             vec![]
         };
         let alpha = f16s().map(|a| if a.is_nan() { 0 } else { (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }).collect();
-        Baker { id, t: t.clone(), lin, cct, lut, lut_n, disp, alpha }
+        Baker { id, t: t.clone(), lin, cct, cct_steps, lut, lut_n, disp, alpha }
     }
 
     #[inline]
@@ -857,6 +903,36 @@ impl Baker {
                 let r = mv(&t.m1, lin);
                 self.lut_eval(r.map(|v| self.cct[(v.to_bits() >> 16) as usize]))
             }
+        }
+    }
+
+    /// Half-float bits -> value after the input curve.
+    #[inline]
+    pub fn linear(&self, p: [u16; 3]) -> [f32; 3] {
+        p.map(|b| self.lin[b as usize])
+    }
+
+    /// Same, from any value (8-bit images, video).
+    pub fn input(&self, x: f32) -> f32 {
+        if self.t.mode == 0 || self.t.in_curve < 0 {
+            return x;
+        }
+        config().curve_eval(self.t.in_curve, self.t.in_lo, self.t.in_hi, x)
+    }
+
+    /// Value after the input curve (and the color correction) -> display 0..1, like `ColorConfig::apply` and precise
+    /// enough for 16 bits (the 8-bit cache's `eval` rounds ACEScct to about 11 bits).
+    #[inline]
+    pub fn display(&self, v: [f32; 3]) -> [f32; 3] {
+        match self.t.mode {
+            0 => v,
+            1 => self.disp_eval(mv(&self.t.m1, v)),
+            _ => self.lut_eval(mv(&self.t.m1, v).map(|x| {
+                let b = x.to_bits();
+                let (i, f) = ((b >> 16) as usize, (b & 0xffff) as f32 / 65536.0);
+                let (lo, hi) = (self.cct_steps[i], self.cct_steps[i + 1]);
+                lo + (hi - lo) * f
+            })),
         }
     }
 

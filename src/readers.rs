@@ -121,6 +121,39 @@ impl Yuv {
         [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
     }
 
+    /// Row `y` of the w×h image, same values as `rgb` but computed together (chroma interpolated once per row).
+    pub fn row(&self, w: u32, h: u32, y: u32) -> Vec<[f32; 3]> {
+        let (cw, wu) = (self.cw as usize, w as usize);
+        let (sx, sy) = (self.cw as f32 / w as f32, self.ch as f32 / h as f32);
+        let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
+        let y0 = cy.floor().clamp(0.0, (self.ch - 1) as f32);
+        let fy = (cy - y0).clamp(0.0, 1.0);
+        let (y0, y1) = (y0 as usize, (y0 as usize + 1).min(self.ch as usize - 1));
+        let (yo, ys, cs) = if self.full { (0.0, 255.0, 255.0) } else { (16.0, 219.0, 224.0) };
+        let chroma = |p: &[u8]| -> Vec<f32> {
+            let (a, b) = (&p[y0 * cw..][..cw], &p[y1 * cw..][..cw]);
+            a.iter().zip(b).map(|(a, b)| (*a as f32 * (1.0 - fy) + *b as f32 * fy - 128.0) / cs).collect()
+        };
+        let (u, v) = (chroma(self.u()), chroma(self.v()));
+        let (kr, kb) = (self.kr, self.kb);
+        let kg = 1.0 - kr - kb;
+        let luma = &self.y()[y as usize * wu..][..wu];
+        luma.iter()
+            .enumerate()
+            .map(|(x, l)| {
+                let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
+                let x0 = cx.floor().clamp(0.0, (cw - 1) as f32);
+                let f = (cx - x0).clamp(0.0, 1.0);
+                let (x0, x1) = (x0 as usize, (x0 as usize + 1).min(cw - 1));
+                let (un, vn) = (u[x0] * (1.0 - f) + u[x1] * f, v[x0] * (1.0 - f) + v[x1] * f);
+                let yn = (*l as f32 - yo) / ys;
+                let r = yn + 2.0 * (1.0 - kr) * vn;
+                let b = yn + 2.0 * (1.0 - kb) * un;
+                [r, (yn - kr * r - kb * b) / kg, b].map(|c| c.clamp(0.0, 1.0))
+            })
+            .collect()
+    }
+
     /// Full conversion to 8-bit RGBA (for the GPU), same math as `rgb` but
     /// with interpolation weights precomputed per column and per row.
     pub fn to_rgba(&self, w: u32, h: u32) -> Vec<u8> {
@@ -1067,6 +1100,31 @@ pub fn read_exr_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32, V
 
 // ------------------------------------------------------------------ JPG / PNG / TIFF
 
+/// Half-float bits of each 16-bit integer value (65535 = 1): 16-bit images are read without going through f32.
+fn half_of_u16() -> &'static [u16] {
+    static T: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    T.get_or_init(|| (0..=u16::MAX).map(|v| f16::from_f32(v as f32 / 65535.0).to_bits()).collect())
+}
+
+/// Interleaved 16-bit integers, `spp` per pixel, starting with grey (`nc` = 1), RGB (3) or RGBA (4): half-float frame,
+/// without an alpha when the source has none.
+fn frame_from_u16(w: u32, h: u32, v: &[u16], nc: usize, spp: usize) -> Frame {
+    let half = half_of_u16();
+    let at = |x: u16| half[x as usize];
+    let px = v.chunks_exact(spp);
+    let (pixels, alpha_varies) = match nc {
+        1 => (Pixels::Rgb16(px.flat_map(|p| [at(p[0]); 3]).collect()), false),
+        3 if spp == 3 => (Pixels::Rgb16(v.iter().map(|x| at(*x)).collect()), false),
+        3 => (Pixels::Rgb16(px.flat_map(|p| [at(p[0]), at(p[1]), at(p[2])]).collect()), false),
+        _ => {
+            // same threshold as the other formats: an alpha of 0.98 is opaque
+            let varies = px.clone().any(|p| (p[3] as f32 / 65535.0) < 0.98);
+            (Pixels::F16(px.flat_map(|p| [at(p[0]), at(p[1]), at(p[2]), at(p[3])]).collect()), varies)
+        }
+    };
+    Frame { w, h, pixels, alpha_varies, baked: false }
+}
+
 pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
     let img =
         image::load_from_memory(bytes).map_err(|e| crate::tf!("image illisible : {e}", "unreadable image: {e}"))?;
@@ -1079,6 +1137,9 @@ pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
             let alpha_varies = has_alpha && px.as_chunks::<4>().0.iter().any(|p| p[3] < 250);
             Ok(Frame { w, h, pixels: Pixels::U8(px), alpha_varies, baked: false })
         }
+        D::ImageLuma16(i) => Ok(frame_from_u16(w, h, i.as_raw(), 1, 1)),
+        D::ImageRgb16(i) => Ok(frame_from_u16(w, h, i.as_raw(), 3, 3)),
+        D::ImageRgba16(i) => Ok(frame_from_u16(w, h, i.as_raw(), 4, 4)),
         _ => {
             let has_alpha = img.color().has_alpha();
             let f = img.into_rgba32f().into_raw();
@@ -1089,10 +1150,19 @@ pub fn decode_ldr(bytes: &[u8]) -> ReadResult<Frame> {
     }
 }
 
-/// TIFF via the `tiff` decoder: 8/16/32-bit integers, 16/32/64-bit floats, grey / RGB / RGBA / CMYK.
-/// Returns (w, h, RGBA f32, float?, alpha?).
-pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
-    use tiff::decoder::{Decoder, DecodingResult as R, Limits};
+/// Samples of a TIFF as they are in the file.
+struct TiffSamples {
+    w: u32,
+    h: u32,
+    /// components used per pixel
+    nc: usize,
+    /// 0 grey, 1 grey + alpha, 2 RGB, 3 RGBA, 4 CMYK, 5 CMYK + alpha
+    kind: u8,
+    img: tiff::decoder::DecodingResult,
+}
+
+fn tiff_samples(bytes: &[u8]) -> ReadResult<TiffSamples> {
+    use tiff::decoder::{Decoder, Limits};
     use tiff::ColorType as C;
     let mut dec = Decoder::new(std::io::Cursor::new(bytes))
         .map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?
@@ -1115,6 +1185,17 @@ pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool
         }
     };
     let img = dec.read_image().map_err(|e| crate::tf!("TIFF illisible : {e}", "unreadable TIFF: {e}"))?;
+    Ok(TiffSamples { w, h, nc, kind, img })
+}
+
+/// TIFF via the `tiff` decoder: 8/16/32-bit integers, 16/32/64-bit floats, grey / RGB / RGBA / CMYK.
+/// Returns (w, h, RGBA f32, float?, alpha?).
+pub fn tiff_rgba_f32(bytes: &[u8]) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
+    tiff_to_f32(tiff_samples(bytes)?)
+}
+
+fn tiff_to_f32(TiffSamples { w, h, nc, kind, img }: TiffSamples) -> ReadResult<(u32, u32, Vec<f32>, bool, bool)> {
+    use tiff::decoder::DecodingResult as R;
     let (v, is_float): (Vec<f32>, bool) = match img {
         R::U8(v) => (v.iter().map(|x| *x as f32 / 255.0).collect(), false),
         R::U16(v) => (v.iter().map(|x| *x as f32 / 65535.0).collect(), false),
@@ -1191,7 +1272,17 @@ pub fn decode_tiff(bytes: &[u8]) -> ReadResult<Frame> {
             }
         }
     }
-    let (w, h, f, is_float, has_alpha) = tiff_rgba_f32(bytes)?;
+    let s = tiff_samples(bytes)?;
+    // 16-bit integers: directly to half floats
+    if let (tiff::decoder::DecodingResult::U16(v), 0 | 2 | 3) = (&s.img, s.kind) {
+        let n = s.w as usize * s.h as usize;
+        // the decoder may return more samples per pixel (extra channels): go by the size
+        let spp = v.len().checked_div(n).unwrap_or(0);
+        if spp >= s.nc && v.len() == n * spp {
+            return Ok(frame_from_u16(s.w, s.h, v, s.nc, spp));
+        }
+    }
+    let (w, h, f, is_float, has_alpha) = tiff_to_f32(s)?;
     let alpha_varies = has_alpha && f.as_chunks::<4>().0.iter().any(|p| p[3] < 0.98);
     // never deeper than the source: an 8-bit TIFF stays 8-bit (half the memory)
     if !is_float && tiff_bits(bytes) <= 8 {
@@ -1284,6 +1375,54 @@ mod hdr_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 16-bit PNG and TIFF read straight to half floats: the values of the f32 path, without an alpha the source
+    /// doesn't have.
+    #[test]
+    fn sixteen_bit_images_match_the_f32_path() {
+        use image::{ExtendedColorType as C, ImageEncoder};
+        let (w, h) = (33u32, 7u32);
+        for (color, nc) in [(C::L16, 1usize), (C::La16, 2), (C::Rgb16, 3), (C::Rgba16, 4)] {
+            let v: Vec<u16> = (0..w as usize * h as usize * nc).map(|i| (i * 7919 % 65536) as u16).collect();
+            let raw: Vec<u8> = v.iter().flat_map(|x| x.to_ne_bytes()).collect();
+            let mut png = vec![];
+            image::codecs::png::PngEncoder::new(&mut png).write_image(&raw, w, h, color).unwrap();
+            let mut files = vec![("png", png)];
+            if nc != 2 {
+                let mut tif = std::io::Cursor::new(vec![]);
+                image::codecs::tiff::TiffEncoder::new(&mut tif).write_image(&raw, w, h, color).unwrap();
+                files.push(("tif", tif.into_inner()));
+            }
+            for (ext, bytes) in files {
+                let f = decode_image(&bytes, Path::new(&format!("a.{ext}")), None, false).unwrap();
+                let alpha = nc == 2 || nc == 4;
+                assert_eq!(matches!(f.pixels, Pixels::Rgb16(_)), !alpha, "{ext} {color:?}");
+                assert_eq!((f.w, f.h, f.alpha_varies), (w, h, alpha));
+                let want = image::load_from_memory(&bytes).unwrap().into_rgba32f().into_raw();
+                for (i, p) in want.chunks(4).enumerate() {
+                    let got = f.pixel(i as u32 % w, i as u32 / w);
+                    assert_eq!(got, [0, 1, 2, 3].map(|k| f16::from_f32(p[k]).to_f32()), "{ext} {color:?}, pixel {i}");
+                }
+            }
+        }
+    }
+
+    /// A row of a video image has the values of its pixels read one by one.
+    #[test]
+    fn yuv_row_matches_the_pixels() {
+        let (w, h) = (14u32, 10u32);
+        let plane = |w: u32, h: u32, k: u32| (0..w * h).map(|i| ((i * 37 + k * 91) % 256) as u8).collect::<Vec<u8>>();
+        for (cw, ch, full) in [(7, 5, false), (7, 10, true), (14, 10, false)] {
+            let (y, u, v) = (plane(w, h, 0), plane(cw, ch, 1), plane(cw, ch, 2));
+            let yuv = Yuv::new(&y, &u, &v, w, h, cw, ch, 0.2126, 0.0722, full);
+            for y in 0..h {
+                for (x, got) in yuv.row(w, h, y).into_iter().enumerate() {
+                    let want = yuv.rgb(w, h, x as u32, y);
+                    assert!((0..3).all(|k| (got[k] - want[k]).abs() < 1e-4), "{x},{y}: {got:?} != {want:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn reads_webp() {

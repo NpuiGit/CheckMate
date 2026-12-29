@@ -99,6 +99,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_launch();
     app.tick();
     app.take_viewport_shot(ui.ctx());
+    app.poll_copy(ui.ctx());
+    app.poll_review();
     drag_out(app, &ui.ctx().clone());
     drag_choice(app, &ui.ctx().clone());
     let errs: Vec<String> = std::mem::take(&mut *app.dragout.copy_errors.lock());
@@ -111,6 +113,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.sync_scenes();
     app.sync_note_selection();
     app.poll_note_images();
+    // damaged or unwritable note files, once the message on screen is closed
+    if app.dialog.is_none() {
+        let l = app.store.take_problems();
+        if !l.is_empty() {
+            app.warn(l.join("\n\n"));
+        }
+    }
     if let Some(t) = app.notes.dirty {
         if t.elapsed().as_secs_f32() > 0.8 {
             app.save_note();

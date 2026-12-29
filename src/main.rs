@@ -48,6 +48,7 @@ mod ui;
 mod unpack;
 mod updater;
 mod updater_ui;
+mod userfile;
 
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
@@ -80,11 +81,13 @@ impl eframe::App for CheckMate {
     }
     fn on_exit(&mut self) {
         self.app.save_note();
+        self.app.store.save_failed();
         self.app.save_session();
         self.app.asm_save();
         self.app.save_layout();
         self.app.settings.save();
         self.app.cache.shutdown();
+        self.app.finish_review_export();
     }
 }
 
@@ -178,11 +181,11 @@ fn main() -> eframe::Result<()> {
         .with_drag_and_drop(true)
         .with_title(format!("{} {}", app::APP_NAME, app::VERSION));
     // remembered layout: size, position, full screen
-    {
+    let _color = {
         let mut st = settings::Settings::load();
         // language and color config chosen in the settings, loaded before the first frame
         i18n::init(&mut st);
-        color::init(color::Source::from_settings(&st));
+        let loading = color::init(color::Source::from_settings(&st));
         // menu written by an older version: add "Open as A / B" (in the language just loaded)
         shell_menu::upgrade();
         let (w, h) = (st.get_f64("layout/win_w", 0.0) as f32, st.get_f64("layout/win_h", 0.0) as f32);
@@ -200,7 +203,8 @@ fn main() -> eframe::Result<()> {
         if !st.get_bool(VSYNC_KEY, true) {
             wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
-    }
+        loading
+    };
     viewport = viewport.with_icon(Arc::new(app_icon::for_eframe()));
     let options =
         eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, wgpu_options, ..Default::default() };

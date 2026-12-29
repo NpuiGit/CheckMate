@@ -11,6 +11,36 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Changed
+
+- Video export is faster (about 1.5 times for H.264, 1.3 times for ProRes from HD EXRs) and takes less memory: images are
+  read, rendered and encoded at the same time.
+- ProRes exports keep the precision of 16-bit and EXR images: dark gradients no longer show the steps of 8-bit colors.
+- Exports and captures smaller than the images (half size, custom size, B larger than A) average all the pixels, like the
+  viewer when it is zoomed out: no more jagged edges nor flickering details.
+- CheckMate opens faster: the color configuration is analysed while the window is being created.
+- The review preview, the review export and the copy of an image (Ctrl+C, whole image) no longer freeze the window: they
+  are prepared in the background, with their progress. The review PDF itself is ready about twice as fast.
+- 16-bit TIFF and PNG images are read faster and take less memory in the cache.
+
+### Fixed
+
+- Overlay: exports and captures use the matte as it is in the file, like the viewer. It went through the color conversion,
+  which changed its soft edges.
+- The hint of the ProRes 4444 export said 12 bits: the file is written in 10 bits.
+
+- Two CheckMate windows open at the same time (or a dev build next to the installed version) no longer erase each
+  other's notes, projects and settings: each one only writes what it changed. An Assemble edit changed in both is kept
+  twice, with a message.
+- A damaged notes or settings file is no longer replaced without a word: a message says so, and the file is kept next to
+  the new one (`….unreadable-<date>.json.bak`). Notes that can't be saved are reported too, and saved again later.
+- Video export: a failed or cancelled export no longer deletes the file of a former export. Frames that can't be read
+  (black in the movie) are listed at the end instead of being passed over.
+- A movie that is cut short or can't be decoded says so, in the banner or in the viewer, instead of just stopping.
+- A folder with images whose numbers are very far apart (1 and 60,000,000) no longer slows CheckMate down nor fills the
+  memory.
+- An image added to a note shows up as soon as it is imported.
+
 ## [0.10.1]
 
 ### Changed

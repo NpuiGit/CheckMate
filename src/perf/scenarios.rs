@@ -55,6 +55,9 @@ pub const TABLE: &[Scenario] = &[
     s("movie/fill", 0.25, "frame cache: a whole movie, HD MPEG-4, 500 images (needs ffmpeg)"),
     s("movie/jump", 0.25, "same movie just opened: jump to 90 % of it until its image is there"),
     s("movie/drag", 0.25, "same: timeline dragged, time between two images shown"),
+    s("export/render", 0.20, "one HD EXR frame rendered for a ProRes export (ACES 2.0 SDR), all cores"),
+    s("export/render-half", 0.20, "same, exported at half size"),
+    s("export/movie", 0.25, "ProRes 422 HQ of 16 HD EXR frames: read, rendered, encoded (needs ffmpeg)"),
     s("ui/frame-empty", 0.20, "interface frame, nothing loaded"),
     s("ui/frame-browser", 0.20, "interface frame, project with 8 shots expanded"),
     s("ui/open-clip", 0.25, "open an EXR sequence until its first frame is ready"),
@@ -82,6 +85,7 @@ pub const GROUPS: &[Group] = &[
     ("scan/", scan),
     ("cache/", cache),
     ("movie/", movie),
+    ("export/", export),
     ("ui/", ui),
     ("startup/", startup),
 ];
@@ -349,6 +353,49 @@ fn movie(r: &mut Runner, fx: &Fixtures) {
             none,
         );
     }
+}
+
+// ------------------------------------------------------------------ video export
+
+fn export(r: &mut Runner, fx: &Fixtures) {
+    let mut h = Headless::new(None);
+    h.app.open_file(fx.sequence().to_path_buf());
+    assert!(h.until(Duration::from_secs(60), Headless::a_cached), "perf: sequence not cached");
+    let snap = h.app.snap(crate::render::Mode::A);
+    let (frame, _) = h.app.frames_at(FIRST_FRAME);
+    for (name, w, hh) in [("export/render", W, H), ("export/render-half", W / 2, H / 2)] {
+        r.measure(
+            find(name),
+            SHORT,
+            || {
+                timed(|| {
+                    drop(snap.render_as::<u16>(frame.as_deref(), None, w, hh, crate::render::FULL).expect("render"))
+                })
+            },
+            megapixels_per_s,
+        );
+    }
+    if !r.wants("export/movie") {
+        return;
+    }
+    if crate::movie::tool("ffmpeg").is_none() {
+        eprintln!("perf: no ffmpeg, export/movie skipped");
+        return;
+    }
+    const FRAMES: i64 = 16;
+    let out = fx.sequence().parent().expect("folder").with_extension("mov");
+    r.measure(
+        find("export/movie"),
+        LONG,
+        || {
+            timed(|| {
+                let range = (FIRST_FRAME, FIRST_FRAME + FRAMES - 1);
+                crate::export_ui::export_now(&mut h.app, 1, range, &out).expect("perf: export");
+            })
+        },
+        ms_to_per_s(FRAMES as f64),
+    );
+    let _ = std::fs::remove_file(&out);
 }
 
 // ------------------------------------------------------------------ interface

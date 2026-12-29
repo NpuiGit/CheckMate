@@ -24,6 +24,8 @@ pub struct ClipShared {
     pub errors: Mutex<HashMap<i64, String>>,
     pub size: Mutex<Option<(u32, u32)>>,
     pub movie_count: AtomicUsize,
+    /// movie that ends well before its announced length, with an error: message to show
+    pub damaged: Mutex<Option<String>>,
     /// movie: approximate images shown while the playhead moves fast (`FrameCache::peek`)
     peek: Mutex<Peek>,
 }
@@ -49,6 +51,7 @@ impl ClipShared {
             errors: Mutex::new(HashMap::new()),
             size: Mutex::new(size),
             movie_count: AtomicUsize::new(count),
+            damaged: Mutex::new(None),
             peek: Default::default(),
         })
     }
@@ -107,6 +110,10 @@ impl ClipShared {
         v.sort_unstable();
         v.dedup();
         v
+    }
+    /// Movie that gave no image at all (or no ffmpeg): why.
+    pub fn movie_error(&self) -> Option<String> {
+        self.errors.lock().values().next().filter(|_| self.is_movie()).cloned()
     }
     pub fn error(&self, f: i64) -> Option<String> {
         self.errors.lock().get(&f).cloned()
@@ -1023,10 +1030,27 @@ fn decode_segment(
         from = from.saturating_sub(back);
         back *= 4;
     };
+    let res = match res {
+        Ok(0) if !reached_end && !stop.stopped() => {
+            let m = stop.message();
+            Err(if m.is_empty() { crate::i18n::tr("aucune image").to_string() } else { m })
+        }
+        r => r,
+    };
     match res {
         // natural end of file: exact image count
         Ok(n) if n > 0 && !reached_end && !stop.stopped() => {
             clip.movie_count.store(n, Ordering::Relaxed);
+            let m = stop.message();
+            // the announced length can be an estimate, off by an image or two: only with an error from ffmpeg
+            if n + 2 < info.count && !m.is_empty() {
+                log::warn!("{}: {n} images out of {}: {m}", clip.seq.movie_path.display(), info.count);
+                *clip.damaged.lock() = Some(crate::tf!(
+                    "vidéo abîmée ou incomplète : {n} images lues sur {}",
+                    "damaged or incomplete movie: {n} of {} frames read",
+                    info.count
+                ));
+            }
             true
         }
         Ok(_) => true,
