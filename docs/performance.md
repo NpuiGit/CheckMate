@@ -76,21 +76,22 @@ Close every heavy program while measuring, and keep the laptop on mains power.
 
 ### Reference figures
 
-Linux x86-64, 4 CPUs (cloud container), `--release`, December 2026, CheckMate 0.5.6. For orders of magnitude
+Linux x86-64, 4 CPUs (cloud container), `--release`, December 2026, after 0.10.1. For orders of magnitude
 only: compare builds on one machine, never figures between machines.
 
 | Scenario | Median | |
 |---|---:|---|
-| `startup/process` | 115 ms | no window, no GPU |
-| `decode/exr-zip` | 33 ms | ≈ 30 frames/s per core |
-| `decode/exr-piz` / `exr-dwaa` / `exr-none` | 31 / 17 / 4.6 ms | |
-| `decode/exr-zip-f32` | 106 ms | float EXR: 3× a half EXR |
-| `decode/exr-zip-aov` | 85 ms | one AOV of a 13-channel file: 2.5× the whole RGBA file |
-| `color/bake-rgba` | 68 ms | 8-bit cache conversion, one core: as much as the decoding |
-| `cache/fill` / `cache/fill-8bit` | 0.6 / 1.5 s | 48 frames: 80 / 33 frames/s |
-| `cache/seek` | 13 ms | |
-| `ui/frame-clip`, `ui/playback` | 0.3 ms | CPU side of an interface frame |
-| `scan/shots` | 12 ms | 216 versions, local disk |
+| `startup/process` | 370 ms | no window, no GPU |
+| `decode/exr-zip` | 37 ms | ≈ 27 frames/s per core |
+| `decode/exr-piz` / `exr-dwaa` / `exr-none` | 37 / 24 / 6.2 ms | |
+| `decode/exr-zip-f32` | 110 ms | float EXR: 3× a half EXR |
+| `decode/exr-zip-aov` | 90 ms | one AOV of a 13-channel file: 2.5× the whole RGBA file |
+| `color/bake-rgba` | 64 ms | 8-bit cache conversion, one core: more than the decoding |
+| `cache/fill` / `cache/fill-8bit` | 0.65 / 1.6 s | 48 frames: 74 / 30 frames/s |
+| `cache/seek` | 16 ms | |
+| `ui/frame-clip`, `ui/playback` | 0.2 ms | CPU side of an interface frame |
+| `scan/shots` | 10 ms | 216 versions, local disk |
+| `export/review` | 0.7 s | review PDF of 8 notes |
 
 ## In CI: the Perf job
 
