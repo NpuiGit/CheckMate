@@ -11,6 +11,20 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Fixed
+
+- Two CheckMate windows open at the same time (or a dev build next to the installed version) no longer erase each
+  other's notes, projects and settings: each one only writes what it changed. An Assemble edit changed in both is kept
+  twice, with a message.
+- A damaged notes or settings file is no longer replaced without a word: a message says so, and the file is kept next to
+  the new one (`….unreadable-<date>.json.bak`). Notes that can't be saved are reported too, and saved again later.
+- Video export: a failed or cancelled export no longer deletes the file of a former export. Frames that can't be read
+  (black in the movie) are listed at the end instead of being passed over.
+- A movie that is cut short or can't be decoded says so, in the banner or in the viewer, instead of just stopping.
+- A folder with images whose numbers are very far apart (1 and 60,000,000) no longer slows CheckMate down nor fills the
+  memory.
+- An image added to a note shows up as soon as it is imported.
+
 ## [0.10.1]
 
 ### Changed

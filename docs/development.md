@@ -59,6 +59,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `app/` | application state and logic, one topic per file (see below) |
 | `ui/` | interface, one area per file (see below) |
 | `settings.rs`, `settings_ui.rs` | persisted settings (`settings.json`) and Settings window |
+| `userfile.rs` | JSON files of the user folder shared by every open window: lock, atomic write, three-way merge on save, damaged file set aside |
 | `attachments.rs` | reference images of the notes: import (file picker, dropped files), shrink, store by hash in `annotations\attachments\` |
 | `pdf.rs` | minimal PDF writer for the review export (Helvetica text, JPEG / Flate images); pages also list what they draw, for the preview |
 | `cursor.rs` | annotation cursor: on Windows a system cursor (window subclassed for `WM_SETCURSOR`), so it never lags; drawn by the viewer elsewhere |
@@ -237,6 +238,10 @@ and 0.5.3 (Windows Credential Manager, "CheckMate/github"; outside Windows: `git
 launch by `updater::forget_legacy_token`. The annotation files are in
 format 2 (notes over frame ranges, since 0.7.0); those of CheckMate 0.1 to 0.6 are converted when opened, the old
 file kept as `.v1.json.bak`. Don't break the format without a migration.
+
+Several windows can write these files. Save through `userfile.rs`: read the file again under its `write.lock`, `merge` the
+changes made since this window last read or wrote it, then write. A new list whose items should be merged one by one goes
+in `userfile::LISTS`, or gives its items an `id`.
 
 ## Documentation screenshots
 

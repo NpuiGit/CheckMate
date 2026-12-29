@@ -1,6 +1,7 @@
 //! English translations — Viewer, HUD, color picker and loupe.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("aucune image", "no image"),
     ("aucun objet", "no object"),
     ("illisible", "unreadable"),
     ("Pxl :", "Pxl:"),

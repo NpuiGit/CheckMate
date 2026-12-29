@@ -111,6 +111,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.sync_scenes();
     app.sync_note_selection();
     app.poll_note_images();
+    // damaged or unwritable note files, once the message on screen is closed
+    if app.dialog.is_none() {
+        let l = app.store.take_problems();
+        if !l.is_empty() {
+            app.warn(l.join("\n\n"));
+        }
+    }
     if let Some(t) = app.notes.dirty {
         if t.elapsed().as_secs_f32() > 0.8 {
             app.save_note();

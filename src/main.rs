@@ -48,6 +48,7 @@ mod ui;
 mod unpack;
 mod updater;
 mod updater_ui;
+mod userfile;
 
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
@@ -80,6 +81,7 @@ impl eframe::App for CheckMate {
     }
     fn on_exit(&mut self) {
         self.app.save_note();
+        self.app.store.save_failed();
         self.app.save_session();
         self.app.asm_save();
         self.app.save_layout();

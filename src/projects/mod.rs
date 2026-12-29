@@ -9,6 +9,7 @@ mod migrate;
 pub mod templates;
 
 use crate::pipeline::Pipeline;
+use crate::userfile::{self, Disk};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -173,11 +174,19 @@ pub struct Store {
     active: String,
     /// None: nothing is written (benchmarks, tests, or a file that can't be read right now)
     path: Option<PathBuf>,
-    /// content of the file as last read or written
+    /// this window's projects as last read or written: what differs from them was changed here
     saved: String,
 }
 
 const FILE_VERSION: u32 = 1;
+
+/// Text of `theirs` with the changes from `base` to `mine` (None: unexpected content).
+fn merged(base: &str, mine: &str, theirs: &str) -> Option<String> {
+    let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).ok();
+    let out = userfile::merge(&v(base).unwrap_or_default(), &v(mine)?, &v(theirs)?);
+    let text = serde_json::to_string_pretty(&out).ok()?;
+    serde_json::from_str::<File>(&text).is_ok().then_some(text)
+}
 
 impl Store {
     /// The user's projects, and a message to show if the file couldn't be read.
@@ -237,7 +246,8 @@ impl Store {
         s
     }
 
-    /// Writes the file if something changed (temporary file, then rename: never half-written).
+    /// Writes the file if something changed here, over what another window may have saved since. The projects shown
+    /// in this window stay as they are until the next launch.
     pub fn save(&mut self) {
         let Some(path) = &self.path else { return };
         let f = File { version: FILE_VERSION, active: self.active.clone(), projects: self.list.clone() };
@@ -245,11 +255,26 @@ impl Store {
         if text == self.saved {
             return;
         }
-        if let Some(d) = path.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = path.with_extension("json.tmp");
-        match std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, path)) {
+        let _lock = userfile::lock(path);
+        let out = match userfile::read(path) {
+            Disk::Text(t) if t != self.saved => match serde_json::from_str::<File>(&t) {
+                // saved by a later CheckMate meanwhile: no longer written here
+                Ok(f) if f.version > FILE_VERSION => {
+                    log::warn!("projects: {} comes from a later version, not written", path.display());
+                    self.path = None;
+                    return;
+                }
+                Ok(_) => merged(&self.saved, &text, &t).unwrap_or_else(|| text.clone()),
+                Err(_) => match userfile::set_aside(path) {
+                    Ok(_) => text.clone(),
+                    Err(e) => return log::warn!("projects: not written: {e}"),
+                },
+            },
+            // `saved` stays as it is: tried again at the next save
+            Disk::Unreadable(e) => return log::warn!("projects: not written: {e}"),
+            _ => text.clone(),
+        };
+        match userfile::write(path, &out) {
             Ok(()) => self.saved = text,
             Err(e) => log::warn!("projects: {} not written: {e}", path.display()),
         }
@@ -351,6 +376,31 @@ mod tests {
         s.add(sample());
         s.save();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn two_windows_keep_each_other_s_projects() {
+        let path = temp_dir("two").join("projects.json");
+        let mut a = Store { path: Some(path.clone()), ..Default::default() };
+        a.add(sample());
+        a.save();
+        let open = || Store::from_text(path.clone(), std::fs::read_to_string(&path).unwrap()).0;
+        let mut b = open();
+        b.add(Project::new("window b", "/srv/b", templates::builtin().folders));
+        b.list[0].add_bookmark(Bookmark { folder: "shots".into(), shot: "0030".into(), ..Default::default() });
+        b.save();
+        a.add(Project::new("window a", "/srv/a", templates::builtin().folders));
+        a.list[0].media.push("/srv/refs/other.mov".into());
+        a.save();
+        let s = open();
+        assert_eq!(s.list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["demo", "window b", "window a"]);
+        assert_eq!((s.list[0].bookmarks.len(), s.list[0].media.len()), (3, 2));
+        // a project deleted in one window doesn't come back from the other
+        a.list.retain(|p| p.name != "demo");
+        a.save();
+        b.set_active("");
+        b.save();
+        assert_eq!(open().list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["window b", "window a"]);
     }
 
     #[test]

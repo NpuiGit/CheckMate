@@ -216,7 +216,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
             v.push((tr("En mémoire"), d.to_string()));
         }
         v.push((tr("Frames"), format!("{n}  ({} - {})", seq.first(), seq.last())));
-        let miss = seq.bad_frames().len();
+        let miss = seq.bad_count();
         if miss > 0 {
             v.push((tr("Manquantes"), miss.to_string()));
         }

@@ -126,7 +126,7 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
         .filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &a.seq) && s.has_bad())
         .collect();
     if !other.is_empty() {
-        let nb: usize = other.iter().map(|s| s.bad_frames().len()).sum();
+        let nb: usize = other.iter().map(|s| s.bad_count()).sum();
         miss += &crate::tf!(
             "{}+{nb} dans {} autre{} séq.",
             "{}+{nb} in {} other{} seq.",
@@ -134,6 +134,11 @@ pub(super) fn hud(app: &App, p: &egui::Painter, rect: Rect, images: &[Rect]) {
             other.len(),
             if other.len() > 1 { "s" } else { "" }
         );
+    }
+    for (tag, c) in [("", Some(a)), ("B : ", app.b.as_ref().filter(|_| app.cmp.mode != Mode::A))] {
+        if let Some(d) = c.and_then(|c| c.shared.damaged.lock().clone()) {
+            miss += &format!("{}⚠ {tag}{d}", if miss.is_empty() { "" } else { " · " });
+        }
     }
     if !miss.is_empty() {
         let used: f32 = runs.iter().map(|(g, _)| g.size().x + 9.0).sum();
