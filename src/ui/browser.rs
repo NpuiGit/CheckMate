@@ -1127,13 +1127,9 @@ pub(super) fn version_summary(app: &App, v: &Version) -> egui::text::LayoutJob {
         add(&seq.ext_upper(), UNK_C);
         return job;
     }
-    let bad = seq.bad_frames().len();
-    let others: usize = v
-        .sequences
-        .iter()
-        .filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &seq))
-        .map(|s| s.bad_frames().len())
-        .sum();
+    let bad = seq.bad_count();
+    let others: usize =
+        v.sequences.iter().filter(|s| s.kind == SeqKind::Images && !Arc::ptr_eq(s, &seq)).map(|s| s.bad_count()).sum();
     let col = if v.status() == Status::Error { ERR_C } else { WARN_C };
     let mut warned = true;
     if v.validated && (bad > 0 || others > 0 || !v.range_warning.is_empty()) {
@@ -1325,8 +1321,8 @@ pub(super) fn details(app: &mut App, ui: &mut egui::Ui, shot: &str, key: &str) {
         if s.kind != SeqKind::Images {
             continue;
         }
-        if !s.missing.is_empty() {
-            ui.colored_label(ERR_C, crate::tf!("Manquantes : {}", "Missing: {}", scanner::ranges(&s.missing)));
+        if !s.gaps.is_empty() {
+            ui.colored_label(ERR_C, crate::tf!("Manquantes : {}", "Missing: {}", scanner::ranges_text(&s.gaps)));
         }
         if !s.empty_files.is_empty() {
             ui.colored_label(

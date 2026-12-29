@@ -312,6 +312,8 @@ impl App {
         // benchmarks and tests: nothing of the user's
         let user = projects.is_none();
         let (projects, projects_msg) = projects.map(|p| (p, None)).unwrap_or_else(|| Store::load(&settings));
+        let msgs: Vec<String> = settings.problem().filter(|_| user).into_iter().chain(projects_msg).collect();
+        let startup_msg = (!msgs.is_empty()).then(|| msgs.join("\n\n"));
         let chans = settings.get_str("overlay/channels", "");
         // RGB at each launch (choice not remembered)
         let l_copy_full = settings.get_bool("view/copy_full", false);
@@ -374,7 +376,7 @@ impl App {
             defer_gen: 0,
             display,
             timeline: Timeline::default(),
-            dialog: projects_msg.map(|body| Dialog { title: APP_NAME.into(), body }),
+            dialog: startup_msg.map(|body| Dialog { title: APP_NAME.into(), body }),
             cache_dialog: None,
             show_help: false,
             last_title: String::new(),

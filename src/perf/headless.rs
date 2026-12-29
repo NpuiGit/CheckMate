@@ -590,6 +590,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The one saved edit of a test project.
+    fn edit_file(dir: &std::path::Path) -> std::path::PathBuf {
+        let l = std::fs::read_dir(dir.join("edits")).unwrap().flatten().map(|e| e.path());
+        l.into_iter().find(|p| p.extension().is_some_and(|e| e == "json")).unwrap()
+    }
+
     #[test]
     fn assemble_edit_comes_back_at_the_next_launch() {
         let (dir, mut h) = assembled("saved");
@@ -613,7 +619,7 @@ mod tests {
         h.app.set_assemble(false);
         let store = std::mem::take(&mut h.app.projects);
         drop(h);
-        let file = std::fs::read_dir(dir.join("edits")).unwrap().next().unwrap().unwrap().path();
+        let file = edit_file(&dir);
         std::fs::write(&file, "{ later").unwrap();
         let mut h = with_store(&dir, store);
         h.app.asm.dir = Some(dir.join("edits"));
@@ -624,6 +630,28 @@ mod tests {
         });
         h.app.asm_save();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ later");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same edit in two windows: looking at it never writes over the other's, changing it keeps the other's aside.
+    #[test]
+    fn assemble_edit_of_another_window_is_kept() {
+        let (dir, mut h) = assembled("two_windows");
+        h.app.asm_edit(|e| e.set_speed(1, 50.0));
+        h.app.asm_save();
+        let file = edit_file(&dir);
+        let other = std::fs::read_to_string(&file).unwrap().replace("50.0", "75.0");
+        std::fs::write(&file, &other).unwrap();
+        // only the playhead moved here
+        h.app.set_pos(h.app.asm.pos + 3);
+        h.app.asm_save();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), other);
+        assert!(h.app.dialog.is_none());
+        h.app.asm_edit(|e| e.set_speed(1, 25.0));
+        h.app.asm_save();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("25.0"));
+        assert_eq!(std::fs::read_to_string(file.with_extension("other.json.bak")).unwrap(), other);
+        assert!(h.app.dialog.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1396,6 +1424,64 @@ mod tests {
             .is_ok_and(|s| s.success());
         assert!(ok, "test movie not written");
         Some(mov)
+    }
+
+    /// A movie cut short, or without any readable image, says so instead of just stopping. Needs ffmpeg.
+    #[test]
+    fn damaged_movies_say_so() {
+        let Some(mov) = long_gop("damaged", 500) else { return };
+        // index first, so that a cut file still opens
+        let whole = mov.with_extension("start.mov");
+        let ok = crate::movie::command_pub("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(&mov)
+            .args(["-c", "copy", "-movflags", "+faststart"])
+            .arg(&whole)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "test movie not written");
+        let bytes = std::fs::read(&whole).unwrap();
+        let done = |a: &App| a.a.as_ref().is_some_and(|c| c.shared.damaged.lock().is_some());
+
+        let mut h = Headless::new(None);
+        h.app.open_file(whole.clone());
+        assert!(h.until(Duration::from_secs(30), |a| cached(a, 0) == 500), "movie not cached");
+        assert!(!done(&h.app), "nothing wrong with this one");
+
+        std::fs::write(&whole, &bytes[..bytes.len() / 2]).unwrap();
+        h.app.open_file(whole.clone());
+        assert!(h.until(Duration::from_secs(30), done), "cut movie: nothing said");
+        assert!(h.app.image_for(0, 1).0.is_some(), "its first images are there");
+
+        let data = bytes.windows(4).position(|w| w == b"mdat").unwrap() + 4;
+        let mut empty = bytes.clone();
+        empty[data..].fill(0);
+        std::fs::write(&whole, &empty).unwrap();
+        h.app.open_file(whole.clone());
+        let said = |a: &App| a.image_for(0, 100).1.is_some();
+        assert!(h.until(Duration::from_secs(30), said), "unreadable movie: nothing said");
+        let _ = (std::fs::remove_file(mov), std::fs::remove_file(whole));
+    }
+
+    /// Two images with very distant numbers open as fast as any other sequence.
+    #[test]
+    fn distant_frame_numbers() {
+        let d = std::env::temp_dir().join(format!("checkmate_distant_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["00000001", "60000000"] {
+            image::RgbImage::new(32, 18).save(d.join(format!("p.{f}.png"))).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.open_file(d.join("p.00000001.png"));
+        assert!(h.until(Duration::from_secs(5), Headless::a_ready));
+        assert_eq!(h.app.a.as_ref().unwrap().seq.missing_count(), 59_999_998);
+        for _ in 0..3 {
+            h.frame();
+        }
+        let best = (0..5).map(|_| h.frame()).min().unwrap();
+        assert!(best < Duration::from_millis(100), "{best:?} per interface frame");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn pixels(f: &crate::readers::Frame) -> Vec<[f32; 4]> {

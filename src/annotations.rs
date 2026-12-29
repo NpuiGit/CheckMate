@@ -3,9 +3,12 @@
 //! Stored as JSON in the user folder (never on the server): %APPDATA%/CheckMate/annotations/
 //! Files of CheckMate 0.1 to 0.6 (per-frame format) are migrated when read, the old file kept as `.v1.json.bak`.
 
+use crate::userfile::{self, Disk};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Shape {
@@ -170,8 +173,10 @@ impl FileData {
             if shapes.is_empty() {
                 continue;
             }
+            // same id each time the old file is read: two windows that migrate it don't end up with every note twice
+            let id = sha1_smol::Sha1::from(format!("{}-{}-{k}", self.path, self.saved)).digest().to_string();
             self.notes.push(Note {
-                id: new_id(),
+                id: id[..16].to_string(),
                 frame_in: f,
                 frame_out: f,
                 text: String::new(),
@@ -198,31 +203,72 @@ pub struct VersionNotes {
     /// shot changes (scene detection markers): first frame of each shot, sorted;
     /// None until the movie is analysed (Some(empty): analysed, no cut found)
     pub cuts: Option<Vec<i64>>,
+    /// content of the file as last read or written here; different when another window saved since
+    disk: String,
+    /// the last save failed
+    unsaved: bool,
+    /// messages for the user (damaged file, notes that can't be saved), see [`AnnotationStore::take_problems`]
+    problems: Problems,
 }
 
+type Problems = Arc<Mutex<Vec<String>>>;
+
 impl VersionNotes {
-    fn load(path: &str, file: PathBuf) -> Self {
-        let mut n = VersionNotes { path: path.into(), file, notes: vec![], note: String::new(), cuts: None };
-        if let Ok(s) = std::fs::read_to_string(&n.file) {
-            if let Ok(mut d) = serde_json::from_str::<FileData>(&s) {
-                if d.migrate() {
-                    // keep the format-1 file next to the new one, once (older CheckMate can't read format 2)
-                    let bak = n.file.with_extension("v1.json.bak");
-                    if !bak.exists() {
-                        let _ = std::fs::write(&bak, &s);
-                    }
-                }
-                n.notes = d.notes.into_iter().filter(|x| !x.is_empty()).collect();
-                n.note = d.note;
-                n.cuts = d.cuts.map(|mut c| {
-                    c.sort_unstable();
-                    c.dedup();
-                    c
-                });
-                n.sort();
-            }
+    fn new(path: &str, file: PathBuf) -> Self {
+        VersionNotes {
+            path: path.into(),
+            file,
+            notes: vec![],
+            note: String::new(),
+            cuts: None,
+            disk: String::new(),
+            unsaved: false,
+            problems: Problems::default(),
         }
+    }
+    #[cfg(test)]
+    fn load(path: &str, file: PathBuf) -> Self {
+        Self::load_with(path, file, Problems::default())
+    }
+    fn load_with(path: &str, file: PathBuf, problems: Problems) -> Self {
+        let mut n = VersionNotes { problems, ..Self::new(path, file) };
+        let e = match userfile::read(&n.file) {
+            Disk::Missing => return n,
+            Disk::Unreadable(e) => e.to_string(),
+            Disk::Text(s) => match serde_json::from_str::<FileData>(&s) {
+                Ok(mut d) => {
+                    if d.migrate() {
+                        // keep the format-1 file next to the new one, once (older CheckMate can't read format 2)
+                        let bak = n.file.with_extension("v1.json.bak");
+                        if !bak.exists() {
+                            let _ = std::fs::write(&bak, &s);
+                        }
+                    }
+                    n.take(d);
+                    n.disk = s;
+                    return n;
+                }
+                Err(e) => e.to_string(),
+            },
+        };
+        log::warn!("notes: {} unreadable: {e}", n.file.display());
+        n.problems.lock().push(crate::tf!(
+            "Les notes de cette version n'ont pas pu être lues :\n{}\n{e}\n\nLe fichier n'est pas modifié. S'il est abîmé, il sera gardé à côté du nouveau à la prochaine note.",
+            "The notes of this version could not be read:\n{}\n{e}\n\nThe file is left untouched. If it is damaged, it will be kept next to the new one at the next note.",
+            n.file.display()
+        ));
         n
+    }
+    /// Notes, general note and cuts of a file.
+    fn take(&mut self, d: FileData) {
+        self.notes = d.notes.into_iter().filter(|x| !x.is_empty()).collect();
+        self.note = d.note;
+        self.cuts = d.cuts.map(|mut c| {
+            c.sort_unstable();
+            c.dedup();
+            c
+        });
+        self.sort();
     }
     pub fn sort(&mut self) {
         self.notes.sort_by(|a, b| (a.frame_in, &a.created).cmp(&(b.frame_in, &b.created)));
@@ -393,7 +439,8 @@ impl VersionNotes {
             self.save();
         }
     }
-    pub fn save(&self) {
+    /// Writes the notes. Those another window saved since are kept, and shown here from now on.
+    pub fn save(&mut self) {
         let d = FileData {
             version: FORMAT,
             path: self.path.clone(),
@@ -403,16 +450,58 @@ impl VersionNotes {
             cuts: self.cuts.clone(),
             frames: BTreeMap::new(),
         };
-        if let Some(dir) = self.file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = self.file.with_extension("json.tmp");
-        if let Ok(s) = serde_json::to_string_pretty(&d) {
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.file);
+        let Ok(mut text) = serde_json::to_string_pretty(&d) else { return };
+        let _lock = userfile::lock(&self.file);
+        let mut merged = None;
+        let done = match userfile::read(&self.file) {
+            Disk::Text(t) if t != self.disk => match serde_json::from_str::<FileData>(&t) {
+                Ok(theirs) => {
+                    if let Some((s, d)) = merge(&self.disk, &text, theirs) {
+                        (text, merged) = (s, Some(d));
+                    }
+                    Ok(())
+                }
+                Err(_) => userfile::set_aside(&self.file).map(|_| ()),
+            },
+            Disk::Unreadable(e) => Err(e),
+            _ => Ok(()),
+        };
+        if let Err(e) = done.and_then(|_| userfile::write(&self.file, &text)) {
+            log::warn!("notes: {} not written: {e}", self.file.display());
+            self.unsaved = true;
+            let msg = crate::tf!(
+                "Les notes n'ont pas pu être enregistrées :\n{}\n{e}\n\nElles restent affichées. CheckMate réessaiera à la prochaine note et à la fermeture.",
+                "The notes could not be saved:\n{}\n{e}\n\nThey stay on screen. CheckMate will try again at the next note and on exit.",
+                self.file.display()
+            );
+            let mut l = self.problems.lock();
+            if !l.contains(&msg) {
+                l.push(msg);
             }
+            return;
+        }
+        (self.disk, self.unsaved) = (text, false);
+        if let Some(d) = merged {
+            // notes started here and still empty: not in the file
+            let started: Vec<Note> = self.notes.iter().filter(|n| n.is_empty()).cloned().collect();
+            self.take(d);
+            self.notes.extend(started);
+            self.sort();
         }
     }
+}
+
+/// `theirs` (the file now) with the changes from `base` (its text as last read here) to `mine`: text and content.
+fn merge(base: &str, mine: &str, mut theirs: FileData) -> Option<(String, FileData)> {
+    // both sides in the current format
+    let mut base = serde_json::from_str::<FileData>(base).unwrap_or_default();
+    base.migrate();
+    theirs.migrate();
+    let v = |d: &FileData| serde_json::from_str(&serde_json::to_string(d).ok()?).ok();
+    let out: serde_json::Value = userfile::merge(&v(&base)?, &serde_json::from_str(mine).ok()?, &v(&theirs)?);
+    let text = serde_json::to_string_pretty(&out).ok()?;
+    let d = serde_json::from_str(&text).ok()?;
+    Some((text, d))
 }
 
 fn now_stamp() -> String {
@@ -460,26 +549,35 @@ fn norm_case(path: &str) -> String {
 pub struct AnnotationStore {
     base: PathBuf,
     cache: HashMap<String, VersionNotes>,
+    problems: Problems,
 }
 
 impl AnnotationStore {
     pub fn new() -> Self {
-        AnnotationStore { base: data_dir().join("annotations"), cache: HashMap::new() }
+        Self::at(data_dir().join("annotations"))
     }
-    #[cfg(test)]
     pub fn at(base: PathBuf) -> Self {
-        AnnotationStore { base, cache: HashMap::new() }
+        AnnotationStore { base, cache: HashMap::new(), problems: Problems::default() }
+    }
+    /// Tries again to write the notes whose last save failed.
+    pub fn save_failed(&mut self) {
+        self.cache.values_mut().filter(|n| n.unsaved).for_each(VersionNotes::save);
+    }
+    /// Messages to show since the last call: damaged files, notes that couldn't be saved.
+    pub fn take_problems(&self) -> Vec<String> {
+        std::mem::take(&mut self.problems.lock())
     }
     pub fn key(path: &Path) -> String {
         norm_case(&path.to_string_lossy())
     }
     pub fn notes(&mut self, path: &Path) -> &mut VersionNotes {
         let key = Self::key(path);
-        let base = self.base.clone();
+        let (base, problems) = (&self.base, &self.problems);
         self.cache.entry(key.clone()).or_insert_with(|| {
             let h = sha1_smol::Sha1::from(key.as_bytes()).digest().to_string();
             let name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            VersionNotes::load(&path.to_string_lossy(), base.join(format!("{}_{}.json", name, &h[..16])))
+            let file = base.join(format!("{}_{}.json", name, &h[..16]));
+            VersionNotes::load_with(&path.to_string_lossy(), file, problems.clone())
         })
     }
     /// (number of notes, has a general note)
@@ -743,7 +841,7 @@ mod notes_tests {
         let old = r##"{"path":"X:/v","saved":"2026-12-01 10:00:00","note":"general","status":"retake",
             "frames":{"1029":[{"type":"free","pts":[[1,2],[3,4]]}],"1001":[{"type":"text","pts":[[0,0]],"text":"hi"}],"1050":[]}}"##;
         std::fs::write(&f, old).unwrap();
-        let n = VersionNotes::load("X:/v", f.clone());
+        let mut n = VersionNotes::load("X:/v", f.clone());
         assert_eq!(n.note, "general");
         assert_eq!(n.notes.len(), 2);
         assert_eq!((n.notes[0].frame_in, n.notes[0].frame_out), (1001, 1001));
@@ -765,7 +863,7 @@ mod notes_tests {
         let base = tmp("clear").parent().unwrap().join("annotations");
         let att = base.join("attachments");
         std::fs::create_dir_all(&att).unwrap();
-        let mut store = AnnotationStore { base: base.clone(), cache: HashMap::new() };
+        let mut store = AnnotationStore::at(base.clone());
         let (a, b) = (Path::new("X:/a_v001"), Path::new("X:/b_v002"));
         for (p, img) in [(a, "aaaa.jpg"), (b, "bbbb.png")] {
             let n = store.notes(p);
@@ -831,6 +929,58 @@ mod notes_tests {
         assert_eq!((n.notes[0].id.as_str(), n.notes[0].frame_in, n.notes[0].frame_out), (b.as_str(), 10, 35));
         assert_eq!(n.notes[1].id, a);
         assert_eq!(n.shapes(12).len(), 0);
+    }
+
+    /// Two windows on the same version: each keeps the notes of the other, and a deleted note stays deleted.
+    #[test]
+    fn two_windows_keep_each_other_s_notes() {
+        let f = tmp("two");
+        let shape: Shape = serde_json::from_str(r#"{"type":"free","pts":[[0.1,0.2]],"width":2.3}"#).unwrap();
+        let mut a = VersionNotes::load("X:/v", f.clone());
+        let (first, _) = a.add(10, shape.clone());
+        a.add(20, shape.clone());
+        let mut b = VersionNotes::load("X:/v", f.clone());
+        let id = a.add_empty(30);
+        a.set_text(&id, "window a");
+        a.note = "general a".into();
+        a.save();
+        b.remove(&first);
+        let (_, created) = b.add(40, shape.clone());
+        assert!(created);
+        assert_eq!(b.notes.iter().map(|n| n.frame_in).collect::<Vec<_>>(), [20, 30, 40]);
+        let started = a.add_empty(50);
+        a.add(20, shape);
+        let on_disk = VersionNotes::load("X:/v", f);
+        assert_eq!(on_disk.notes.iter().map(|n| n.frame_in).collect::<Vec<_>>(), [20, 30, 40]);
+        assert_eq!((on_disk.note.as_str(), on_disk.shapes(20).len()), ("general a", 2));
+        assert_eq!(a.notes.last().map(|n| n.id.clone()), Some(started), "a note just started stays on screen");
+        assert_eq!(a.notes[..3], on_disk.notes[..]);
+    }
+
+    /// A damaged file is reported, then kept aside when notes are saved.
+    #[test]
+    fn damaged_file_is_kept_aside() {
+        let base = tmp("damaged").parent().unwrap().to_path_buf();
+        let mut store = AnnotationStore::at(base.clone());
+        let v = Path::new("X:/v");
+        let id = store.notes(v).add_empty(1);
+        store.notes(v).set_text(&id, "precious");
+        store.notes(v).save();
+        let file = store.notes(v).file.clone();
+        let half = std::fs::read_to_string(&file).unwrap()[..120].to_string();
+        std::fs::write(&file, &half).unwrap();
+        let mut store = AnnotationStore::at(base.clone());
+        assert_eq!(store.peek(v), (0, false));
+        assert_eq!(store.take_problems().len(), 1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), half, "reading changes nothing");
+        let id = store.notes(v).add_empty(2);
+        store.notes(v).set_text(&id, "new");
+        store.notes(v).save();
+        assert_eq!(AnnotationStore::at(base.clone()).notes(v).notes[0].text, "new");
+        let kept: Vec<_> =
+            files_in(&base).into_iter().filter(|f| f.0.to_string_lossy().contains("unreadable")).collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0].0).unwrap(), half);
     }
 
     /// A text-only note is kept once it has a text; an empty one is not written.
@@ -913,8 +1063,7 @@ mod erase_tests {
     fn erase_then_restore() {
         let dir = std::env::temp_dir().join(format!("cm_erase_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let mut v =
-            VersionNotes { path: "x".into(), file: dir.join("n.json"), notes: vec![], note: String::new(), cuts: None };
+        let mut v = VersionNotes::new("x", dir.join("n.json"));
         v.add(5, shape("free", vec![[0.0, 0.0], [10.0, 0.0]]));
         v.add(5, shape("free", vec![[0.0, 50.0], [10.0, 50.0]]));
         let before = v.erase_at(5, 0, [5.0, 0.0], 2.0);

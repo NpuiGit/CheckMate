@@ -50,7 +50,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 ![Roto loaded in A, plate put in B automatically: colored matte + outline overlay](images/roto-overlay.png)
 
-- Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner.
+- Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner. A movie that ends well before its announced length because it is damaged or incomplete is reported there too.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
 - ContactSheet (AOV menu): every AOV side by side at the image size; each thumbnail keeps the image ratio, the grid
   is centered and the unused space stays black.
@@ -114,6 +114,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Playback mode (icon button right of the playback buttons): shows the current mode, a click opens the three icons: no loop (stop at the end), loop, ping-pong (back and forth). Remembered.
 - Scene detection (button right of In / Out, or of the frame rate without a range; movies only: greyed out for image sequences): analyses the edit in A (or in B when A isn't a movie; when A and B are both movies, right-click the button to choose A or B, A by default) in the background and puts a small notch on the timeline's cache bar at each shot change (a line under the button shows the progress; click it to cancel). The button then lights up. While scrubbing, the playhead snaps to a nearby notch (hold Alt to move freely). Drag a notch to move it, right-click it to delete it, double-click the timeline to add one. Click the button again to hide or show the notches; right-click it to analyse again or delete all notches. Notches are saved with the movie's notes.
 - Video export (MP4 H.264, ProRes): source A, B or A + B in the chosen comparison mode, size (original, half, custom). Sound: source track copied without re-encoding when the format allows, otherwise AAC / MP3 / PCM; with A + B, choice of A's or B's soundtrack.
+ The movie takes its final name once finished: a failed or cancelled export leaves a former file with that name as it was. Frames that couldn't be read (black in the movie) are listed at the end.
 
   ![Video export window: preview, range, size, frame rate, format, burn-ins, color, sound](images/export-video.png)
 
@@ -325,5 +326,7 @@ Everything is in `%APPDATA%\CheckMate\`, except the downloaded dev builds (nothi
 | Project templates | `pipelines\` |
 | Error / crash log | `checkmate.log`, `crash.log` |
 | Downloaded dev builds | `%LOCALAPPDATA%\CheckMate\dev\` |
+
+Several CheckMate windows can be open at once: each one saves only what it changed, so the notes, projects and settings of the others stay. Projects and settings changed in another window show up at the next launch; its notes show up here at the next note saved on the same version. An Assemble edit can't be merged: the last window that changes it saves its own, and the other one is kept next to it (`….other.json.bak`). A damaged file is never written over: a message says so and it is kept as `….unreadable-<date>.json.bak`.
 
 Settings > Cache > Annotations: **Open the annotation cache folder** opens it in Explorer; **Clear the annotation cache…** deletes the notes (comments, drawings, general note), the reference images and the shot detection cut marks of every media. A confirmation first lists what will be deleted (number of media, images, size) and offers to keep the notes of the version open in A (checked by default). The files don't go to the Recycle Bin: export the review as a PDF first to keep a record of it.

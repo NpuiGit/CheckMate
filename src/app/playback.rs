@@ -557,7 +557,10 @@ impl App {
                 )),
             );
         }
-        (self.cache.get(&c.shared, &c.var(), f), None)
+        let img = self.cache.get(&c.shared, &c.var(), f);
+        // a movie that can't be decoded: the reason instead of an empty view
+        let why = c.shared.movie_error().filter(|_| img.is_none());
+        (img, why)
     }
 
     pub fn refresh_timeline(&mut self) {

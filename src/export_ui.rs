@@ -78,7 +78,33 @@ pub struct Job {
     pub cancel: AtomicBool,
     pub finished: AtomicBool,
     pub error: Mutex<Option<String>>,
+    /// frames written black (missing or unreadable image) or frozen (movie shorter than announced)
+    pub bad: Mutex<Vec<i64>>,
     pub out: PathBuf,
+}
+
+impl Job {
+    /// ffmpeg writes here; becomes `out` once the export is done, so that a failed one leaves the former file alone.
+    fn part(&self) -> PathBuf {
+        let ext = self.out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+        self.out.with_extension(format!("part.{ext}"))
+    }
+    /// Ends the export: the finished file takes its name, an unfinished one is deleted.
+    fn conclude(&self, r: Result<(), String>) -> Result<(), String> {
+        let part = self.part();
+        if r.is_err() {
+            let _ = std::fs::remove_file(&part);
+            return r;
+        }
+        std::fs::rename(&part, &self.out).map_err(|e| {
+            crate::tf!(
+                "Impossible de remplacer {} ({e}) : il est peut-être ouvert dans un autre logiciel. La vidéo est gardée ici : {}",
+                "Cannot replace {} ({e}): it may be open in another application. The movie is kept here: {}",
+                self.out.display(),
+                part.display()
+            )
+        })
+    }
 }
 
 pub struct ExportWin {
@@ -422,6 +448,16 @@ fn job_state(w: &mut ExportWin, ui: &mut Ui) {
                 let name = j.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 if theme::icon_text(ui, "folder-open", crate::i18n::tr("Ouvrir le dossier")).clicked() {
                     crate::ui::open_folder(&j.out);
+                }
+                let bad = j.bad.lock().unwrap();
+                if !bad.is_empty() {
+                    let l = crate::scanner::ranges(&bad);
+                    let t = crate::tf!(
+                        "Export terminé, mais des images illisibles sont noires ou figées dans la vidéo : {l}",
+                        "Export done, but unreadable frames are black or frozen in the movie: {l}"
+                    );
+                    status(ui, "warning", theme::WARN, &t);
+                    return;
                 }
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
                 crate::icons::draw_sized(ui.painter(), r, "check-circle-fill", 16.0, theme::A);
@@ -965,6 +1001,18 @@ impl Feed {
         matches!(self, Feed::Movie { .. })
     }
 
+    /// After reading frame `f` (`got`: an image came): should it have had one of its own? A frame outside the media
+    /// (B shorter than A) is black on purpose.
+    fn lost(&self, f: i64, got: bool) -> bool {
+        match self {
+            Feed::Images { seq, shared, off, .. } => !got && (seq.first()..=seq.last()).contains(&shared.map(f + *off)),
+            Feed::Movie { shared, off, last, .. } => {
+                let ff = shared.map(f + *off);
+                (shared.first()..=shared.last()).contains(&ff) && last.as_ref().is_none_or(|l| (l.0 as i64) < ff - 1)
+            }
+        }
+    }
+
     /// Image of the player's frame `f` (frames requested in order for a movie).
     fn get(&mut self, f: i64) -> Option<Arc<Frame>> {
         match self {
@@ -1133,23 +1181,24 @@ fn start(app: &mut App, w: &mut ExportWin) {
             args.extend(["-b:a".into(), format!("{}k", w.abitrate)]);
         }
     }
-    args.extend(["-t".into(), format!("{dur:.4}"), out.to_string_lossy().to_string()]);
-    log::info!("export vidéo : ffmpeg {}", args.join(" "));
+    args.extend(["-t".into(), format!("{dur:.4}")]);
     let job = Arc::new(Job {
         done: AtomicUsize::new(0),
         total: frames.len(),
         cancel: AtomicBool::new(false),
         finished: AtomicBool::new(false),
         error: Mutex::new(None),
-        out: out.clone(),
+        bad: Mutex::new(vec![]),
+        out,
     });
+    args.push(job.part().to_string_lossy().to_string());
+    log::info!("export vidéo : ffmpeg {}", args.join(" "));
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
         let r = encode(&job, args, feeds, &snap, &frames, ow, oh, &shapes, &labels);
-        if let Err(e) = r {
+        if let Err(e) = job.conclude(r) {
             *job.error.lock().unwrap() = Some(e);
-            let _ = std::fs::remove_file(&job.out).ok().filter(|_| job.cancel.load(Ordering::SeqCst));
         }
         job.finished.store(true, Ordering::SeqCst);
         ctx.request_repaint();
@@ -1198,6 +1247,9 @@ fn encode(
             if feed.is_movie() {
                 for (i, f) in chunk.iter().enumerate() {
                     got[i][k] = feed.get(*f);
+                    if feed.lost(*f, got[i][k].is_some()) {
+                        job.bad.lock().unwrap().push(*f);
+                    }
                 }
             } else if let Feed::Images { seq, shared, layer, off } = feed {
                 let r: Vec<Option<Arc<Frame>>> = chunk
@@ -1211,6 +1263,9 @@ fn encode(
                     })
                     .collect();
                 for (i, x) in r.into_iter().enumerate() {
+                    if feed.lost(chunk[i], x.is_some()) {
+                        job.bad.lock().unwrap().push(chunk[i]);
+                    }
                     got[i][k] = x;
                 }
             }
@@ -1279,7 +1334,87 @@ fn rate_arg(fps: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::with_video_ext;
+    use super::*;
+    use crate::perf::headless::Headless;
+    use std::time::{Duration, Instant};
+
+    /// Four small images 1001 to 1004 in a new folder, opened in A.
+    fn opened(tag: &str) -> (Headless, PathBuf) {
+        let d = std::env::temp_dir().join(format!("checkmate_export_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in 1001..=1004 {
+            image::RgbImage::from_pixel(64, 36, image::Rgb([200, 100, 50])).save(d.join(format!("p.{f}.png"))).unwrap();
+        }
+        let mut h = Headless::new(None);
+        h.app.open_file(d.join("p.1001.png"));
+        assert!(h.until(Duration::from_secs(20), Headless::a_ready));
+        (h, d)
+    }
+
+    fn export(h: &mut Headless, out: &std::path::Path) -> Arc<Job> {
+        let mut w = ExportWin::open(&h.app);
+        w.out = out.to_string_lossy().to_string();
+        start(&mut h.app, &mut w);
+        let j = w.job.clone().unwrap_or_else(|| panic!("{}", w.msg));
+        let t = Instant::now();
+        while !j.finished.load(Ordering::SeqCst) {
+            assert!(t.elapsed() < Duration::from_secs(30), "export stuck");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        j
+    }
+
+    /// A failed export leaves the file of a former one alone, and nothing else in the folder.
+    #[test]
+    fn failed_export_keeps_the_former_file() {
+        let d = std::env::temp_dir().join(format!("checkmate_export_keep_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let job = Job {
+            done: AtomicUsize::new(0),
+            total: 1,
+            cancel: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            error: Mutex::new(None),
+            bad: Mutex::new(vec![]),
+            out: d.join("final.v002.mp4"),
+        };
+        assert_eq!(job.part(), d.join("final.v002.part.mp4"));
+        std::fs::write(&job.out, "former").unwrap();
+        std::fs::write(job.part(), "half").unwrap();
+        assert!(job.conclude(Err("no".into())).is_err());
+        assert!(!job.part().exists());
+        assert_eq!(std::fs::read_to_string(&job.out).unwrap(), "former");
+        std::fs::write(job.part(), "whole").unwrap();
+        assert!(job.conclude(Ok(())).is_ok());
+        assert!(!job.part().exists());
+        assert_eq!(std::fs::read_to_string(&job.out).unwrap(), "whole");
+        // the former file can't be replaced (here, a folder): the finished one stays under its temporary name
+        std::fs::remove_file(&job.out).unwrap();
+        std::fs::create_dir(&job.out).unwrap();
+        std::fs::write(job.part(), "whole").unwrap();
+        assert!(job.conclude(Ok(())).unwrap_err().contains(".part.mp4"));
+        assert!(job.part().exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A frame that can't be read is black in the movie, and said so. Needs ffmpeg.
+    #[test]
+    fn unreadable_frames_are_reported() {
+        if crate::movie::tool("ffmpeg").is_none() {
+            return;
+        }
+        let (mut h, d) = opened("bad");
+        let out = d.join("out.mp4");
+        let j = export(&mut h, &out);
+        assert_eq!((j.error.lock().unwrap().clone(), j.bad.lock().unwrap().len()), (None, 0));
+        assert!(out.exists());
+        std::fs::remove_file(d.join("p.1003.png")).unwrap();
+        let j = export(&mut h, &out);
+        assert_eq!((j.error.lock().unwrap().clone(), j.bad.lock().unwrap().clone()), (None, vec![1003]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn output_extension_follows_the_format() {

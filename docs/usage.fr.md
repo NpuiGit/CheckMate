@@ -55,7 +55,7 @@ ce choix restent en français.
 
 ![Roto chargée en A, plate mise en B automatiquement : superposition en matte coloré + contour](images/roto-overlay.png)
 
-- Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau.
+- Frames manquantes / vides : en rouge dans la barre de temps et à l'écran ; plages manquantes listées dans le bandeau. Une vidéo qui s'arrête bien avant la durée annoncée, parce qu'elle est abîmée ou incomplète, y est signalée aussi.
 - AOV des EXR multi-calques (les AOV de données passent en Raw automatiquement).
 - ContactSheet (menu AOV) : toutes les AOV côte à côte à la taille de l'image ; chaque vignette garde le ratio de
   l'image, la grille est centrée et la place restante reste noire.
@@ -121,6 +121,7 @@ ce choix restent en français.
 - Mode de lecture (bouton icône à droite des boutons de lecture) : affiche le mode en cours, un clic ouvre les trois icônes : pas de boucle (arrêt à la fin), boucle, ping-pong (aller-retour). Mémorisé.
 - Détection des plans (bouton à droite de In / Out, ou de la cadence sans plage ; vidéos seulement : grisé pour les séquences d'images) : analyse le montage en A (ou en B quand A n'est pas une vidéo ; quand A et B sont deux vidéos, clic droit sur le bouton pour choisir A ou B, A par défaut) en arrière-plan et pose une petite encoche sur la barre de cache de la timeline à chaque changement de plan (un trait sous le bouton montre l'avancement ; clic pour annuler). Le bouton s'allume alors. En se baladant dans la timeline, le curseur s'aimante à une encoche proche (Alt maintenu pour le déplacer librement). Glisser une encoche pour la déplacer, clic droit dessus pour la supprimer, double-clic sur la timeline pour en ajouter une. Un nouveau clic sur le bouton masque ou réaffiche les encoches ; clic droit sur le bouton pour relancer l'analyse ou supprimer toutes les encoches. Les encoches sont enregistrées avec les notes de la vidéo.
 - Export vidéo (MP4 H.264, ProRes) : source A, B ou A + B dans le mode de comparaison choisi, taille (originale, moitié, personnalisée). Son : copie de la piste source sans recompression quand le format l'accepte, sinon AAC / MP3 / PCM ; en A + B, choix de la bande son de A ou de B.
+ La vidéo prend son nom définitif une fois finie : un export raté ou annulé laisse intact un ancien fichier du même nom. Les images qui n'ont pas pu être lues (noires dans la vidéo) sont listées à la fin.
 
   ![Fenêtre d'export vidéo : aperçu, plage, taille, cadence, format, incrustations, couleur, son](images/export-video.png)
 
@@ -339,5 +340,7 @@ Tout est dans `%APPDATA%\CheckMate\`, sauf les builds de dev téléchargés (rie
 | Modèles de projet | `pipelines\` |
 | Journal des erreurs / plantages | `checkmate.log`, `crash.log` |
 | Builds de dev téléchargés | `%LOCALAPPDATA%\CheckMate\dev\` |
+
+Plusieurs fenêtres de CheckMate peuvent être ouvertes en même temps : chacune n'enregistre que ce qu'elle a changé, donc les notes, projets et réglages des autres restent. Les projets et réglages changés dans une autre fenêtre apparaissent au prochain lancement ; ses notes apparaissent ici à la prochaine note enregistrée sur la même version. Un montage d'Assemble ne peut pas être fusionné : la dernière fenêtre qui le change enregistre le sien, et l'autre est gardé à côté (`….other.json.bak`). Un fichier abîmé n'est jamais écrasé : un message le signale et il est gardé sous le nom `….unreadable-<date>.json.bak`.
 
 Réglages > Cache > Annotations : **Ouvrir le dossier de cache des annotations** l'ouvre dans l'Explorateur ; **Vider le cache des annotations…** supprime les notes (commentaires, dessins, note générale), les images de référence et les encoches de la détection des plans de tous les médias. Une confirmation liste d'abord ce qui sera supprimé (nombre de médias, d'images, taille) et propose de garder les notes de la version ouverte dans A (coché par défaut). Les fichiers ne passent pas par la corbeille : exportez d'abord la review en PDF pour en garder une trace.
