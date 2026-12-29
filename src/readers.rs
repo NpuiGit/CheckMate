@@ -121,6 +121,39 @@ impl Yuv {
         [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
     }
 
+    /// Row `y` of the w×h image, same values as `rgb` but computed together (chroma interpolated once per row).
+    pub fn row(&self, w: u32, h: u32, y: u32) -> Vec<[f32; 3]> {
+        let (cw, wu) = (self.cw as usize, w as usize);
+        let (sx, sy) = (self.cw as f32 / w as f32, self.ch as f32 / h as f32);
+        let cy = if self.ch < h { (y as f32 + 0.5) * sy - 0.5 } else { y as f32 };
+        let y0 = cy.floor().clamp(0.0, (self.ch - 1) as f32);
+        let fy = (cy - y0).clamp(0.0, 1.0);
+        let (y0, y1) = (y0 as usize, (y0 as usize + 1).min(self.ch as usize - 1));
+        let (yo, ys, cs) = if self.full { (0.0, 255.0, 255.0) } else { (16.0, 219.0, 224.0) };
+        let chroma = |p: &[u8]| -> Vec<f32> {
+            let (a, b) = (&p[y0 * cw..][..cw], &p[y1 * cw..][..cw]);
+            a.iter().zip(b).map(|(a, b)| (*a as f32 * (1.0 - fy) + *b as f32 * fy - 128.0) / cs).collect()
+        };
+        let (u, v) = (chroma(self.u()), chroma(self.v()));
+        let (kr, kb) = (self.kr, self.kb);
+        let kg = 1.0 - kr - kb;
+        let luma = &self.y()[y as usize * wu..][..wu];
+        luma.iter()
+            .enumerate()
+            .map(|(x, l)| {
+                let cx = if self.cw < w { (x as f32 + 0.5) * sx - 0.5 } else { x as f32 };
+                let x0 = cx.floor().clamp(0.0, (cw - 1) as f32);
+                let f = (cx - x0).clamp(0.0, 1.0);
+                let (x0, x1) = (x0 as usize, (x0 as usize + 1).min(cw - 1));
+                let (un, vn) = (u[x0] * (1.0 - f) + u[x1] * f, v[x0] * (1.0 - f) + v[x1] * f);
+                let yn = (*l as f32 - yo) / ys;
+                let r = yn + 2.0 * (1.0 - kr) * vn;
+                let b = yn + 2.0 * (1.0 - kb) * un;
+                [r, (yn - kr * r - kb * b) / kg, b].map(|c| c.clamp(0.0, 1.0))
+            })
+            .collect()
+    }
+
     /// Full conversion to 8-bit RGBA (for the GPU), same math as `rgb` but
     /// with interpolation weights precomputed per column and per row.
     pub fn to_rgba(&self, w: u32, h: u32) -> Vec<u8> {
@@ -1284,6 +1317,23 @@ mod hdr_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row of a video image has the values of its pixels read one by one.
+    #[test]
+    fn yuv_row_matches_the_pixels() {
+        let (w, h) = (14u32, 10u32);
+        let plane = |w: u32, h: u32, k: u32| (0..w * h).map(|i| ((i * 37 + k * 91) % 256) as u8).collect::<Vec<u8>>();
+        for (cw, ch, full) in [(7, 5, false), (7, 10, true), (14, 10, false)] {
+            let (y, u, v) = (plane(w, h, 0), plane(cw, ch, 1), plane(cw, ch, 2));
+            let yuv = Yuv::new(&y, &u, &v, w, h, cw, ch, 0.2126, 0.0722, full);
+            for y in 0..h {
+                for (x, got) in yuv.row(w, h, y).into_iter().enumerate() {
+                    let want = yuv.rgb(w, h, x as u32, y);
+                    assert!((0..3).all(|k| (got[k] - want[k]).abs() < 1e-4), "{x},{y}: {got:?} != {want:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn reads_webp() {
