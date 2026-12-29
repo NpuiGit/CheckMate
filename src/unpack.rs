@@ -161,14 +161,6 @@ fn make_pass(device: &wgpu::Device, label: &str, code: &str, format: wgpu::Textu
     Pass { pipeline, layout, params, src: [None, None] }
 }
 
-/// Bytes grouped by 4 (the storage buffer is read as u32).
-fn padded(mut v: Vec<u8>) -> Vec<u8> {
-    while !v.len().is_multiple_of(4) {
-        v.push(0);
-    }
-    v
-}
-
 impl Unpacker {
     /// None if the GPU (or the driver, e.g. OpenGL) doesn't support compute shaders.
     pub fn new(device: &wgpu::Device, adapter: &wgpu::Adapter) -> Option<Unpacker> {
@@ -203,7 +195,6 @@ impl Unpacker {
         target: &wgpu::Texture,
     ) -> bool {
         let slot = slot.min(1);
-        let rgb16;
         let (bytes, params, is_yuv): (&[u8], Vec<u8>, bool) = match &f.pixels {
             Pixels::Yuv(y) => {
                 let mut p = vec![];
@@ -223,16 +214,16 @@ impl Unpacker {
                 for x in [f.w, f.h, 0, 0] {
                     p.extend_from_slice(&x.to_le_bytes());
                 }
-                rgb16 = padded(bytemuck::cast_slice(v).to_vec());
-                (&rgb16[..], p, false)
+                (bytemuck::cast_slice(v), p, false)
             }
             _ => return false,
         };
-        if bytes.len() as u64 > self.max_buffer {
+        // the storage buffer is read as u32: whole words
+        let need = bytes.len().next_multiple_of(4) as u64;
+        if need > self.max_buffer {
             return false;
         }
         let pass = if is_yuv { &mut self.yuv } else { &mut self.rgb16 };
-        let need = bytes.len() as u64;
         if pass.src[slot].as_ref().map(|b| b.size() < need).unwrap_or(true) {
             pass.src[slot] = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("unpack_src"),
@@ -242,7 +233,14 @@ impl Unpacker {
             }));
         }
         let src = pass.src[slot].as_ref().unwrap();
-        queue.write_buffer(src, 0, bytes);
+        // written straight from the image, without a copy of it per frame shown
+        let (words, end) = bytes.split_at(bytes.len() / 4 * 4);
+        queue.write_buffer(src, 0, words);
+        if !end.is_empty() {
+            let mut last = [0u8; 4];
+            last[..end.len()].copy_from_slice(end);
+            queue.write_buffer(src, words.len() as u64, &last);
+        }
         queue.write_buffer(&pass.params[slot], 0, &params);
         let view = target.create_view(&Default::default());
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {

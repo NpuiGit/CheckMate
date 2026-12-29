@@ -72,7 +72,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `edit.rs` | the edit of Assemble, without interface nor media: shots with their place, cut, slip, speed, scale; what plays at each frame (`Part`), trim, roll, insertion |
 | `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
 | `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
-| `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs |
+| `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs; the config is analysed on its own thread while the window opens (`color::init`), `config()` waits for it |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |
 | `gpu.rs`, `viewer.wgsl`, `unpack.rs` | GPU viewer rendering, YUV / RGB conversions, zebras; color correction in the shader (`grade`), same math on the CPU in `color::Grade` (copy, export); levels and curves after the view (`tone`, curves table in `Params.crv` so the per-pixel `Slot` copy stays small) |
@@ -122,7 +122,8 @@ defined alongside the `App` methods that handle it:
 | `note_images.rs` | (in `notes.images`) | reference images: background import and texture loading, enlarged view |
 | `probe.rs` | `probe: Probe` | color picker and loupe |
 | `outliner.rs` | `outliner: Outliner` | Cryptomatte outliner and selection: listed layer, filter, sorted manifest names, IDs under the picker, selected IDs per layer and display mode, synced into each clip's cache variant (`ClipState::crypto_look`) |
-| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (PDF built in memory, `ReviewExport` settings) |
+| `capture.rs` | — | work done away from the interface thread: `Capture` describes a frame of the player there (view, images to read, drawings) and is rendered by a `Task` (progress, cancelled when dropped) |
+| `review.rs` | — | current view described for `render` (`snap`), A / B images, view copy, review export (`ReviewPlan`, then the PDF built in memory by a `Task`; `ReviewExport` settings) |
 | `review_preview.rs` | (in `notes.preview`) | review PDF preview before export (window in `ui/review_preview.rs`) |
 | `session.rs` | `layout: Layout` | panels, widths, full screen; saved and restored session |
 | `diagnostic.rs` | — | speed diagnostic |
@@ -281,8 +282,8 @@ OCIO doesn't run while displaying: `color_ocio.rs` reduces each input to "1D cur
 `scene_linear` role (otherwise a full 3D LUT per view), each view to "matrix then display curve" (shader mode 1,
 exact) or to a 65³ 3D LUT indexed in ACEScct (mode 3). A non-separable input (HLG, ACEScc, ADX, 3D LUT) has a full
 LUT per view, shaped by its neutral response. Each slot's `m_ref` matrix gives the linear reference value; the zebras
-don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`), the others on first
-use; OCIO's processor cache is cleared afterwards.
+don't use it: they compare the file values with the input's bounds (`Backend::zebra_bounds`). View LUTs are built in the background at startup (`warm_up`, after
+the analysis), the others on first use; OCIO's processor cache is cleared afterwards.
 
 The built-in config adds two views, as Nuke users expect: "ACES 1.0 - SDR Video" on SDR displays, taken from
 OCIO's ACES 1.3 studio config (`ocio://studio-config-v2.2.0_aces-v1.3_ocio-v2.4`, same ACES2065-1 reference and

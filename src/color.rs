@@ -10,6 +10,7 @@
 use half::f16;
 use rayon::prelude::*;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[path = "color_ocio.rs"]
@@ -106,19 +107,56 @@ pub struct Status {
     pub error: Option<String>,
 }
 
-static CONFIG: OnceLock<ColorConfig> = OnceLock::new();
-static STATUS: OnceLock<Status> = OnceLock::new();
+/// Config chosen at launch, known before it is loaded.
+static SOURCE: OnceLock<Source> = OnceLock::new();
+static CONFIG: OnceLock<(ColorConfig, Status)> = OnceLock::new();
 
 fn builtin() -> ColorConfig {
     ocio_config::load(BUILTIN_CONFIG).expect("built-in OCIO config unreadable")
 }
 
-/// Loads the requested color config, once, at launch (before the first call to `config()`).
-/// On error, the built-in config is used and the error is kept in `status()`.
-pub fn init(source: Source) {
-    if CONFIG.get().is_some() {
-        return;
+/// Chooses the color config, once, at launch (before the first call to `config()`), and loads it in the background:
+/// analysing it takes a few tenths of a second, during which the window opens. The first `config()` waits for it.
+/// To be kept until the end of the program.
+#[must_use]
+pub fn init(source: Source) -> Loading {
+    let first = SOURCE.set(source).is_ok();
+    Loading(first.then(|| {
+        std::thread::spawn(|| {
+            loaded();
+            ocio_config::warm_up(&STOP);
+        })
+    }))
+}
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// The thread that loads the config, then the view LUTs. Dropped: waits for it, as it can't be using OpenColorIO while
+/// the program ends (crash). At most one LUT, a few hundredths of a second.
+pub struct Loading(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        STOP.store(true, Ordering::Relaxed);
+        if let Some(t) = self.0.take() {
+            let _ = t.join();
+        }
     }
+}
+
+fn loaded() -> &'static (ColorConfig, Status) {
+    CONFIG.get_or_init(|| {
+        let read = || load(SOURCE.get().cloned().unwrap_or(Source::Builtin));
+        // its own threads: the shared ones may be waiting for the config
+        match rayon::ThreadPoolBuilder::new().build() {
+            Ok(pool) => pool.install(read),
+            Err(_) => read(),
+        }
+    })
+}
+
+/// Reads the requested config. On error, the built-in one is used and the error is kept in the status.
+fn load(source: Source) -> (ColorConfig, Status) {
     let mut status = Status { source: source.clone(), path: String::new(), error: None };
     let path = match &source {
         Source::Builtin => None,
@@ -156,10 +194,7 @@ pub fn init(source: Source) {
             }
         }
     };
-    if CONFIG.set(cfg).is_ok() {
-        let _ = STATUS.set(status);
-        ocio_config::warm_up();
-    }
+    (cfg, status)
 }
 
 /// Built-in OpenColorIO version.
@@ -169,11 +204,11 @@ pub fn ocio_version() -> String {
 
 /// Config loaded at launch and possible error.
 pub fn status() -> &'static Status {
-    STATUS.get_or_init(|| Status { source: Source::Builtin, path: BUILTIN_CONFIG.into(), error: None })
+    &loaded().1
 }
 
 pub fn config() -> &'static ColorConfig {
-    CONFIG.get_or_init(builtin)
+    &loaded().0
 }
 
 pub fn mat_mul(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {

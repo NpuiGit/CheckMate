@@ -25,6 +25,7 @@ mod assemble;
 mod assemble_notes;
 mod bookmarks;
 mod browser;
+mod capture;
 pub mod clipboard;
 pub mod color_tools;
 mod colors;
@@ -57,6 +58,7 @@ pub use assemble::*;
 pub use assemble_notes::*;
 pub use bookmarks::*;
 pub use browser::*;
+pub use capture::*;
 pub use colors::*;
 pub use compare::*;
 pub use crop_mask::*;
@@ -476,6 +478,7 @@ impl App {
                 shown: [None, None],
                 approx: [None, None],
                 shot_late: false,
+                copying: None,
                 rect: egui::Rect::NOTHING,
                 shot: None,
                 copy_full: l_copy_full,
@@ -517,6 +520,7 @@ impl App {
                 order: vec![],
                 images: NoteImages::default(),
                 preview: None,
+                exporting: None,
                 last_frame: None,
             },
             meta: MediaInfo {

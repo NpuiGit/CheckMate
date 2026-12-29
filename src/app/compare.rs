@@ -193,6 +193,13 @@ impl App {
 
     /// Versions of A's shot (A's department, then labo, then the others): (label, version).
     pub fn version_items(&self) -> Vec<(String, Version)> {
+        // the menu of a free sub-folder shows the folders, the header only the name
+        let label = |v: &Version| if v.in_free_tree() { v.short() } else { v.label() };
+        self.versions_beside_a().into_iter().map(|v| (label(v), v.clone())).collect()
+    }
+
+    /// Same, not copied: read at every interface frame, and a shot can have a thousand of them.
+    pub fn versions_beside_a(&self) -> Vec<&Version> {
         let Some(a) = &self.a else { return vec![] };
         let Some(shot) = self.shot_of(&a.version) else { return vec![] };
         let pipe = pipeline::of(&shot.path);
@@ -213,11 +220,7 @@ impl App {
                 continue;
             }
             if let Some(d) = shot.dept(dn) {
-                for v in &d.versions {
-                    // the menu of a free sub-folder shows the folders, the header only the name
-                    let label = if v.in_free_tree() { v.short() } else { v.label() };
-                    out.push((label, v.clone()));
-                }
+                out.extend(&d.versions);
             }
         }
         out

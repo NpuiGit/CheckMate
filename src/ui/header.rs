@@ -345,10 +345,10 @@ fn slot_item(app: &mut App, ui: &mut egui::Ui, which: usize, it: &Item, r: Rect)
 /// Lists of a slot, line by line; those hidden in Settings > A-B bar are left out.
 fn slot_items(app: &App, which: usize) -> [Vec<Item>; 2] {
     let c = if which == 0 { app.a.as_ref() } else { app.b.as_ref() };
-    let items = app.version_items();
+    let versions = app.versions_beside_a();
     let a_key = app.a.as_ref().map(|a| a.version.key());
-    // entries the menu would list: B offers "(aucune)" + the versions other than A's
-    let n = if which == 0 { items.len() } else { 1 + items.iter().filter(|(_, v)| Some(v.key()) != a_key).count() };
+    // does the menu offer a choice? B's lists "(aucune)" + the versions other than A's
+    let choice = if which == 0 { versions.len() > 1 } else { versions.iter().any(|v| Some(v.key()) != a_key) };
     let tip = if which == 0 {
         crate::i18n::tr("Version lue en A (même shot). Double-clic dans le navigateur pour changer de shot.")
             .to_string()
@@ -362,10 +362,10 @@ fn slot_items(app: &App, which: usize) -> [Vec<Item>; 2] {
         )
     };
     let Some(c) = c else {
-        return [vec![Item::new(What::Version, crate::i18n::tr("(aucune)"), app.a.is_some() && n > 1, tip)], vec![]];
+        return [vec![Item::new(What::Version, crate::i18n::tr("(aucune)"), app.a.is_some() && choice, tip)], vec![]];
     };
     let [show_seq, show_aov, show_par, show_input, show_view] = SlotMenu::ALL.map(|m| app.slot_menu_shown(m));
-    let ver = Item::new(What::Version, c.version.label(), n > 1, tip);
+    let ver = Item::new(What::Version, c.version.label(), choice, tip);
     let (mut one, mut two) = (vec![Item { color: theme::TX, strong: true, ..ver }], vec![]);
     // sequence (EXR / JPG…): a movie has a single one, already named by its version
     if c.version.sequences.len() > 1 && show_seq {

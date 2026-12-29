@@ -40,6 +40,8 @@ pub struct NotesState {
     pub images: NoteImages,
     /// review PDF shown before its export
     pub preview: Option<ReviewPreview>,
+    /// review PDF being exported
+    pub exporting: Option<ReviewExporting>,
     /// frame seen at the last selection check: notes are picked only when it changes
     pub last_frame: Option<i64>,
 }

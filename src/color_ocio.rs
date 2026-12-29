@@ -471,25 +471,27 @@ pub fn load(path: &str) -> Result<ColorConfig, String> {
     })
 }
 
-/// Prepares the view LUTs in the background (default display first) so the first display doesn't wait.
-pub fn warm_up() {
-    std::thread::spawn(|| {
-        crate::cache::lower_thread_priority();
-        let c = config();
-        let b = &c.ocio;
-        let mut order: Vec<usize> = (0..b.dv.len()).filter(|&i| b.views[i].is_lut()).collect();
-        order.sort_by_key(|&i| (b.dv[i].0 != c.default_display, b.dv[i].1 != c.default_view));
-        let t0 = std::time::Instant::now();
-        let n = order.len();
-        for i in order {
-            c.lut(i);
+/// Prepares the view LUTs (default display first) so the first display doesn't wait. Runs in the background, until
+/// `stop`.
+pub fn warm_up(stop: &std::sync::atomic::AtomicBool) {
+    crate::cache::lower_thread_priority();
+    let c = config();
+    let b = &c.ocio;
+    let mut order: Vec<usize> = (0..b.dv.len()).filter(|&i| b.views[i].is_lut()).collect();
+    order.sort_by_key(|&i| (b.dv[i].0 != c.default_display, b.dv[i].1 != c.default_view));
+    let t0 = std::time::Instant::now();
+    let n = order.len();
+    for i in order {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
         }
-        b.cfg.clear_cache();
-        if let Some(c13) = &b.aces1 {
-            c13.clear_cache();
-        }
-        log::info!("OCIO: {n} view LUTs ready in {:.1} s", t0.elapsed().as_secs_f64());
-    });
+        c.lut(i);
+    }
+    b.cfg.clear_cache();
+    if let Some(c13) = &b.aces1 {
+        c13.clear_cache();
+    }
+    log::info!("OCIO: {n} view LUTs ready in {:.1} s", t0.elapsed().as_secs_f64());
 }
 
 impl Backend {
