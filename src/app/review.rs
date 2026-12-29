@@ -6,7 +6,7 @@ use crate::render::{draw_annotations, draw_frame_info, font_pub};
 
 impl App {
     /// Frame of a clip: in the cache, otherwise to read from disk (or to decode from the QuickTime).
-    fn frame_source(&self, c: &ClipState, f: i64) -> FrameSource {
+    pub(super) fn frame_source(&self, c: &ClipState, f: i64) -> FrameSource {
         if !c.shared.has(f) {
             return FrameSource::Nothing;
         }

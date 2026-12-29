@@ -22,6 +22,7 @@ use std::time::Instant;
 
 mod annot;
 mod assemble;
+mod assemble_export;
 mod assemble_notes;
 mod bookmarks;
 mod browser;

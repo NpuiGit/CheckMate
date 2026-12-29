@@ -40,7 +40,7 @@ pub struct NoteDrag {
 
 /// Annotations are in pixels of the picture they are drawn on: `o` offset and `k` scale of a shot in the edit.
 type Space = ([f32; 2], [f32; 2]);
-fn to_edit(s: &mut Shape, (o, k): Space) {
+pub(crate) fn to_edit(s: &mut Shape, (o, k): Space) {
     s.pts.iter_mut().for_each(|p| *p = [p[0] * k[0] + o[0], p[1] * k[1] + o[1]]);
 }
 fn to_shot(s: &mut Shape, (o, k): Space) {
@@ -49,7 +49,7 @@ fn to_shot(s: &mut Shape, (o, k): Space) {
 
 impl App {
     /// What stands for the path of a version in the notes of the edit.
-    fn asm_notes_key(&self) -> PathBuf {
+    pub(super) fn asm_notes_key(&self) -> PathBuf {
         self.asm_file().unwrap_or_else(|| PathBuf::from("assemble"))
     }
     /// File of a note: its shot's version, or the edit.
@@ -250,7 +250,7 @@ impl App {
         self.asm.notes.iter().filter(|n| seen.insert(&n.id)).cloned().collect()
     }
     /// Lists every note at once, also those of a shot not read yet.
-    fn asm_list_all_notes(&mut self) {
+    pub(super) fn asm_list_all_notes(&mut self) {
         for i in &self.asm.edit.items {
             self.asm.noted.insert(i.source.path.clone());
         }

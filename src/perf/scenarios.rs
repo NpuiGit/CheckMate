@@ -58,6 +58,11 @@ pub const TABLE: &[Scenario] = &[
     s("export/render", 0.20, "one HD EXR frame rendered for a ProRes export (ACES 2.0 SDR), all cores"),
     s("export/render-half", 0.20, "same, exported at half size"),
     s("export/movie", 0.25, "ProRes 422 HQ of 16 HD EXR frames: read, rendered, encoded (needs ffmpeg)"),
+    s(
+        "export/edit",
+        0.25,
+        "same length, an Assemble edit of 4 shots of those frames, one moved and scaled (needs ffmpeg)",
+    ),
     s("ui/frame-empty", 0.20, "interface frame, nothing loaded"),
     s("ui/frame-browser", 0.20, "interface frame, project with 8 shots expanded"),
     s("ui/open-clip", 0.25, "open an EXR sequence until its first frame is ready"),
@@ -375,26 +380,48 @@ fn export(r: &mut Runner, fx: &Fixtures) {
             megapixels_per_s,
         );
     }
-    if !r.wants("export/movie") {
+    if !["export/movie", "export/edit"].iter().any(|n| r.wants(n)) {
         return;
     }
     if crate::movie::tool("ffmpeg").is_none() {
-        eprintln!("perf: no ffmpeg, export/movie skipped");
+        eprintln!("perf: no ffmpeg, export/movie and export/edit skipped");
         return;
     }
     const FRAMES: i64 = 16;
     let out = fx.sequence().parent().expect("folder").with_extension("mov");
-    r.measure(
-        find("export/movie"),
-        LONG,
-        || {
-            timed(|| {
-                let range = (FIRST_FRAME, FIRST_FRAME + FRAMES - 1);
-                crate::export_ui::export_now(&mut h.app, 1, range, &out).expect("perf: export");
-            })
-        },
-        ms_to_per_s(FRAMES as f64),
-    );
+    if r.wants("export/movie") {
+        r.measure(
+            find("export/movie"),
+            LONG,
+            || {
+                timed(|| {
+                    let range = (FIRST_FRAME, FIRST_FRAME + FRAMES - 1);
+                    crate::export_ui::export_now(&mut h.app, 1, range, &out).expect("perf: export");
+                })
+            },
+            ms_to_per_s(FRAMES as f64),
+        );
+    }
+    if r.wants("export/edit") {
+        h.app.set_assemble(true);
+        let shots = vec![crate::app::Media::File(fx.sequence().to_path_buf()); 4];
+        h.app.asm_add(shots, crate::app::Place::End);
+        let ready = |a: &crate::app::App| a.asm.edit.items.len() == 4 && !a.asm.is_loading();
+        assert!(h.until(Duration::from_secs(60), ready), "perf: edit not opened");
+        let ids: Vec<u64> = h.app.asm.edit.items.iter().map(|i| i.id).collect();
+        h.app.asm_edit(|e| {
+            ids.iter().for_each(|id| e.set_handles(*id, (SEQ_FRAMES - 4) / 2));
+            (e.items[1].scale, e.items[1].pos) = (80.0, [100.0, 0.0]);
+        });
+        let range = h.app.pos_range();
+        assert_eq!(range, (1, FRAMES), "perf: length of the edit");
+        r.measure(
+            find("export/edit"),
+            LONG,
+            || timed(|| drop(crate::export_ui::export_now(&mut h.app, 1, range, &out).expect("perf: export"))),
+            ms_to_per_s(FRAMES as f64),
+        );
+    }
     let _ = std::fs::remove_file(&out);
 }
 

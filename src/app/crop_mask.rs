@@ -171,10 +171,15 @@ impl App {
         if key == self.crop.shot {
             return;
         }
-        self.crop.offsets = self
-            .settings
+        self.crop.offsets = self.crop_offsets(&key);
+        self.crop.shot = key;
+    }
+
+    /// Placements saved for a shot (`crop_shot_key`), by ratio.
+    fn crop_offsets(&self, key: &str) -> HashMap<String, [f32; 3]> {
+        self.settings
             .get_value("crop/offsets")
-            .and_then(|v| v.get(&key))
+            .and_then(|v| v.get(key))
             .and_then(|v| v.as_object())
             .map(|m| {
                 m.iter()
@@ -186,8 +191,15 @@ impl App {
                     })
                     .collect()
             })
-            .unwrap_or_default();
-        self.crop.shot = key;
+            .unwrap_or_default()
+    }
+    /// Placement of the chosen ratio for the shot of a clip (`CropMask::place`).
+    pub(super) fn crop_place_of(&self, c: &ClipState) -> [f32; 3] {
+        let key = crop_shot_key(c);
+        if key == self.crop.shot {
+            return self.crop.place();
+        }
+        self.crop_offsets(&key).get(&self.crop.ratio_key()).copied().unwrap_or([0.0, 0.0, 1.0])
     }
 
     /// Frame of the mask in display space (A desqueezed) when it is shown in the current mode; None otherwise

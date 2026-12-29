@@ -632,6 +632,43 @@ pub fn draw_frame_info(pix: &mut tiny_skia::Pixmap, font: &ab_glyph::FontVec, bi
     draw_text(pix, font, small, x + 6.0 * k, y2 + ss * 1.15, ss, [255, 255, 255]);
 }
 
+/// Text burnt into the export of an edit: the shot at the top left, the timecode and the frame of the shot at the top
+/// right (under the shot when the image is too narrow for both).
+pub fn draw_edit_info(
+    pix: &mut tiny_skia::Pixmap,
+    font: &ab_glyph::FontVec,
+    shot: Option<&str>,
+    timecode: Option<&(String, String)>,
+) {
+    let w = pix.width() as f32;
+    let k = (w / 1600.0).max(0.6);
+    let (m, pad) = (10.0 * k, 8.0 * k);
+    // (text, x, y, size): its background, then the text
+    let mut label = |t: &str, right: bool, y: f32, size: f32| {
+        // never wider than the image
+        let size = size * ((w - 2.0 * (m + pad)) / text_width(font, t, size).max(1.0)).min(1.0);
+        let bw = text_width(font, t, size) + 2.0 * pad;
+        let x = if right { w - m - bw } else { m };
+        fill_rect(pix, x, y, bw, size * 1.35, [0, 0, 0, 170]);
+        draw_text(pix, font, t, x + pad, y + size * 0.85, size, [255, 255, 255]);
+    };
+    const SHOT: f32 = 22.0;
+    const TC: f32 = 28.0;
+    if let Some(t) = shot {
+        label(t, false, m, SHOT * k);
+    }
+    if let Some((tc, frame)) = timecode {
+        let width = |t: &str, size: f32| text_width(font, t, size) + 2.0 * pad;
+        let both = shot.map_or(0.0, |t| width(t, SHOT * k)) + width(tc, TC * k).max(width(frame, SHOT * k));
+        let below = shot.is_some() && both + 3.0 * m > w;
+        let y = if below { m + SHOT * k * 1.35 + 6.0 * k } else { m };
+        label(tc, !below, y, TC * k);
+        if !frame.is_empty() {
+            label(frame, !below, y + TC * k * 1.35 + 6.0 * k, SHOT * k);
+        }
+    }
+}
+
 fn text_width(font: &ab_glyph::FontVec, text: &str, size: f32) -> f32 {
     use ab_glyph::{Font, ScaleFont};
     let sf = font.as_scaled(size);

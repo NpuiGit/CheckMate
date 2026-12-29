@@ -111,6 +111,17 @@ impl Item {
     pub fn end(&self) -> i64 {
         self.start + self.len()
     }
+    /// Place of its picture, `w` × `h`, in an output frame of `base` [x, y, w, h]: as large as it fits, then moved and
+    /// scaled.
+    pub fn rect_in(&self, (bw, bh): (f32, f32), (w, h): (f32, f32)) -> [f32; 4] {
+        // hardly another ratio (2048×858 beside 1920×804): fills it, as B over A
+        let fills = ((w / h) / (bw / bh) - 1.0).abs() < 0.01;
+        let k = (bw / w).min(bh / h);
+        let (w, h) = if fills { (bw, bh) } else { (w * k, h * k) };
+        let s = self.scale / 100.0;
+        let (w, h) = (w * s, h * s);
+        [(bw - w) / 2.0 + self.pos[0], (bh - h) / 2.0 + self.pos[1], w, h]
+    }
     pub fn covers(&self, e: i64) -> bool {
         self.start <= e && e < self.end()
     }

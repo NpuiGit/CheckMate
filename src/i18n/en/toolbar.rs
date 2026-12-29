@@ -123,7 +123,7 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Applique cet outil ou le coupe (les réglages sont gardés)", "Turns this tool on or off (settings are kept)"),
     ("Canal", "Channel"),
     ("Auto", "Auto"),
-    ("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite. Calculé une fois, au clic, sur la frame courante", "Puts the black and white points at the ends of the displayed image's histogram, to remove the empty parts on the left and right. Computed once, on click, on the current frame"),
+    ("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite, et remet les tons moyens au centre. Calculé une fois, au clic, sur la frame courante", "Puts the black and white points at the ends of the displayed image's histogram, to remove the empty parts on the left and right, and brings the midtones back to the center. Computed once, on click, on the current frame"),
     ("Niveaux de sortie", "Output levels"),
     ("Gamma des tons moyens (1 = neutre)", "Midtone gamma (1 = neutral)"),
     ("Pas d'image affichée", "No image displayed"),

@@ -44,7 +44,7 @@ values (images/s, megapixels/s).
 | `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA |
 | `cache/` | the real `FrameCache` and its readers: 48 EXR frames from disk (float and 8-bit cache), one frame on demand (scrubbing) |
 | `movie/` | the app on an HD movie with distant keyframes: caching it whole, jumping to 90 % right after opening, time between two images shown while the timeline is dragged (skipped without ffmpeg) |
-| `export/` | video export: one HD frame rendered in 16 bits at full and half size (all cores), 16 EXR frames to ProRes from reading to encoding (skipped without ffmpeg) |
+| `export/` | video export: one HD frame rendered in 16 bits at full and half size (all cores), 16 EXR frames to ProRes from reading to encoding, and the same number of frames from an Assemble edit of 4 shots (`edit`) (skipped without ffmpeg) |
 | `ui/` | interface frame (empty, browser with 8 shots expanded, clip shown, next frame, playing), opening a sequence until its first frame is ready; `assemble-step` and `assemble-playback`: the same in Assemble, with an edit of 40 shots |
 
 Not measured: the GPU side (texture upload, wgpu rendering, presentation), sound,
