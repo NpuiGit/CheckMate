@@ -3,7 +3,7 @@
 
 use crate::app::{App, VERSION};
 use crate::dev_builds::{self, DevBuild, Job, ListState, LocalBuild};
-use crate::i18n::tr;
+use crate::i18n::{size_text, tr};
 use crate::ui::theme::{self, Tip as _};
 use egui::{pos2, vec2, Align2, FontId, RichText, Sense, Stroke, Ui};
 
@@ -26,11 +26,6 @@ fn format_date(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso)
         .map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string())
         .unwrap_or_else(|_| iso.to_string())
-}
-
-fn format_size(o: u64) -> String {
-    let mb = o as f64 / 1_048_576.0;
-    crate::tf!("{mb:.0} Mo", "{mb:.0} MB")
 }
 
 pub fn window(app: &mut App, ctx: &egui::Context) {
@@ -211,7 +206,7 @@ fn build_row(
 
         text(ui, 2, RichText::new(dev_builds::short_sha(&b.sha)).monospace().color(theme::TX2));
         text(ui, 3, RichText::new(format_date(&b.created_at)).color(theme::TX2));
-        text(ui, 4, RichText::new(format_size(b.size)).color(theme::TX2));
+        text(ui, 4, RichText::new(size_text(b.size)).color(theme::TX2));
         // from the right
         crate::ui::right(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -219,8 +214,8 @@ fn build_row(
             let up_to_date = copy.is_some_and(|l| l.asset_id == b.asset_id);
             let job = app.dev_builds.job(b.pr);
             if let Some(Job::Downloading { received }) = job {
-                let total = format_size(b.size);
-                theme::hint(ui, crate::tf!("{} sur {total}", "{} of {total}", format_size(received)));
+                let total = size_text(b.size);
+                theme::hint(ui, crate::tf!("{} sur {total}", "{} of {total}", size_text(received)));
                 theme::progress(ui, 110.0, received as f32 / b.size.max(1) as f32);
                 return;
             }

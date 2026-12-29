@@ -89,6 +89,7 @@ mod win {
     static KEY: AtomicU64 = AtomicU64::new(u64::MAX);
 
     pub fn install(hwnd: *mut core::ffi::c_void) {
+        // SAFETY: the main window, of this thread; `proc` lives as long as the program
         let ok = unsafe { SetWindowSubclass(HWND(hwnd), Some(proc), 0xC4EC, 0) };
         INSTALLED.store(ok.as_bool(), Ordering::Relaxed);
         if !ok.as_bool() {
@@ -104,10 +105,12 @@ mod win {
         if msg == WM_SETCURSOR && (lp.0 & 0xffff) as u32 == HTCLIENT && ACTIVE.load(Ordering::Relaxed) {
             let h = CURSOR.load(Ordering::Relaxed);
             if h != 0 {
+                // SAFETY: a cursor made by `create`, destroyed only once replaced in `CURSOR`
                 unsafe { SetCursor(Some(HCURSOR(h as *mut _))) };
                 return LRESULT(1);
             }
         }
+        // SAFETY: called from the window procedure, with the arguments it received
         unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
     }
 
@@ -122,6 +125,8 @@ mod win {
             if let Some(h) = create(size, scale, pen) {
                 let old = CURSOR.swap(h.0 as isize, Ordering::Relaxed);
                 KEY.store(key, Ordering::Relaxed);
+                // SAFETY: `h` was just made; `old`, made by an earlier call, is no longer in `CURSOR`, and replaced on
+                // screen before it is destroyed
                 unsafe {
                     if ACTIVE.load(Ordering::Relaxed) {
                         SetCursor(Some(h));
@@ -135,6 +140,7 @@ mod win {
         if !ACTIVE.swap(true, Ordering::Relaxed) {
             let h = CURSOR.load(Ordering::Relaxed);
             if h != 0 {
+                // SAFETY: a cursor made by `create`, destroyed only once replaced in `CURSOR`
                 unsafe { SetCursor(Some(HCURSOR(h as *mut _))) };
             }
         }
@@ -144,6 +150,8 @@ mod win {
         let mut bgra = image(size, scale, pen);
         bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
         let s = size as i32;
+        // SAFETY: the bitmaps are read from buffers of their size, checked before use, and freed once the icon has its
+        // own copy
         unsafe {
             let dc = GetDC(None);
             let color = CreateCompatibleBitmap(dc, s, s);

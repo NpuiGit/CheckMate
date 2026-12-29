@@ -50,10 +50,10 @@ pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
 pub fn start(p: Payload, defer_choice: bool) -> Result<Outcome, String> {
     match &p {
         Payload::Files(f) => {
-            log::info!("glisser vers l'extérieur (non Windows) : {} fichier(s) {:?}", f.len(), f.first())
+            log::info!("drag out (not on Windows): {} file(s) {:?}", f.len(), f.first())
         }
         Payload::Folder { folder, files } => {
-            log::info!("glisser vers l'extérieur (non Windows) : dossier {folder} ({} fichiers)", files.len())
+            log::info!("drag out (not on Windows): folder {folder} ({} files)", files.len())
         }
     }
     Ok(if defer_choice { Outcome::Released(0, 0) } else { Outcome::Cancelled })
@@ -93,8 +93,8 @@ fn copy_now(p: Payload, dest: &std::path::Path) -> Result<(), String> {
     };
     std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
     for f in files {
-        let name = f.file_name().ok_or("nom de fichier vide")?;
-        std::fs::copy(&f, to.join(name)).map_err(|e| format!("{} : {e}", f.display()))?;
+        let name = f.file_name().ok_or("empty file name")?;
+        std::fs::copy(&f, to.join(name)).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     Ok(())
 }
@@ -162,6 +162,7 @@ mod win {
     }
 
     fn hglobal_from(bytes: &[u8]) -> WResult<HGLOBAL> {
+        // SAFETY: the block is at least as large as `bytes`, and locked (not null) while it is written
         unsafe {
             let h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1))?;
             let p = GlobalLock(h) as *mut u8;
@@ -183,6 +184,7 @@ mod win {
     }
 
     fn as_bytes<T>(v: &T) -> &[u8] {
+        // SAFETY: `v` is a plain Windows structure (integers and UTF-16, no padding), read over its own size
         unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()) }
     }
 
@@ -248,6 +250,7 @@ mod win {
 
     impl IDataObject_Impl for DataObj_Impl {
         fn GetData(&self, pfmt: *const FORMATETC) -> WResult<STGMEDIUM> {
+            // SAFETY: null, or a structure of the caller that lives until the return
             let fmt = unsafe { pfmt.as_ref() }.ok_or(windows::core::Error::from(E_INVALIDARG))?;
             if !self.supports(fmt) {
                 return Err(DV_E_FORMATETC.into());
@@ -268,6 +271,7 @@ mod win {
                     .ok_or(windows::core::Error::from(DV_E_LINDEX))?;
                 let Some(path) = &e.path else { return Err(DV_E_LINDEX.into()) };
                 let hs = HSTRING::from(path.as_os_str());
+                // SAFETY: `hs` is a zero-ended path that lives until the call returns
                 let stm = unsafe {
                     SHCreateStreamOnFileEx(
                         PCWSTR(hs.as_ptr()),
@@ -289,12 +293,14 @@ mod win {
             Err(E_NOTIMPL.into())
         }
         fn QueryGetData(&self, pfmt: *const FORMATETC) -> HRESULT {
+            // SAFETY: null, or a structure of the caller that lives until the return
             match unsafe { pfmt.as_ref() } {
                 Some(f) if self.supports(f) => S_OK,
                 _ => DV_E_FORMATETC,
             }
         }
         fn GetCanonicalFormatEtc(&self, _i: *const FORMATETC, pout: *mut FORMATETC) -> HRESULT {
+            // SAFETY: null, or a structure of the caller to fill
             if let Some(o) = unsafe { pout.as_mut() } {
                 o.ptd = std::ptr::null_mut();
             }
@@ -303,12 +309,14 @@ mod win {
         fn SetData(&self, _f: *const FORMATETC, pmedium: *const STGMEDIUM, release: BOOL) -> WResult<()> {
             // Explorer reports the result ("Performed DropEffect"…): just release the medium
             if release.as_bool() && !pmedium.is_null() {
+                // SAFETY: not null, and `release` hands the medium over to us
                 unsafe { ReleaseStgMedium(pmedium as *mut STGMEDIUM) };
             }
             Ok(())
         }
         fn EnumFormatEtc(&self, dir: u32) -> WResult<IEnumFORMATETC> {
             if dir == DATADIR_GET.0 as u32 {
+                // SAFETY: the formats are copied by the call
                 unsafe { SHCreateStdEnumFmtEtc(&self.formats()) }
             } else {
                 Err(E_NOTIMPL.into())
@@ -348,6 +356,7 @@ mod win {
 
     pub fn start(p: Payload, defer: bool) -> Result<super::Outcome, String> {
         use super::Outcome;
+        // SAFETY: OLE runs on this thread, which owns the window; `data`, `src` and `effect` live until `DoDragDrop` returns
         unsafe {
             // already done by the window (incoming drag and drop): no effect in that case
             let _ = OleInitialize(None);
@@ -387,7 +396,7 @@ mod win {
             } else if hr == DRAGDROP_S_CANCEL || hr.is_ok() {
                 Ok(Outcome::Cancelled)
             } else {
-                Err(format!("DoDragDrop : {hr:?}"))
+                Err(format!("DoDragDrop: {hr:?}"))
             }
         }
     }
@@ -398,6 +407,8 @@ mod win {
         use windows::core::Interface;
         use windows::Win32::System::Variant::VARIANT;
         use windows::Win32::UI::WindowsAndMessaging::*;
+        // SAFETY: handles and interfaces are checked before use, buffers are given with their sizes, and what the shell
+        // allocates (path, `pidl`) is freed once, after its last use
         unsafe {
             let hwnd = WindowFromPoint(POINT { x, y });
             if hwnd.is_invalid() {
@@ -473,6 +484,7 @@ mod win {
         from.push(0);
         let mut to_w: Vec<u16> = to.as_os_str().to_string_lossy().encode_utf16().collect();
         to_w.extend([0, 0]);
+        // SAFETY: both lists end with two zeros, as the call requires, and live until it returns
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let mut op = SHFILEOPSTRUCTW {
@@ -484,10 +496,10 @@ mod win {
             };
             let r = SHFileOperationW(&mut op);
             if r != 0 {
-                return Err(format!("copie : erreur {r:#x}"));
+                return Err(crate::tf!("Copie impossible : erreur {r:#x}", "Copy failed: error {r:#x}"));
             }
             if op.fAnyOperationsAborted.as_bool() {
-                return Err("copie interrompue".into());
+                return Err(crate::i18n::tr("Copie interrompue.").into());
             }
         }
         Ok(())

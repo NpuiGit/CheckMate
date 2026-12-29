@@ -42,7 +42,7 @@ impl App {
                     Ok(t) => Some(Arc::new(t)),
                     Err(e) => {
                         if !cancel.load(Ordering::Relaxed) {
-                            log::warn!("son illisible ({}) : {e}", path.display());
+                            log::warn!("sound unreadable ({}): {e}", path.display());
                         }
                         None
                     }
@@ -132,7 +132,7 @@ impl App {
 
     /// Sound is playing along with the image (on, forward, at the movie's frame rate, track loaded).
     pub(super) fn sound_leads(&self) -> bool {
-        if !self.audio.on || !self.audio.out.ok || self.play.dir < 0 {
+        if !self.audio.on || !self.audio.out.ok() || self.play.dir < 0 {
             return false;
         }
         let Some(w) = self.audio_clip() else { return false };

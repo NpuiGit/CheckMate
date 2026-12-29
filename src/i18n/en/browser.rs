@@ -1,6 +1,7 @@
 //! English translations — Browser: shot tree, versions, filters, drag to Explorer.
 
 pub const PAIRS: &[(&str, &str)] = &[
+    ("Copie interrompue.", "Copy interrupted."),
     ("Annuler la validation (réafficher l'avertissement)", "Undo validation (show the warning again)"),
     (
         "✓ Validée à la main : avertissement ignoré (clic droit pour annuler)",

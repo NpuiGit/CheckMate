@@ -1232,7 +1232,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
         out,
     });
     args.push(job.part().to_string_lossy().to_string());
-    log::info!("export vidéo : ffmpeg {}", args.join(" "));
+    log::info!("video export: ffmpeg {}", args.join(" "));
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {

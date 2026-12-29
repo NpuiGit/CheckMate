@@ -436,11 +436,13 @@ mod owner {
             found: isize,
         }
         unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> i32 {
+            // SAFETY: `lp` is the `Search` given to `EnumThreadWindows`, which nothing else uses during the call
             let s = unsafe { &mut *(lp as *mut Search) };
             if hwnd as isize == s.main {
                 return 1;
             }
             let mut buf = [0u16; 256];
+            // SAFETY: the buffer is given with its size
             let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
             if n > 0 && buf[..n as usize] == s.title[..] {
                 s.found = hwnd as isize;
@@ -449,8 +451,11 @@ mod owner {
             1
         }
         let mut s = Search { title: title.encode_utf16().collect(), main, found: 0 };
+        // SAFETY: `each` only runs during the call, while `s` is alive
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(each), &mut s as *mut Search as LPARAM) };
+        // SAFETY: a window of this thread, found just above
         if s.found != 0 && unsafe { GetWindowLongPtrW(s.found as HWND, GWLP_HWNDPARENT) } != main {
+            // SAFETY: same window; its owner is a window of this thread too
             unsafe { SetWindowLongPtrW(s.found as HWND, GWLP_HWNDPARENT, main) };
         }
     }

@@ -355,7 +355,7 @@ fn audio_controls(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let mut tip = crate::i18n::tr("Son du média : clic pour couper / remettre").to_string();
-    if !app.audio.out.ok {
+    if !app.audio.out.ok() {
         tip += crate::i18n::tr("\n⚠ Aucune sortie son disponible");
     }
     if let Some(w) = app.audio_clip() {

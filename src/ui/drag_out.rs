@@ -81,19 +81,19 @@ pub(super) fn drag_out(app: &mut App, ctx: &egui::Context) {
         let payload = drag_payload(&d.version, &d.items[d.sel]);
         match crate::dragout::start(payload, multi) {
             Ok(crate::dragout::Outcome::Released(x, y)) => match crate::dragout::target_at(x, y) {
-                crate::dragout::Target::Own => log::info!("glisser vers l'extérieur : relâché sur CheckMate"),
+                crate::dragout::Target::Own => log::info!("drag out: released over CheckMate"),
                 t => {
                     let dest = if let crate::dragout::Target::Folder(p) = t { Some(p) } else { None };
-                    log::info!("glisser vers l'extérieur : relâché, choix du média (destination {:?})", dest);
+                    log::info!("drag out: released, media to pick (destination {:?})", dest);
                     app.dragout.choice = Some(crate::app::DragChoice { version: d.version, items: d.items, dest });
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
             },
             Ok(o) => log::info!(
-                "glisser vers l'extérieur : {}",
-                if matches!(o, crate::dragout::Outcome::Dropped) { "déposé" } else { "annulé" }
+                "drag out: {}",
+                if matches!(o, crate::dragout::Outcome::Dropped) { "dropped" } else { "cancelled" }
             ),
-            Err(e) => log::warn!("glisser vers l'extérieur : {e}"),
+            Err(e) => log::warn!("drag out: {e}"),
         }
         app.dragout.fake_release = true;
     }
@@ -144,7 +144,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
         if let Some(dest) = dest {
             let payload = drag_payload(&c.version, &c.items[i]);
             let label = media_label(&c.items[i]);
-            log::info!("copie de {label} vers {}", dest.display());
+            log::info!("copying {label} to {}", dest.display());
             app.toast = Some((
                 crate::tf!("Copie de {label} vers {}…", "Copying {label} to {}…", dest.display()),
                 std::time::Instant::now(),
@@ -153,7 +153,7 @@ pub fn drag_choice(app: &mut App, ctx: &egui::Context) {
             let errs = app.dragout.copy_errors.clone();
             crate::dragout::copy_to(payload, dest, move |r| {
                 if let Err(e) = r {
-                    log::warn!("copie : {e}");
+                    log::warn!("copy: {e}");
                     errs.lock().push(e);
                 }
                 ctx2.request_repaint();

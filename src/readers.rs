@@ -1,6 +1,7 @@
 //! Image decoding: EXR (rusty_exr, all compressions), JPG / PNG / TIFF (image), metadata.
 
 use crate::color::Meta;
+use crate::timecode::Timecode;
 use half::f16;
 use rayon::prelude::*;
 use rusty_exr::{AttributeValue, ChannelSink, Decoder, Header, SampleType, Threads};
@@ -393,10 +394,7 @@ pub fn meta_from_headers(headers: &[Header]) -> Meta {
                 }
                 AttributeValue::Int(v) if a.name == "acesImageContainerFlag" => m.aces_container = *v != 0,
                 AttributeValue::TimeCode(t) => {
-                    // SMPTE 12M in BCD
-                    let v = t.time_and_flags;
-                    let bcd = |sh: u32, tens_mask: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & tens_mask) * 10;
-                    m.timecode = Some([bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3)]);
+                    m.timecode = Some(Timecode::from_smpte(t.time_and_flags));
                 }
                 AttributeValue::Float(v) if a.name == "pixelAspectRatio" && v.is_finite() && *v > 0.05 && *v < 20.0 => {
                     m.pixel_aspect = Some(*v);
@@ -446,11 +444,7 @@ pub fn exr_attr_list(path: &Path) -> Vec<(String, String)> {
                     }
                     s
                 }
-                V::TimeCode(t) => {
-                    let v = t.time_and_flags;
-                    let bcd = |sh: u32, m: u32| ((v >> sh) & 0xF) + ((v >> (sh + 4)) & m) * 10;
-                    format!("{:02}:{:02}:{:02}:{:02}", bcd(24, 0x3), bcd(16, 0x7), bcd(8, 0x7), bcd(0, 0x3))
-                }
+                V::TimeCode(t) => Timecode::from_smpte(t.time_and_flags).to_string(),
                 V::Chromaticities(c) => format!(
                     "R {:.4} {:.4}  G {:.4} {:.4}  B {:.4} {:.4}  W {:.4} {:.4}",
                     c.red[0], c.red[1], c.green[0], c.green[1], c.blue[0], c.blue[1], c.white[0], c.white[1]
@@ -1322,24 +1316,59 @@ pub fn read_source_f32(path: &Path, layer: Option<&str>) -> ReadResult<(u32, u32
 
 #[cfg(test)]
 mod tiff_tests {
+    use super::*;
+    use tiff::encoder::{colortype, TiffEncoder, TiffValue};
+
+    /// A 3×2 TIFF of `v`, read like a dropped file.
+    fn read<C: colortype::ColorType>(v: &[C::Inner]) -> Frame
+    where
+        [C::Inner]: TiffValue,
+    {
+        let mut bytes = std::io::Cursor::new(vec![]);
+        TiffEncoder::new(&mut bytes).unwrap().write_image::<C>(3, 2, v).unwrap();
+        let f = decode_image(bytes.get_ref(), Path::new("a.tif"), None, false).unwrap();
+        assert_eq!((f.w, f.h), (3, 2));
+        f
+    }
+
+    fn near(got: [f32; 4], want: [f32; 4]) {
+        assert!((0..4).all(|k| (got[k] - want[k]).abs() < 1e-3), "{got:?} != {want:?}");
+    }
+
+    /// Integers and floats of each depth, with the alpha only where the file has one. The 16-bit integers are in
+    /// `sixteen_bit_images_match_the_f32_path`.
     #[test]
-    fn tiffs() {
-        let Ok(rd) = std::fs::read_dir("/tmp/cmtest/tif") else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            let b = std::fs::read(&p).unwrap();
-            match super::decode_image(&b, &p, None, false) {
-                Ok(f) => println!(
-                    "{} OK {}x{} px(240,100)={:?} alpha_varies={} bytes/px={}",
-                    p.display(),
-                    f.w,
-                    f.h,
-                    f.pixel(240, 100),
-                    f.alpha_varies,
-                    f.bytes() / (f.w * f.h) as usize
-                ),
-                Err(e) => println!("{} ERR {e}", p.display()),
-            }
+    fn tiff_depths_and_alpha() {
+        let v8: Vec<u8> = (0..18).map(|i| i * 15).collect();
+        let f = read::<colortype::RGB8>(&v8);
+        assert!(matches!(f.pixels, Pixels::U8(_)) && !f.alpha_varies);
+        near(f.pixel(2, 1), [225.0 / 255.0, 240.0 / 255.0, 1.0, 1.0]);
+
+        let v8: Vec<u8> = (0..24).map(|i| i * 11).collect();
+        let f = read::<colortype::RGBA8>(&v8);
+        assert!(f.alpha_varies);
+        near(f.pixel(1, 0), [44.0 / 255.0, 55.0 / 255.0, 66.0 / 255.0, 77.0 / 255.0]);
+
+        // above 1 and negative values stay
+        let v32: Vec<f32> = (0..18).map(|i| i as f32 - 2.0).collect();
+        let f = read::<colortype::RGB32Float>(&v32);
+        assert!(!f.alpha_varies);
+        near(f.pixel(0, 0), [-2.0, -1.0, 0.0, 1.0]);
+        near(f.pixel(2, 1), [13.0, 14.0, 15.0, 1.0]);
+
+        let v32: Vec<u32> = (0..6).map(|i| u32::MAX / 5 * i).collect();
+        let f = read::<colortype::Gray32>(&v32);
+        near(f.pixel(1, 1), [0.8, 0.8, 0.8, 1.0]);
+    }
+
+    /// Cut or damaged file: an error, never a crash.
+    #[test]
+    fn damaged_tiff_is_an_error() {
+        let mut bytes = std::io::Cursor::new(vec![]);
+        TiffEncoder::new(&mut bytes).unwrap().write_image::<colortype::RGB8>(3, 2, &[7; 18]).unwrap();
+        let bytes = bytes.into_inner();
+        for n in [4, 12, bytes.len() / 2] {
+            assert!(decode_image(&bytes[..n], Path::new("a.tif"), None, false).is_err(), "{n} bytes");
         }
     }
 }
@@ -1366,7 +1395,7 @@ mod hdr_tests {
         image::codecs::hdr::HdrEncoder::new(&mut bytes).encode(&px, 2, 1).unwrap();
         let f = decode_image(&bytes, Path::new("x.hdr"), None, false).unwrap();
         assert_eq!((f.w, f.h), (2, 1));
-        let Pixels::F16(v) = &f.pixels else { panic!("HDR attendu en demi-flottants") };
+        let Pixels::F16(v) = &f.pixels else { panic!("HDR expected in half floats") };
         let r = f16::from_bits(v[0]).to_f32();
         assert!((r - 2.5).abs() < 0.05, "{r}");
     }

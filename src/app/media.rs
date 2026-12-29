@@ -300,7 +300,7 @@ impl App {
 
     pub fn load_version(&mut self, v: &Version, seq: Option<Arc<Sequence>>, auto_b: bool) {
         self.cmp.matte_src = 0;
-        log::info!("lire en A : {} ({})", v.name, seq.as_ref().map(|s| s.label()).unwrap_or_default());
+        log::info!("open in A: {} ({})", v.name, seq.as_ref().map(|s| s.label()).unwrap_or_default());
         let Some(mut clip) = self.make_clip(v, seq, 0) else { return };
         self.stop();
         if let Some(a) = self.a.as_ref().filter(|_| !self.ab_shared()) {

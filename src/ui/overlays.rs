@@ -93,17 +93,6 @@ pub(super) fn meta_overlay(app: &mut App, ctx: &egui::Context, btn: Rect) {
         });
 }
 
-pub(super) fn human_size(b: u64) -> String {
-    let b = b as f64;
-    if b >= 1e9 {
-        format!("{:.2} Go", b / 1e9)
-    } else if b >= 1e6 {
-        format!("{:.1} Mo", b / 1e6)
-    } else {
-        format!("{:.0} Ko", b / 1e3)
-    }
-}
-
 /// Info lines of a media: (label, value).
 pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)> {
     use crate::i18n::tr;
@@ -163,7 +152,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
             v.push((tr("Débit"), format!("{:.1} Mb/s", m.bit_rate as f64 / 1e6)));
         }
         if m.file_size > 0 {
-            v.push((tr("Taille"), human_size(m.file_size)));
+            v.push((tr("Taille"), crate::i18n::size_text(m.file_size)));
         }
         match &m.audio {
             Some(a) => {
@@ -223,7 +212,7 @@ pub(super) fn media_info(app: &App, which: usize) -> Vec<(&'static str, String)>
         v.push((tr("Durée"), crate::tf!("{:.2} s à {} fps", "{:.2} s at {} fps", n as f64 / fps, fps)));
         let total: u64 = seq.sizes.values().sum();
         if total > 0 {
-            v.push((tr("Taille"), human_size(total)));
+            v.push((tr("Taille"), crate::i18n::size_text(total)));
         }
         v.push((tr("Son"), tr("aucun").to_string()));
     }

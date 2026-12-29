@@ -654,6 +654,15 @@ impl App {
         while let Ok(ev) = self.cache.events.try_recv() {
             match ev {
                 CacheEvent::Ready(_, _) => {}
+                CacheEvent::Recovered(uid, f) => {
+                    let off = self.b_offset();
+                    if self.a.as_ref().map(|c| c.shared.uid) == Some(uid) {
+                        self.timeline.missing.remove(&f);
+                    }
+                    if self.b.as_ref().map(|c| c.shared.uid) == Some(uid) {
+                        self.timeline.missing_b.remove(&(f - off));
+                    }
+                }
                 CacheEvent::Failed(uid, f) => {
                     let off = self.b_offset();
                     if self.a.as_ref().map(|c| c.shared.uid) == Some(uid) {

@@ -179,6 +179,17 @@ impl App {
         self.play.since_request = 0;
     }
 
+    /// Asks again for the images whose file couldn't be read, once their delay is over.
+    pub fn retry_reads(&mut self) {
+        let b = self.b.as_ref().filter(|_| self.b_active());
+        let clips = self.a.iter().chain(b).chain(self.asm.clips.values());
+        let Some(wait) = clips.filter_map(|c| c.shared.retry_in()).min() else { return };
+        if wait.is_zero() {
+            self.request();
+        }
+        self.ctx.request_repaint_after(wait.max(std::time::Duration::from_secs(1)));
+    }
+
     /// Movies on screen: (slot, clip, image at the playhead).
     fn movies_shown(&self) -> Vec<(usize, Arc<ClipShared>, i64)> {
         let f = self.play.frame;
@@ -268,17 +279,15 @@ impl App {
         self.set_pos(f);
     }
 
-    /// HH:MM:SS:FF timecode of A's frame `f`: the metadata's if any, otherwise 0 at the start of the shot.
+    /// Timecode of A's frame `f`: from the metadata's if any (drop-frame like it), otherwise 0 at the start of the shot.
     pub fn timecode(&self, f: i64) -> String {
         let Some(a) = &self.a else { return String::new() };
         let fps = a.shared.movie.as_ref().map(|m| m.fps).unwrap_or_else(|| self.fps()).round().max(1.0) as i64;
-        let total = match a.meta.timecode.filter(|_| !self.play.tc_zero) {
-            Some([h, m, s, fr]) => ((h as i64 * 60 + m as i64) * 60 + s as i64) * fps + fr as i64 + (f - a.meta.tc_at),
-            None => f - self.play.first,
+        let tc = match a.meta.timecode.filter(|_| !self.play.tc_zero) {
+            Some(t) => crate::timecode::at(t.frames(fps) + f - a.meta.tc_at, fps, t.drop),
+            None => crate::timecode::at(f - self.play.first, fps, false),
         };
-        let day = 24 * 3600 * fps;
-        let t = total.rem_euclid(day);
-        format!("{:02}:{:02}:{:02}:{:02}", t / (3600 * fps), (t / (60 * fps)) % 60, (t / fps) % 60, t % fps)
+        tc.to_string()
     }
 
     /// Frame label texts: large (number or timecode) and "n / total" counter.

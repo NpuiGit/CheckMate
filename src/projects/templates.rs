@@ -147,7 +147,7 @@ pub fn at_root(root: &Path) -> Option<Template> {
     match read_file(&f) {
         Ok(t) => Some(t),
         Err(e) => {
-            log::warn!("{} : {e}", f.display());
+            log::warn!("{}: {e}", f.display());
             None
         }
     }
