@@ -8,6 +8,7 @@
 | `.github/workflows/perf.yml` | PR with the `perf` label (opt-in); push to `main` that changes `src/` (not `i18n/`), `assets/`, `build.rs`, `Cargo.*` or `perf.yml`; manual | **Perf** job: benchmarks of the PR against its base, table in the job summary (see [performance.md](performance.md#in-ci-the-perf-job)) |
 | `.github/workflows/release.yml` | `vX.Y.Z` tag (or `vX.Y.Z-beta.N`: pre-release), manual | publishes the Release (see [releasing.md](releasing.md)) |
 | `.github/workflows/dev-build.yml` | push to `main` that changes the code (`src/`, `assets/`, `native/`, `build.rs`, `Cargo.*`, `dev-build.yml`); PR with the `dev-build` label (every push); PR closed; manual | Windows dev build of `main` and of the PR, launched from CheckMate (see below) |
+| `.github/workflows/audit.yml` | every Monday; PR that changes `Cargo.lock` or `audit.yml`; manual | **Dependency audit** job: `cargo audit` against the RustSec advisories (see below) |
 | `.github/dependabot.yml` | monthly | update PRs for actions and Rust dependencies (Rust: minor / patch only, breaking upgrades by hand) |
 
 ### The CI job
@@ -22,17 +23,18 @@ A single job, about **1 minute** with the cache, in this order:
    doesn't link, and `build.rs` skips building OpenColorIO under clippy;
 4. `cargo test --locked`.
 
-`--locked`: a PR that adds a dependency must also commit `Cargo.lock`.
+`--locked`: a PR that adds a dependency must also commit `Cargo.lock`. The Release builds with `--locked` too, so the
+first step also checks that `Cargo.toml` and `Cargo.lock` give the same CheckMate version, even on a version PR.
 
 OpenColorIO, built by `build.rs` (see [development.md](development.md#color)), is kept in
 `~/.cache/checkmate-ocio` (`CHECKMATE_OCIO_CACHE` variable) with its own `actions/cache`, keyed on `build.rs`:
 about 2 extra minutes only when `build.rs` changes. Jobs that build the Windows exe (Windows exe, Dev build,
 Release) also install `g++-mingw-w64-x86-64`.
 
-The CI job, the dev builds and the Perf job run on a **pinned Rust version** (`RUST_VERSION` at the top of each
-workflow): a new Rust release brings new lints and must not break `main`. The on-demand Windows exe uses the latest
-stable Rust, and the Release the version installed on the GitHub runner. To bump the pinned version: change `RUST_VERSION` in the three
-workflows, run
+Every build (CI, on-demand Windows exe, dev builds, Perf, Release) runs on the same **pinned Rust version**
+(`RUST_VERSION` at the top of each workflow): a new Rust release brings new lints and must not break `main`, and the
+published exe is built with the version that ran the tests. To bump it: change `RUST_VERSION` in the four workflows
+(`ci.yml`, `dev-build.yml`, `perf.yml`, `release.yml`), run
 `cargo +<version> clippy --all-targets -- -D warnings`, fix, all in a `chore/` PR.
 
 Same check locally, before pushing:
@@ -93,6 +95,14 @@ runs the headless benchmarks of each 3 times alternately on the same runner and 
 beyond the noise margins, unless the PR has the `perf-ok` label (read when the job compares: add it, then re-run
 the job). On `main`, keeps the results and the binary 90 days as artifacts. Not a required check (shared runners
 are noisy), so it never blocks a merge. Details: [performance.md](performance.md#in-ci-the-perf-job).
+
+### Dependency audit
+
+`cargo audit` compares `Cargo.lock` with the [RustSec](https://rustsec.org) advisories, every Monday and on PRs that
+change `Cargo.lock`. It fails on a known vulnerability; unmaintained or yanked crates are only listed in the log. Not
+a required check: a new advisory must not block unrelated PRs. When it fails: `cargo update -p <crate>` in a `chore/`
+PR, or, if CheckMate isn't affected and no fix exists, `cargo audit --ignore <ID>` in `audit.yml` with the reason in a
+comment. The tool's version and SHA-256 are pinned at the top of the workflow.
 
 ### Speed
 

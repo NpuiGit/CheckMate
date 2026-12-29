@@ -5,7 +5,7 @@
 #   (X.Y.Z-beta.N for a pre-release)
 #
 # ffmpeg_folder: folder containing ffmpeg.exe, ffprobe.exe, their DLLs and LICENSE.txt
-# (the bin\ folder of a BtbN build, with LICENSE.txt copied next to it).
+# (the bin\ folder of an FFmpeg-Builds build, with LICENSE.txt copied next to it).
 #
 # Produces, at the repository root:
 #   dist/CheckMate/                installed contents
