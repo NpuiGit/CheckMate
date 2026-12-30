@@ -1352,7 +1352,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
     args.extend(["-t".into(), format!("{dur:.4}")]);
     let job = Arc::new(Job::new(total, out));
     args.push(job.part().to_string_lossy().to_string());
-    log::info!("export vidéo : ffmpeg {}", args.join(" "));
+    log::info!("video export: ffmpeg {}", args.join(" "));
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {

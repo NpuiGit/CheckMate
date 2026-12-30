@@ -234,6 +234,7 @@ fn try_forward(info: &Path, req: &Request) -> Result<(), String> {
 #[cfg(windows)]
 fn allow_foreground(pid: u32) {
     use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    // SAFETY: takes a process number only; refused harmlessly if it is wrong
     unsafe {
         AllowSetForegroundWindow(pid);
     }

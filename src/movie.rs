@@ -111,12 +111,6 @@ fn parse_rate(s: &str) -> f64 {
     }
 }
 
-/// "01:00:10:05" or "01:00:10;05" (drop frame) -> [h, m, s, f]
-pub fn parse_tc(s: &str) -> Option<[u32; 4]> {
-    let v: Vec<u32> = s.split([':', ';', '.']).filter_map(|x| x.trim().parse().ok()).collect();
-    (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
-}
-
 /// Full metadata of a movie (ffprobe: container, tracks and their tags), as text.
 pub fn metadata(path: &Path) -> Vec<(String, String)> {
     let Ok(out) = command("ffprobe")
@@ -225,7 +219,7 @@ pub fn probe(path: &Path) -> Result<MovieInfo, String> {
         }
     }
     let tc = s["tags"]["timecode"].as_str().or_else(|| v["format"]["tags"]["timecode"].as_str()).unwrap_or("");
-    info.meta.timecode = parse_tc(tc);
+    info.meta.timecode = crate::timecode::Timecode::parse(tc);
     info.meta.tc_at = 1;
     for k in ["color_primaries", "color_trc", "color_space", "color_range", "codec_name"] {
         let val = gs(k);
@@ -523,7 +517,7 @@ mod tests {
         let _ = y.to_rgba(info.width, info.height);
         let t = std::time::Instant::now();
         let ours = y.to_rgba(info.width, info.height);
-        eprintln!("conversion : {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("conversion: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
         let (mut sum, mut mx, mut big) = (0f64, 0i32, 0usize);
         for (p, q) in ours.iter().zip(rgba.iter()) {
             let d = (*p as i32 - *q as i32).abs();
@@ -533,9 +527,9 @@ mod tests {
                 big += 1;
             }
         }
-        eprintln!("> 16 : {:.4} %", big as f64 * 100.0 / ours.len() as f64);
+        eprintln!("> 16: {:.4} %", big as f64 * 100.0 / ours.len() as f64);
         let mean = sum / ours.len() as f64;
-        eprintln!("{} : écart moyen {:.3}, max {} ; mémoire {} vs {} octets", p, mean, mx, y.bytes(), rgba.len());
+        eprintln!("{}: mean difference {:.3}, max {}; memory {} vs {} bytes", p, mean, mx, y.bytes(), rgba.len());
         assert!(mean < 1.5);
     }
 }

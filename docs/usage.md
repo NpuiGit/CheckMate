@@ -50,7 +50,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
 ![Roto loaded in A, plate put in B automatically: colored matte + outline overlay](images/roto-overlay.png)
 
-- Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner. A movie that ends well before its announced length because it is damaged or incomplete is reported there too.
+- Missing / empty frames: in red in the timeline and on screen; missing ranges listed in the banner. A movie that ends well before its announced length because it is damaged or incomplete is reported there too. An image whose file can't be read (server out of reach) is read again after 2 seconds, then less and less often (every 30 seconds at most), without holding up playback.
 - AOVs of multi-layer EXRs (data AOVs switch to Raw automatically).
 - ContactSheet (AOV menu): every AOV side by side at the image size; each thumbnail keeps the image ratio, the grid
   is centered and the unused space stays black.
@@ -106,7 +106,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 
   ![Annotations on frame 1009 and version note; notes listed on the right](images/annotations.png)
 
-- Playback bar, from left to right: frame rate, playback speed, In / Out range, scene detection, current frame, the five playback buttons in the middle, playback mode, then the sound and the cache on the right. The measured playback speed is at the bottom right of the picture (H hides it with the rest of the on-screen info).
+- Playback bar, from left to right: frame rate, playback speed, In / Out range, scene detection, current frame, the five playback buttons in the middle, playback mode, then the sound (played on the output device chosen in Windows, even when it changes) and the cache on the right. The measured playback speed is at the bottom right of the picture (H hides it with the rest of the on-screen info).
 - Movies: a jump in the timeline decodes the image at that place first, then the caching goes on from there. While dragging through images not in the cache yet, the nearest keyframe of the file is shown (the picture can change in steps when the file has few keyframes), replaced by the exact image as soon as the playhead rests. The color picker and the scopes only read the exact image.
 - **Playback speed** (field right of the frame rate): any value from 1 to 1000 % of the frame rate, 33 % for example; click to type it, drag to change it, right-click to go back to 100 %. Right-clicking the frame rate puts back the one written in the media (movie, or EXR with a `framesPerSecond` attribute), which is also used when it is loaded; 25 if it has none. A sets the frame rate (B when A has none) and B plays frame by frame along with it: when theirs differ, the field turns orange and its tooltip gives both. The speed goes back to 100 % each time a media is loaded, in A or B. Sound is muted at any other speed. Above 100 %, with "wait for cache" checked, images already in the cache are skipped when the screen can't show them all, and playback still waits for the ones that aren't loaded.
 - **Reverse playback**: right-click the play button, or `J`: its triangle turns around, and playback goes backward until the next change. This never starts playback, and doesn't stop it either. The cache then loads the images before the playhead first. Forward again each time a media is loaded. Sound is muted. In a movie longer than the cache, playback may pause while its images are decoded.

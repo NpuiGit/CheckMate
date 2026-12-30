@@ -1,7 +1,7 @@
 //! Updates, interface side: "Update" window, menu bar button, Settings section.
 
 use crate::app::App;
-use crate::i18n::tr;
+use crate::i18n::{size_text, tr};
 use crate::settings_ui::{row, status};
 use crate::ui::theme::{self, Controls as _, Tip as _};
 use crate::updater::{self, State};
@@ -34,11 +34,6 @@ pub fn check_from_menu(app: &mut App, ctx: &egui::Context) {
     if !matches!(app.updater.state(), State::Available(_) | State::Downloading { .. } | State::Ready { .. }) {
         app.updater.check(ctx, include_prereleases(app));
     }
-}
-
-fn format_size(o: u64) -> String {
-    let mb = o as f64 / 1_048_576.0;
-    crate::tf!("{mb:.1} Mo", "{mb:.1} MB")
 }
 
 /// "Update" window.
@@ -77,7 +72,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 let f = if release.size > 0 { *received as f32 / release.size as f32 } else { 0.0 };
                 ui.add_space(6.0);
                 theme::progress(ui, ui.available_width(), f);
-                theme::hint(ui, format!("{} / {}", format_size(*received), format_size(release.size)));
+                theme::hint(ui, format!("{} / {}", size_text(*received), size_text(release.size)));
             }
             State::Ready { release, path } => {
                 release_notes(ui, release);
@@ -101,7 +96,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             crate::ui::right(ui, |ui| {
                 match &state {
                     State::Available(r) => {
-                        let text = crate::tf!("Télécharger ({})", "Download ({})", format_size(r.size));
+                        let text = crate::tf!("Télécharger ({})", "Download ({})", size_text(r.size));
                         if theme::primary(ui, "", &text).clicked() {
                             app.updater.download(ctx);
                         }

@@ -73,6 +73,18 @@ pub fn tr(s: &'static str) -> &'static str {
     table().get(s).copied().unwrap_or(s)
 }
 
+/// Size of a file or of memory: "1.23 GB", "45.6 MB", "7 KB".
+pub fn size_text(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1e9 {
+        crate::tf!("{:.2} Go", "{:.2} GB", b / 1e9)
+    } else if b >= 1e6 {
+        crate::tf!("{:.1} Mo", "{:.1} MB", b / 1e6)
+    } else {
+        crate::tf!("{:.0} Ko", "{:.0} KB", (b / 1e3).ceil())
+    }
+}
+
 /// The French text has an English translation (for tests of strings passed to `tr` through a variable).
 #[cfg(test)]
 pub fn has_translation(s: &str) -> bool {

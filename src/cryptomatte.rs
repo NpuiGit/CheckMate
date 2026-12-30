@@ -391,12 +391,6 @@ pub fn decode(bytes: &[u8], name: &str, look: Option<&Look>, threads: bool) -> R
     Ok(Frame { w: w as u32, h: p.h as u32, pixels: Pixels::U8(out), alpha_varies, baked: true })
 }
 
-/// Reads a frame of the Cryptomatte view `name` with a selection (cache).
-pub fn read_view(path: &Path, name: &str, look: Option<&Look>, threads: bool) -> ReadResult<Frame> {
-    let bytes = crate::readers::read_file(path)?;
-    decode(&bytes, name, look, threads)
-}
-
 /// IDs kept per pixel in an `IdMap` (the highest coverages).
 pub const MAP_RANKS: usize = 3;
 

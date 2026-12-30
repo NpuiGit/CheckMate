@@ -63,6 +63,7 @@ pub const TABLE: &[Scenario] = &[
         0.25,
         "same length, an Assemble edit of 4 shots of those frames, one moved and scaled (needs ffmpeg)",
     ),
+    s("export/review", 0.25, "review PDF of 8 notes on HD EXR frames: read, rendered, written"),
     s("ui/frame-empty", 0.20, "interface frame, nothing loaded"),
     s("ui/frame-browser", 0.20, "interface frame, project with 8 shots expanded"),
     s("ui/open-clip", 0.25, "open an EXR sequence until its first frame is ready"),
@@ -379,6 +380,28 @@ fn export(r: &mut Runner, fx: &Fixtures) {
             },
             megapixels_per_s,
         );
+    }
+    if r.wants("export/review") {
+        const NOTES: i64 = 8;
+        for f in 0..NOTES {
+            h.app.set_frame(FIRST_FRAME + f);
+            h.app.add_text_note();
+        }
+        let dir = fx.sequence().parent().expect("folder").with_file_name("review");
+        std::fs::create_dir_all(&dir).expect("perf: review folder");
+        r.measure(
+            find("export/review"),
+            LONG,
+            || {
+                timed(|| {
+                    h.app.export_review(&dir);
+                    h.app.finish_review_export();
+                })
+            },
+            ms_to_per_s(NOTES as f64),
+        );
+        let written = std::fs::read_dir(&dir).into_iter().flatten().flatten().count();
+        assert!(written > 0, "perf: no review written");
     }
     if !["export/movie", "export/edit"].iter().any(|n| r.wants(n)) {
         return;

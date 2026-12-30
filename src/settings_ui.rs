@@ -358,17 +358,6 @@ fn plan_clear(app: &mut App, keep_open: bool) -> crate::annotations::ClearPlan {
     app.store.plan_clear(keep.as_deref())
 }
 
-fn size_text(b: u64) -> String {
-    let b = b as f64;
-    if b >= 1e9 {
-        crate::tf!("{:.2} Go", "{:.2} GB", b / 1e9)
-    } else if b >= 1e6 {
-        crate::tf!("{:.1} Mo", "{:.1} MB", b / 1e6)
-    } else {
-        crate::tf!("{:.0} Ko", "{:.0} KB", (b / 1e3).ceil())
-    }
-}
-
 /// Confirmation before clearing the annotations: lists what will be deleted, offers to keep the notes of the
 /// version in A (checked by default). Esc or Cancel closes it without deleting anything.
 fn clear_confirm(app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
@@ -397,7 +386,7 @@ fn clear_confirm(app: &mut App, w: &mut SettingsWin, ctx: &egui::Context) {
                 "  • the notes of {versions} media: comments, drawings, general note and shot cut marks"
             ));
             ui.label(crate::tf!("  • {images} image(s) de référence", "  • {images} reference image(s)"));
-            ui.label(crate::tf!("  • soit {}", "  • {} in all", size_text(bytes)));
+            ui.label(crate::tf!("  • soit {}", "  • {} in all", crate::i18n::size_text(bytes)));
             ui.add_space(6.0);
             let text = "Les fichiers ne passent pas par la corbeille : cette action est irréversible.";
             status(ui, "warning", theme::WARN, crate::i18n::tr(text));

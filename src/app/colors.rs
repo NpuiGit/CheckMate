@@ -53,7 +53,7 @@ impl App {
         if self.cache_8bit == on {
             return;
         }
-        log::info!("cache 8 bits : {on}");
+        log::info!("8-bit cache: {on}");
         self.cache_8bit = on;
         self.settings.set("cache/8bit", on);
         if let Some(mut a) = self.a.take() {

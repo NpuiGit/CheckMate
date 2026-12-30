@@ -178,6 +178,7 @@ pub(crate) mod reg {
         let (k, n) = (wide(key), wide(name));
         let mut buf = vec![0u16; 1024];
         let mut size = (buf.len() * 2) as u32;
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -200,6 +201,7 @@ pub(crate) mod reg {
     pub fn get_dword(key: &str, name: &str) -> Option<u32> {
         let (k, n) = (wide(key), wide(name));
         let (mut v, mut size) = (0u32, 4u32);
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -217,6 +219,7 @@ pub(crate) mod reg {
     /// Writes a string value, creating the key if needed ("" = default value).
     pub fn set_str(key: &str, name: &str, data: &str) -> Result<(), String> {
         let (k, n, d) = (wide(key), wide(name), wide(data));
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe {
             RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_SZ, d.as_ptr().cast(), (d.len() * 2) as u32)
         };
@@ -225,6 +228,7 @@ pub(crate) mod reg {
 
     pub fn set_dword(key: &str, name: &str, v: u32) -> Result<(), String> {
         let (k, n) = (wide(key), wide(name));
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe {
             RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_DWORD, (&v as *const u32).cast(), 4)
         };
@@ -234,6 +238,7 @@ pub(crate) mod reg {
     /// Deletes a key and its sub-keys (nothing to do if it doesn't exist).
     pub fn delete_tree(key: &str) -> Result<(), String> {
         let k = wide(key);
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr()) };
         if r == ERROR_FILE_NOT_FOUND {
             return Ok(());
@@ -245,6 +250,7 @@ pub(crate) mod reg {
     pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
         use windows_sys::Win32::System::Registry::RegDeleteKeyValueW;
         let (k, n) = (wide(key), wide(name));
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr()) };
         if r == ERROR_FILE_NOT_FOUND {
             return Ok(());
@@ -257,6 +263,7 @@ pub(crate) mod reg {
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         let (verb, u) = (wide("open"), wide(uri));
+        // SAFETY: the key, the name and the data are zero-ended strings or buffers that live until the call returns, with their sizes
         let r = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
@@ -278,6 +285,7 @@ pub(crate) mod reg {
     /// Tells Explorer the associations changed: the menu is up to date without logging off.
     pub fn notify_shell() {
         use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+        // SAFETY: no item is passed, as this event expects
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
     }
 }

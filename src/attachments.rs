@@ -22,7 +22,7 @@ pub fn import_file(p: &Path) -> Result<String, String> {
         .with_guessed_format()
         .map_err(|e| e.to_string())?
         .decode()
-        .map_err(|e| format!("{} : {e}", p.display()))?;
+        .map_err(|e| crate::tf!("{} : {e}", "{}: {e}", p.display()))?;
     import_rgba(img.to_rgba8())
 }
 

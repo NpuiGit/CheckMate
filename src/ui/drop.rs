@@ -10,6 +10,7 @@ pub(super) fn drop_pos(ctx: &egui::Context) -> Option<Pos2> {
         use windows_sys::Win32::Foundation::POINT;
         use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
         let mut pt = POINT { x: 0, y: 0 };
+        // SAFETY: `pt` is valid for the call to fill
         if unsafe { GetCursorPos(&mut pt) } != 0 {
             if let Some(inner) = ctx.input(|i| i.viewport().inner_rect) {
                 let ppp = ctx.pixels_per_point();

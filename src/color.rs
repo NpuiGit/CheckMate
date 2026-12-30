@@ -182,7 +182,7 @@ fn load(source: Source) -> (ColorConfig, Status) {
             status.path = p.clone();
             match ocio_config::load(&p) {
                 Ok(c) => {
-                    log::info!("config OCIO externe : {p} ({})", c.config_name);
+                    log::info!("external OCIO config: {p} ({})", c.config_name);
                     c
                 }
                 Err(e) => {
@@ -299,8 +299,8 @@ pub struct Meta {
     pub color_primaries: String,
     /// pixel width / height ratio read from the file (anamorphic: 2, 1.8…)
     pub pixel_aspect: Option<f32>,
-    /// start timecode read from the file [h, m, s, f] and the frame it belongs to
-    pub timecode: Option<[u32; 4]>,
+    /// start timecode read from the file and the frame it belongs to
+    pub timecode: Option<crate::timecode::Timecode>,
     pub tc_at: i64,
     /// frame rate written in the image files (EXR; a movie's is in `MovieInfo`)
     pub fps: Option<f64>,

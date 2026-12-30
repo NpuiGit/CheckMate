@@ -278,29 +278,24 @@ pub fn rgb16_to_rgba(v: &[u16]) -> Vec<u16> {
     out
 }
 
+/// Waits for a wgpu future (GPU tests).
+#[cfg(test)]
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut f = std::pin::pin!(f);
+    loop {
+        if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+        std::thread::yield_now();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::readers::Yuv;
     use std::sync::Arc;
-
-    fn block_on<F: std::future::Future>(f: F) -> F::Output {
-        use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
-        fn noop(_: *const ()) {}
-        fn clone(p: *const ()) -> RawWaker {
-            RawWaker::new(p, &VT)
-        }
-        static VT: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
-        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VT)) };
-        let mut cx = Context::from_waker(&waker);
-        let mut f = std::pin::pin!(f);
-        loop {
-            if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
-                return v;
-            }
-            std::thread::yield_now();
-        }
-    }
 
     fn gpu() -> Option<(wgpu::Device, wgpu::Queue, wgpu::Adapter)> {
         let inst = wgpu::Instance::new({
@@ -369,10 +364,10 @@ mod tests {
     #[test]
     fn gpu_matches_cpu() {
         let Some((d, q, ad)) = gpu() else {
-            eprintln!("pas de carte graphique : test ignoré");
+            eprintln!("no GPU: test skipped");
             return;
         };
-        eprintln!("carte : {:?}", ad.get_info().name);
+        eprintln!("GPU: {:?}", ad.get_info().name);
         let mut u = Unpacker::new(&d, &ad).expect("compute");
         let mut seed = 7u64;
         let mut rnd = || {
@@ -390,7 +385,7 @@ mod tests {
                 let f = Frame { w, h, pixels: Pixels::Yuv(Arc::new(yuv)), alpha_varies: false, baked: false };
                 let g = run_and_read(&d, &q, &mut u, &f, wgpu::TextureFormat::Rgba8Unorm, 4);
                 let maxd = cpu.iter().zip(g.iter()).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
-                eprintln!("YUV {fmt} {w}x{h} full={full} : écart max {maxd}");
+                eprintln!("YUV {fmt} {w}x{h} full={full}: largest difference {maxd}");
                 assert!(maxd <= 1);
             }
         }
@@ -401,6 +396,6 @@ mod tests {
         let f = Frame { w, h, pixels: Pixels::Rgb16(rgb), alpha_varies: false, baked: false };
         let g = run_and_read(&d, &q, &mut u, &f, wgpu::TextureFormat::Rgba16Float, 8);
         assert_eq!(bytemuck::cast_slice::<u16, u8>(&want), &g[..]);
-        eprintln!("RGB16 -> RGBA16F : identique au bit près");
+        eprintln!("RGB16 -> RGBA16F: identical to the bit");
     }
 }

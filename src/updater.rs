@@ -308,7 +308,7 @@ pub fn get_json(url: &str) -> Result<Option<Value>, String> {
         .body_mut()
         .read_to_string()
         .map_err(|e| crate::tf!("Lecture de la réponse de GitHub : {e}", "Reading GitHub's response: {e}"))?;
-    serde_json::from_str(&text).map(Some).map_err(|e| format!("JSON : {e}"))
+    serde_json::from_str(&text).map(Some).map_err(|e| format!("JSON: {e}"))
 }
 
 fn latest_release(include_pre: bool) -> Result<Option<Release>, String> {
@@ -429,6 +429,7 @@ pub fn forget_legacy_token() {
         use windows::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
         let target: Vec<u16> = "CheckMate/github".encode_utf16().chain(Some(0)).collect();
         // absent (normal case): error ignored
+        // SAFETY: `target` is a zero-ended string that lives until the call returns
         let _ = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };
     }
     let _ = std::fs::remove_file(crate::annotations::data_dir().join("github_token"));

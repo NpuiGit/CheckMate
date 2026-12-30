@@ -133,7 +133,7 @@ fn write_tex(queue: &wgpu::Queue, tex: &wgpu::Texture, data: &[u8], bpr: u32, w:
 impl GpuResources {
     pub fn install(rs: &egui_wgpu::RenderState) {
         // a validation error must not close the application: write it to the log
-        rs.device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::error!("erreur GPU : {e}")));
+        rs.device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::error!("GPU error: {e}")));
         let device = &rs.device;
         let queue = &rs.queue;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -229,11 +229,8 @@ impl GpuResources {
             unpack: crate::unpack::Unpacker::new(device, &rs.adapter),
             scopes: crate::scopes_gpu::ScopesGpu::new(device, &rs.adapter),
         };
-        log::info!(
-            "conversion des images sur la carte graphique : {}",
-            if res.unpack.is_some() { "oui" } else { "non (processeur)" }
-        );
-        log::info!("scopes sur la carte graphique : {}", if res.scopes.is_some() { "oui" } else { "non (processeur)" });
+        log::info!("image conversion on the GPU: {}", if res.unpack.is_some() { "yes" } else { "no (CPU)" });
+        log::info!("scopes on the GPU: {}", if res.scopes.is_some() { "yes" } else { "no (CPU)" });
         let mut renderer = rs.renderer.write();
         if let Some(s) = &res.scopes {
             s.register(device, &mut renderer);
