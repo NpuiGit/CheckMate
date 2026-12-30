@@ -143,7 +143,7 @@ shot or for all the shots of the timeline.
 **Timeline.** The triangle on its left goes from one track to two: every other shot moves to the second one and the
 handles appear at both ends. Ctrl + wheel, or the buttons on the right, zoom; the middle mouse button
 moves the timeline, also past its ends. It always counts in frames: the **TC** button only changes the text on the
-picture. Three menus on each block choose its **department** (the latest version is taken), its **version** and its
+picture. The In / Out range is a grey band on its ruler. Three menus on each block choose its **department** (the latest version is taken), its **version** and its
 **format**; the shot keeps its place. A file dropped from the explorer has none of them. A dot in place of "Cut to be set" means the same on a narrow block. Where
 two shots overlap, the later one shows; a gap is black: right-click it to **delete and close** it. Tools:
 

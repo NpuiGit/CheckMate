@@ -152,7 +152,7 @@ laisser de chaque côté, pour ce shot ou pour tous ceux de la timeline.
 **Timeline.** Le triangle à sa gauche passe d'une piste à deux : un shot sur deux va sur la seconde et les poignées
 apparaissent aux deux bouts. Ctrl + molette, ou les boutons à droite, zooment ; le bouton du milieu de la
 souris déplace la timeline, aussi au-delà de ses bords. Elle compte toujours en frames : le bouton **TC** ne change que
-le texte sur l'image. Trois menus sur chaque bloc choisissent son **département** (la dernière version est prise),
+le texte sur l'image. La plage In / Out est une bande grise sur sa règle. Trois menus sur chaque bloc choisissent son **département** (la dernière version est prise),
 sa **version** et son **format** ; le shot garde sa place. Un fichier déposé depuis l'explorateur n'en a pas. Sur un bloc étroit, un point remplace « Cut à
 définir ». Quand deux shots se chevauchent, le suivant est affiché ; un trou est noir : clic droit dessus pour
 **supprimer et raccorder**. Outils :
