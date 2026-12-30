@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.11.1]
+
 ### Fixed
 
 - Assemble: the in / out range is a grey band on the ruler, as in Compare. It was a yellow line, easy to take for a note.
