@@ -24,10 +24,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucun montage", "No edit"),
     ("Glissez des shots du navigateur dans la timeline.", "Drag shots from the browser to the timeline."),
     ("Ctrl + clic ou Maj + clic pour en choisir plusieurs.", "Ctrl + click or Shift + click to pick several."),
-    (
-        "L'export du montage arrivera dans une prochaine version. Pour exporter un shot seul : clic droit sur lui dans la timeline, Ouvrir dans Compare.",
-        "Exporting the edit will come in a later version. To export a single shot: right-click it in the timeline, Open in Compare.",
-    ),
     // timeline
     ("Déposez des shots ici", "Drop shots here"),
     ("Sélection : déplacer les shots, étirer leurs bords", "Select: move the shots, drag their ends"),

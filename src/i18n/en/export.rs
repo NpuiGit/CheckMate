@@ -55,4 +55,14 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Aucun slot allumé dans la fenêtre Correction", "No slot lit in the Correction window"),
     ("Bande son de", "Soundtrack of"),
     ("Tout le média", "Whole media"),
+    // edit (Assemble)
+    ("Tout le montage", "Whole edit"),
+    ("Nouvel export", "New export"),
+    ("Ajoutez d'abord des shots au montage.", "Add shots to the edit first."),
+    ("Des médias du montage sont encore en cours de lecture. Réessayez dans un instant.", "Some media of the edit are still being read. Try again in a moment."),
+    ("Shot, département, version, extension", "Shot, department, version, extension"),
+    ("Le nom du shot affiché, en haut à gauche : il change à chaque coupe", "The name of the shot shown, at the top left: it changes at each cut"),
+    ("Timecode", "Timecode"),
+    ("En haut à droite : timecode du montage, puis frame du shot et position dans le shot", "At the top right: timecode of the edit, then frame of the shot and position in the shot"),
+    ("Les shots d'une autre taille sont ajustés au cadre, sans déformation.", "Shots of another size are fitted to the frame, never stretched."),
 ];

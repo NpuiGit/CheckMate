@@ -533,7 +533,7 @@ fn levels_body(app: &mut App, ui: &mut egui::Ui) {
         if theme::icon_text(ui, "magic-wand", crate::i18n::tr("Auto")).clicked() {
             t.auto_levels();
         }
-        theme::help(ui, crate::i18n::tr("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite. Calculé une fois, au clic, sur la frame courante"));
+        theme::help(ui, crate::i18n::tr("Place les points noir et blanc aux bornes de l'histogramme de l'image affichée, pour retirer les parties vides à gauche et à droite, et remet les tons moyens au centre. Calculé une fois, au clic, sur la frame courante"));
     };
     if reset_row(ui, any, crate::i18n::tr("Remet les niveaux des quatre canaux par défaut"), auto) {
         app.cc.tools.reset_levels();

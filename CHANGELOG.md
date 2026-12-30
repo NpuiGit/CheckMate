@@ -11,6 +11,12 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+### Added
+
+- Assemble: the export button makes one movie of the whole edit, as the timeline plays it. Burn-ins: shot, department,
+  version and extension (on by default), timecode of the edit with the frame of each shot. Size: most frequent one of the
+  shots, half, 1080p or custom. No sound for now.
+
 ### Changed
 
 - Video export is faster (about 1.5 times for H.264, 1.3 times for ProRes from HD EXRs) and takes less memory: images are
@@ -25,6 +31,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ### Fixed
 
+- Levels: **Auto** brings the midtones (middle triangle) back to the center of the new black and white points, instead of
+  keeping the former setting.
 - Overlay: exports and captures use the matte as it is in the file, like the viewer. It went through the color conversion,
   which changed its soft edges.
 - The hint of the ProRes 4444 export said 12 bits: the file is written in 10 bits.

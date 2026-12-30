@@ -240,6 +240,10 @@ impl Assemble {
     pub fn base_size(&self) -> (f32, f32) {
         self.base.unwrap_or((1920.0, 1080.0))
     }
+    /// Shots whose media is still being read.
+    pub fn is_loading(&self) -> bool {
+        self.adding > 0 || self.edit.items.iter().any(|i| self.loading.contains(&i.id))
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -980,17 +984,10 @@ impl App {
         self.disp_size(0).map_or([0.0, 0.0, bw, bh], |size| self.asm_rect_of(self.asm.cur, size))
     }
     /// The same for any shot, whose picture is `w` × `h`.
-    fn asm_rect_of(&self, id: Option<u64>, (w, h): (f32, f32)) -> [f32; 4] {
-        let (bw, bh) = self.asm.base_size();
+    fn asm_rect_of(&self, id: Option<u64>, size: (f32, f32)) -> [f32; 4] {
+        let base = self.asm.base_size();
         let item = id.and_then(|id| self.asm.edit.get(id));
-        let (pos, scale) = item.map_or(([0.0; 2], 100.0), |i| (i.pos, i.scale));
-        // hardly another ratio (2048×858 beside 1920×804): fills it, as B over A
-        let fills = ((w / h) / (bw / bh) - 1.0).abs() < 0.01;
-        let k = (bw / w).min(bh / h);
-        let (w, h) = if fills { (bw, bh) } else { (w * k, h * k) };
-        let s = scale / 100.0;
-        let (w, h) = (w * s, h * s);
-        [(bw - w) / 2.0 + pos[0], (bh - h) / 2.0 + pos[1], w, h]
+        item.map_or_else(|| Item::default().rect_in(base, size), |i| i.rect_in(base, size))
     }
     /// Frame of the edit to pixels of the current shot, where its annotations are: offset, then scale.
     pub fn note_space(&self) -> ([f32; 2], [f32; 2]) {

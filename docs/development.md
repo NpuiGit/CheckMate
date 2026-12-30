@@ -83,6 +83,7 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `annotations.rs` | review notes (text + drawings over a frame range), general note, shot-change notches (`cuts`), file format and migration |
 | `render.rs` | CPU rendering of the view (A / B modes, overlay) in 8 or 16 bits, row by row, with the color tables of `color::Baker`; a smaller output averages the pixels it covers; annotations and frame number drawn on the image: copy, review export, video export |
 | `export_ui.rs` | video export: window, then reading, rendering and ffmpeg encoding at the same time (`encode`), on threads of its own |
+| `export_ui/edit.rs` | export of an Assemble edit: `Plan` (the edit as it is when the export starts), its shots read one after the other (`Reader`, movies forward or backward), its burn-ins, and the settings and preview that only it has |
 | `dragout.rs` | dragging a media file to Windows Explorer |
 | `shell_menu.rs` | "Open with CheckMate" (and "Open as A / B" on media files) in Explorer's right-click menu: per-user registry verbs, same keys as the installer component (Settings > General) |
 | `instance.rs` | one window per installed exe: a launch with paths while CheckMate runs hands them to the open window (lock file + loopback socket with a token in the user folder) |
@@ -114,6 +115,7 @@ defined alongside the `App` methods that handle it:
 | `playback.rs` | `play: Playback` | current frame, range, in / out, frame rate, speed, direction, timecode, timeline; fast moves of the playhead (`rush`, `settle`): movies show keyframes (`FrameCache::peek`, `view.approx`), their caching starts again at rest |
 | `assemble.rs` | `asm: Assemble` | Assemble workspace: the edit, its media prepared in the background, undo, drags, file. The clip under the playhead is `a`; Compare's clips are set aside (`Parked`). `asm_request` gives the cache the parts to load (`FrameCache::request_spans`), from the playhead on; `playback.rs` counts in positions of the edit (`pos`, `lo`, `hi`) |
 | `assemble_notes.rs` | in `asm` | Notes of the edit, in its frames: those of the version of each shot, and those over several shots, in an annotation file named after the edit's; the ends of these follow their images (`edit::Anchor`) |
+| `assemble_export.rs` | — | the edit described for its export (`asm_plan`), most frequent size of its shots, shots that can't be read |
 | `compare.rs` | `cmp: Compare` | B choice, A / B modes, wipe, overlay, difference |
 | `view.rs` | `view: ViewState` | zoom, pan, channels, HUD, zebras, slot size, pixel aspect ratio |
 | `colors.rs` | `cc: ColorCorrection` | input space, view, display, AOV, 8-bit cache, color correction |

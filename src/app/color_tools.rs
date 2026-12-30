@@ -275,7 +275,8 @@ impl ColorTools {
         settings.set("cc/curves", serde_json::Value::Array(curves));
     }
 
-    /// Auto: black and white points of the shown channel at the ends of the histogram's covered range.
+    /// Auto: black and white points of the shown channel at the ends of the histogram's covered range, midtones back
+    /// to the center between them.
     /// Computed once, on click, on the current frame.
     pub fn auto_levels(&mut self) {
         let Some(h) = &self.hist else { return };
@@ -285,6 +286,7 @@ impl ColorTools {
             let l = &mut self.levels[ch];
             l.in_black = lo;
             l.in_white = hi;
+            l.gamma = 1.0;
         }
     }
 }
@@ -434,6 +436,20 @@ mod tests {
         assert!((crate::tone::level(2500.0, &l.gpu()) - 0.5).abs() < 1e-6);
         l.set_mid_t(0.25);
         assert!((l.gamma - 2.0).abs() < 1e-4);
+    }
+
+    /// Auto sets the whole input of the shown channel: the midtones go back to the center of its new range.
+    #[test]
+    fn auto_levels_centers_the_midtones() {
+        let mut t = ColorTools::default();
+        t.levels[0].set_mid_t(0.2);
+        t.levels[2].set_mid_t(0.3);
+        let other = t.levels[2];
+        t.hist = Some(ToolHist { covered: [(0.1, 0.9); 4], ..build_hist(String::new(), &[[0.5; 3]]) });
+        t.auto_levels();
+        let l = t.levels[0];
+        assert_eq!((l.in_black, l.in_white, l.gamma, l.mid_t()), (0.1, 0.9, 1.0, 0.5));
+        assert_eq!(t.levels[2], other);
     }
 
     #[test]

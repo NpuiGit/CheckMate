@@ -95,7 +95,7 @@ English otherwise). Change it in **Settings > General > Language**; installs fro
 - Crop mask (button below the zebras, M): previews the shot reframed to another format. The image outside the largest frame of the chosen ratio is covered by the mask, a thin line marks the frame and its ratio shows in its bottom-right corner, followed by the frame zoom in amber when it is above 100 % ("4:5 ×1.5"). Right-click the button: ratio (16:9, 9:16, 1:1, 4:5, 4:3, 2.39:1, 1.85:1 or a free ratio typed in), the mask color (swatches, the last one being a custom color whose picker opens on click; black by default) and opacity (50 % by default; 0 %: line only, 100 %: solid color), the frame zoom (100 % = largest frame of the ratio, up to 400 % for a tighter reframe) and "Recenter the frame". Shift+drag in the image moves the frame (sideways for a frame narrower than the image, up and down for a wider one, both ways once zoomed), Shift+wheel zooms it, Shift+double-click recenters it at 100 %. The position and zoom are kept per shot and per ratio, for every version and format of the shot (EXR, JPG, MP4, MOV…); outside a project the shot is the file name without version, frame number and extension. Works in A, B, split, difference and overlay, not in side by side (button greyed out). The clipboard copies include it. The video export offers three choices under "Crop mask": ignore it, burn the mask into the full frame (default), or crop to the ratio: the file then only contains the frame, with the viewer's offset and zoom, at its size in source pixels (Half and Custom follow it); cropping needs one medium, A or B alone: with A + B the burnt-in mask is used instead. The review PDF (box next to the page background in the preview, also in Settings > Annotation > Review export) includes it unless unticked.
 - Color correction (button above the color picker, menu notch): a click, right-click or long press opens the menu **Correction…**, **Levels…**, **Curves…** — each opens its own floating window and turns its tool on — and **Reset everything** (the three tools at once). The button is lit only while a tool is on and changes the image; a green dot in the menu marks a tool that is on with non-neutral settings. Each window has its own ON / OFF switch (settings kept when off; off at each launch, values remembered), "Apply to" A / B when a B media is loaded (shared by the three tools; without B the tools apply to A), and "Reset all" for that tool. Followed by Ctrl+C, the scopes and the color picker; checkbox in the video export. The histograms of the Levels and Curves windows aren't recomputed during playback (the image itself is corrected on the graphics card).
   - Correction: saturation, contrast (pivot 0.18), gamma, gain, offset, green ↔ magenta tint, applied to the linear input values before the display transform. A button on each row resets that setting alone.
-  - Levels (Photoshop-style): histogram of the displayed image (A, B in B mode), input black point, midtones (gamma) and white point, output black and white, for RGB or one channel (R, G, B: applied before RGB). The Levels and Curves windows can be resized (histogram and graph follow). **Auto** (bottom left) puts the black and white points at the ends of the histogram (0.1 % ignored at each end, infinite AOV backgrounds left out), once, on the current frame. Values are real displayed values, not 0–255: on an AOV shown in Raw (depth, position…) the histogram covers its range, so Auto turns a 0–5000 depth pass into a readable grey ramp.
+  - Levels (Photoshop-style): histogram of the displayed image (A, B in B mode), input black point, midtones (gamma) and white point, output black and white, for RGB or one channel (R, G, B: applied before RGB). The Levels and Curves windows can be resized (histogram and graph follow). **Auto** (bottom left) puts the black and white points at the ends of the histogram (0.1 % ignored at each end, infinite AOV backgrounds left out) and the midtones back to the center (gamma 1), once, on the current frame. Values are real displayed values, not 0–255: on an AOV shown in Raw (depth, position…) the histogram covers its range, so Auto turns a 0–5000 depth pass into a readable grey ramp.
   - Curves: smooth curve (no overshoot) over the histogram of the values after the levels, from 0 to 1, for RGB or one channel. Click to add a point, drag to move it, drag it out of the graph or press Delete to remove it; Input / Output fields for the selected point. On a depth pass, use Levels Auto first to bring it to 0–1.
   - Levels and curves work on the displayed values (after the view, before the clamp to the screen), in this order: correction, levels, curves. The same settings apply to every layer and AOV.
 
@@ -175,7 +175,22 @@ of the panel are those of the edit. The **PDF export** takes every note of the e
 one, its frames and timecode in the edit, its shots, and its first image with its drawings (the image of the shot, without
 its position and scale).
 
-Not available yet: importing an edit (XML), exporting it, comparison modes.
+**Export.** The export button makes **one movie of the whole edit**, exactly what the timeline plays: cuts, slip, speed and
+reverse, position and scale, the later shot where two overlap, black in the gaps. The window is that of Compare, with:
+
+- **Range**: the whole edit or its In / Out points, in frames of the timeline (its cuts are marked on the bar).
+- **Size**: the most frequent size of the shots, half of it, 1080p, or custom. A shot of another size is fitted to the
+  frame, never stretched; the framing is that of the viewer, with black around it if the output has another ratio.
+- **Burn in**: **shot, department, version, extension** of the shot shown, at the top left (ticked by default), and the
+  **timecode** of the edit with, under it, the frame of the shot and the position in the shot, at the top right. The
+  drawings of the notes, the color correction and the crop mask are offered when there are some; the crop mask keeps
+  the position and zoom set for each shot.
+
+The movie has no sound for now. The edit can be changed during the export: the movie is that of the moment it started. A
+shot whose media can't be read is announced in the window, and images that couldn't be read (black in the movie) are listed
+at the end with their shot.
+
+Not available yet: importing an edit (XML), sound in its export, comparison modes.
 
 ## Color config
 

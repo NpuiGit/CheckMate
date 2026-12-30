@@ -1,6 +1,11 @@
 //! Video export: settings window (source, size, frame rate, format, range, sound) with preview,
 //! then ffmpeg encoding in the background (MP4 H.264, ProRes 422 HQ, ProRes 4444). Reading, rendering and
-//! encoding run at the same time, on a few images only (`encode`).
+//! encoding run at the same time, on a few images only (`encode`). What is its own to the export of an edit
+//! (Assemble workspace) is in `edit`.
+
+mod edit;
+
+pub use edit::{Drawings, Plan, PlanClip, PlanOptions, PlanShot};
 
 use crate::annotations::Shape;
 use crate::app::{App, Mode};
@@ -79,12 +84,49 @@ pub struct Job {
     pub cancel: AtomicBool,
     pub finished: AtomicBool,
     pub error: Mutex<Option<String>>,
-    /// frames written black (missing or unreadable image) or frozen (movie shorter than announced)
-    pub bad: Mutex<Vec<i64>>,
+    /// frames written black (missing or unreadable image) or frozen (movie shorter than announced), with the name of
+    /// their shot when an edit is exported
+    pub bad: Mutex<Vec<(String, Vec<i64>)>>,
     pub out: PathBuf,
 }
 
 impl Job {
+    fn new(total: usize, out: PathBuf) -> Job {
+        Job {
+            done: AtomicUsize::new(0),
+            total,
+            cancel: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            error: Mutex::new(None),
+            bad: Mutex::new(vec![]),
+            out,
+        }
+    }
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+    /// Frame `f` had an image but couldn't be read (`shot`: empty for a single media).
+    fn lost(&self, shot: &str, f: i64) {
+        let mut bad = self.bad.lock().unwrap();
+        match bad.iter_mut().find(|b| b.0 == shot) {
+            Some(b) if b.1.contains(&f) => {}
+            Some(b) => b.1.push(f),
+            None => bad.push((shot.into(), vec![f])),
+        }
+    }
+    /// The frames that couldn't be read, as text: "1003-1005, 1010", or "sh_0010: 1003 · sh_0020: 1001-1050".
+    fn bad_text(&self) -> String {
+        let bad = self.bad.lock().unwrap();
+        let one = |(shot, frames): &(String, Vec<i64>)| {
+            let l = crate::scanner::ranges(frames);
+            if shot.is_empty() {
+                l
+            } else {
+                crate::tf!("{shot} : {l}", "{shot}: {l}")
+            }
+        };
+        bad.iter().map(one).collect::<Vec<_>>().join(" · ")
+    }
     /// ffmpeg writes here; becomes `out` once the export is done, so that a failed one leaves the former file alone.
     fn part(&self) -> PathBuf {
         let ext = self.out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -109,6 +151,8 @@ impl Job {
 }
 
 pub struct ExportWin {
+    /// what is set for the edit; None: the media of Compare
+    edit: Option<edit::EditWin>,
     /// 0 = A, 1 = B, 2 = A + B
     source: u8,
     cmp: Mode,
@@ -183,6 +227,7 @@ impl ExportWin {
         };
         let (r_in, r_out) = (app.lo(), app.hi());
         let mut w = ExportWin {
+            edit: app.asm.on.then(|| edit::EditWin::open(app)),
             source,
             cmp,
             size_mode: app.settings.get_i64("export/size_mode", 0).clamp(0, 2) as u8,
@@ -201,7 +246,7 @@ impl ExportWin {
             apply_cc: !app.cc_full().is_identity(),
             r_in,
             r_out,
-            preview_f: app.play.frame.clamp(r_in, r_out),
+            preview_f: app.pos().clamp(r_in, r_out),
             drag: 0,
             audio: true,
             audio_from: None,
@@ -216,7 +261,7 @@ impl ExportWin {
             job: None,
             msg: String::new(),
         };
-        let (nw, nh) = w.snap(app).native_size();
+        let (nw, nh) = w.base_size(app);
         w.cw = nw;
         w.ch = nh;
         w.out = w.default_out(app).to_string_lossy().to_string();
@@ -255,7 +300,14 @@ impl ExportWin {
 
     /// Output cropped to the crop mask's frame: chosen, one medium exported, and the mask applies to it.
     fn cropping(&self, app: &App) -> bool {
-        self.crop_mode() == CROP_TO_RATIO && app.crop_burn(self.mode()).is_some()
+        self.crop_mode() == CROP_TO_RATIO && self.crop_shown(app)
+    }
+    /// The crop mask applies to what is exported.
+    fn crop_shown(&self, app: &App) -> bool {
+        match self.edit {
+            Some(_) => app.crop.on,
+            None => app.crop_burn(self.mode()).is_some(),
+        }
     }
 
     fn ext(&self) -> &'static str {
@@ -267,6 +319,9 @@ impl ExportWin {
     }
 
     fn default_out(&self, app: &App) -> PathBuf {
+        if self.edit.is_some() {
+            return self.dir.join(format!("{}.{}", edit::default_name(app), self.ext()));
+        }
         let name = app
             .a
             .as_ref()
@@ -281,17 +336,21 @@ impl ExportWin {
         self.dir.join(format!("{name}_{tag}.{}", self.ext()))
     }
 
-    /// "Original" size: the player's.
+    /// "Original" size: the player's; for an edit, the most frequent one of its shots.
     fn base_size(&self, app: &App) -> (u32, u32) {
-        self.snap(app).native_size()
+        match self.edit {
+            Some(_) => edit::native_size(app, self.cropping(app)),
+            None => self.snap(app).native_size(),
+        }
     }
 
     /// Output size (even, required by encoders).
     fn out_size(&self, app: &App) -> (u32, u32) {
         let (nw, nh) = self.base_size(app);
-        let (w, h) = match self.size_mode {
-            0 => (nw, nh),
-            1 => (nw / 2, nh / 2),
+        let (w, h) = match (&self.edit, self.size_mode) {
+            (Some(e), _) => e.size(app, (nw, nh), self.cropping(app)).unwrap_or((self.cw, self.ch)),
+            (None, 0) => (nw, nh),
+            (None, 1) => (nw / 2, nh / 2),
             _ => (self.cw, self.ch),
         };
         (w.max(16).div_ceil(2) * 2, h.max(16).div_ceil(2) * 2)
@@ -299,6 +358,10 @@ impl ExportWin {
 
     /// Clip the sound is taken from: the source's, or the one chosen in the player for A + B.
     fn audio_clip(&self, app: &App) -> Option<usize> {
+        // an edit is silent for now
+        if self.edit.is_some() {
+            return None;
+        }
         let has = |w: usize| {
             (if w == 0 { app.a.as_ref() } else { app.b.as_ref() })
                 .and_then(|c| c.shared.movie.as_ref())
@@ -325,6 +388,10 @@ impl ExportWin {
 /// Draws the export window.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut w) = app.export_win.take() else { return };
+    // opened in the other workspace: starts again for this one, once its export is over and seen
+    if w.edit.is_some() != app.asm.on && w.job.is_none() {
+        w = ExportWin::open(app);
+    }
     let title = crate::i18n::tr("Exporter une vidéo");
     let win = crate::ui::OsWindow::new("export_window", title, vec2(900.0, 580.0), vec2(820.0, 520.0)).icon("export");
     let open = win.show(ctx, |ui| body(app, &mut w, ui));
@@ -357,11 +424,28 @@ fn before_help(ui: &Ui) -> f32 {
 }
 
 fn body(app: &mut App, w: &mut ExportWin, ui: &mut Ui) {
-    if app.a.is_none() {
+    let busy = w.job.as_ref().map(|j| !j.finished.load(Ordering::SeqCst)).unwrap_or(false);
+    // an export of the other workspace: only how far it is, or its result
+    if w.edit.is_some() != app.asm.on {
+        ui.horizontal(|ui| job_state(w, ui));
+        if !busy {
+            ui.add_space(10.0);
+            if theme::icon_text(ui, "export", crate::i18n::tr("Nouvel export")).clicked() {
+                *w = ExportWin::open(app);
+            }
+        }
+        return;
+    }
+    if w.edit.is_some() {
+        if app.asm.edit.is_empty() {
+            ui.label(crate::i18n::tr("Ajoutez d'abord des shots au montage."));
+            return;
+        }
+        edit::follow(app, w);
+    } else if app.a.is_none() {
         ui.label(crate::i18n::tr("Chargez d'abord une version."));
         return;
     }
-    let busy = w.job.as_ref().map(|j| !j.finished.load(Ordering::SeqCst)).unwrap_or(false);
     let b_ok = app.b.is_some();
     if !b_ok && w.source != 0 {
         w.source = 0;
@@ -380,7 +464,11 @@ fn body(app: &mut App, w: &mut ExportWin, ui: &mut Ui) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             let h = (left.height() - 28.0 - 18.0 - theme::H - 30.0).max(160.0);
-            preview(app, w, ui, left.width(), h);
+            if w.edit.is_some() {
+                edit::preview(app, w, ui, left.width(), h);
+            } else {
+                preview(app, w, ui, left.width(), h);
+            }
             range_bar(app, w, ui, left.width());
         });
         // ------------------------------------------------ settings
@@ -453,9 +541,8 @@ fn job_state(w: &mut ExportWin, ui: &mut Ui) {
                 if theme::icon_text(ui, "folder-open", crate::i18n::tr("Ouvrir le dossier")).clicked() {
                     crate::ui::open_folder(&j.out);
                 }
-                let bad = j.bad.lock().unwrap();
-                if !bad.is_empty() {
-                    let l = crate::scanner::ranges(&bad);
+                let l = j.bad_text();
+                if !l.is_empty() {
                     let t = crate::tf!(
                         "Export terminé, mais des images illisibles sont noires ou figées dans la vidéo : {l}",
                         "Export done, but unreadable frames are black or frozen in the movie: {l}"
@@ -479,39 +566,11 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
     let tr = crate::i18n::tr;
     // output name followed until the user changes it
     let auto_out = w.out == w.default_out(app).to_string_lossy();
-    setting(ui, tr("Source"), |ui| {
-        // two buttons like those of the slot row: A, B or both (at least one stays on)
-        row(ui, |ui| {
-            let (on_a, on_b) = (w.source != 1, w.source != 0);
-            let tip = tr("Exporter A (avec B allumé : comparaison A + B)");
-            if theme::slot_toggle(ui, 0, on_a, 28.0).tip(tip).clicked() {
-                if !on_a {
-                    w.source = 2;
-                } else if on_b {
-                    w.source = 1;
-                }
-            }
-            ui.add_enabled_ui(b_ok, |ui| {
-                let tip = tr("Exporter B (avec A allumé : comparaison A + B)");
-                if theme::slot_toggle(ui, 1, on_b, 28.0).tip(tip).clicked() {
-                    if !on_b {
-                        w.source = 2;
-                    } else if on_a {
-                        w.source = 0;
-                    }
-                }
-            });
-            if w.source == 2 {
-                let list = theme::combo("exp_cmp").selected_text(w.cmp.label()).width(before_help(ui));
-                list.show_ui(ui, |ui| {
-                    for m in [Mode::Wipe, Mode::Side, Mode::Diff, Mode::Overlay] {
-                        ui.selectable_value(&mut w.cmp, m, m.label());
-                    }
-                });
-                theme::help(ui, tr("Avec les réglages du lecteur (position du split, style de superposition…)"));
-            }
-        });
-    });
+    let of_edit = w.edit.is_some();
+    // an edit has a single source
+    if !of_edit {
+        setting(ui, tr("Source"), |ui| source_setting(w, ui, b_ok));
+    }
     if auto_out {
         let d = w.default_out(app).to_string_lossy().to_string();
         if d != w.out {
@@ -519,10 +578,10 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
         }
     }
     // crop mask: ignored, burnt in, or the output cropped to its frame
-    if app.crop_burn(w.mode()).is_some() {
+    if w.crop_shown(app) {
         setting(ui, tr("Recadrage"), |ui| crop_setting(app, w, ui));
     }
-    setting(ui, tr("Taille"), |ui| size_setting(app, w, ui));
+    setting(ui, tr("Taille"), |ui| if of_edit { edit::size_setting(app, w, ui) } else { size_setting(app, w, ui) });
     setting(ui, tr("Cadence"), |ui| {
         // same input as the player: free field + menu of common frame rates
         let (_, arrow) = theme::unit(ui, 40.0, "fps", |ui| theme::unit_text(ui, &mut w.fps_text), true);
@@ -544,9 +603,16 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
     });
     setting(ui, tr("Format"), |ui| format_setting(w, ui));
     setting(ui, tr("Incruster"), |ui| {
-        // only when the exported version has drawings
-        if app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()) {
+        // only when the exported version (or the edit) has drawings
+        let drawn = match of_edit {
+            true => app.asm_has_shapes(),
+            false => app.notes_path().is_some_and(|p| app.store.notes(&p).has_shapes()),
+        };
+        if drawn {
             row(ui, |ui| ui.check(&mut w.burn_annot, tr("Annotations")));
+        }
+        if let Some(e) = &mut w.edit {
+            return e.burn_setting(ui);
         }
         row(ui, |ui| {
             ui.check(&mut w.burn_frame, tr("N° de frame / timecode"))
@@ -563,6 +629,9 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
                     tr("Réglages des fenêtres Correction, Niveaux et Courbes, sur les slots qui y sont allumés"),
                 );
             });
+            if of_edit {
+                return;
+            }
             let on: Vec<&str> = (0..2).filter(|i| app.cc.slots[*i]).map(theme::slot_name).collect();
             if on.is_empty() {
                 theme::hint(ui, tr("Aucun slot allumé dans la fenêtre Correction"));
@@ -575,6 +644,45 @@ fn settings(app: &mut App, w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
     if w.audio_clip(app).is_some() {
         setting(ui, tr("Son"), |ui| sound_setting(app, w, ui));
     }
+    if of_edit {
+        edit::warnings(app, ui);
+    }
+}
+
+/// A, B or both, and how they are compared.
+fn source_setting(w: &mut ExportWin, ui: &mut Ui, b_ok: bool) {
+    let tr = crate::i18n::tr;
+    // two buttons like those of the slot row: A, B or both (at least one stays on)
+    row(ui, |ui| {
+        let (on_a, on_b) = (w.source != 1, w.source != 0);
+        let tip = tr("Exporter A (avec B allumé : comparaison A + B)");
+        if theme::slot_toggle(ui, 0, on_a, 28.0).tip(tip).clicked() {
+            if !on_a {
+                w.source = 2;
+            } else if on_b {
+                w.source = 1;
+            }
+        }
+        ui.add_enabled_ui(b_ok, |ui| {
+            let tip = tr("Exporter B (avec A allumé : comparaison A + B)");
+            if theme::slot_toggle(ui, 1, on_b, 28.0).tip(tip).clicked() {
+                if !on_b {
+                    w.source = 2;
+                } else if on_a {
+                    w.source = 0;
+                }
+            }
+        });
+        if w.source == 2 {
+            let list = theme::combo("exp_cmp").selected_text(w.cmp.label()).width(before_help(ui));
+            list.show_ui(ui, |ui| {
+                for m in [Mode::Wipe, Mode::Side, Mode::Diff, Mode::Overlay] {
+                    ui.selectable_value(&mut w.cmp, m, m.label());
+                }
+            });
+            theme::help(ui, tr("Avec les réglages du lecteur (position du split, style de superposition…)"));
+        }
+    });
 }
 
 /// Crop mask: ignored, burnt in, or the output cropped to its frame.
@@ -628,18 +736,23 @@ fn size_setting(app: &App, w: &mut ExportWin, ui: &mut Ui) {
         }
     });
     if w.size_mode == 2 {
-        row(ui, |ui| {
-            let ratio = nh as f64 / nw.max(1) as f64;
-            if theme::num(ui, 64.0, egui::DragValue::new(&mut w.cw).range(16..=8192)).changed() && w.lock {
-                w.ch = ((w.cw as f64 * ratio).round() as u32).max(16);
-            }
-            theme::dim(ui, "×");
-            if theme::num(ui, 64.0, egui::DragValue::new(&mut w.ch).range(16..=8192)).changed() && w.lock {
-                w.cw = ((w.ch as f64 / ratio).round() as u32).max(16);
-            }
-            ui.check(&mut w.lock, tr("proportions"));
-        });
+        custom_size(w, (nw, nh), ui);
     }
+}
+
+/// Width and height typed, in the proportions of `(nw, nh)` while they are locked.
+fn custom_size(w: &mut ExportWin, (nw, nh): (u32, u32), ui: &mut Ui) {
+    row(ui, |ui| {
+        let ratio = nh as f64 / nw.max(1) as f64;
+        if theme::num(ui, 64.0, egui::DragValue::new(&mut w.cw).range(16..=8192)).changed() && w.lock {
+            w.ch = ((w.cw as f64 * ratio).round() as u32).max(16);
+        }
+        theme::dim(ui, "×");
+        if theme::num(ui, 64.0, egui::DragValue::new(&mut w.ch).range(16..=8192)).changed() && w.lock {
+            w.cw = ((w.ch as f64 / ratio).round() as u32).max(16);
+        }
+        ui.check(&mut w.lock, crate::i18n::tr("proportions"));
+    });
 }
 
 fn format_setting(w: &mut ExportWin, ui: &mut Ui) {
@@ -802,16 +915,25 @@ fn preview(app: &mut App, w: &mut ExportWin, ui: &mut egui::Ui, pw: f32, ph: f32
             compose::<u8>(&snap, [fa.as_deref(), fb.as_deref()], (tw, th), 2.0, &shapes, labels.as_ref())
         {
             let ci = egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], &img);
-            match &mut w.preview {
-                Some(t) => t.set(ci, egui::TextureOptions::LINEAR),
-                None => w.preview = Some(ui.ctx().load_texture("export_preview", ci, egui::TextureOptions::LINEAR)),
-            }
+            set_preview(w, ui, ci);
         } else {
             w.preview = None;
         }
     } else if key != w.preview_key {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
+    draw_preview(w, ui, rect);
+}
+
+fn set_preview(w: &mut ExportWin, ui: &Ui, ci: egui::ColorImage) {
+    match &mut w.preview {
+        Some(t) => t.set(ci, egui::TextureOptions::LINEAR),
+        None => w.preview = Some(ui.ctx().load_texture("export_preview", ci, egui::TextureOptions::LINEAR)),
+    }
+}
+
+/// The preview in the middle of its place.
+fn draw_preview(w: &ExportWin, ui: &Ui, rect: Rect) {
     if let Some(t) = &w.preview {
         let s = t.resolution_vec2();
         let k = (rect.width() / s.x).min(rect.height() / s.y);
@@ -847,30 +969,38 @@ fn burn<T: Depth>(
     if shapes.is_empty() && labels.is_none() {
         return px;
     }
+    let font = crate::render::font_pub();
+    draw_over(w, h, &mut px, |pix| {
+        if !shapes.is_empty() {
+            draw_annotations(pix, shapes, &snap.shape_maps(w, h), None, font);
+        }
+        if let (Some((big, small)), Some(f)) = (labels, font) {
+            draw_frame_info(pix, f, big, small);
+        }
+    });
+    px
+}
+
+/// Draws over a rendered image, whatever its depth.
+fn draw_over<T: Depth>(w: u32, h: u32, px: &mut [T], draw: impl FnOnce(&mut tiny_skia::Pixmap)) {
     // drawn in 8 bits
     let plain: Vec<u8> = px.par_iter().map(|v| v.to8()).collect();
     let Some(mut pix) = tiny_skia::Pixmap::from_vec(plain, tiny_skia::IntSize::from_wh(w, h).unwrap()) else {
-        return vec![];
+        return;
     };
-    let font = crate::render::font_pub();
-    if !shapes.is_empty() {
-        draw_annotations(&mut pix, shapes, &snap.shape_maps(w, h), None, font);
-    }
-    if let (Some((big, small)), Some(f)) = (labels, font) {
-        draw_frame_info(&mut pix, f, big, small);
-    }
+    draw(&mut pix);
     // only the pixels drawn on change: the others keep their precision
     px.par_iter_mut().zip(pix.data()).for_each(|(v, drawn)| {
         if v.to8() != *drawn {
             *v = T::from8(*drawn);
         }
     });
-    px
 }
 
 /// Mini-timeline: start and end handles to drag, click to pick the preview frame.
 fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
-    let (first, last) = (app.play.first, app.play.last.max(app.play.first));
+    let (first, last) = app.pos_range();
+    let last = last.max(first);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
     let p = ui.painter();
     // room for the handles at both ends
@@ -881,6 +1011,12 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
     p.rect_filled(rect, 0.0, theme::FIELD);
     let (xi, xo) = (x_of(w.r_in), x_of(w.r_out));
     p.rect_filled(Rect::from_min_max(pos2(xi, bar.top()), pos2(xo, bar.bottom())), 0.0, Color32::from_gray(0x6a));
+    // cuts of the edit
+    if w.edit.is_some() {
+        for c in app.asm.edit.cuts(None).into_iter().filter(|c| *c > first && *c <= last) {
+            p.vline(x_of(c), rect.bottom() - 7.0..=rect.bottom(), Stroke::new(1.0, theme::TX2));
+        }
+    }
     // handles, outside the range they hold
     for h in [Rect::from_x_y_ranges(xi - 4.0..=xi, bar.y_range()), Rect::from_x_y_ranges(xo..=xo + 4.0, bar.y_range())]
     {
@@ -938,11 +1074,12 @@ fn range_bar(app: &App, w: &mut ExportWin, ui: &mut egui::Ui, width: f32) {
         if theme::icon_text(ui, "arrow-line-right", crate::i18n::tr("Fin ici")).clicked() {
             w.r_out = w.preview_f.max(w.r_in);
         }
-        if theme::icon_text(ui, "", crate::i18n::tr("Tout le média")).clicked() {
+        let all = if w.edit.is_some() { "Tout le montage" } else { "Tout le média" };
+        if theme::icon_text(ui, "", crate::i18n::tr(all)).clicked() {
             w.r_in = first;
             w.r_out = last;
         }
-        if app.play.inp.is_some() || app.play.out.is_some() {
+        if app.points() != (None, None) {
             let button = theme::icon_text(ui, "", "In / Out");
             if button.tip(crate::i18n::tr("In / Out du lecteur")).clicked() {
                 w.r_in = app.lo();
@@ -1020,11 +1157,11 @@ impl Feed {
     }
 
     /// Starts reading frame `f` (frames requested in order): a movie is already being decoded, an image is read by `pool`.
-    fn request(&mut self, f: i64, w: &Work, pool: &rayon::ThreadPool) -> Coming {
+    fn request(&mut self, f: i64, job: &Job, pool: &rayon::ThreadPool) -> Coming {
         if matches!(self, Feed::Movie { .. }) {
             let got = self.next(f);
             if self.lost(f, got.is_some()) {
-                w.lost(f);
+                job.lost("", f);
             }
             return Coming::Here(got);
         }
@@ -1099,6 +1236,11 @@ fn start(app: &mut App, w: &mut ExportWin) {
         w.msg = crate::i18n::tr("Choisissez le fichier de sortie.").into();
         return;
     }
+    if w.edit.is_some() && app.asm.is_loading() {
+        w.msg =
+            crate::i18n::tr("Des médias du montage sont encore en cours de lecture. Réessayez dans un instant.").into();
+        return;
+    }
     w.out = with_video_ext(w.out.trim(), w.ext());
     let out = PathBuf::from(&w.out);
     if let Some(d) = out.parent() {
@@ -1121,24 +1263,10 @@ fn start(app: &mut App, w: &mut ExportWin) {
     app.settings.set("export/crop_mode", w.crop_mode as i64);
     app.settings.set("export/burn_frame", w.burn_frame);
     app.settings.save();
-    let snap = w.snap(app);
     let (ow, oh) = w.out_size(app);
-    let frames: Vec<i64> = (w.r_in..=w.r_out).collect();
-    let mode = w.mode();
-    let use_a = mode != Mode::B;
-    let use_b = mode != Mode::A && app.b.is_some();
     let off_b = app.b_offset();
-    let feeds: [Option<Feed>; 2] = [
-        app.a.as_ref().filter(|_| use_a).map(|c| Feed::new(c, 0, w.r_in, w.r_out)),
-        app.b.as_ref().filter(|_| use_b).map(|c| Feed::new(c, off_b, w.r_in, w.r_out)),
-    ];
-    let shapes: HashMap<i64, Vec<Shape>> = if w.burn_annot {
-        app.notes_path().map(|p| app.store.notes(&p).shapes_by_frame()).unwrap_or_default()
-    } else {
-        HashMap::new()
-    };
-    let labels: HashMap<i64, (String, String)> =
-        if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
+    let total = (w.r_in..=w.r_out).count();
+    let source = if w.edit.is_some() { edit::source(app, w) } else { compared(app, w) };
     // ---- ffmpeg command line
     // ProRes keeps 10 bits: 8-bit images would show steps in dark gradients
     let deep = w.format != 0;
@@ -1149,7 +1277,7 @@ fn start(app: &mut App, w: &mut ExportWin) {
             .to_vec();
     args.push(format!("{ow}x{oh}"));
     args.extend(["-framerate".into(), rate_arg(w.fps), "-i".into(), "-".into()]);
-    let dur = frames.len() as f64 / w.fps.max(1.0);
+    let dur = total as f64 / w.fps.max(1.0);
     let mut audio = false;
     if w.audio {
         if let Some(ac) = w.audio_clip(app) {
@@ -1222,22 +1350,18 @@ fn start(app: &mut App, w: &mut ExportWin) {
         }
     }
     args.extend(["-t".into(), format!("{dur:.4}")]);
-    let job = Arc::new(Job {
-        done: AtomicUsize::new(0),
-        total: frames.len(),
-        cancel: AtomicBool::new(false),
-        finished: AtomicBool::new(false),
-        error: Mutex::new(None),
-        bad: Mutex::new(vec![]),
-        out,
-    });
+    let job = Arc::new(Job::new(total, out));
     args.push(job.part().to_string_lossy().to_string());
     log::info!("video export: ffmpeg {}", args.join(" "));
     w.job = Some(job.clone());
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
-        let work = Work { job: &job, snap: &snap, frames: &frames, size: (ow, oh), shapes: &shapes, labels: &labels };
-        let r = if deep { encode::<u16>(work, args, feeds) } else { encode::<u8>(work, args, feeds) };
+        let r = match (source, deep) {
+            (Source::Compared(c), true) => c.export::<u16>(&job, (ow, oh), args),
+            (Source::Compared(c), false) => c.export::<u8>(&job, (ow, oh), args),
+            (Source::Edit(plan), true) => edit::export::<u16>(&plan, &job, (ow, oh), args),
+            (Source::Edit(plan), false) => edit::export::<u8>(&plan, &job, (ow, oh), args),
+        };
         if let Err(e) = job.conclude(r) {
             *job.error.lock().unwrap() = Some(e);
         }
@@ -1246,44 +1370,90 @@ fn start(app: &mut App, w: &mut ExportWin) {
     });
 }
 
-/// Exports the media in A without the window, until the file is written (benchmarks, tests).
-pub fn export_now(app: &mut App, format: u8, range: (i64, i64), out: &std::path::Path) -> Result<Vec<i64>, String> {
+/// What an export renders, as it is when it starts.
+enum Source {
+    Compared(Box<Compared>),
+    Edit(Box<Plan>),
+}
+
+/// The media of Compare: A, B or both.
+struct Compared {
+    snap: Snap,
+    /// frames of the player, in order
+    frames: Vec<i64>,
+    feeds: [Option<Feed>; 2],
+    shapes: HashMap<i64, Vec<Shape>>,
+    labels: HashMap<i64, (String, String)>,
+}
+
+fn compared(app: &mut App, w: &ExportWin) -> Source {
+    let frames: Vec<i64> = (w.r_in..=w.r_out).collect();
+    let mode = w.mode();
+    let use_a = mode != Mode::B;
+    let use_b = mode != Mode::A && app.b.is_some();
+    let off_b = app.b_offset();
+    let feeds: [Option<Feed>; 2] = [
+        app.a.as_ref().filter(|_| use_a).map(|c| Feed::new(c, 0, w.r_in, w.r_out)),
+        app.b.as_ref().filter(|_| use_b).map(|c| Feed::new(c, off_b, w.r_in, w.r_out)),
+    ];
+    let shapes = if w.burn_annot {
+        app.notes_path().map(|p| app.store.notes(&p).shapes_by_frame()).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+    let labels =
+        if w.burn_frame { frames.iter().map(|f| (*f, app.frame_labels(*f))).collect() } else { HashMap::new() };
+    Source::Compared(Box::new(Compared { snap: w.snap(app), frames, feeds, shapes, labels }))
+}
+
+impl Compared {
+    fn export<T: Depth>(self, job: &Job, size: (u32, u32), args: Vec<String>) -> Result<(), String> {
+        let Compared { snap, frames, mut feeds, shapes, labels } = self;
+        let px = (snap.base.0 * snap.base.1) as usize;
+        let slots = feeds.iter().flatten().count();
+        encode(
+            job,
+            size,
+            |threads| read_ahead(px, slots, threads),
+            args,
+            |i, pool| {
+                feeds.each_mut().map(|feed| match feed {
+                    Some(feed) => feed.request(frames[i], job, pool),
+                    None => Coming::Here(None),
+                })
+            },
+            |i, got: [Coming; 2], pool| {
+                let f = frames[i];
+                let [fa, fb] = got.map(|c| c.wait(job, f));
+                let sh = shapes.get(&f).map(|v| v.as_slice()).unwrap_or(&[]);
+                pool.install(|| {
+                    compose::<T>(&snap, [fa.as_deref(), fb.as_deref()], size, FULL, sh, labels.get(&f)).map(|r| r.2)
+                })
+            },
+        )
+    }
+}
+
+/// Exports the media in A (or the edit) without the window, until the file is written (benchmarks, tests). The frames that
+/// couldn't be read.
+pub fn export_now(app: &mut App, format: u8, range: (i64, i64), out: &std::path::Path) -> Result<String, String> {
     let mut w = ExportWin::open(app);
     w.format = format;
     (w.r_in, w.r_out) = range;
     w.out = out.to_string_lossy().to_string();
+    run(app, w)
+}
+
+/// Exports with these settings, until the file is written.
+fn run(app: &mut App, mut w: ExportWin) -> Result<String, String> {
     start(app, &mut w);
     let job = w.job.clone().ok_or(w.msg)?;
     while !job.finished.load(Ordering::SeqCst) {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    let bad = job.bad.lock().unwrap().clone();
+    let bad = job.bad_text();
     let error = job.error.lock().unwrap().clone();
     error.map_or(Ok(bad), Err)
-}
-
-/// What an export has to render.
-struct Work<'a> {
-    job: &'a Job,
-    snap: &'a Snap,
-    /// frames of the player, in order
-    frames: &'a [i64],
-    size: (u32, u32),
-    shapes: &'a HashMap<i64, Vec<Shape>>,
-    labels: &'a HashMap<i64, (String, String)>,
-}
-
-impl Work<'_> {
-    fn cancelled(&self) -> bool {
-        self.job.cancel.load(Ordering::SeqCst)
-    }
-    /// Frame `f` had an image but couldn't be read.
-    fn lost(&self, f: i64) {
-        let mut bad = self.job.bad.lock().unwrap();
-        if !bad.contains(&f) {
-            bad.push(f);
-        }
-    }
 }
 
 /// Image of a slot, on its way.
@@ -1294,13 +1464,13 @@ enum Coming {
 }
 
 impl Coming {
-    fn wait(self, w: &Work, f: i64) -> Option<Arc<Frame>> {
+    fn wait(self, job: &Job, f: i64) -> Option<Arc<Frame>> {
         match self {
             Coming::Here(x) => x,
             Coming::Reading(rx, expected) => {
                 let x = rx.recv().ok().flatten();
                 if x.is_none() && expected {
-                    w.lost(f);
+                    job.lost("", f);
                 }
                 x
             }
@@ -1314,10 +1484,17 @@ fn read_ahead(px: usize, slots: usize, threads: usize) -> usize {
 }
 
 /// Reads, renders and sends the images to ffmpeg, three steps that run at the same time: each waits for the next one
-/// when it is a few images ahead.
-fn encode<T: Depth>(w: Work, args: Vec<String>, mut feeds: [Option<Feed>; 2]) -> Result<(), String> {
+/// when it is a few images ahead (`ahead`, from the number of threads). `read` starts reading the image `i` of the
+/// movie, in order, and `render` waits for it and renders it (None: black).
+fn encode<T: Depth, R: Send>(
+    job: &Job,
+    (ow, oh): (u32, u32),
+    ahead: impl Fn(usize) -> usize,
+    args: Vec<String>,
+    mut read: impl FnMut(usize, &rayon::ThreadPool) -> R + Send,
+    mut render: impl FnMut(usize, R, &rayon::ThreadPool) -> Option<Vec<T>>,
+) -> Result<(), String> {
     use std::process::Stdio;
-    let job = w.job;
     // its own threads: the player keeps the shared ones
     let pool = rayon::ThreadPoolBuilder::new()
         .thread_name(|i| format!("export-{i}"))
@@ -1341,27 +1518,22 @@ fn encode<T: Depth>(w: Work, args: Vec<String>, mut feeds: [Option<Feed>; 2]) ->
         let _ = std::io::Read::read_to_string(&mut stderr, &mut s);
         *et.lock().unwrap() = s;
     });
-    let (ow, oh) = w.size;
-    let base = (w.snap.base.0 * w.snap.base.1) as usize;
-    let ahead = read_ahead(base, feeds.iter().flatten().count(), pool.current_num_threads());
+    let ahead = ahead(pool.current_num_threads());
     let broken = std::thread::scope(|s| {
-        let (read, images) = sync_channel::<[Coming; 2]>(ahead);
-        let (render, rendered) = sync_channel::<Vec<T>>(2);
-        let (w, pool) = (&w, &pool);
+        let (send, images) = sync_channel::<R>(ahead);
+        let (done, rendered) = sync_channel::<Vec<T>>(2);
+        let pool = &pool;
         s.spawn(move || {
-            for f in w.frames {
-                let got = feeds.each_mut().map(|feed| match feed {
-                    Some(feed) => feed.request(*f, w, pool),
-                    None => Coming::Here(None),
-                });
-                if w.cancelled() || read.send(got).is_err() {
+            for i in 0..job.total {
+                let got = read(i, pool);
+                if job.cancelled() || send.send(got).is_err() {
                     break;
                 }
             }
         });
         let writer = s.spawn(move || {
             for px in rendered {
-                if w.cancelled() {
+                if job.cancelled() {
                     break;
                 }
                 if let Err(e) = stdin.write_all(bytemuck::cast_slice(&px)) {
@@ -1372,24 +1544,20 @@ fn encode<T: Depth>(w: Work, args: Vec<String>, mut feeds: [Option<Feed>; 2]) ->
             // closes ffmpeg's input: the movie is complete
             None
         });
-        for (f, got) in w.frames.iter().zip(images) {
-            if w.cancelled() {
+        for (i, got) in images.into_iter().enumerate() {
+            if job.cancelled() {
                 break;
             }
-            let [fa, fb] = got.map(|c| c.wait(w, *f));
-            let sh = w.shapes.get(f).map(|v| v.as_slice()).unwrap_or(&[]);
-            let img = pool.install(|| {
-                compose(w.snap, [fa.as_deref(), fb.as_deref()], w.size, FULL, sh, w.labels.get(f)).map(|r| r.2)
-            });
+            let img = render(i, got, pool);
             let px = match img {
                 Some(px) if px.len() == (ow * oh * 4) as usize => px,
                 _ => [T::zeroed(), T::zeroed(), T::zeroed(), T::WHITE].repeat((ow * oh) as usize),
             };
-            if render.send(px).is_err() {
+            if done.send(px).is_err() {
                 break;
             }
         }
-        drop(render);
+        drop(done);
         writer.join().unwrap_or(None)
     });
     if job.cancel.load(Ordering::SeqCst) {
@@ -1459,15 +1627,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("checkmate_export_keep_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let job = Job {
-            done: AtomicUsize::new(0),
-            total: 1,
-            cancel: AtomicBool::new(false),
-            finished: AtomicBool::new(false),
-            error: Mutex::new(None),
-            bad: Mutex::new(vec![]),
-            out: d.join("final.v002.mp4"),
-        };
+        let job = Job::new(1, d.join("final.v002.mp4"));
         assert_eq!(job.part(), d.join("final.v002.part.mp4"));
         std::fs::write(&job.out, "former").unwrap();
         std::fs::write(job.part(), "half").unwrap();
@@ -1495,10 +1655,10 @@ mod tests {
         }
         let (mut h, d) = opened("bad");
         let out = d.join("out.mp4");
-        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok(vec![]));
+        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok(String::new()));
         assert!(out.exists());
         std::fs::remove_file(d.join("p.1003.png")).unwrap();
-        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok(vec![1003]));
+        assert_eq!(export_now(&mut h.app, 0, (1001, 1004), &out), Ok("1003".to_string()));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1526,7 +1686,7 @@ mod tests {
         hl.app.open_file(d.join("r.0001.exr"));
         assert!(hl.until(Duration::from_secs(20), Headless::a_ready));
         let out = d.join("out.mov");
-        assert_eq!(export_now(&mut hl.app, 1, (1, 20), &out), Ok(vec![]));
+        assert_eq!(export_now(&mut hl.app, 1, (1, 20), &out), Ok(String::new()));
         let luma = std::process::Command::new(crate::movie::tool("ffmpeg").unwrap())
             .args(["-v", "error", "-i"])
             .arg(&out)
