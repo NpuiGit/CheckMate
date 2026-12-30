@@ -67,7 +67,7 @@ impl App {
             return;
         }
         self.cmp.matte_src = 0;
-        log::info!("B : {}", v.map(|v| v.name.clone()).unwrap_or_else(|| "(aucune)".into()));
+        log::info!("B: {}", v.map(|v| v.name.clone()).unwrap_or_else(|| "(none)".into()));
         let shared = self.ab_shared();
         if let Some(b) = self.b.take().filter(|_| !shared) {
             self.cache.drop_clip(b.shared.uid);

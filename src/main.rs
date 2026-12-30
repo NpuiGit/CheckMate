@@ -42,6 +42,7 @@ mod scopes_gpu;
 mod settings;
 mod settings_ui;
 mod shell_menu;
+mod timecode;
 mod timeline;
 mod tone;
 mod ui;
@@ -143,10 +144,6 @@ fn main() -> eframe::Result<()> {
         std::process::exit(perf::main(std::env::args().skip(2).collect()));
     }
     setup_logging();
-    if std::env::args().nth(1).as_deref() == Some("--bench") {
-        bench(std::env::args().nth(2).unwrap_or_default());
-        return Ok(());
-    }
     let launch = instance::Request {
         slot: app::launch_slot(std::env::args().skip(1)),
         paths: app::launch_paths(std::env::args().skip(1)),
@@ -231,35 +228,6 @@ fn main() -> eframe::Result<()> {
     )
 }
 
-/// Headless speed benchmark: `checkmate --bench <image folder>`.
-fn bench(dir: String) {
-    use rayon::prelude::*;
-    let mut files: Vec<std::path::PathBuf> =
-        std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
-    files.sort();
-    let n = files.len();
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    let t = std::time::Instant::now();
-    let f0 = readers::read_image(&files[0], None, false).unwrap();
-    println!("1 image ({}x{}) sur un fil : {:.0} ms", f0.w, f0.h, t.elapsed().as_secs_f64() * 1000.0);
-    let t = std::time::Instant::now();
-    let _ = readers::read_image(&files[0], None, true).unwrap();
-    println!("1 image multi-fils : {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
-    let workers = std::env::var("CM_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(cores.clamp(2, 16));
-    let inner = std::env::var("CM_INNER").is_ok();
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-    let t = std::time::Instant::now();
-    let bytes: usize = pool.install(|| {
-        files.par_iter().map(|p| readers::read_image(p, None, inner).map(|f| f.bytes()).unwrap_or(0)).sum()
-    });
-    let dt = t.elapsed().as_secs_f64();
-    println!(
-        "{n} images, {workers} lecteurs : {:.1} img/s ({:.0} Mo/s décodés)",
-        n as f64 / dt,
-        bytes as f64 / dt / 1048576.0
-    );
-}
-
 /// Log: %APPDATA%\\CheckMate\\checkmate.log (warnings and errors, wgpu included)
 /// and crash.log + on-screen message if the application crashes.
 fn setup_logging() {
@@ -292,7 +260,7 @@ fn setup_logging() {
             .target(env_logger::Target::Pipe(Box::new(f)))
             .try_init();
     }
-    log::warn!("démarrage CheckMate {}", app::VERSION);
+    log::warn!("starting CheckMate {}", app::VERSION);
     let crash = dir.join("crash.log");
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current().name().unwrap_or("?").to_string();
@@ -305,11 +273,11 @@ fn setup_logging() {
         let loc = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let bt = std::backtrace::Backtrace::force_capture();
         let text = format!(
-            "{} CheckMate {} — plantage (fil {thread})\n{msg}\n{loc}\n{bt}\n\n",
+            "{} CheckMate {} — crash (thread {thread})\n{msg}\n{loc}\n{bt}\n\n",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
             app::VERSION
         );
-        log::error!("PLANTAGE fil {thread} : {msg} ({loc})");
+        log::error!("CRASH in thread {thread}: {msg} ({loc})");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&crash) {
             use std::io::Write;
             let _ = f.write_all(text.as_bytes());
@@ -330,6 +298,7 @@ fn show_crash_box(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let t: Vec<u16> = "CheckMate".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both texts are zero-ended and live until the call returns; no owner window
     unsafe {
         MessageBoxW(std::ptr::null_mut(), w.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR);
     }

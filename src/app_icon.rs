@@ -68,6 +68,7 @@ mod win {
             [(ICON_BIG, SM_CXICON, "SystemUsesLightTheme"), (ICON_SMALL, SM_CXSMICON, "AppsUseLightTheme")]
         {
             // the icons live as long as the window: never freed
+            // SAFETY: the icon name is a resource number (MAKEINTRESOURCE), and `hwnd` the main window
             unsafe {
                 let px = GetSystemMetrics(metric);
                 let name = icon_id(theme) as usize as *const u16; // MAKEINTRESOURCE

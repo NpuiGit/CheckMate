@@ -88,11 +88,14 @@ pub struct Description {
 pub struct Config {
     h: *mut Raw,
 }
+// SAFETY: the handle is only an address, freed once by `Drop`
 unsafe impl Send for Config {}
+// SAFETY: OCIO allows reading a config from several threads; its processor cache has its own lock
 unsafe impl Sync for Config {}
 
 impl Drop for Config {
     fn drop(&mut self) {
+        // SAFETY: opened by `open`, closed only here
         unsafe { cm_ocio_close(self.h) }
     }
 }
@@ -100,6 +103,7 @@ impl Drop for Config {
 const ERR: usize = 2048;
 
 fn err_string(buf: &[c_char]) -> String {
+    // SAFETY: the buffer starts zeroed and the shim always ends what it writes with a zero
     let s = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().trim().to_string();
     if s.is_empty() {
         crate::i18n::tr("erreur OCIO").into()
@@ -114,6 +118,7 @@ fn cstr(s: &str) -> Result<CString, String> {
 
 /// Built-in OpenColorIO version (e.g. "2.6.0").
 pub fn version() -> String {
+    // SAFETY: constant string of the library, ended by a zero
     unsafe { CStr::from_ptr(cm_ocio_version()) }.to_string_lossy().into_owned()
 }
 
@@ -122,6 +127,7 @@ impl Config {
     pub fn open(path: &str) -> Result<Config, String> {
         let p = cstr(path)?;
         let mut err = vec![0 as c_char; ERR];
+        // SAFETY: the path and the error buffer live until the call returns, with its size
         let h = unsafe { cm_ocio_open(p.as_ptr(), err.as_mut_ptr(), ERR) };
         if h.is_null() {
             return Err(err_string(&err));
@@ -131,16 +137,20 @@ impl Config {
 
     /// Frees the processors OCIO keeps in cache (several tens of MB after analysing a config).
     pub fn clear_cache(&self) {
+        // SAFETY: the config is open
         unsafe { cm_ocio_clear_cache(self.h) }
     }
 
     pub fn describe(&self) -> Result<Description, String> {
         let mut err = vec![0 as c_char; ERR];
+        // SAFETY: the config is open, and the strings and buffers passed live until the call returns, with their sizes
         let s = unsafe { cm_ocio_describe(self.h, err.as_mut_ptr(), ERR) };
         if s.is_null() {
             return Err(err_string(&err));
         }
+        // SAFETY: not null (checked), ended by a zero, freed only below
         let json = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
+        // SAFETY: given by `cm_ocio_describe`, copied above and not used after
         unsafe { cm_ocio_free_str(s) };
         serde_json::from_str(&json).map_err(|e| e.to_string())
     }
@@ -150,7 +160,9 @@ impl Config {
     pub fn file_rule(&self, path: &str) -> Option<String> {
         let p = cstr(path).ok()?;
         let mut out = vec![0 as c_char; 512];
+        // SAFETY: the config is open, and the strings and buffers passed live until the call returns, with their sizes
         let r = unsafe { cm_ocio_file_rule(self.h, p.as_ptr(), out.as_mut_ptr(), out.len()) };
+        // SAFETY: written by the shim, which ends it with a zero
         (r == 1).then(|| unsafe { CStr::from_ptr(out.as_ptr()) }.to_string_lossy().into_owned())
     }
 
@@ -159,6 +171,7 @@ impl Config {
         let (s, d) = (cstr(src)?, cstr(dst)?);
         let mut err = vec![0 as c_char; ERR];
         let mut noop: c_int = 0;
+        // SAFETY: the config is open, and the strings and buffers passed live until the call returns, with their sizes; `rgb` holds `len / 3` pixels
         let r = unsafe {
             cm_ocio_apply_cs(
                 self.h,
@@ -181,6 +194,7 @@ impl Config {
     pub fn apply_vt(&self, vt: &str, rgb: &mut [f32]) -> Result<(), String> {
         let v = cstr(vt)?;
         let mut err = vec![0 as c_char; ERR];
+        // SAFETY: the config is open, and the strings and buffers passed live until the call returns, with their sizes; `rgb` holds `len / 3` pixels
         let r = unsafe { cm_ocio_apply_vt(self.h, v.as_ptr(), rgb.as_mut_ptr(), rgb.len() / 3, err.as_mut_ptr(), ERR) };
         if r != 0 {
             return Err(err_string(&err));
@@ -201,6 +215,7 @@ impl Config {
         let (s, d, v) = (cstr(src)?, cstr(display)?, cstr(view)?);
         let mut err = vec![0 as c_char; ERR];
         let mut noop: c_int = 0;
+        // SAFETY: the config is open, and the strings and buffers passed live until the call returns, with their sizes; `rgb` holds `len / 3` pixels
         let r = unsafe {
             cm_ocio_apply_view(
                 self.h,

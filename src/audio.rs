@@ -7,7 +7,9 @@ use std::io::Read;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Sound track info of a file (ffprobe).
 #[derive(Clone, Debug, Default)]
@@ -66,7 +68,7 @@ pub fn decode(path: &Path, rate: u32, duration: f64, cancel: &AtomicBool) -> Res
     let _ = child.wait();
     let data = res?;
     if data.is_empty() {
-        return Err("aucun son".into());
+        return Err("no sound".into());
     }
     Ok(Track { rate, data })
 }
@@ -90,7 +92,7 @@ fn read_samples(mut r: impl Read, expected: usize, cancel: &AtomicBool) -> Resul
     let mut held = 0usize;
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err("annulé".into());
+            return Err("cancelled".into());
         }
         let n = match r.read(&mut buf[held..]) {
             Ok(0) => break,
@@ -124,23 +126,27 @@ struct State {
     volume: f32,
 }
 
-/// Sound output: a thread keeps the cpal stream; the interface drives the shared state.
+/// Sound output: a thread keeps the cpal stream on the default device of the system, and opens it again when that
+/// device changes; the interface drives the shared state.
 pub struct Audio {
     state: Arc<Mutex<State>>,
-    /// sound card sample rate (tracks are decoded at this rate)
+    /// sample rate the tracks are decoded at: the one of the first device, kept with the next ones
     pub rate: u32,
-    /// sound card available
-    pub ok: bool,
-    /// sound card name, not shown yet
-    #[allow(dead_code)]
-    pub device: String,
+    /// a device is playing
+    ok: Arc<AtomicBool>,
 }
 
 impl Audio {
     pub fn new() -> Self {
         let state = Arc::new(Mutex::new(State { track: None, pos: 0.0, playing: false, volume: 1.0 }));
-        let (rate, ok, device) = start_output(state.clone());
-        Audio { state, rate, ok, device }
+        let ok = Arc::new(AtomicBool::new(false));
+        let rate = start_output(state.clone(), ok.clone());
+        Audio { state, rate, ok }
+    }
+
+    /// Sound can be heard: there is an output device.
+    pub fn ok(&self) -> bool {
+        self.ok.load(Ordering::Relaxed)
     }
 
     pub fn set_track(&self, t: Option<Arc<Track>>) {
@@ -211,91 +217,133 @@ fn fill(state: &Mutex<State>, out: &mut [f32], ch: usize) {
     s.pos = pos;
 }
 
+/// Keeps an output open for as long as the program runs. `open` starts one on the current device and is given a sender
+/// to tell that it stopped working (device unplugged, another one chosen in Windows); the next one is opened after
+/// `pause`. `tried` is called after each attempt.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn keep_output<S>(
+    ok: &AtomicBool,
+    pause: Duration,
+    mut open: impl FnMut(Sender<()>) -> Option<S>,
+    mut tried: impl FnMut(),
+) -> ! {
+    loop {
+        let (lost_tx, lost) = channel();
+        let stream = open(lost_tx);
+        ok.store(stream.is_some(), Ordering::Relaxed);
+        tried();
+        if stream.is_some() {
+            // a sender dropped without a word: the stream is dead too
+            let _ = lost.recv();
+        }
+        ok.store(false, Ordering::Relaxed);
+        drop(stream);
+        std::thread::sleep(pause);
+    }
+}
+
+/// Starts the thread of the sound output; returns the sample rate for the tracks.
 #[cfg(windows)]
-fn start_output(state: Arc<Mutex<State>>) -> (u32, bool, String) {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let (tx, rx) = std::sync::mpsc::channel();
+fn start_output(state: Arc<Mutex<State>>, ok: Arc<AtomicBool>) -> u32 {
+    use std::sync::OnceLock;
+    /// Pause before opening a device again: the notifications of a change come in a burst.
+    const PAUSE: Duration = Duration::from_secs(1);
+    let rate = Arc::new(OnceLock::new());
+    let (tx, rx) = channel();
+    let first = rate.clone();
     std::thread::Builder::new()
         .name("audio".into())
         .spawn(move || {
-            let host = cpal::default_host();
-            let Some(dev) = host.default_output_device() else {
-                let _ = tx.send((48000, false, String::new()));
-                return;
-            };
-            let name = dev.description().map(|d| d.to_string()).unwrap_or_default();
-            let Ok(cfg) = dev.default_output_config() else {
-                let _ = tx.send((48000, false, name));
-                return;
-            };
-            let rate = cfg.sample_rate();
-            let ch = cfg.channels() as usize;
-            let fmt = cfg.sample_format();
-            let conf: cpal::StreamConfig = cfg.into();
-            let err = |e: cpal::Error| log::warn!("audio : {e}");
-            let st = state.clone();
-            let stream = match fmt {
-                cpal::SampleFormat::F32 => dev.build_output_stream(
-                    conf,
-                    move |d: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&st, d, ch),
-                    err,
-                    None,
-                ),
-                cpal::SampleFormat::I16 => {
-                    let mut buf = vec![];
-                    dev.build_output_stream(
-                        conf,
-                        move |d: &mut [i16], _: &cpal::OutputCallbackInfo| {
-                            buf.resize(d.len(), 0.0);
-                            fill(&st, &mut buf, ch);
-                            for (o, v) in d.iter_mut().zip(buf.iter()) {
-                                *o = (v.clamp(-1.0, 1.0) * 32767.0) as i16;
-                            }
-                        },
-                        err,
-                        None,
-                    )
-                }
-                cpal::SampleFormat::I32 => {
-                    let mut buf = vec![];
-                    dev.build_output_stream(
-                        conf,
-                        move |d: &mut [i32], _: &cpal::OutputCallbackInfo| {
-                            buf.resize(d.len(), 0.0);
-                            fill(&st, &mut buf, ch);
-                            for (o, v) in d.iter_mut().zip(buf.iter()) {
-                                *o = (v.clamp(-1.0, 1.0) as f64 * i32::MAX as f64) as i32;
-                            }
-                        },
-                        err,
-                        None,
-                    )
-                }
-                other => {
-                    log::warn!("audio : format de sortie non géré {other:?}");
-                    let _ = tx.send((rate, false, name));
-                    return;
-                }
-            };
-            let Ok(stream) = stream else {
-                let _ = tx.send((rate, false, name));
-                return;
-            };
-            let ok = stream.play().is_ok();
-            let _ = tx.send((rate, ok, name));
-            // the stream lives as long as the program runs
-            loop {
-                std::thread::park();
-            }
+            // a device that fails over and over is logged once
+            let mut last = String::new();
+            keep_output(
+                &ok,
+                PAUSE,
+                |lost| {
+                    let res = open_output(&state, &first, lost);
+                    let line = match &res {
+                        Ok((_, name)) => format!("sound: {name}"),
+                        Err(e) => format!("sound: no output ({e})"),
+                    };
+                    if line != last {
+                        log::info!("{line}");
+                        last = line;
+                    }
+                    res.ok().map(|(stream, _)| stream)
+                },
+                || {
+                    let _ = tx.send(());
+                },
+            )
         })
         .ok();
-    rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or((48000, false, String::new()))
+    let _ = rx.recv_timeout(Duration::from_secs(3));
+    *rate.get_or_init(|| 48000)
+}
+
+/// Opens a stream on the default device, with the device's name. `rate` is set by the first device; Windows converts
+/// from it for the next ones (cpal asks for it on every output stream).
+#[cfg(windows)]
+fn open_output(
+    state: &Arc<Mutex<State>>,
+    rate: &std::sync::OnceLock<u32>,
+    lost: Sender<()>,
+) -> Result<(cpal::Stream, String), String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::{ErrorKind, SampleFormat};
+    let dev = cpal::default_host().default_output_device().ok_or("no device")?;
+    let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
+    let fmt = cfg.sample_format();
+    let mut conf: cpal::StreamConfig = cfg.into();
+    conf.sample_rate = *rate.get_or_init(|| conf.sample_rate);
+    let err = move |e: cpal::Error| {
+        // the stream goes on after these
+        if !matches!(e.kind(), ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged) {
+            let _ = lost.send(());
+        }
+    };
+    let st = state.clone();
+    let stream = match fmt {
+        SampleFormat::F32 => build(&dev, conf, st, |v| v, err),
+        SampleFormat::I16 => build(&dev, conf, st, |v| (v.clamp(-1.0, 1.0) * 32767.0) as i16, err),
+        SampleFormat::I32 => build(&dev, conf, st, |v| (v.clamp(-1.0, 1.0) as f64 * i32::MAX as f64) as i32, err),
+        other => return Err(format!("sample format {other:?} not supported")),
+    }
+    .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok((stream, dev.description().map(|d| d.to_string()).unwrap_or_default()))
+}
+
+/// Stream of samples converted by `conv` from the shared state.
+#[cfg(windows)]
+fn build<T: cpal::SizedSample + 'static>(
+    dev: &cpal::Device,
+    conf: cpal::StreamConfig,
+    state: Arc<Mutex<State>>,
+    conv: fn(f32) -> T,
+    err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error> {
+    use cpal::traits::DeviceTrait;
+    let ch = conf.channels as usize;
+    let mut buf = vec![];
+    dev.build_output_stream(
+        conf,
+        move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+            buf.resize(out.len(), 0.0);
+            fill(&state, &mut buf, ch);
+            for (o, v) in out.iter_mut().zip(&buf) {
+                *o = conv(*v);
+            }
+        },
+        err,
+        None,
+    )
 }
 
 #[cfg(not(windows))]
-fn start_output(_state: Arc<Mutex<State>>) -> (u32, bool, String) {
+fn start_output(_state: Arc<Mutex<State>>, _ok: Arc<AtomicBool>) -> u32 {
     // no sound output outside Windows (test build): the track is decoded, nothing is played
-    (48000, false, String::new())
+    48000
 }
 
 #[cfg(test)]
@@ -311,6 +359,32 @@ mod tests {
             self.1 += n;
             Ok(n)
         }
+    }
+
+    /// Device missing, then plugged in, then replaced: an output is opened each time, and `ok` follows.
+    #[test]
+    fn output_is_opened_again() {
+        let ok = Arc::new(AtomicBool::new(false));
+        let (seen_tx, seen) = channel();
+        let (o, mut n) = (ok.clone(), 0);
+        std::thread::spawn(move || {
+            let open = |lost: Sender<()>| {
+                n += 1;
+                let _ = seen_tx.send((n, lost.clone()));
+                (n > 1).then_some(lost)
+            };
+            keep_output(&o, Duration::from_millis(5), open, || ())
+        });
+        let next = || seen.recv_timeout(Duration::from_secs(10)).unwrap();
+        let on =
+            || (0..2000).any(|_| ok.load(Ordering::Relaxed) || (std::thread::sleep(Duration::from_millis(1)), false).1);
+        assert_eq!(next().0, 1);
+        let (n, lost) = next();
+        assert!(n == 2 && on());
+        lost.send(()).unwrap();
+        assert_eq!(next().0, 3);
+        assert!(on());
+        assert!(seen.recv_timeout(Duration::from_millis(50)).is_err(), "kept while it works");
     }
 
     #[test]

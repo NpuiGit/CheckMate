@@ -44,7 +44,7 @@ values (images/s, megapixels/s).
 | `color/` | 8-bit cache display conversion (ACES 2.0 SDR), video YUV 4:2:0 to RGBA |
 | `cache/` | the real `FrameCache` and its readers: 48 EXR frames from disk (float and 8-bit cache), one frame on demand (scrubbing) |
 | `movie/` | the app on an HD movie with distant keyframes: caching it whole, jumping to 90 % right after opening, time between two images shown while the timeline is dragged (skipped without ffmpeg) |
-| `export/` | video export: one HD frame rendered in 16 bits at full and half size (all cores), 16 EXR frames to ProRes from reading to encoding (skipped without ffmpeg) |
+| `export/` | video export: one HD frame rendered in 16 bits at full and half size (all cores), 16 EXR frames to ProRes from reading to encoding (skipped without ffmpeg); review PDF of 8 notes |
 | `ui/` | interface frame (empty, browser with 8 shots expanded, clip shown, next frame, playing), opening a sequence until its first frame is ready; `assemble-step` and `assemble-playback`: the same in Assemble, with an edit of 40 shots |
 
 Not measured: the GPU side (texture upload, wgpu rendering, presentation), sound,
@@ -76,21 +76,22 @@ Close every heavy program while measuring, and keep the laptop on mains power.
 
 ### Reference figures
 
-Linux x86-64, 4 CPUs (cloud container), `--release`, December 2026, CheckMate 0.5.6. For orders of magnitude
+Linux x86-64, 4 CPUs (cloud container), `--release`, December 2026, after 0.10.1. For orders of magnitude
 only: compare builds on one machine, never figures between machines.
 
 | Scenario | Median | |
 |---|---:|---|
-| `startup/process` | 115 ms | no window, no GPU |
-| `decode/exr-zip` | 33 ms | ≈ 30 frames/s per core |
-| `decode/exr-piz` / `exr-dwaa` / `exr-none` | 31 / 17 / 4.6 ms | |
-| `decode/exr-zip-f32` | 106 ms | float EXR: 3× a half EXR |
-| `decode/exr-zip-aov` | 85 ms | one AOV of a 13-channel file: 2.5× the whole RGBA file |
-| `color/bake-rgba` | 68 ms | 8-bit cache conversion, one core: as much as the decoding |
-| `cache/fill` / `cache/fill-8bit` | 0.6 / 1.5 s | 48 frames: 80 / 33 frames/s |
-| `cache/seek` | 13 ms | |
-| `ui/frame-clip`, `ui/playback` | 0.3 ms | CPU side of an interface frame |
-| `scan/shots` | 12 ms | 216 versions, local disk |
+| `startup/process` | 370 ms | no window, no GPU |
+| `decode/exr-zip` | 37 ms | ≈ 27 frames/s per core |
+| `decode/exr-piz` / `exr-dwaa` / `exr-none` | 37 / 24 / 6.2 ms | |
+| `decode/exr-zip-f32` | 110 ms | float EXR: 3× a half EXR |
+| `decode/exr-zip-aov` | 90 ms | one AOV of a 13-channel file: 2.5× the whole RGBA file |
+| `color/bake-rgba` | 64 ms | 8-bit cache conversion, one core: more than the decoding |
+| `cache/fill` / `cache/fill-8bit` | 0.65 / 1.6 s | 48 frames: 74 / 30 frames/s |
+| `cache/seek` | 16 ms | |
+| `ui/frame-clip`, `ui/playback` | 0.2 ms | CPU side of an interface frame |
+| `scan/shots` | 10 ms | 216 versions, local disk |
+| `export/review` | 0.7 s | review PDF of 8 notes |
 
 ## In CI: the Perf job
 

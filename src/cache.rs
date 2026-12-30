@@ -21,7 +21,9 @@ pub struct ClipShared {
     pub uid: u64,
     pub seq: Arc<Sequence>,
     pub movie: Option<MovieInfo>,
-    pub errors: Mutex<HashMap<i64, String>>,
+    errors: Mutex<HashMap<i64, String>>,
+    /// images whose file couldn't be read (server out of reach…): when to try again
+    retries: Mutex<Retries>,
     pub size: Mutex<Option<(u32, u32)>>,
     pub movie_count: AtomicUsize,
     /// movie that ends well before its announced length, with an error: message to show
@@ -29,6 +31,23 @@ pub struct ClipShared {
     /// movie: approximate images shown while the playhead moves fast (`FrameCache::peek`)
     peek: Mutex<Peek>,
 }
+
+/// Files that couldn't be read. Their images stay in error until a read succeeds, so that playback goes on over them
+/// instead of waiting for a server that doesn't answer.
+#[derive(Default)]
+struct Retries {
+    /// failed attempts and time of the next one, per image
+    at: HashMap<i64, (u32, Instant)>,
+    /// last time the interface was told to ask for them again
+    asked: Option<Instant>,
+}
+
+/// Delay before reading a file again, after `n` failed attempts: 2 s, 4 s, 8 s… 30 s.
+fn retry_delay(n: u32) -> Duration {
+    Duration::from_secs((1u64 << n.clamp(1, 5)).min(30))
+}
+/// An image to read again may be out of the part being cached: asked for no more often than this.
+const ASK_AGAIN: Duration = Duration::from_secs(5);
 
 /// Images shown while dragging along a movie, one request at a time: a new position waits for the one being decoded
 /// (it shows), and replaces the positions still waiting. Per slot: A and B can share the clip at two places.
@@ -49,6 +68,7 @@ impl ClipShared {
             seq,
             movie,
             errors: Mutex::new(HashMap::new()),
+            retries: Default::default(),
             size: Mutex::new(size),
             movie_count: AtomicUsize::new(count),
             damaged: Mutex::new(None),
@@ -118,6 +138,43 @@ impl ClipShared {
     pub fn error(&self, f: i64) -> Option<String> {
         self.errors.lock().get(&f).cloned()
     }
+    /// Image `f` failed: true the first time. `again`: its file couldn't be read, worth another try later.
+    fn fail(&self, f: i64, why: String, again: bool) -> bool {
+        let mut r = self.retries.lock();
+        if again {
+            let n = r.at.get(&f).map_or(1, |x| x.0 + 1);
+            r.at.insert(f, (n, Instant::now() + retry_delay(n)));
+        } else {
+            r.at.remove(&f);
+        }
+        self.errors.lock().insert(f, why).is_none()
+    }
+    /// Image `f` is there: true if it had failed before.
+    fn recover(&self, f: i64) -> bool {
+        let failed = self.errors.lock().remove(&f).is_some();
+        if failed {
+            self.retries.lock().at.remove(&f);
+        }
+        failed
+    }
+    /// Image `f` failed, and it isn't time to read it again.
+    fn given_up(&self, f: i64) -> bool {
+        // one lock at a time: `fail` takes them in the other order
+        let failed = self.errors.lock().contains_key(&f);
+        failed && self.retries.lock().at.get(&f).is_none_or(|(_, at)| *at > Instant::now())
+    }
+    /// Time before images that couldn't be read are to be asked for again (`FrameCache::request`), zero: now. None:
+    /// no such image.
+    pub fn retry_in(&self) -> Option<Duration> {
+        let mut r = self.retries.lock();
+        let next = r.at.values().map(|(_, at)| *at).min()?;
+        let next = r.asked.map_or(next, |t| next.max(t + ASK_AGAIN));
+        let wait = next.saturating_duration_since(Instant::now());
+        if wait.is_zero() {
+            r.asked = Some(Instant::now());
+        }
+        Some(wait)
+    }
 }
 
 pub type LayerKey = u64;
@@ -180,6 +237,8 @@ pub enum CacheEvent {
     #[allow(dead_code)] // (clip, image): not yet read by the interface
     Ready(u64, i64),
     Failed(u64, i64),
+    /// (clip, image): read at last, after a failure
+    Recovered(u64, i64),
 }
 
 struct Store {
@@ -356,16 +415,19 @@ pub struct FrameCache {
     pub events: crossbeam_channel::Receiver<CacheEvent>,
 }
 
+#[cfg(windows)]
+fn memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let size = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let mut m = MEMORYSTATUSEX { dwLength: size, ..Default::default() };
+    // SAFETY: `m` is a valid structure for the call to fill, with its size set as required
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m)
+}
+
 pub fn total_ram_mb() -> u64 {
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
-        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        if GlobalMemoryStatusEx(&mut m) != 0 {
-            return m.ullTotalPhys / (1 << 20);
-        }
-        16384
+    {
+        memory_status().map(|m| m.ullTotalPhys >> 20).unwrap_or(16384)
     }
     #[cfg(not(windows))]
     {
@@ -381,6 +443,7 @@ pub fn total_ram_mb() -> u64 {
 
 pub fn lower_thread_priority() {
     #[cfg(windows)]
+    // SAFETY: the pseudo-handle of the current thread is always valid
     unsafe {
         use windows_sys::Win32::System::Threading::{
             GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
@@ -543,7 +606,7 @@ impl FrameCache {
                         continue;
                     }
                     let fr = r.clip.map(f + r.offset);
-                    if !r.clip.has(fr) || r.clip.errors.lock().contains_key(&fr) {
+                    if !r.clip.has(fr) || r.clip.given_up(fr) {
                         continue;
                     }
                     let k = (r.clip.uid, r.var.key(), fr);
@@ -595,14 +658,13 @@ impl FrameCache {
                 let info = p.clip.movie.as_ref();
                 let lk = if info.is_some() { 0 } else { p.var.key() };
                 let fb = s.image_bytes(p.clip.uid, lk).or(info.map(movie_frame_bytes)).unwrap_or(guess) as i64;
-                let errors = p.clip.errors.lock();
-                if info.is_some() && !errors.is_empty() {
+                if p.clip.movie_error().is_some() {
                     continue;
                 }
                 for &f in &p.frames {
                     let f = p.clip.map(f);
                     let k = (p.clip.uid, lk, f);
-                    if !p.clip.has(f) || errors.contains_key(&f) || wanted.contains_key(&k) {
+                    if !p.clip.has(f) || p.clip.given_up(f) || wanted.contains_key(&k) {
                         continue;
                     }
                     left -= fb;
@@ -995,7 +1057,7 @@ fn decode_segment(
     pos: &AtomicU64,
     rate: &Mutex<Rate>,
 ) -> bool {
-    let mut reached_end = false;
+    let (mut reached_end, mut first) = (false, true);
     let mut on_frame = |i: usize, px: Pixels| {
         if stop.stopped() {
             return false;
@@ -1006,6 +1068,15 @@ fn decode_segment(
         let k = (clip.uid, 0, f);
         let frame = Arc::new(Frame { w: info.width, h: info.height, pixels: px, alpha_varies: false, baked: false });
         insert(inner, k, frame);
+        // it plays after all: the reason of a former failure no longer shows
+        if first {
+            first = false;
+            let failed: Vec<i64> = clip.errors.lock().keys().copied().collect();
+            for f in failed {
+                clip.recover(f);
+                let _ = inner.events.send(CacheEvent::Recovered(clip.uid, f));
+            }
+        }
         if f > clip.movie_count.load(Ordering::Relaxed) as i64 {
             clip.movie_count.store(f as usize, Ordering::Relaxed);
         }
@@ -1055,9 +1126,7 @@ fn decode_segment(
         }
         Ok(_) => true,
         Err(e) => {
-            clip.errors
-                .lock()
-                .insert(start.max(1), crate::tf!("QuickTime illisible : {e}", "Unreadable QuickTime: {e}"));
+            clip.fail(start.max(1), crate::tf!("QuickTime illisible : {e}", "Unreadable QuickTime: {e}"), false);
             let _ = inner.events.send(CacheEvent::Failed(clip.uid, start.max(1)));
             false
         }
@@ -1079,14 +1148,8 @@ fn movie_frame_bytes(info: &MovieInfo) -> usize {
 /// Free memory of the machine (physical, and on Windows also what can still be committed), in bytes.
 fn free_memory() -> Option<usize> {
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
-        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        if GlobalMemoryStatusEx(&mut m) != 0 {
-            return Some(m.ullAvailPhys.min(m.ullAvailPageFile) as usize);
-        }
-        None
+    {
+        memory_status().map(|m| m.ullAvailPhys.min(m.ullAvailPageFile) as usize)
     }
     #[cfg(not(windows))]
     {
@@ -1259,6 +1322,8 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
     let t0 = Instant::now();
     let path = job.clip.seq.frames.get(&job.frame).cloned();
     let size = job.clip.seq.sizes.get(&job.frame).copied().unwrap_or(0);
+    // the file itself couldn't be read, as opposed to a damaged one
+    let mut unread = false;
     let res = match path {
         Some(p) => {
             // a corrupted file must not stop the reader: catch a possible decoder panic
@@ -1266,22 +1331,20 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
             let bake = job.var.bake.clone();
             let look = job.var.crypto.clone();
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let bytes = readers::read_file(&p).inspect_err(|_| unread = true)?;
                 // Cryptomatte view with a selection: decoded with it (already display-referred, never baked)
                 if let (Some(name), Some(look)) =
                     (layer.as_deref().and_then(crate::cryptomatte::layer_name), look.as_deref())
                 {
-                    return crate::cryptomatte::read_view(&p, name, Some(look), threads);
+                    return crate::cryptomatte::decode(&bytes, name, Some(look), threads);
                 }
                 // another layer with a Cryptomatte selection shown on it: the IDs come from the same file
-                let decoded = match look.as_deref() {
-                    Some(look) => readers::read_file(&p).and_then(|bytes| {
-                        let mut f = readers::decode_image(&bytes, &p, layer.as_deref(), threads)?;
-                        crate::cryptomatte::apply_look(&mut f, &bytes, look, threads)?;
-                        Ok(f)
-                    }),
-                    None => readers::read_image(&p, layer.as_deref(), threads),
-                };
-                decoded.map(|f| match (&bake, &f.pixels) {
+                let mut f = readers::decode_image(&bytes, &p, layer.as_deref(), threads)?;
+                if let Some(look) = look.as_deref() {
+                    crate::cryptomatte::apply_look(&mut f, &bytes, look, threads)?;
+                }
+                drop(bytes);
+                Ok(match (&bake, &f.pixels) {
                     // 8-bit cache: color conversion done here, once and for all
                     (Some(b), Pixels::F16(v)) => Frame {
                         w: f.w,
@@ -1312,22 +1375,18 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
                     *sz = Some((frame.w, frame.h));
                 }
             }
-            if std::env::var("CM_DBG").is_ok() {
-                eprintln!(
-                    "load {:?} f{} {:.0} ms",
-                    std::thread::current().name(),
-                    job.frame,
-                    t0.elapsed().as_secs_f64() * 1000.0
-                );
-            }
             inner.store.lock().stats.push_back((Instant::now(), size, t0.elapsed().as_secs_f64()));
             insert(inner, k, Arc::new(frame));
-            let _ = inner.events.send(CacheEvent::Ready(job.clip.uid, job.frame));
+            let recovered = job.clip.recover(job.frame);
+            let ev = if recovered { CacheEvent::Recovered } else { CacheEvent::Ready };
+            let _ = inner.events.send(ev(job.clip.uid, job.frame));
         }
         Err(e) => {
-            log::warn!("frame {} illisible : {e}", job.frame);
-            job.clip.errors.lock().insert(job.frame, e);
-            let _ = inner.events.send(CacheEvent::Failed(job.clip.uid, job.frame));
+            let text = format!("frame {} unreadable: {e}", job.frame);
+            if job.clip.fail(job.frame, e, unread) {
+                log::warn!("{text}");
+                let _ = inner.events.send(CacheEvent::Failed(job.clip.uid, job.frame));
+            }
         }
     }
     inner.store.lock().inflight.remove(&k);
@@ -1339,6 +1398,55 @@ fn load_one_inner(inner: &Inner, job: &Job, k: Key, threads: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that couldn't be read is read again later; a damaged one isn't. Both stay in error meanwhile.
+    #[test]
+    fn failed_reads_are_tried_again() {
+        let dir = std::env::temp_dir().join(format!("checkmate_retry_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |f: i64| dir.join(format!("a.{f:04}.png"));
+        std::fs::write(file(2), b"not an image").unwrap();
+        let mut seq = Sequence::images(dir.clone(), "a.".into(), ".png".into(), 4);
+        seq.frames = (1..=2).map(|f| (f, file(f))).collect();
+        let clip = ClipShared::new(Arc::new(seq), None);
+        let cache = FrameCache::new(64);
+        let req = [Request { clip: clip.clone(), var: Variant::default(), offset: 0 }];
+        let ask = || cache.request(&req, 1, (1, 2), false, true);
+        let wait = |done: &dyn Fn() -> bool| {
+            let t = Instant::now();
+            loop {
+                if done() || t.elapsed() > Duration::from_secs(10) {
+                    return t.elapsed() < Duration::from_secs(10);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        ask();
+        assert!(wait(&|| clip.error(1).is_some() && clip.error(2).is_some()));
+        assert!(clip.given_up(1) && clip.given_up(2), "not at once");
+        assert!(clip.retry_in().is_some_and(|d| !d.is_zero()));
+        image::RgbImage::new(4, 4).save(file(1)).unwrap();
+        image::RgbImage::new(4, 4).save(file(2)).unwrap();
+        // the delay is over
+        clip.retries.lock().at.values_mut().for_each(|x| x.1 = Instant::now());
+        assert_eq!(clip.retry_in(), Some(Duration::ZERO));
+        assert!(clip.retry_in().is_some_and(|d| !d.is_zero()), "asked for once");
+        assert!(!clip.given_up(1) && clip.given_up(2) && clip.error(1).is_some());
+        ask();
+        assert!(wait(&|| clip.error(1).is_none()));
+        assert!(cache.contains(&clip, &Variant::default(), 1));
+        assert!(clip.error(2).is_some() && clip.retry_in().is_none());
+        let recovered = |e: CacheEvent| matches!(e, CacheEvent::Recovered(_, 1));
+        assert!(wait(&|| cache.events.try_iter().any(recovered)));
+        cache.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retries_slow_down() {
+        assert_eq!([1, 2, 4, 5, 40].map(|n| retry_delay(n).as_secs()), [2, 4, 16, 30, 30]);
+    }
 
     #[test]
     fn dropped_clip_gets_no_late_frames() {
@@ -1452,7 +1560,9 @@ mod tests {
             insert(&cache.inner, (clip.uid, 0, f), frame());
         }
         // unreadable from here on, so that nothing is loaded
-        clip.errors.lock().extend((65..=100).map(|f| (f, String::new())));
+        for f in 65..=100 {
+            clip.fail(f, String::new(), false);
+        }
         let req = [Request { clip: clip.clone(), var: Variant::default(), offset: 0 }];
         cache.request(&req, 40, (1, 100), true, true);
         for f in 101..=110 {

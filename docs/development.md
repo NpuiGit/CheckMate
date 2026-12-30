@@ -70,8 +70,9 @@ build.rs          Windows resources (icon, stack), builds OpenColorIO and native
 | `readers.rs` | EXR / JPG / PNG / TIFF decoding and metadata |
 | `cryptomatte.rs` | Cryptomatte layers (`#Crypto:<name>` AOVs): detection and manifest from the EXR metadata (ranks in one part or spread over parts, one per layer as V-Ray writes them), false-color ID view decoded as a `baked` 8-bit frame (with a selection `Look`: highlight / isolate / matte, part of the cache `Variant` key), compact per-pixel ID map for the color picker |
 | `edit.rs` | the edit of Assemble, without interface nor media: shots with their place, cut, slip, speed, scale; what plays at each frame (`Part`), trim, roll, insertion |
-| `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal |
-| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
+| `movie.rs`, `audio.rs` | QuickTime / MP4 via ffprobe / ffmpeg; sound via cpal, on the default device: a thread opens the stream again when that device changes (`keep_output`) |
+| `timecode.rs` | SMPTE timecode: reading, counting in frames, drop-frame |
+| `cache.rs` | in-memory cache of decoded frames, decoding threads, memory budget; an image whose file can't be read stays in error and is read again later (`Retries`, `App::retry_reads`); loads in the playback direction (movies backward: short parts, each decoded forward, `reverse_parts`); A and B on the same media share one `ClipShared` (same `uid`), hence the same images |
 | `color.rs`, `color_ocio.rs`, `ocio.rs` | OCIO / ACES color: config choice (Settings), input detection, conversions sampled from OpenColorIO (`native/ocio_shim.cpp`) into curves / 3D LUTs; the config is analysed on its own thread while the window opens (`color::init`), `config()` waits for it |
 | `scopes.rs` | scopes window (parade, waveform, vectorscope, histogram) from the sampled displayed image; CPU computation used as fallback and as the reference of the GPU maths |
 | `scopes_gpu.rs`, `scopes.wgsl` | scopes computed on the GPU (compute shaders appended to `viewer.wgsl` to reuse its colour conversion), drawn as egui textures |

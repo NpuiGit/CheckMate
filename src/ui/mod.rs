@@ -97,6 +97,7 @@ fn status_color(s: Status) -> Color32 {
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     app.poll_background();
     app.poll_launch();
+    app.retry_reads();
     app.tick();
     app.take_viewport_shot(ui.ctx());
     app.poll_copy(ui.ctx());

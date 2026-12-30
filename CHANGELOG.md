@@ -40,6 +40,14 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - A folder with images whose numbers are very far apart (1 and 60,000,000) no longer slows CheckMate down nor fills the
   memory.
 - An image added to a note shows up as soon as it is imported.
+- An image whose file couldn't be read (server out of reach for a while) is read again by itself after a few seconds,
+  then less and less often. It stayed missing until the media was loaded again. Playback doesn't wait for it.
+- The sound follows the output device chosen in Windows, and goes on when headphones are unplugged or plugged in. It
+  stayed on the first device, or silent, until the next launch.
+- Drop-frame timecodes (29.97 and 59.94 images/s, written `01:00:10;05`) are counted as such: the display drifted by 2
+  frames a minute.
+- File sizes in the info window are in GB / MB / KB in English, and counted the same way everywhere (1 MB = 1,000,000
+  bytes). The errors of a copy to Explorer are translated too.
 
 ## [0.10.1]
 

@@ -444,24 +444,7 @@ impl egui_wgpu::CallbackTrait for ScopesCallback {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn block_on<F: std::future::Future>(f: F) -> F::Output {
-        use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
-        fn noop(_: *const ()) {}
-        fn clone(p: *const ()) -> RawWaker {
-            RawWaker::new(p, &VT)
-        }
-        static VT: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
-        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VT)) };
-        let mut cx = Context::from_waker(&waker);
-        let mut f = std::pin::pin!(f);
-        loop {
-            if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
-                return v;
-            }
-            std::thread::yield_now();
-        }
-    }
+    use crate::unpack::block_on;
 
     fn gpu() -> Option<(wgpu::Device, wgpu::Queue, wgpu::Adapter)> {
         let inst = wgpu::Instance::new({
@@ -517,11 +500,11 @@ mod tests {
     #[test]
     fn gpu_matches_cpu() {
         let Some((d, q, ad)) = gpu() else {
-            eprintln!("pas de carte graphique : test ignoré");
+            eprintln!("no GPU: test skipped");
             return;
         };
         let Some(mut s) = ScopesGpu::new(&d, &ad) else {
-            eprintln!("pas de compute shader : test ignoré");
+            eprintln!("no compute shader: test skipped");
             return;
         };
         let (w, h) = (1100u32, 900u32);
@@ -603,8 +586,8 @@ mod tests {
                     }
                 }
             }
-            eprintln!("{name}: écart max {worst}, {over} pixels au-delà de {tol}");
-            assert!(over * 1000 <= cw * ch, "{name}: {over} pixels différents");
+            eprintln!("{name}: largest difference {worst}, {over} pixels over {tol}");
+            assert!(over * 1000 <= cw * ch, "{name}: {over} pixels differ");
         };
         let wf = read(&d, &q, &s.out[0].tex);
         check("waveform", &wf, crate::scopes::waveform_image(&samples, false), WF_W as usize, 3);
@@ -624,8 +607,8 @@ mod tests {
                 break;
             }
         }
-        let (_, over, under) = got.expect("comptes hors plage relus");
-        eprintln!("hors plage : GPU {over} / {under}, CPU {} / {}", samples.over, samples.under);
+        let (_, over, under) = got.expect("out-of-range counts read back");
+        eprintln!("out of range: GPU {over} / {under}, CPU {} / {}", samples.over, samples.under);
         assert!(samples.over > 0.01 && samples.under > 0.01);
         assert!((over - samples.over).abs() < 1e-3 && (under - samples.under).abs() < 1e-3);
         // Rec.2020 / Rec.2100 display: BT.2020 coefficients in the vectorscope
