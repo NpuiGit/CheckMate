@@ -11,6 +11,8 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 
 ## [Unreleased]
 
+## [0.11.0]
+
 ### Added
 
 - Assemble: the export button makes one movie of the whole edit, as the timeline plays it. Burn-ins: shot, department,
@@ -36,7 +38,6 @@ Entries up to 0.5.3 were written in French and translated; the notes of those Gi
 - Overlay: exports and captures use the matte as it is in the file, like the viewer. It went through the color conversion,
   which changed its soft edges.
 - The hint of the ProRes 4444 export said 12 bits: the file is written in 10 bits.
-
 - Two CheckMate windows open at the same time (or a dev build next to the installed version) no longer erase each
   other's notes, projects and settings: each one only writes what it changed. An Assemble edit changed in both is kept
   twice, with a message.
