@@ -403,14 +403,10 @@ fn ruler(app: &mut App, ui: &mut egui::Ui, r: Rect, s: Scale) {
     }
     let p = ui.painter();
     let step = tick_step(s.ppf, 60.0);
-    // in and out points
+    // in / out range: a grey band as in Compare, amber is for the notes just below
     if app.asm.inp.is_some() || app.asm.out.is_some() {
         let (a, b) = (s.x(app.lo() as f64), s.x(app.hi() as f64 + 1.0));
-        p.rect_filled(
-            Rect::from_min_max(pos2(a, r.top() + RULER_H - 4.0), pos2(b, r.top() + RULER_H - 1.0)),
-            0.0,
-            theme::AMBER,
-        );
+        p.rect_filled(Rect::from_min_max(pos2(a, r.top()), pos2(b, r.top() + RULER_H - 1.0)), 0.0, theme::RANGE);
     }
     // round numbers, after 1
     let at = |k: i64| (k * step).max(1);
